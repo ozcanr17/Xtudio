@@ -1,0 +1,178 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from app.bootstrap import ROOT, prepare
+prepare()
+
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from app.browser_targets import browsers
+from app.project import Project, new_step, read_json
+
+SHOP = ROOT / "examples/demo_web_app/shop.html"
+
+
+def saved(project, key, role, tag, name):
+    relative = project.capture_object("web", key, {"kind": "testid", "value": key}, {"name": name, "role": role, "tag": tag})
+    return read_json(project.path(relative))["id"]
+
+
+@unittest.skipUnless(any(channel == "chrome" for channel, _ in browsers()), "Installed Chrome is unavailable")
+class TestPageTests(unittest.TestCase):
+    def setUp(self):
+        from app.ui.studio import Studio
+        self.app = QApplication.instance() or QApplication([])
+        self.config = tempfile.TemporaryDirectory()
+        self.addCleanup(self.config.cleanup)
+        self.app.setOrganizationName("RPA Studio X Tests")
+        self.app.setApplicationName("Tests " + Path(self.config.name).name)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, self.config.name)
+        self.project = Project.create(Path(self.config.name) / "proje", "Mağaza")
+        self.search = saved(self.project, "search", "searchbox", "input", "Arama alanı")
+        self.button = saved(self.project, "search-button", "button", "button", "Ara")
+        self.relative = self.project.create_case("Ürün arama")
+        self.write([new_step("web.open", params={"browser": "chrome"}), new_step("web.navigate", params={"url": SHOP.as_uri()}),
+                    new_step("object.write", self.search, {"value": "kupa"}),
+                    {**new_step("assert.value", self.search, {"expected": "kupa"}), "timeout": 1},
+                    new_step("object.click", self.button)])
+        self.studio = Studio()
+        self.addCleanup(self.studio.close)
+        self.studio.resize(1440, 900)
+        self.studio.show()
+        self.studio.open_project(self.project.root)
+        self.editor = self.studio.open_editor(self.relative)
+        self.steps, self.panel = self.editor.steps, self.editor.panel
+
+    def write(self, steps):
+        self.project.save(self.relative, {**read_json(self.project.path(self.relative)), "steps": steps})
+
+    def wait_for(self, callback, detail=lambda: ""):
+        for _ in range(500):
+            if callback():
+                return
+            QTest.qWait(20)
+        self.fail(detail())
+
+    def run_test(self):
+        QTest.mouseClick(self.studio.footer.next_btn, Qt.MouseButton.LeftButton)
+        self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
+        self.wait_for(lambda: self.studio.last_report and not self.studio.is_running(), self.studio.console.toPlainText)
+
+    def fill(self, name, value):
+        editor = self.panel.form.fields[name].editor
+        editor.selectAll()
+        QTest.keyClicks(editor, value)
+
+    def statuses(self):
+        return [self.steps.grid.item(row, 4).text() for row in range(self.steps.grid.rowCount())]
+
+    def test_run_results_stay_on_the_page_and_expire_after_an_edit(self):
+        self.assertEqual(self.editor.header.badge.text(), "Henüz çalışmadı")
+        self.run_test()
+        self.assertEqual(self.statuses(), ["Geçti"] * 5)
+        self.assertEqual(self.editor.header.badge.text(), "5 adımın hepsi geçti")
+        self.assertEqual(self.studio.footer.next_btn.text(), "Testi yeniden çalıştır")
+        self.steps.grid.selectRow(3)
+        self.assertEqual(self.panel.title.text(), "Seçili adım: 4")
+        self.fill("beklenen", "tabak")
+        self.assertEqual(self.editor.header.badge.text(), "Son değişiklikten sonra çalışmadı")
+        self.assertEqual(self.statuses(), ["Çalışmadı"] * 5)
+        self.run_test()
+        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Geçti", "Başarısız", "Çalışmadı"])
+        self.assertEqual(self.editor.header.badge.text(), "1 adım başarısız, 3 geçti")
+        from app.ui.step_table import NOTE
+        note = "".join(text for text, _ in self.steps.grid.item(3, 0).data(NOTE))
+        self.assertIn("Beklenen: Eşittir tabak. Sayfada: kupa", note)
+        opened = []
+        self.studio.open_external = opened.append
+        grid = self.steps.grid
+        area = grid.note_rect(3)
+        found = next(QPoint(x, y) for y in range(area.top() + 2, area.top() + 40, 3) for x in range(area.left(), area.right(), 5)
+                     if grid.link_at(QPoint(x, y)) == 3)
+        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=found)
+        self.assertEqual(len(opened), 1)
+        self.assertTrue(opened[0].is_file())
+        self.studio.close_editor(self.studio.tabs.indexOf(self.editor))
+        self.assertEqual(self.studio.open_editor(self.relative).header.badge.text(), "1 adım başarısız, 3 geçti")
+
+    def test_panel_edits_adds_and_keeps_invalid_values_out(self):
+        self.steps.grid.selectRow(2)
+        self.assertEqual(self.panel.operation.name, "yaz")
+        self.assertEqual(self.panel.chosen.text(), "Arama alanı")
+        self.fill("deger", "bardak")
+        self.assertEqual(self.steps.steps[2]["params"]["value"], "bardak")
+        QTest.keyClicks(self.panel.timeout, "abc")
+        self.assertNotIn("timeout", self.steps.steps[2])
+        self.assertIn("Zaman aşımı", self.panel.error.text())
+        self.panel.timeout.clear()
+        QTest.keyClicks(self.panel.timeout, "7")
+        self.assertEqual(self.steps.steps[2]["timeout"], 7)
+        self.assertEqual(self.steps.grid.item(2, 3).text(), "7 sn")
+        identifier = self.steps.steps[2]["id"]
+        QTest.mouseClick(self.panel.chip("durumu_kontrol_et"), Qt.MouseButton.LeftButton)
+        self.assertEqual(self.steps.steps[2]["action"], "assert.visible")
+        self.assertEqual(self.steps.steps[2]["id"], identifier)
+        QTest.mouseClick(self.panel.new_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.panel.title.text(), "Yeni adım ekle")
+        self.panel.list.setCurrentItem(self.panel.items[""])
+        self.assertEqual(self.panel.operation.name, "bekle")
+        self.fill("sure", "0,5")
+        self.assertEqual(len(self.steps.steps), 5)
+        QTest.mouseClick(self.panel.add_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(len(self.steps.steps), 6)
+        self.assertEqual((self.steps.steps[3]["action"], self.steps.steps[3]["params"]["seconds"]), ("runtime.wait", .5))
+        self.assertEqual(self.panel.title.text(), "Seçili adım: 4")
+        self.steps.grid.drop(3, 6)
+        self.assertEqual(self.steps.steps[5]["action"], "runtime.wait")
+        self.steps.duplicate()
+        self.assertEqual(len({step["id"] for step in self.steps.steps}), 7)
+        self.steps.toggle("enabled")
+        self.assertEqual(self.steps.grid.item(6, 4).text(), "Kapalı")
+        self.steps.delete()
+        self.studio.undo()
+        self.assertEqual(len(self.steps.steps), 7)
+        self.assertTrue(self.studio.save_all())
+        self.assertEqual(read_json(self.project.path(self.relative))["steps"], self.steps.steps)
+
+    def test_list_suites_free_actions_and_narrow_window(self):
+        from automation.operations import free_operations
+        self.steps.grid.selectRow(4)
+        self.panel.start_new()
+        self.panel.list.setCurrentItem(self.panel.items[""])
+        self.assertLessEqual({operation.name for operation in free_operations()}, set(self.panel.operations))
+        case = read_json(self.project.path(self.relative))["id"]
+        suite = self.project.create_suite("Hepsi")
+        self.project.save(suite, {**read_json(self.project.path(suite)), "cases": [case]})
+        self.studio.refresh_project()
+        items = self.studio.test_list.list
+        names = [items.item(row).text() for row in range(items.count())]
+        self.assertEqual(names, ["Ürün arama", "Test paketleri", "Hepsi"])
+        items.setCurrentRow(2)
+        opened = self.studio.current_editor()
+        self.assertEqual(opened.relative, suite)
+        self.run_test()
+        self.assertIn("Geçti", opened.list.item(0).text(), self.studio.console.toPlainText() + self.studio.execution_log.toPlainText())
+        items.setCurrentRow(0)
+        self.assertIs(self.studio.current_editor(), self.editor)
+        self.assertEqual(self.editor.header.badge.text(), "5 adımın hepsi geçti")
+        self.studio.resize(820, 520)
+        QTest.qWait(60)
+        self.assertTrue(self.panel.isHidden())
+        QTest.mouseClick(self.editor.header.panel_btn, Qt.MouseButton.LeftButton)
+        self.assertTrue(self.panel.isVisible())
+        self.studio.resize(1440, 900)
+        QTest.qWait(60)
+        self.assertTrue(self.panel.isVisible())
+
+    def test_failure_before_the_first_step_is_explained(self):
+        data = read_json(self.project.path(self.relative))
+        self.editor.details.setPlainText(json.dumps({"name": data["name"], "setup": "yok.islev"}))
+        self.run_test()
+        self.assertEqual(self.editor.header.badge.text(), "Hata")
+        self.assertTrue(self.editor.note.isVisible())
+        self.assertIn("bulunamadı", self.editor.note.text())

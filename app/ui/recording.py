@@ -16,12 +16,11 @@ from automation.messages import explain
 from automation.steps import bounded_wait
 from .object_panel import line
 from .step_editor import StepEditor
-from .step_table import StepTable
-from .step_view import StepNames, kind, value_text
+from .step_table import Cell, StepTable
+from .step_view import RESULTS, StepNames, kind, value_text
 from .widgets import button, combo, glyph_button, heading, muted, set_flag
 
-STATUS = {"running": ("Çalışıyor", "run", "focus"), "passed": ("Geçti", "check", "success"),
-          "error": ("Hata", "close", "error"), "skipped": ("Atlandı", "minimize", "muted")}
+STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
 
 
 def draft_path(settings):
@@ -243,9 +242,11 @@ class RecordingPage(QWidget):
 
     def row(self, step, index, names):
         label, glyph = kind(step)
-        status, icon, color = STATUS.get(self.results.get(step["id"]), ("", None, "muted"))
-        return ((index + 1, None, "muted", False), (label, glyph, "muted", False), (names.object(step), None, "text", True),
-                (value_text(step), None, "text", False), (status, icon, color, True)), self.notes.get(step["id"])
+        result = STATUS.get(self.results.get(step["id"]))
+        note = self.notes.get(step["id"])
+        return ((Cell(index + 1, color="muted"), Cell(label, glyph, "muted"), Cell(names.object(step), strong=True),
+                 Cell(value_text(step)), Cell(*RESULTS[result]) if result else Cell("")),
+                ((note, "error"),) if note else None)
 
     def refresh(self, current=None, *, editor=True):
         if current is None:

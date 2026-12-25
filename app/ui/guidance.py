@@ -18,6 +18,7 @@ class WorkState:
     running: bool = False
     finished: bool = False
     code: bool = False
+    suite: bool = False
 
 
 @dataclass(slots=True)
@@ -68,8 +69,9 @@ def tests_step(state):
     if not state.test:
         return "Bir test seç veya oluştur", "", "", ""
     if not state.runnable:
-        return "İlk adımı ekle", "", "", ""
-    return "Testi yeniden çalıştır" if state.finished else "Testi çalıştır", "footer", "run", "run"
+        return "Pakete test ekle" if state.suite else "İlk adımı ekle", "", "", ""
+    subject = "Paketi" if state.suite else "Testi"
+    return f"{subject} yeniden çalıştır" if state.finished else f"{subject} çalıştır", "footer", "run", "run"
 
 
 def guide(state):

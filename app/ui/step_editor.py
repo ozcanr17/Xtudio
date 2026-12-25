@@ -1,12 +1,10 @@
-import math
-
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from automation.operations import describe
 from automation.steps import following_target
 from .object_panel import line, scroll_area
-from .operation_form import OperationForm
+from .operation_form import OperationForm, read_timeout
 from .step_view import decimal, kind
 from .widgets import button, heading, muted, set_flag
 
@@ -152,15 +150,13 @@ class StepEditor(QFrame):
         except ValueError:
             return
         if not self.limits.isHidden():
-            text, message = self.timeout.text().strip(), ""
+            message = ""
             step.pop("timeout", None)
-            if text:
-                try:
-                    step["timeout"] = float(text.replace(",", "."))
-                    if not math.isfinite(step["timeout"]) or not 0 < step["timeout"] <= 300:
-                        raise ValueError
-                except ValueError:
-                    message = "Zaman aşımı 0 ile 300 saniye arasında olmalı."
+            try:
+                if (timeout := read_timeout(self.timeout.text())) is not None:
+                    step["timeout"] = timeout
+            except ValueError as exc:
+                message = str(exc)
             self.timeout_error.setText(message)
             self.timeout_error.setVisible(bool(message))
             set_flag(self.timeout, "invalid", bool(message))

@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 from app.object_info import seconds as short_number
 from app.web_catalog import display_name
 from automation.labels import action_label
+from automation.messages import explain
 from automation.operations import describe
 from .widgets import text_value
 
@@ -57,12 +58,59 @@ def value_text(step):
     if operation is None:
         return " · ".join(text_value(value) for value in params.values())
     shown = []
-    for field in operation.fields:
+    for field in sorted(operation.fields, key=lambda field: field.name != "karsilastirma"):
         if field.name in values and (field.kind != "advanced" or not shown):
             value = values[field.name]
             label = next((choice[1] for choice in field.choices if choice[0] == value and type(choice[0]) is type(value)), None)
             shown.append(label or (", ".join(map(text_value, value)) if isinstance(value, list) else text_value(value)))
-    return ", ".join(text for text in shown if text)
+    separator = " " if operation.selector == "karsilastirma" else ", "
+    return separator.join(text for text in shown if text)
+
+
+RESULTS = {status: (label, glyph, color, False, "", background) for status, label, glyph, color, background in (
+    ("RUNNING", "Çalışıyor", "run", "focus", "selection"), ("PASS", "Geçti", "check", "success", "success_bg"),
+    ("FAIL", "Başarısız", "close", "error", "error_bg"), ("ERROR", "Hata", "close", "error", "error_bg"),
+    ("CANCELLED", "Durduruldu", "stop", "muted", "surface"), ("SKIP", "Atlandı", "minimize", "muted", "surface"),
+    ("DISABLED", "Kapalı", "minimize", "muted", "surface"), ("", "Çalışmadı", "minimize", "muted", "surface"))}
+STATES = {"visible": ("Görünür", "Gizli"), "enabled": ("Etkin", "Devre dışı"), "exists": ("Sayfada var", "Sayfada yok")}
+STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
+UNTIMED = {"runtime.wait", "runtime.set", "runtime.log", "comment"}
+
+
+def step_label(step):
+    operation = describe(step["action"], step.get("params"))[0]
+    return operation.label if operation else action_label(step["action"]) if step["action"] else "İşlem seçilmedi"
+
+
+def actual_text(step, actual):
+    name = step["action"].partition(".")[2]
+    if name in STATES:
+        return STATES[name][not actual]
+    if actual is None:
+        return "Nesne bulunamadı"
+    operation, _ = describe(step["action"], step.get("params"))
+    field = operation and next((field for field in operation.fields if field.param == "expected" and field.choices), None)
+    if field:
+        value = field.from_param(actual)
+        return next((label for key, label, _ in field.choices if key == value), text_value(actual))
+    if name == "object_image" and isinstance(actual, (int, float)):
+        return f"%{decimal(actual)} benzer"
+    return text_value(actual) or "Boş"
+
+
+def result_note(step, event):
+    status, parts = event.get("status"), []
+    if status == "FAIL" and "actual" in event:
+        expected = value_text(step)
+        if "${" in expected:
+            expected = text_value(event.get("expected"))
+        place = "Sayfada" if step["action"] not in {"assert.equal", "assert.range"} else "Bulunan"
+        parts = [(f"Beklenen: {expected}. {place}: ", "text"), (actual_text(step, event["actual"]), "strong")]
+    elif status in {"FAIL", "ERROR"}:
+        parts = [(explain(event.get("message") or ""), "error")]
+    if parts and event.get("screenshot"):
+        parts += [("   ", "text"), ("Ekran görüntüsünü aç", "link")]
+    return tuple(parts) or None
 
 
 class StepNames:
@@ -97,3 +145,40 @@ class StepNames:
             if step["action"] in {"web.navigate", "web.recorded_page"}:
                 return self.object(step)
         return ""
+
+
+class TestNames(StepNames):
+    __test__ = False
+
+    def __init__(self, project, inspector=None):
+        if inspector:
+            super().__init__(inspector)
+        else:
+            self.objects, self.pages, self.catalog = {}, {}, None
+        self.saved, self.private = {}, set()
+        for _, item in project.catalog("objects"):
+            name = item.get("metadata", {}).get("name") or item.get("name") or item["key"]
+            secret = item.get("metadata", {}).get("sensitive") or any(
+                word in name.lower() for word in ("password", "secret", "token", "parola", "şifre"))
+            for key in (item["id"], f'{item["engine"]}.{item["key"]}'):
+                self.saved[key] = (name, item)
+                if secret:
+                    self.private.add(key)
+        for _, item in project.catalog("images"):
+            self.saved[f'images.{item["key"]}'] = (item.get("name") or item["key"], {**item, "engine": "vision"})
+
+    def object(self, step):
+        target = step.get("target")
+        if isinstance(target, str) and target:
+            return self.saved[target][0] if target in self.saved else target
+        if isinstance(target, dict) and step.get("catalog_id") not in self.objects:
+            return step.get("object_name") or step.get("description") or "Gömülü seçici"
+        if step["action"] in {"web.navigate", "web.recorded_page", "comment"} or isinstance(target, dict):
+            return super().object(step)
+        return step.get("description", "")
+
+    def value(self, step):
+        target = step.get("target")
+        if isinstance(target, str) and target in self.private and step["action"] in {"object.write", "object.append"}:
+            return "Gizli değer"
+        return value_text(step)

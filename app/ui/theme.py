@@ -190,6 +190,17 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
     QFrame[card="true"] QPushButton {{ border-color: {c['muted']}; }}
     QFrame[card="true"] QPushButton[quiet="true"] {{ border-color: transparent; }}
     QWidget[badge="success"] {{ background: {c['success_bg']}; border-radius: 4px; }}
+    QWidget[badge="error"] {{ background: {c['error_bg']}; border-radius: 4px; }}
+    QWidget[badge="running"] {{ background: {c['selection']}; border-radius: 4px; }}
+    QLabel[badge="success"], QLabel[badge="error"], QLabel[badge="muted"], QLabel[badge="running"] {{ padding: 5px 12px; font-weight: 500; }}
+    QLabel#caseTitle {{ font-size: {size + 6}px; font-weight: 700; }}
+    QPushButton[segment="first"] {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+    QPushButton[segment="last"] {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+    QPushButton[chip="true"] {{ min-height: {control - 4}px; padding: 0 11px; }}
+    QPushButton[chip="true"]:focus {{ padding: 0 10px; }}
+    QTreeWidget[framed="true"] {{ border: 1px solid {c['line']}; border-radius: 4px; }}
+    QListWidget[inset="true"] {{ padding: 6px; }}
+    QPlainTextEdit[flat="true"] {{ border: 0; border-radius: 0; }}
     QWidget[badge="muted"] {{ background: {c['surface']}; border-radius: 4px; }}
     QLabel[number="true"] {{ background: {c['surface']}; color: {c['muted']}; border-radius: 4px; font-weight: 600; }}
     QLabel[number="true"][current="true"] {{ background: {c['selection']}; color: {c['focus']}; }}
@@ -203,6 +214,8 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: 0;
         border-bottom: 1px solid {c['line']}; padding: 6px 8px; font-size: {small}px; }}
     QTabWidget::pane {{ border: 0; border-top: 1px solid {c['line']}; }}
+    QTabWidget#editors::pane {{ border: 0; }}
+    QListWidget::item:disabled {{ color: {c['muted']}; background: transparent; }}
     QTabBar::tab {{ color: {c['muted']}; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; }}
     QTabBar::tab:selected {{ color: {c['text']}; border-bottom: 2px solid {c['focus']}; }}
     QPushButton {{ border: 1px solid {c['line']}; border-radius: 5px; background: {c['surface']};

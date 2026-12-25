@@ -1,13 +1,8 @@
 """Single-window test automation workspace."""
 from __future__ import annotations
 
-import datetime as dt
-import json
 import os
-import shutil
-import sys
 import tempfile
-import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QProcess, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, QUrl
@@ -19,12 +14,13 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from app.bootstrap import ROOT
+from app.bootstrap import ROOT, application_python
 from app.libraries import create_library, generate_components
 from app.project import FOLDERS, Project, new_id, new_step, read_json, slug
 from app.web_catalog import display_name
 from .browser_preferences import StudioPreferences
-from .editors import CaseEditor, DocumentEditor, SuiteEditor
+from .case_editor import CaseEditor
+from .editors import DocumentEditor, SuiteEditor
 from .footer import FooterBar
 from .frame import WindowCaption, native_resize_edge
 from .step_table import StepTable
@@ -32,19 +28,13 @@ from .step_view import kind as step_kind
 from .guidance import WorkState, guide
 from .inspector import Inspector
 from .recording import RecordingPage
-from .labels import STATUS_NAMES
+from .run_control import RunControl
 from .theme import DEFAULT_FONT_SIZE, DEFAULT_WINDOW, PALETTES, SCALES, apply_palette, icon, load_typography, stylesheet
 from .widgets import CodeEdit, button, choose_screenshot, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
-from .workspace import Workspace
+from .workspace import TestList, TestSplit, Workspace
 
 ROLE = Qt.ItemDataRole.UserRole
 INVALID_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
-
-
-def application_python():
-    python = Path(sys.executable)
-    console = python.with_name("python.exe")
-    return str(console if python.name == "pythonw.exe" and console.is_file() else python)
 
 
 def startup_screen():
@@ -56,7 +46,7 @@ def startup_screen():
     return min(right, key=lambda screen: screen.geometry().left(), default=primary)
 
 
-class Studio(QMainWindow):
+class Studio(RunControl, QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = QSettings()
@@ -66,7 +56,7 @@ class Studio(QMainWindow):
         self.last_report = None
         self.active_case = None
         self.run_state = "Idle"
-        self.run_results = {}
+        self.run_results, self.run_outcomes = {}, {}
         self.buffer = b""
         self.closing = False
         self.task_started = 0.0
@@ -88,8 +78,10 @@ class Studio(QMainWindow):
         self.tabs.currentChanged.connect(self.editor_changed)
         self.tabs.tabCloseRequested.connect(self.close_editor)
         self.blank = Workspace(self)
-        self.tabs.addTab(self.blank, "Test listesi")
+        self.test_list = TestList(self)
+        self.tabs.addTab(self.blank, "Testler")
         self.tabs.tabBar().setTabButton(0, self.tabs.tabBar().ButtonPosition.RightSide, None)
+        self.tabs.tabBar().hide()
         self.setup_docks()
         self.inspector = Inspector(self)
         self.inspector.resources_changed.connect(self.refresh_project)
@@ -180,7 +172,12 @@ class Studio(QMainWindow):
         self.recording_page = RecordingPage(self)
         self.tests_page = QSplitter(Qt.Orientation.Vertical)
         self.tests_page.setChildrenCollapsible(False)
-        self.tests_page.addWidget(self.tabs)
+        self.tests_split = TestSplit()
+        self.tests_split.setContentsMargins(16, 12, 16, 4)
+        self.tests_split.addWidget(self.test_list)
+        self.tests_split.addWidget(self.tabs)
+        self.tests_split.setStretchFactor(1, 1)
+        self.tests_page.addWidget(self.tests_split)
         self.tests_page.addWidget(self.setup_run_panel())
         self.tests_page.setStretchFactor(0, 1)
         for page in (self.inspector, self.recording_page, self.tests_page):
@@ -214,7 +211,7 @@ class Studio(QMainWindow):
         self.environment.setAccessibleName("Test ortamı")
         self.environment.setMaximumWidth(170)
         bar.addWidget(self.environment)
-        for action in (self.pause_action, self.stop_action, self.report_action):
+        for action in (self.pause_action, self.step_action, self.stop_action, self.report_action):
             control = QToolButton()
             control.setDefaultAction(action)
             control.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -266,15 +263,18 @@ class Studio(QMainWindow):
             row = draft.grid.currentRow()
             selected = f"Adım {row + 1}, {step_kind(draft.steps[row])[0].lower()}"
         elif page == "tests" and steps and editor.steps.current() is not None:
-            selected = f"Adım {editor.steps.current() + 1}"
-        runnable = isinstance(editor, SuiteEditor) or isinstance(editor, CaseEditor) and (editor.steps is None or bool(steps))
+            row = editor.steps.current()
+            selected = ", ".join(part for part in (f"Adım {row + 1}", editor.steps.names.object(steps[row])) if part)
+        if page == "tests" and isinstance(editor, CaseEditor) and editor.steps and editor.panel.fresh and editor.panel.choice:
+            selected = f"Yeni adım, {editor.panel.choice.label}"
+        runnable = isinstance(editor, SuiteEditor) and editor.list.count() > 0 or isinstance(editor, CaseEditor) and (editor.steps is None or bool(steps))
         return WorkState(
             page=page, engine=inspector.engine, connected=inspector.connected, objects=len(inspector.entries),
             mode=inspector.mode, page_name=(entry or {}).get("page_title", ""), selected=selected,
             draft=len(draft.steps), replaying=draft.running,
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
-            steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(self.run_results),
-            code=bool(editor and getattr(editor, "script", None)))
+            steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
+            code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor))
 
     def update_guide(self, *_):
         if not hasattr(self, "footer") or not hasattr(self, "worker"):
@@ -396,12 +396,15 @@ class Studio(QMainWindow):
         test.addAction(self.action("Yeni test paketi", self.new_suite, group=self.project_actions))
         test.addSeparator()
         test.addActions([run, debug, self.pause_action, self.step_action, self.stop_action])
+        partial = []
         for label, callback in (("Arka planda çalıştır", lambda: self.run(headless=True)),
                                 ("Seçili adımları çalıştır", lambda: self.run(partial="selection")),
                                 ("Seçili adımdan başlat", lambda: self.run(partial="from")),
                                 ("Seçili testleri çalıştır", lambda: self.run(partial="cases")),
                                 ("Testi yinele", self.repeat_run), ("Başarısız testleri yinele", self.rerun)):
-            test.addAction(self.action(label, callback, group=self.run_actions))
+            partial.append(self.action(label, callback, group=self.run_actions))
+        test.addActions(partial)
+        self.case_commands = [run, debug, partial[0], None, partial[1], partial[2], partial[4], None, inspect, self.report_action]
         tools.addActions([inspect, record])
         self.component_library_action = self.action(
             "Nesne kütüphanesi oluştur", self.generate_library, group=self.project_actions)
@@ -447,6 +450,9 @@ class Studio(QMainWindow):
         self.caption.apply_colors()
         self.footer.apply_colors()
         self.inspector.panel.apply_colors()
+        for index in range(1, self.tabs.count()):
+            if hasattr(self.tabs.widget(index), "apply_colors"):
+                self.tabs.widget(index).apply_colors()
         for control in self.findChildren(QPushButton):
             paint_glyph(control)
         self.fit_run_panel()
@@ -577,6 +583,7 @@ class Studio(QMainWindow):
         self.project = None
         self.active_case = self.last_report = None
         self.run_results.clear()
+        self.run_outcomes.clear()
         self.caption.set_project("")
         self.browser_label.clear()
         self.properties_dock.hide()
@@ -598,6 +605,7 @@ class Studio(QMainWindow):
 
     def refresh_project(self):
         self.blank.update_workspace()
+        self.test_list.refresh()
         expanded = {self.tree.topLevelItem(index).text(0) for index in range(self.tree.topLevelItemCount())
                     if self.tree.topLevelItem(index).isExpanded()}
         selected = self.tree.currentItem().data(0, ROLE) if self.tree.currentItem() else None
@@ -676,9 +684,10 @@ class Studio(QMainWindow):
         def open_path():
             path = self.project.path(relative)
             if relative.startswith("test_cases/") and path.suffix == ".json":
-                editor = CaseEditor(self.project, relative, inspect=self.show_inspector, run=self.run, inspector=self.inspector)
+                editor = CaseEditor(self.project, relative, inspector=self.inspector, commands=self.case_commands)
+                editor.restore(self.run_results.get(editor.data["id"], {}), self.run_outcomes.get(editor.data["id"]))
             elif relative.startswith("test_suites/") and path.suffix == ".json":
-                editor = SuiteEditor(self.project, relative, run=self.run)
+                editor = SuiteEditor(self.project, relative)
             elif path.suffix in {".zip", ".xml"}:
                 self.open_external(path)
                 return None
@@ -687,6 +696,7 @@ class Studio(QMainWindow):
             editor.changed.connect(lambda: self.document_changed(editor))
             if editor.steps:
                 editor.steps.edited.connect(self.update_actions)
+                editor.steps.screenshot_requested.connect(self.open_screenshot)
                 editor.steps.selection_changed.connect(self.update_guide)
             index = self.tabs.addTab(editor, self.display_title(editor))
             self.tabs.setTabToolTip(index, relative)
@@ -705,7 +715,9 @@ class Studio(QMainWindow):
         if index >= 0:
             self.tabs.setTabText(index, self.display_title(editor) + (" •" if editor.dirty else ""))
         if editor.dirty:
+            self.forget_results(editor)
             self.autosave.start()
+        self.update_guide()
 
     def current_editor(self):
         page = self.tabs.currentWidget()
@@ -715,24 +727,26 @@ class Studio(QMainWindow):
         if not hasattr(self, "properties"):
             return
         editor = self.current_editor()
+        self.test_list.select(editor.relative if editor else "")
+        self.tabs.tabBar().setVisible(any(isinstance(self.tabs.widget(index), DocumentEditor) for index in range(self.tabs.count())))
         blank = QWidget()
         form = QVBoxLayout(blank)
         form.setContentsMargins(10, 10, 10, 10)
         if isinstance(editor, CaseEditor):
             self.active_case = editor
-            form.addWidget(muted("Bir adımı düzenlemek için test listesindeki satıra çift tıklayın."))
+            form.addWidget(muted("Adımları Testler ekranındaki sağ panelden düzenle."))
         elif editor:
             form.addWidget(heading(Path(editor.relative).stem))
             form.addWidget(muted(editor.relative))
             if editor.relative.startswith("objects/"):
-                form.addWidget(button("Inspect live target", self.show_inspector))
+                form.addWidget(button("Nesneler ekranını aç", self.show_inspector))
             if editor.relative.startswith("images/") and editor.relative.endswith(".json"):
                 form.addWidget(button("Görseli eşleştir", lambda: self.test_image(editor.relative), primary=True))
                 form.addWidget(button("Görseli aç", lambda: self.open_pattern_image(editor.relative)))
             if editor.relative.startswith("regions/") and editor.relative.endswith(".json"):
                 form.addWidget(button("Bölgeyi göster", lambda: self.highlight_region(editor.relative)))
         else:
-            form.addWidget(muted("Open a project resource to see its properties."))
+            form.addWidget(muted("Özelliklerini görmek için bir proje dosyası aç."))
         form.addStretch()
         self.properties.setWidget(blank)
         if editor and editor.relative.startswith(("images/", "regions/")):
@@ -750,7 +764,7 @@ class Studio(QMainWindow):
                 self.caption.set_project(self.project.name)
                 self.setWindowTitle(f"{self.project.name}  ·  RPA Studio X")
             if not quiet:
-                self.message("Saved " + editor.relative)
+                self.message("Kaydedildi: " + self.display_title(editor))
             return True
         except INVALID_ERRORS as exc:
             self.footer.message(f"{editor.relative}: {exc}", 5000, True)
@@ -933,7 +947,7 @@ class Studio(QMainWindow):
         elif self.pages.currentWidget() is self.recording_page:
             self.recording_page.undo()
         elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
-            self.current_editor().steps.undo()
+            self.current_editor().undo()
 
     def redo(self):
         focus = QApplication.focusWidget()
@@ -944,7 +958,7 @@ class Studio(QMainWindow):
         elif self.pages.currentWidget() is self.recording_page:
             self.recording_page.redo()
         elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
-            self.current_editor().steps.redo()
+            self.current_editor().redo()
 
     def file_menu(self, position):
         item = self.tree.itemAt(position)
@@ -975,13 +989,19 @@ class Studio(QMainWindow):
         if not self.save_all():
             return
         project = self.project
-        if operation == "move":
-            destination = self.prompt("Move resource", "New project-relative path", relative)
+        if operation == "rename":
+            data = read_json(project.path(relative))
+            name = self.prompt("Yeniden adlandır", "Yeni ad", data.get("name", ""))
+            if not name or name == data.get("name"):
+                return
+            callback = lambda: (project.save(relative, {**data, "name": name}), relative)[1]
+        elif operation == "move":
+            destination = self.prompt("Dosyayı taşı", "Proje içindeki yeni yol", relative)
             if not destination or destination == relative:
                 return
             callback = lambda: (project.move(relative, destination), destination)[1]
         elif operation == "delete":
-            if QMessageBox.question(self, "Delete resource", f"Delete {relative}?") != QMessageBox.StandardButton.Yes:
+            if QMessageBox.question(self, "Sil", f"{relative} silinsin mi? Bu işlem geri alınamaz.") != QMessageBox.StandardButton.Yes:
                 return
             callback = lambda: (project.delete(relative), "")[1]
         else:
@@ -1022,203 +1042,15 @@ class Studio(QMainWindow):
         self.step_action.setEnabled(running and self.run_state == "PAUSED")
         self.pause_action.setVisible(running)
         self.stop_action.setVisible(running)
+        self.step_action.setVisible(running and self.run_state == "PAUSED")
         self.report_action.setVisible(self.last_report is not None)
         self.environment.setVisible(enabled)
+        QTimer.singleShot(0, self, self.fit_run_panel)
         for index in range(1, self.tabs.count()):
             editor = self.tabs.widget(index)
-            if isinstance(editor, CaseEditor):
-                editor.run_btn.setEnabled(not running and (editor.steps is None or bool(editor.steps.steps)))
-                editor.inspect_btn.setEnabled(not running)
-            elif isinstance(editor, SuiteEditor):
-                editor.run_btn.setEnabled(not running)
+            if isinstance(editor, (CaseEditor, SuiteEditor)):
+                editor.set_locked(running)
         self.update_guide()
-
-    def run(self, *, debug=False, headless=False, partial=None, repeat=1, report=None):
-        if not self.project or self.is_running() or not self.save_all():
-            return
-        editor = self.current_editor() or self.active_case
-        arguments = ["-m", "automation", "run", "--events", "--project", str(self.project.root)]
-        if report:
-            arguments.extend(["--rerun", str(report)])
-        elif partial == "cases":
-            files = [item.data(0, ROLE) for item in self.tree.selectedItems()]
-            files = [file for file in files if file.startswith("test_cases/") and file.endswith(".json")]
-            if not files:
-                self.message("Select one or more case files in Project Explorer.")
-                return
-            for file in files:
-                arguments.extend(["--test-case", file])
-        elif isinstance(editor, SuiteEditor):
-            arguments.extend(["--suite", editor.relative])
-        elif isinstance(editor, CaseEditor):
-            arguments.extend(["--test-case", editor.relative])
-            if partial:
-                chosen = editor.steps.selected() if editor.steps else []
-                if not chosen:
-                    self.message("Select at least one structured test step.")
-                    return
-                if partial == "from":
-                    arguments.extend(["--from-step", str(chosen[0] + 1)])
-                else:
-                    for row in chosen:
-                        arguments.extend(["--step", str(row + 1)])
-        else:
-            self.message("Çalıştırmak için Testler bölümünden bir test veya test paketi açın.")
-            return
-        if self.environment.currentText() != "local" or not isinstance(editor, SuiteEditor):
-            arguments.extend(["--environment", self.environment.currentText()])
-        if debug:
-            arguments.append("--debug")
-        if headless:
-            arguments.append("--headless")
-        if repeat > 1:
-            arguments.extend(["--repeat", str(repeat)])
-        self.buffer = b""
-        self.execution_log.clear()
-        self.console.clear()
-        self.results.clear()
-        self.run_results.clear()
-        self.last_report = None
-        for index in range(1, self.tabs.count()):
-            page = self.tabs.widget(index)
-            if page.steps:
-                page.steps.results.clear()
-                page.steps.refresh()
-        self.show_history(self.execution_log)
-        self.run_state = "Starting"
-        self.state_label.setText("Başlatılıyor")
-        self.task_started = time.monotonic()
-        environment = self.worker.processEnvironment()
-        if self.settings.value("web_right_monitor", False, type=bool) or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1":
-            environment.insert("RPA_STUDIO_TEST_RIGHT_MONITOR", "1")
-        else:
-            environment.remove("RPA_STUDIO_TEST_RIGHT_MONITOR")
-        for key, enabled in self.inspector.browser_prompt_options().items():
-            environment.insert("RPA_STUDIO_WEB_" + key.upper(), "1" if enabled else "0")
-        self.worker.setProcessEnvironment(environment)
-        self.worker.start(application_python(), arguments)
-        self.update_actions()
-
-    def debug(self):
-        self.run(debug=True)
-
-    def rerun(self):
-        if self.last_report:
-            self.run(report=self.last_report)
-        else:
-            path, _ = QFileDialog.getOpenFileName(self, "Select a run report", str(self.project.path("reports")), "*.json")
-            if path:
-                self.run(report=Path(path))
-
-    def repeat_run(self):
-        count, accepted = QInputDialog.getInt(self, "Testi yinele", "Repetitions", 2, 1, 1000)
-        if accepted:
-            self.run(repeat=count)
-
-    def command(self, command):
-        if self.is_running():
-            self.worker.write((command + "\n").encode("ascii"))
-
-    def pause(self):
-        self.command("continue" if self.run_state == "PAUSED" else "pause")
-
-    def step_over(self):
-        self.command("step")
-
-    def stop(self):
-        if self.is_running():
-            self.command("stop")
-            self.run_state = "Stopping"
-            self.state_label.setText("Durduruluyor")
-            self.stop_timer.start()
-            self.update_actions()
-
-    def force_stop(self):
-        if self.is_running():
-            self.worker.kill()
-            self.execution_log.appendPlainText("Worker stopped after its cancellation grace period.")
-
-    def read_events(self):
-        self.buffer += bytes(self.worker.readAllStandardOutput())
-        while b"\n" in self.buffer:
-            raw, self.buffer = self.buffer.split(b"\n", 1)
-            try:
-                event = json.loads(raw)
-                self.run_event(event)
-            except (ValueError, KeyError, TypeError):
-                self.console.appendPlainText(raw.decode("utf-8", errors="replace"))
-
-    def read_console(self):
-        raw = bytes(self.worker.readAllStandardError()).decode("utf-8", errors="replace").strip()
-        if raw:
-            self.console.appendPlainText(raw)
-
-    def run_event(self, event):
-        kind = event["type"]
-        stamp = dt.datetime.now().strftime("%H:%M:%S")
-        if kind == "state":
-            self.run_state = event["state"]
-            self.state_label.setText(STATUS_NAMES.get(self.run_state, self.run_state))
-            if event.get("run_id") and self.project:
-                self.run_log_path = self.project.path(f'logs/{event["run_id"]}.jsonl')
-            self.update_actions()
-        if hasattr(self, "run_log_path"):
-            try:
-                with self.run_log_path.open("a", encoding="utf-8") as stream:
-                    stream.write(json.dumps(event, ensure_ascii=False) + "\n")
-            except OSError:
-                pass
-        if kind == "step_start":
-            self.execution_log.appendPlainText(f"{stamp}   [RUN]   {event['description']}")
-        elif kind == "step_end":
-            status = event["status"]
-            note = "  " + event["message"] if event.get("message") else ""
-            self.execution_log.appendPlainText(f"{stamp}   [{status}]   {event['description']}{note}")
-            if event.get("action") == "web.open" and status == "PASS":
-                self.browser_label.setText("Tarayıcı bağlı")
-            self.run_results[event.get("id")] = status
-            for index in range(1, self.tabs.count()):
-                editor = self.tabs.widget(index)
-                if editor.steps:
-                    editor.steps.results[event.get("id")] = status
-                    editor.steps.refresh()
-        elif kind == "case_end":
-            status = STATUS_NAMES.get(event["status"], event["status"])
-            self.results.addItem(f"{status}   {event['name']}   ·   {event['duration']} sn")
-        elif kind == "finished":
-            self.last_report = Path(event["report"])
-            status = STATUS_NAMES.get(event["status"], event["status"])
-            self.results.addItem(f"{status}   {event['cases']} test   ·   {event['duration']} sn")
-            self.state_label.setText(status)
-            self.show_history(self.results)
-            self.update_actions()
-            self.refresh_project()
-        elif kind == "log":
-            self.execution_log.appendPlainText(f"{stamp}   [{event['level']}]   {event['message']}")
-
-    def process_error(self, error):
-        if error == QProcess.ProcessError.FailedToStart:
-            self.console.appendPlainText(self.worker.errorString())
-            self.state_label.setText("Başlatma hatası")
-            self.update_actions()
-
-    def process_finished(self, code, status):
-        self.read_events()
-        self.read_console()
-        self.stop_timer.stop()
-        if self.last_report is None:
-            self.state_label.setText("Durduruldu" if self.run_state == "Stopping" else f"Çıkış kodu {code}")
-        self.run_state = "Idle"
-        self.browser_label.clear()
-        self.update_actions()
-        if hasattr(self, "run_log_path"):
-            del self.run_log_path
-        if self.closing:
-            self.close()
-
-    def open_report(self):
-        if self.last_report:
-            self.open_external(self.last_report.with_suffix(".html"))
 
     def demo_project(self):
         from app.demo import create_demo

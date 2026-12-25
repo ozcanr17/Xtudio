@@ -5,16 +5,20 @@ from .project import new_id, new_step, read_json, write_json
 LIMIT = 100
 
 
-class Draft:
-    __slots__ = ("steps", "past", "future", "editing", "transferred", "base", "tabs", "tab")
+def copies(steps):
+    result = copy.deepcopy(steps)
+    for step in result:
+        step["id"] = new_id()
+    return result
+
+
+class StepList:
+    __slots__ = ("steps", "past", "future", "editing")
 
     def __init__(self, steps=()):
         self.steps = list(steps)
         self.past, self.future = [], []
         self.editing = None
-        self.transferred = False
-        self.base = None
-        self.tabs, self.tab = None, 0
 
     def remember(self, editing=None):
         if editing is None or editing != self.editing:
@@ -22,7 +26,6 @@ class Draft:
             del self.past[:-LIMIT]
             self.future.clear()
         self.editing = editing
-        self.transferred = False
 
     def restore(self, source, target):
         if not source:
@@ -30,7 +33,6 @@ class Draft:
         target.append(copy.deepcopy(self.steps))
         self.steps = source.pop()
         self.editing = None
-        self.transferred = False
         return True
 
     def undo(self):
@@ -42,12 +44,6 @@ class Draft:
     def insert(self, index, step):
         self.remember()
         self.steps.insert(index, step)
-
-    def append(self, step, browser, url):
-        self.remember()
-        if not self.steps:
-            self.steps.extend([new_step("web.open", params={"browser": browser}), new_step("web.navigate", params={"url": url})])
-        self.steps.append(step)
 
     def remove(self, index):
         self.remember()
@@ -63,6 +59,31 @@ class Draft:
     def update(self, index, step):
         self.remember(step["id"])
         self.steps[index] = step
+
+
+class Draft(StepList):
+    __slots__ = ("transferred", "base", "tabs", "tab")
+
+    def __init__(self, steps=()):
+        super().__init__(steps)
+        self.transferred = False
+        self.base = None
+        self.tabs, self.tab = None, 0
+
+    def remember(self, editing=None):
+        super().remember(editing)
+        self.transferred = False
+
+    def restore(self, source, target):
+        restored = super().restore(source, target)
+        self.transferred = self.transferred and not restored
+        return restored
+
+    def append(self, step, browser, url):
+        self.remember()
+        if not self.steps:
+            self.steps.extend([new_step("web.open", params={"browser": browser}), new_step("web.navigate", params={"url": url})])
+        self.steps.append(step)
 
     def clear(self):
         self.remember()
@@ -99,10 +120,7 @@ class Draft:
         return changed
 
     def copies(self):
-        result = copy.deepcopy(self.steps)
-        for step in result:
-            step["id"] = new_id()
-        return result
+        return copies(self.steps)
 
     def save(self, path):
         if self.steps:

@@ -4,7 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QFileDialog, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
+    QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
 )
 
 from automation.colors import hex_color
@@ -13,6 +13,22 @@ from .widgets import button, combo, muted, scalar, text_value
 
 REFERENCE = re.compile(r"\$\{[^}]+\}")
 TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula", "css_ozelligini_dogrula"}
+
+
+WIDE = {"color", "file", "reference", "save"}
+
+
+def read_timeout(text):
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        value = float(text.replace(",", "."))
+    except ValueError:
+        value = 0
+    if not 0 < value <= 300:
+        raise ValueError("Zaman aşımı 0 ile 300 saniye arasında olmalı.")
+    return int(value) if value.is_integer() else value
 
 
 class FlowLayout(QLayout):
@@ -206,23 +222,32 @@ class FieldEditor(QWidget):
 class OperationForm(QWidget):
     changed = Signal()
 
-    def __init__(self):
+    def __init__(self, columns=1, tail=None):
         super().__init__()
         self.operation = None
+        self.tail = tail
+        self.columns = columns
         self.fields = {}
         self.extra = {}
-        self.body = QVBoxLayout(self)
+        self.body = QGridLayout(self)
         self.body.setContentsMargins(0, 0, 0, 0)
-        self.body.setSpacing(9)
+        self.body.setVerticalSpacing(9)
+        self.body.setHorizontalSpacing(12)
+        for column in range(columns):
+            self.body.setColumnStretch(column, 1)
+        self.place = 0
 
     def show_operation(self, operation, values=None, *, options=(), secret=False, project=None, capture=None):
         while self.body.count():
             widget = self.body.takeAt(0).widget()
-            widget.hide()
-            widget.deleteLater()
+            if widget is not self.tail:
+                widget.hide()
+                widget.deleteLater()
         self.operation, self.fields = operation, {}
         self.extra = {}
+        self.place = 0
         if operation is None:
+            self.finish()
             return
         supplied = dict(values) if values is not None else {}
         shown = {**operation.defaults(), **supplied}
@@ -234,8 +259,20 @@ class OperationForm(QWidget):
             editor.set(shown.get(field.name))
             editor.changed.connect(self.changed)
             self.fields[field.name] = editor
-            self.body.addWidget(editor)
+            self.arrange(editor, editor.flag or field.kind in WIDE)
         self.extra = {key: value for key, value in supplied.items() if key not in self.fields}
+        self.finish()
+
+    def finish(self):
+        if self.tail:
+            self.arrange(self.tail)
+
+    def arrange(self, widget, wide=False):
+        if wide and self.place % self.columns:
+            self.place += self.columns - self.place % self.columns
+        self.body.addWidget(widget, self.place // self.columns, self.place % self.columns, 1, self.columns if wide else 1,
+                            Qt.AlignmentFlag.AlignTop)
+        self.place += self.columns if wide else 1
 
     def values(self, *, focus=True):
         result, failure = dict(self.extra), None

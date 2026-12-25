@@ -425,7 +425,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.write_request(command, payload)
 
     def start_worker(self):
-        from .studio import application_python
+        from app.bootstrap import application_python
         self.buffer = b""
         self.worker.start(application_python(), ["-m", "app.inspector_backend"])
 

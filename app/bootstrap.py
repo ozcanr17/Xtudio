@@ -23,3 +23,9 @@ def prepare():
             user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         except AttributeError:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
+
+
+def application_python():
+    python = Path(sys.executable)
+    console = python.with_name("python.exe")
+    return str(console if python.name == "pythonw.exe" and console.is_file() else python)

@@ -42,6 +42,10 @@ WINDOWS_TYPES = {
 }
 
 
+VISION_ACTIONS = ("object.click", "object.double_click", "object.right_click", "object.hover", "object.exists", "object.visible",
+                  "object.wait_visible", "object.wait_hidden", "assert.exists", "assert.not_exists", "assert.visible", "assert.hidden")
+
+
 def operations(engine, entry):
     role, tag = entry.get("role", ""), entry.get("tag", "")
     if engine == "web":
@@ -75,6 +79,8 @@ def operations(engine, entry):
 
 
 def object_actions(engine, entry):
+    if engine == "vision":
+        return list(VISION_ACTIONS)
     supported = operations(engine, entry)
     assertions = {
         "exists": ("exists", "not_exists"), "visible": ("visible", "hidden"), "enabled": ("enabled", "disabled"),
