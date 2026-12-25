@@ -1,7 +1,10 @@
 """Object hierarchy with explicit between-row drop feedback."""
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QTreeWidget
+
+from .delegates import SelectionDelegate
+from .theme import colors, scaled
 
 
 class CatalogTree(QTreeWidget):
@@ -12,7 +15,8 @@ class CatalogTree(QTreeWidget):
         self.setObjectName("objectTree")
         self.setHeaderLabels(["Nesne", "Tür"])
         self.setUniformRowHeights(True)
-        self.setIndentation(14)
+        self.setIndentation(18)
+        self.setItemDelegate(SelectionDelegate(self))
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -83,6 +87,9 @@ class CatalogTree(QTreeWidget):
         if self.drop_line:
             y, left = self.drop_line
             painter = QPainter(self.viewport())
-            painter.setPen(QPen(QColor("#68d5b6"), 2))
-            painter.drawLine(left, y, self.viewport().width() - 5, y)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor(colors()["next"]), scaled(3)))
+            painter.drawLine(left, y, self.viewport().width() - 8, y)
+            painter.setBrush(QColor(colors()["panel"]))
+            painter.drawEllipse(QPoint(left + 2, y), scaled(4), scaled(4))
             painter.end()

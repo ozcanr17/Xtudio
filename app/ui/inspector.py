@@ -28,7 +28,7 @@ from automation.inspection import suggest_key
 from .catalog_tree import CatalogTree
 from .labels import action_label, field_label
 from .step_dialog import REQUIRED, field_value
-from .widgets import button, combo, format_json, heading, muted, table, table_cell, text_value
+from .widgets import button, combo, format_json, glyph_button, heading, muted, set_glyph, table, table_cell, text_value
 
 ELEMENT_NAMES = {
     "button": "Düğme", "link": "Bağlantı", "textbox": "Metin alanı", "edit": "Metin alanı",
@@ -95,8 +95,8 @@ class Inspector(QWidget):
 
     def setup_workflow(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 4, 0, 0)
-        layout.setSpacing(6)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
         controls = QHBoxLayout()
         controls.setSpacing(5)
         controls.addWidget(muted("Hedef"))
@@ -133,15 +133,18 @@ class Inspector(QWidget):
         self.endpoint = QLineEdit()
         self.endpoint.setPlaceholderText("Yerel CDP adresi, isteğe bağlı")
         row.addWidget(self.url, 1)
-        self.open_btn = button("Aç", self.open_browser, primary=True)
+        self.open_btn = button("Aç", self.open_browser, glyph="arrow")
         row.addWidget(self.open_btn)
         row.addWidget(button("Bağlantı", self.toggle_connection_options))
         self.sources.addWidget(browser)
         self.engine_choice.setCurrentIndex(1)
         self.sources.setCurrentIndex(1)
         controls.addWidget(self.sources, 1)
-        self.scan_btn = button("Tara", self.scan)
-        controls.addWidget(self.scan_btn)
+        self.scan_btn = button("Tara", self.scan, glyph="scan")
+        self.live_btn = button("Canlı Tarama", lambda: self.studio.capture_objects("live"), glyph="live")
+        self.pick_btn = button("Tıklayarak Seç", lambda: self.studio.capture_objects("pick"), glyph="pick")
+        for control in (self.scan_btn, self.live_btn, self.pick_btn):
+            controls.addWidget(control)
         layout.addLayout(controls)
 
         self.connection_options = QWidget()
@@ -156,9 +159,7 @@ class Inspector(QWidget):
         self.endpoint.textChanged.connect(lambda text: self.open_btn.setText("Bağlan" if text.strip() else "Aç"))
         layout.addWidget(self.connection_options)
 
-        self.live_btn = button("Canlı Tarama", lambda: self.studio.capture_objects("live"), primary=True)
-        self.pick_btn = button("Tıklayarak Seç", lambda: self.studio.capture_objects("pick"))
-        self.record_btn = button("Kayıt", lambda: self.studio.capture_objects("record"))
+        self.record_btn = button("Kaydı Başlat", lambda: self.studio.capture_objects("record"))
         self.record_btn.setToolTip("Web işlemlerini ve aralarındaki beklemeleri kaydet · Ctrl+Shift+R")
         self.live_btn.setToolTip("Hedefte değişen nesneleri canlı izler · Ctrl+2")
         self.pick_btn.setToolTip("Hedefte tıkladığınız nesneyi seçer · Ctrl+1")
@@ -183,12 +184,9 @@ class Inspector(QWidget):
         type_row = QHBoxLayout()
         type_row.setSpacing(5)
         type_row.addWidget(self.role_filter, 1)
-        collapse = button("−", lambda: self.navigation.collapseAll())
-        expand = button("+", lambda: self.navigation.expandAll())
-        for control, label in ((collapse, "Dalları daralt"), (expand, "Dalları genişlet")):
-            control.setAccessibleName(label)
-            control.setToolTip(label)
-            control.setFixedWidth(29)
+        collapse = glyph_button("minimize", "Dalları daralt", lambda: self.navigation.collapseAll())
+        expand = glyph_button("add", "Dalları genişlet", lambda: self.navigation.expandAll())
+        for control in (collapse, expand):
             type_row.addWidget(control)
         listing.addLayout(type_row)
         self.result_pages = QStackedWidget()
@@ -285,7 +283,7 @@ class Inspector(QWidget):
         value_row.addWidget(self.quick_label)
         value_row.addWidget(self.quick_value, 1)
         value_row.addWidget(self.quick_choices, 1)
-        self.quick_apply = button("Uygula", self.apply_quick_value, primary=True)
+        self.quick_apply = button("Uygula", self.apply_quick_value)
         value_row.addWidget(self.quick_apply)
         right.addWidget(self.quick_value_row)
         self.quick_value_row.hide()
@@ -375,7 +373,7 @@ class Inspector(QWidget):
         work.addWidget(self.context_label)
         self.try_btn = button("Hedefte dene", self.try_operation)
         self.draft_btn = button("Taslağa ekle", self.add_to_draft)
-        self.add_btn = button("Teste ekle", self.add_to_test, primary=True)
+        self.add_btn = button("Teste ekle", self.add_to_test)
         actions = QHBoxLayout()
         actions.addStretch()
         actions.addWidget(self.try_btn)
@@ -608,7 +606,7 @@ class Inspector(QWidget):
 
     def request_capture(self, mode):
         if self.mode == "record" and mode != "record":
-            self.status.setText("Önce başlıktaki Kaydı Durdur düğmesini kullanın.")
+            self.status.setText("Önce Kayıt ekranındaki Kaydı Durdur düğmesini kullanın.")
             return
         if self.mode == mode or (mode == "live" and self.live_after_pick):
             self.live_after_pick = False
@@ -1512,7 +1510,9 @@ class Inspector(QWidget):
         self.record_btn.setEnabled(not busy)
         self.live_btn.setText("Taramayı Durdur" if self.mode == "live" or self.live_after_pick else "Canlı Tarama")
         self.pick_btn.setText("Seçimi İptal Et" if self.mode == "pick" and not self.live_after_pick else "Tıklayarak Seç")
-        self.record_btn.setText("Kaydı Durdur" if self.mode == "record" else "Kayıt")
+        self.record_btn.setText("Kaydı Durdur" if self.mode == "record" else "Kaydı Başlat")
+        set_glyph(self.record_btn, "stop" if self.mode == "record" else "record")
+        self.studio.update_guide()
         self.scan_btn.setVisible(not self.mode)
         self.tab_btn.setEnabled(self.connected and not busy)
         self.open_btn.setEnabled(not busy and self.mode != "record")

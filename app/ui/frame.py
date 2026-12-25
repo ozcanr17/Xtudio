@@ -5,10 +5,10 @@ import ctypes
 import sys
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QToolButton, QWidget
 
-from .theme import icon
+from .theme import colors, icon, icon_pixmap, scaled
 
 
 class CaptionDragArea(QWidget):
@@ -44,44 +44,55 @@ class CaptionDragArea(QWidget):
 
 
 class WindowCaption(QWidget):
-    def __init__(self, window, project_menu, settings, live, pick, record):
+    navigated = Signal(int)
+
+    def __init__(self, window, project_menu, settings, pages):
         super().__init__(window)
         self.owner = window
         self.setObjectName("studioCaption")
         self.glyphs = {}
         bar = QHBoxLayout(self)
-        bar.setContentsMargins(3, 2, 7, 2)
-        bar.setSpacing(4)
+        bar.setContentsMargins(16, 0, 0, 0)
+        bar.setSpacing(2)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
 
         branding = CaptionDragArea(window)
         brand = QHBoxLayout(branding)
-        brand.setContentsMargins(0, 0, 9, 0)
-        brand.setSpacing(6)
+        brand.setContentsMargins(0, 0, 14, 0)
+        brand.setSpacing(10)
         self.symbol = QLabel()
         self.symbol.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.addWidget(self.symbol)
-        title = QLabel("RPA Studio X")
+        title = self.title = QLabel("RPA Studio X")
         title.setProperty("brand", True)
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.addWidget(title)
         bar.addWidget(branding)
-        bar.addWidget(live)
-        bar.addWidget(pick)
-        bar.addWidget(record)
+        self.navigation = QButtonGroup(self)
+        for index, name in enumerate(pages):
+            control = QToolButton()
+            control.setText(name)
+            control.setCheckable(True)
+            control.setProperty("nav", True)
+            control.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.navigation.addButton(control, index)
+            bar.addWidget(control)
+        self.navigation.idClicked.connect(self.navigated)
+        bar.addSpacing(8)
+        self.project = QToolButton(self)
+        self.project.setObjectName("projectMenu")
+        self.project.setMenu(project_menu)
+        self.project.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.project.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.project.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        bar.addWidget(self.project)
+        self.project_name = ""
 
         drag = CaptionDragArea(window)
         drag.setAccessibleName("Pencereyi taşı")
         bar.addWidget(drag, 1)
-        self.project = self.tool("open", "Proje işlemleri", menu=project_menu)
         self.settings = self.tool("settings", "Ayarlar", settings)
-        bar.addWidget(self.project)
         bar.addWidget(self.settings)
-        separator = QWidget()
-        separator.setObjectName("captionDivider")
-        separator.setFixedSize(1, 19)
-        bar.addSpacing(3)
-        bar.addWidget(separator)
-        bar.addSpacing(3)
         self.minimize = self.tool("minimize", "Küçült", window.showMinimized)
         self.maximize = self.tool("maximize", "Büyüt", self.toggle_maximize)
         self.close_button = self.tool("close", "Kapat", window.close)
@@ -90,28 +101,46 @@ class WindowCaption(QWidget):
         self.close_button.setProperty("captionClose", True)
         window.installEventFilter(self)
 
-    def tool(self, glyph, label, callback=None, *, menu=None):
+    def tool(self, glyph, label, callback):
         control = QToolButton(self)
         control.setObjectName(f"caption_{glyph}")
         control.setProperty("captionButton", True)
         control.setToolTip(label)
         control.setAccessibleName(label)
-        control.setIconSize(QSize(16, 16))
         control.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.glyphs[control] = glyph
-        if menu is not None:
-            control.setMenu(menu)
-            control.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        elif callback:
-            control.clicked.connect(callback)
+        control.clicked.connect(callback)
         return control
 
-    def apply_colors(self, text, accent):
-        self.text_color = text
-        self.symbol.setPixmap(icon("inspect", accent).pixmap(22, 22))
-        for control, glyph in self.glyphs.items():
-            control.setIcon(icon(glyph, text))
+    def apply_colors(self):
+        palette = colors()
+        self.text_color = palette["muted"]
+        self.symbol.setPixmap(icon_pixmap("logo", palette["logo"], scaled(24)))
+        self.setFixedHeight(scaled(52))
+        for control, glyph in (*self.glyphs.items(), (self.project, "expand")):
+            control.setIconSize(QSize(scaled(18), scaled(18)))
+            control.setIcon(icon(glyph, self.text_color))
+        self.project.setIconSize(QSize(scaled(12), scaled(12)))
+        self.fit()
         self.update_maximize()
+
+    def select(self, index):
+        self.navigation.button(index).setChecked(True)
+
+    def set_project(self, name):
+        self.project_name = f"Proje: {name}" if name else "Yeni proje"
+        self.fit()
+
+    def fit(self):
+        self.title.setVisible(self.owner.width() >= scaled(960))
+        room = max(scaled(90), self.owner.width() - scaled(760))
+        self.project.setText(self.project.fontMetrics().elidedText(self.project_name, Qt.TextElideMode.ElideRight, room))
+        self.project.setToolTip(self.project_name)
+        self.project.setAccessibleName(f"{self.project_name}, proje menüsü")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
 
     def update_maximize(self):
         if not hasattr(self, "text_color"):

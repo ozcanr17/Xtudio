@@ -1,9 +1,11 @@
+import os
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from app.bootstrap import prepare
 prepare()
+os.environ.setdefault("RPA_STUDIO_TEST_RIGHT_MONITOR", "1")
 
 try:
     from PySide6.QtCore import Qt, QTimer
@@ -74,21 +76,21 @@ class StudioTests(unittest.TestCase):
         self.addCleanup(studio.close)
         studio.show()
         self.assertEqual(QApplication.font().family(), "Noto Sans")
-        self.assertEqual(QApplication.font().pixelSize(), 13)
+        self.assertEqual(QApplication.font().pixelSize(), 14)
 
         def set_appearance():
             dialog = QApplication.activeModalWidget()
             self.assertEqual([dialog.tabs.tabText(i) for i in range(dialog.tabs.count())],
                              ["Tarayıcı", "Tarama", "Görünüm", "Proje"])
             dialog.tabs.setCurrentIndex(2)
-            dialog.findChild(QSpinBox, "fontSize").setValue(14)
+            dialog.findChild(QSpinBox, "fontSize").setValue(16)
             scale = dialog.findChild(QComboBox, "interfaceScale")
             scale.setCurrentIndex(scale.findData(125))
             next(btn for btn in dialog.findChildren(QPushButton) if btn.text() == "Uygula").click()
 
         QTimer.singleShot(0, set_appearance)
         QTest.mouseClick(studio.caption.settings, Qt.MouseButton.LeftButton)
-        self.assertEqual(QApplication.font().pixelSize(), 18)
+        self.assertEqual(QApplication.font().pixelSize(), 20)
         self.assertEqual(studio.settings.value("ui_scale", type=int), 125)
 
         def reset_appearance():
@@ -99,7 +101,7 @@ class StudioTests(unittest.TestCase):
 
         QTimer.singleShot(0, reset_appearance)
         studio.appearance()
-        self.assertEqual(QApplication.font().pixelSize(), 13)
+        self.assertEqual(QApplication.font().pixelSize(), 14)
         with tempfile.TemporaryDirectory() as folder:
             def fill_project():
                 dialog = QApplication.activeModalWidget()
@@ -267,6 +269,7 @@ class StudioTests(unittest.TestCase):
             row = next(index for index, entry in enumerate(inspector.entries)
                        if entry.get("attributes", {}).get("data-testid") == "username")
             item = inspector.items_by_id[inspector.entries[row]["id"]]
+            inspector.navigation.scrollToItem(item)
             visible = inspector.navigation.visualItemRect(item)
             QTest.mouseClick(inspector.navigation.viewport(), Qt.MouseButton.LeftButton, pos=visible.center())
             self.assertEqual(inspector.item_title.text(), "Username")
@@ -334,6 +337,7 @@ class StudioTests(unittest.TestCase):
         QTest.mouseClick(draft.play_btn, Qt.MouseButton.LeftButton)
         self.wait_for(lambda: not draft.running, draft.feedback.text)
         self.assertEqual(draft.feedback.text(), "Taslak başarıyla çalıştı.")
+        studio.pages.setCurrentWidget(draft)
         QTest.mouseClick(scan.record_btn, Qt.MouseButton.LeftButton)
         self.wait_for(lambda: scan.recording is not None and scan.timer.isActive(), scan.status.text)
         self.assertEqual(scan.record_btn.text(), "Kaydı Durdur")

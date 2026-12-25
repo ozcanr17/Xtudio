@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFormLayout, QH
                                QLabel, QLineEdit, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from app.browser_targets import browsers, right_monitor_bounds
-from .theme import SCALES
+from .theme import DEFAULT_FONT_SIZE, SCALES
 from .widgets import button, combo, heading, muted
 
 AMAZON = "https://www.amazon.com.tr/"
@@ -74,7 +74,7 @@ class StudioPreferences(QDialog):
         self.font_size.setObjectName("fontSize")
         self.font_size.setRange(10, 19)
         self.font_size.setSuffix(" px")
-        self.font_size.setValue(self.settings.value("ui_font_size", 13, type=int))
+        self.font_size.setValue(self.settings.value("ui_font_size", DEFAULT_FONT_SIZE, type=int))
         form.addRow("Yazı boyutu", self.font_size)
         self.scale = combo()
         self.scale.setObjectName("interfaceScale")
@@ -111,7 +111,7 @@ class StudioPreferences(QDialog):
     def reset_appearance(self):
         self.theme.setCurrentIndex(0)
         self.weight.setCurrentIndex(0)
-        self.font_size.setValue(13)
+        self.font_size.setValue(DEFAULT_FONT_SIZE)
         self.scale.setCurrentIndex(self.scale.findData(100))
 
     def save(self):

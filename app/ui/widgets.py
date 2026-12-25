@@ -13,13 +13,49 @@ from PySide6.QtWidgets import (
 )
 
 from automation.actions import ACTIONS
+from .delegates import SelectionDelegate
+from .theme import colors, icon, scaled
 
 
-def button(label, callback, *, primary=False):
+def set_flag(widget, name, value):
+    if widget.property(name) != value:
+        widget.setProperty(name, value)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+        paint_glyph(widget)
+
+
+def paint_glyph(widget):
+    glyph = widget.property("glyphName")
+    if glyph:
+        palette = colors()
+        role = next((key for flag, key in (("primary", "next_text"), ("record", "record_text"),
+                                           ("outline", "focus"), ("quiet", "muted")) if widget.property(flag)), "text")
+        widget.setIcon(icon(glyph, palette[role], palette["muted"]))
+        widget.setIconSize(QSize(scaled(18), scaled(18)))
+
+
+def set_glyph(widget, glyph):
+    widget.setProperty("glyphName", glyph)
+    paint_glyph(widget)
+
+
+def button(label, callback, *, primary=False, quiet=False, outline=False, glyph=""):
     item = QPushButton(label)
-    if primary:
-        item.setProperty("primary", True)
+    for name, value in (("primary", primary), ("quiet", quiet), ("outline", outline)):
+        if value:
+            item.setProperty(name, True)
+    if glyph:
+        set_glyph(item, glyph)
     item.clicked.connect(callback)
+    return item
+
+
+def glyph_button(glyph, label, callback):
+    item = button("", callback, quiet=True, glyph=glyph)
+    item.setProperty("glyph", True)
+    item.setAccessibleName(label)
+    item.setToolTip(label)
     return item
 
 
@@ -67,7 +103,8 @@ def table(headers):
     result.setHorizontalHeaderLabels(headers)
     result.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
     result.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-    result.setAlternatingRowColors(True)
+    result.setShowGrid(False)
+    result.setItemDelegate(SelectionDelegate(result))
     result.verticalHeader().hide()
     fit_table_rows(result)
     return result
@@ -128,8 +165,9 @@ class CodeEdit(QPlainTextEdit):
 
     def apply_scale(self):
         scale = QApplication.instance().property("studio_scale") or 100
-        font = QFont("Cascadia Mono")
-        font.setPointSizeF(10 * scale / 100)
+        self.setProperty("mono", True)
+        font = QFont("Noto Sans Mono")
+        font.setPixelSize(round(13 * scale / 100))
         self.setFont(font)
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance("    "))
 
@@ -189,7 +227,7 @@ class ScreenshotSelector(QWidget):
         painter.drawImage(target, self.image)
         if self.start is not None and self.end is not None:
             selection = QRect(self.start, self.end).normalized().intersected(target)
-            painter.setPen(QPen(QColor("#6ab8ff"), 2))
+            painter.setPen(QPen(QColor(colors()["focus"]), 2))
             painter.drawRect(selection)
         painter.end()
 

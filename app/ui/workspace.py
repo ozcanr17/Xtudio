@@ -26,7 +26,7 @@ class Workspace(QWidget):
         self.new_project = button("Yeni proje", studio.new_project)
         self.open_project = button("Proje aç", studio.choose_project)
         self.demo_project = button("Örnek projeyi aç", studio.demo_project)
-        self.new_case = button("Yeni test", studio.new_case, primary=True)
+        self.new_case = button("Yeni test", studio.new_case, glyph="add")
         for control in (self.new_project, self.open_project, self.demo_project, self.new_case):
             top.addWidget(control)
         pane.addLayout(top)

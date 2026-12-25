@@ -13,7 +13,7 @@ from app.project import new_step, write_text
 from app.web_recording import python_script
 from .labels import action_label, field_label
 from .step_dialog import field_value
-from .widgets import CodeEdit, button, heading, muted, table, table_cell, text_value
+from .widgets import CodeEdit, button, heading, muted, set_glyph, table, table_cell, text_value
 
 
 class RecordingPage(QWidget):
@@ -29,10 +29,14 @@ class RecordingPage(QWidget):
         self.timer = QTimer(self, singleShot=True)
         self.timer.timeout.connect(self.tick)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(9, 6, 9, 6)
+        layout.setContentsMargins(16, 12, 16, 12)
         top = QHBoxLayout()
+        record = studio.inspector.record_btn
+        record.setProperty("record", True)
+        set_glyph(record, "record")
+        top.addWidget(record)
         top.addWidget(heading("Web kaydı"), 1)
-        self.play_btn = button("Taslağı çalıştır", self.play, primary=True)
+        self.play_btn = button("Taslağı çalıştır", self.play, glyph="run")
         self.stop_btn = button("Durdur", self.stop)
         self.transfer_btn = button("Teste aktar", self.transfer)
         self.export_btn = button("Python dosyası", self.export)
@@ -90,6 +94,7 @@ class RecordingPage(QWidget):
         self.transfer_btn.setEnabled(bool(self.steps) and not self.running)
         self.export_btn.setEnabled(bool(self.steps))
         self.stop_btn.setVisible(self.running)
+        self.studio.update_guide()
 
     def refresh_code(self):
         self.code.setPlainText(python_script(self.steps, self.studio.inspector.catalog))
