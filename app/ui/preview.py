@@ -2,6 +2,7 @@ from PySide6.QtCore import QFileInfo, Qt
 from PySide6.QtGui import QImageReader, QPixmap, QPixmapCache
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
+from app.language import tr
 from .widgets import button, muted
 
 
@@ -34,7 +35,7 @@ def show_image(parent, path, title):
     picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
     picture.setAccessibleName(title)
     if source.isNull():
-        picture.setText("Görsel açılamadı.")
+        picture.setText(tr("Görsel açılamadı."))
     else:
         window = parent.window().size()
         limit = source.size().scaled(max(240, window.width() * 3 // 4), max(160, window.height() * 3 // 4 - 60), Qt.AspectRatioMode.KeepAspectRatio)
@@ -42,8 +43,8 @@ def show_image(parent, path, title):
         picture.setPixmap(source if fits else source.scaled(limit, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
     layout.addWidget(picture, 1)
     row = QHBoxLayout()
-    row.addWidget(muted("" if source.isNull() else f"{source.width()} × {source.height()} piksel"), 1)
-    close = button("Kapat", dialog.accept)
+    row.addWidget(muted("" if source.isNull() else tr("{} × {} piksel", source.width(), source.height())), 1)
+    close = button(tr("Kapat"), dialog.accept)
     close.setDefault(True)
     row.addWidget(close)
     layout.addLayout(row)

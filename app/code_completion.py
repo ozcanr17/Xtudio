@@ -3,11 +3,12 @@ import re
 from automation.inspection import ascii_key
 from automation.operations import free_operations, object_operations, registry, type_label
 from automation.script import NOTE, PAGE_OPEN, field_literal, literal
+from app.language import tr
 
-STAGES = ("Nesne", "İşlem", "Parametre")
-DONE = ("Henüz yok", "Nesne", "Nesne, işlem", "Nesne, işlem, parametre")
+STAGES = (tr("Nesne"), tr("İşlem"), tr("Parametre"))
+DONE = (tr("Henüz yok"), tr("Nesne"), tr("Nesne, işlem"), tr("Nesne, işlem, parametre"))
 LIMIT = 200
-TIMEOUT = "Adım bu süre içinde tamamlanmazsa test kalır."
+TIMEOUT = tr("Adım bu süre içinde tamamlanmazsa test kalır.")
 
 
 class Suggestion:
@@ -100,12 +101,12 @@ class Completer:
         for part, name in self.names.children(owner).items():
             found = self.names.objects.get(name)
             if found:
-                place = f", {self.place(name)} içinde." if "." in name else "."
+                place = tr(", {} içinde.", self.place(name)) if "." in name else "."
                 items.append((Suggestion(part, self.kind(found), part, f"{found.label}. {self.kind(found)}{place}", name, part + "."), (part, found.label)))
             else:
                 inside = next(iter(self.names.children(name)), "ac(…)")
-                kind = "Sayfa" if name in self.names.pages else "Grup"
-                items.append((Suggestion(part, kind, part, "Seçince içindeki nesneler listelenir.", f"{name}.{inside}", part + "."), (part,)))
+                kind = tr("Sayfa") if name in self.names.pages else tr("Grup")
+                items.append((Suggestion(part, kind, part, tr("Seçince içindeki nesneler listelenir."), f"{name}.{inside}", part + "."), (part,)))
         result = ranked(items, wanted)
         if not owner and len(wanted) > 1:
             known = {item.insert for item in result}
@@ -118,11 +119,11 @@ class Completer:
         return name.rpartition(".")[0]
 
     def kind(self, found):
-        return "Görsel deseni" if found.engine == "vision" else type_label(found.entry)
+        return tr("Görsel deseni") if found.engine == "vision" else type_label(found.entry)
 
     def page_open(self, owner):
         url = literal(self.names.pages.get(owner) or "https://")
-        return Suggestion("ac", "Sayfa", PAGE_OPEN.label, PAGE_OPEN.description, f"{owner}.ac({url})", "ac(")
+        return Suggestion("ac", tr("Sayfa"), PAGE_OPEN.label, PAGE_OPEN.description, f"{owner}.ac({url})", "ac(")
 
     def operations(self, found, last):
         uses, checks, others = object_operations(found.engine, found.entry)
@@ -137,7 +138,7 @@ class Completer:
     def free(self, last):
         wanted = fold(last)
         items = ranked([(self.operation(item, item.name), (item.name, item.label)) for item in (*free_operations(), NOTE)], wanted)
-        words = [(Suggestion(word, "Python", word, "Python testlerinde kullanılabilir.", word, word), (word,)) for word in self.words]
+        words = [(Suggestion(word, "Python", word, tr("Python testlerinde kullanılabilir."), word, word), (word,)) for word in self.words]
         return items + (ranked(words, wanted) if wanted else [])
 
     def example(self, operation, field, found):
@@ -183,17 +184,17 @@ class Completer:
             if found is None and operation is PAGE_OPEN:
                 sample, back = literal(self.names.pages.get(path.rpartition(".")[0]) or ""), 0
             value = f"{field.name}={sample}"
-            items.append((Suggestion(value, "saniye" if "sure" in field.name or "saniye" in field.name else "değer", field.name,
+            items.append((Suggestion(value, tr("saniye") if "sure" in field.name or "saniye" in field.name else tr("değer"), field.name,
                                      f"{field.label}. {operation.description}", f"{operation.name}({value})",
                                      value + ("" if back else ", "), back), (field.name, field.label)))
         if not name and "zaman_asimi" not in used and not operation.name.startswith(("bekle", "not_ekle")):
-            items.append((Suggestion("zaman_asimi=10", "saniye", "zaman_asimi", TIMEOUT, f"{operation.name}(…, zaman_asimi=10)",
-                                     "zaman_asimi=10, "), ("zaman_asimi", "Zaman aşımı")))
+            items.append((Suggestion("zaman_asimi=10", tr("saniye"), "zaman_asimi", TIMEOUT, f"{operation.name}(…, zaman_asimi=10)",
+                                     "zaman_asimi=10, "), ("zaman_asimi", tr("Zaman aşımı"))))
         result = self.matching(items, text, bool(name))
         missing = any(field.required and field.default is None and field.name not in used for field in operation.fields)
         if not text:
             ending = re.sub(r"[,\s]+$", "", line[start + 1:])
-            finish = Suggestion(")", "satırı bitir", "Satırı bitir", "Yazılmayan parametreler varsayılan değeriyle çalışır.",
+            finish = Suggestion(")", tr("satırı bitir"), tr("Satırı bitir"), tr("Yazılmayan parametreler varsayılan değeriyle çalışır."),
                                 f"{operation.name}({ending})", ")")
             result = result + [finish] if missing else result[:0] + ([finish] + result if used or not operation.fields else result + [finish])
         return Completion(2, result, cut)

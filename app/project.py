@@ -10,6 +10,7 @@ import uuid
 import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
+from app.language import tr
 
 VERSION = 1
 FOLDERS = {
@@ -229,7 +230,7 @@ class Project:
         entries = self.catalog(f"objects/{engine}")
         if any(other["id"] != identifier and (key == other.get("key") or key in other.get("aliases", []))
                for _, other in entries):
-            raise ProjectError(f"Bu nesne adı zaten kullanılıyor: {key}")
+            raise ProjectError(tr("Bu nesne adı zaten kullanılıyor: {}", key))
         aliases = [alias for alias in dict.fromkeys([*item.get("aliases", []), before]) if alias and alias != key]
         self.save(relative, {**item, "key": key, "name": key, "aliases": aliases})
 
@@ -342,7 +343,7 @@ class Project:
                 if key in data:
                     data[key] = Path(target).stem
             if "name" in data:
-                data["name"] += " (kopya)"
+                data["name"] += tr(" (kopya)")
             for step in data.get("steps", []):
                 step["id"] = new_id()
             if data.get("mode") == "python" and data.get("script"):

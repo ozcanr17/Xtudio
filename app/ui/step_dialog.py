@@ -9,17 +9,18 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLin
 
 from app.project import new_step
 from automation.actions import ACTIONS
+from app.language import tr
 from .labels import action_label, field_label
 from automation.operations import REQUIRED
 from .widgets import button, combo, heading, muted, scalar, text_value
 
 FAMILIES = (
-    ("Sık kullanılanlar", ("object.click", "object.write", "assert.visible", "assert.text",
+    (tr("Sık kullanılanlar"), ("object.click", "object.write", "assert.visible", "assert.text",
                            "object.wait_visible", "web.navigate", "runtime.wait", "assert.equal")),
-    ("Tüm işlemler", ()),
-    ("Nesne işlemleri", "object."), ("Tarayıcı", "web."), ("Doğrulama", "assert."),
-    ("Windows", "windows."), ("Görsel ve video", "vision."), ("Ses", "audio."),
-    ("Kütüphane ve akış", ("library.call", "runtime.set", "runtime.wait", "runtime.log", "comment")),
+    (tr("Tüm işlemler"), ()),
+    (tr("Nesne işlemleri"), "object."), (tr("Tarayıcı"), "web."), (tr("Doğrulama"), "assert."),
+    (tr("Windows"), "windows."), (tr("Görsel ve video"), "vision."), (tr("Ses"), "audio."),
+    (tr("Kütüphane ve akış"), ("library.call", "runtime.set", "runtime.wait", "runtime.log", "comment")),
 )
 TEXT_FIELDS = {
     "url", "browser", "text", "message", "operation", "direction", "policy", "path", "executable",
@@ -42,7 +43,7 @@ def target_options(project, kind):
                 for _, item in project.catalog("objects")]
         return rows + target_options(project, "pattern")
     if kind == "pattern":
-        return [(f'{item.get("name") or item["key"]}  ·  Görsel', f'images.{item["key"]}')
+        return [(tr("{}  ·  Görsel", item.get("name") or item["key"]), f'images.{item["key"]}')
                 for _, item in project.catalog("images")]
     if kind == "function":
         from app.libraries import functions
@@ -55,7 +56,7 @@ def target_options(project, kind):
 class StepDialog(QDialog):
     def __init__(self, project, original, parent, *, preferred_action="", preferred_target=""):
         super().__init__(parent)
-        self.setWindowTitle("Adımı düzenle" if original else "Adım ekle")
+        self.setWindowTitle(tr("Adımı düzenle") if original else tr("Adım ekle"))
         self.resize(530, 505)
         self.project = project
         self.original = copy.deepcopy(original)
@@ -72,9 +73,9 @@ class StepDialog(QDialog):
         self.category = combo([name for name, _ in FAMILIES])
         self.action = combo(editable=True)
         self.action.lineEdit().setReadOnly(False)
-        self.action.lineEdit().setPlaceholderText("İşlem ara veya listeden seç")
-        controls.addRow("İşlem grubu", self.category)
-        controls.addRow("1   İşlem", self.action)
+        self.action.lineEdit().setPlaceholderText(tr("İşlem ara veya listeden seç"))
+        controls.addRow(tr("İşlem grubu"), self.category)
+        controls.addRow(tr("1   İşlem"), self.action)
         layout.addLayout(controls)
 
         scroll = QScrollArea()
@@ -83,34 +84,34 @@ class StepDialog(QDialog):
         body = QWidget()
         contents = QVBoxLayout(body)
         contents.setContentsMargins(0, 3, 8, 3)
-        self.fields_heading = heading("2  Hedef ve değerler")
+        self.fields_heading = heading(tr("2  Hedef ve değerler"))
         contents.addWidget(self.fields_heading)
         self.form = QFormLayout()
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         contents.addLayout(self.form)
         self.description = QLineEdit((self.original or {}).get("description", ""))
-        self.description.setPlaceholderText("İsteğe bağlı")
+        self.description.setPlaceholderText(tr("İsteğe bağlı"))
         naming = QFormLayout()
-        naming.addRow("Adım açıklaması", self.description)
+        naming.addRow(tr("Adım açıklaması"), self.description)
         contents.addLayout(naming)
-        self.advanced_switch = QCheckBox("Gelişmiş ayarları göster")
+        self.advanced_switch = QCheckBox(tr("Gelişmiş ayarları göster"))
         contents.addWidget(self.advanced_switch)
         self.advanced = QWidget()
         advanced_form = QFormLayout(self.advanced)
         advanced_form.setContentsMargins(0, 2, 0, 0)
         self.advanced_values = {}
-        for key, label in (("timeout", "Zaman aşımı (sn)"), ("retries", "Yeniden deneme"),
-                           ("store", "Sonucu değişkene kaydet"), ("group", "Adım grubu"),
-                           ("expected", "Beklenen sonuç (not)")):
+        for key, label in (("timeout", tr("Zaman aşımı (sn)")), ("retries", tr("Yeniden deneme")),
+                           ("store", tr("Sonucu değişkene kaydet")), ("group", tr("Adım grubu")),
+                           ("expected", tr("Beklenen sonuç (not)"))):
             value = QLineEdit(text_value((self.original or {}).get(key, "")))
             advanced_form.addRow(label, value)
             self.advanced_values[key] = value
-        self.failure = combo(["Durdur", "Devam et"])
+        self.failure = combo([tr("Durdur"), tr("Devam et")])
         self.failure.setCurrentIndex(int((self.original or {}).get("on_failure") == "continue"))
-        advanced_form.addRow("Hata durumunda", self.failure)
+        advanced_form.addRow(tr("Hata durumunda"), self.failure)
         for key, label, default in (
-            ("enabled", "Adım etkin", True), ("breakpoint", "Kesme noktası", False),
-            ("retry_unsafe", "Yan etkili işlemlere yeniden deneme izni ver", False),
+            ("enabled", tr("Adım etkin"), True), ("breakpoint", tr("Kesme noktası"), False),
+            ("retry_unsafe", tr("Yan etkili işlemlere yeniden deneme izni ver"), False),
         ):
             field = QCheckBox(label)
             field.setChecked((self.original or {}).get(key, default))
@@ -129,8 +130,8 @@ class StepDialog(QDialog):
         layout.addWidget(self.feedback)
         bar = QHBoxLayout()
         bar.addStretch()
-        bar.addWidget(button("Vazgeç", self.reject))
-        self.apply_btn = button("Adımı kaydet" if original else "Adımı ekle", self.confirm, primary=True)
+        bar.addWidget(button(tr("Vazgeç"), self.reject))
+        self.apply_btn = button(tr("Adımı kaydet") if original else tr("Adımı ekle"), self.confirm, primary=True)
         self.apply_btn.setDefault(True)
         bar.addWidget(self.apply_btn)
         layout.addLayout(bar)
@@ -188,23 +189,23 @@ class StepDialog(QDialog):
             if index >= 0:
                 self.target.setCurrentIndex(index)
             elif target:
-                label = "Gömülü seçici" if isinstance(target, dict) else target
+                label = tr("Gömülü seçici") if isinstance(target, dict) else target
                 self.target.addItem(label, target)
                 self.target.setCurrentIndex(self.target.count() - 1)
-            self.target.lineEdit().setPlaceholderText("Kayıtlı öğe seçin veya hedefi yazın")
-            self.form.addRow("Hedef", self.target)
+            self.target.lineEdit().setPlaceholderText(tr("Kayıtlı öğe seçin veya hedefi yazın"))
+            self.form.addRow(tr("Hedef"), self.target)
         for name in action.params:
             params = previous.get("params", {})
             if key == "object.select" and name == "by":
                 value = combo()
-                for label, method in (("Görünen etiket", "label"), ("HTML değeri", "value"), ("Sıra (0’dan başlar)", "index")):
+                for label, method in ((tr("Görünen etiket"), "label"), (tr("HTML değeri"), "value"), (tr("Sıra (0’dan başlar)"), "index")):
                     value.addItem(label, method)
                 value.setCurrentIndex(max(0, value.findData(params.get(name, "label"))))
                 self.fields[name] = value
                 self.form.addRow(field_label(name, key), value)
                 continue
             value = QLineEdit(text_value(params.get(name, "")))
-            value.setPlaceholderText("Gerekli" if name in REQUIRED.get(key, ()) else "İsteğe bağlı")
+            value.setPlaceholderText(tr("Gerekli") if name in REQUIRED.get(key, ()) else tr("İsteğe bağlı"))
             if key == "object.write" and "password" in str(previous.get("target", "")).lower():
                 value.setEchoMode(QLineEdit.EchoMode.Password)
             self.fields[name] = value
@@ -215,7 +216,7 @@ class StepDialog(QDialog):
         if not key:
             return
         if self.action.currentText() != self.action.itemText(self.action.currentIndex()):
-            self.feedback.setText("Listeden bir işlem seçin.")
+            self.feedback.setText(tr("Listeden bir işlem seçin."))
             self.action.setFocus()
             return
         step = copy.deepcopy(self.original) if self.original is not None else new_step(key)
@@ -227,7 +228,7 @@ class StepDialog(QDialog):
             target = self.target.currentData() if self.target.currentText() == self.target.itemText(
                 self.target.currentIndex()) else text
             if not target:
-                self.feedback.setText("Bu işlem için bir hedef seçin.")
+                self.feedback.setText(tr("Bu işlem için bir hedef seçin."))
                 self.target.setFocus()
                 return
         for name, field in self.fields.items():
@@ -235,7 +236,7 @@ class StepDialog(QDialog):
             if text:
                 params[name] = field_value(key, name, text)
             elif name in REQUIRED.get(key, ()) and not (name == "value" and key in {"object.write", "object.append"}):
-                self.feedback.setText(f"{field_label(name, key)} alanını doldurun.")
+                self.feedback.setText(tr("{} alanını doldurun.", field_label(name, key)))
                 field.setFocus()
                 return
             elif name == "value" and key in {"object.write", "object.append"}:
@@ -259,7 +260,7 @@ class StepDialog(QDialog):
                         or (name == "timeout" and value <= 0)
                         or (name == "retries" and (type(value) is not int or not 0 <= value <= 20))):
                     self.advanced_switch.setChecked(True)
-                    self.feedback.setText("Pozitif bir süre ve 0–20 arasında tam sayı yeniden deneme girin.")
+                    self.feedback.setText(tr("Pozitif bir süre ve 0–20 arasında tam sayı yeniden deneme girin."))
                     field.setFocus()
                     return
                 step[name] = value

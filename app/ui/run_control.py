@@ -8,10 +8,11 @@ from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import QFileDialog, QInputDialog
 
 from app.bootstrap import application_python
+from app.language import tr
 from .browser_preferences import browser_session_options
 from .case_editor import CaseEditor
 from .editors import SuiteEditor
-from .labels import STATUS_NAMES
+from .labels import status_label
 
 
 class RunControl:
@@ -20,7 +21,7 @@ class RunControl:
             return
         editor = self.current_editor() or self.active_case
         if isinstance(editor, CaseEditor) and not partial == "cases" and not report and not editor.ready():
-            self.message("Kod görünümünde düzeltilmesi gereken bir satır var. Önce onu düzelt.", True)
+            self.message(tr("Kod görünümünde düzeltilmesi gereken bir satır var. Önce onu düzelt."), True)
             return
         arguments = ["-m", "automation", "run", "--events", "--project", str(self.project.root)]
         if report:
@@ -29,7 +30,7 @@ class RunControl:
             files = [item.data(0, Qt.ItemDataRole.UserRole) for item in self.tree.selectedItems()]
             files = [file for file in files if file.startswith("test_cases/") and file.endswith(".json")]
             if not files:
-                self.message("Önce Proje dosyaları panelinden bir veya daha çok test seç.")
+                self.message(tr("Önce Proje dosyaları panelinden bir veya daha çok test seç."))
                 return
             for file in files:
                 arguments.extend(["--test-case", file])
@@ -40,7 +41,7 @@ class RunControl:
             if partial:
                 chosen = editor.steps.selected() if editor.steps else []
                 if not chosen:
-                    self.message("Önce listeden en az bir adım seç.")
+                    self.message(tr("Önce listeden en az bir adım seç."))
                     return
                 if partial == "from":
                     arguments.extend(["--from-step", str(chosen[0] + 1)])
@@ -48,7 +49,7 @@ class RunControl:
                     for row in chosen:
                         arguments.extend(["--step", str(row + 1)])
         else:
-            self.message("Çalıştırmak için Testler bölümünden bir test veya test paketi açın.")
+            self.message(tr("Çalıştırmak için Testler bölümünden bir test veya test paketi açın."))
             return
         if self.environment.currentText() != "local" or not isinstance(editor, SuiteEditor):
             arguments.extend(["--environment", self.environment.currentText()])
@@ -70,7 +71,7 @@ class RunControl:
         self.output.setCurrentWidget(self.execution_log)
         self.pages.setCurrentWidget(self.tests_page)
         self.run_state = "Starting"
-        self.state_label.setText("Başlatılıyor")
+        self.state_label.setText(tr("Başlatılıyor"))
         self.task_started = time.monotonic()
         environment = self.worker.processEnvironment()
         environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps(browser_session_options(self, "test")))
@@ -85,12 +86,12 @@ class RunControl:
         if self.last_report:
             self.run(report=self.last_report)
         else:
-            path, _ = QFileDialog.getOpenFileName(self, "Çalıştırma raporu seç", str(self.project.path("reports")), "*.json")
+            path, _ = QFileDialog.getOpenFileName(self, tr("Çalıştırma raporu seç"), str(self.project.path("reports")), "*.json")
             if path:
                 self.run(report=Path(path))
 
     def repeat_run(self):
-        count, accepted = QInputDialog.getInt(self, "Testi yinele", "Kaç kez çalışsın?", 2, 1, 1000)
+        count, accepted = QInputDialog.getInt(self, tr("Testi yinele"), tr("Kaç kez çalışsın?"), 2, 1, 1000)
         if accepted:
             self.run(repeat=count)
 
@@ -108,14 +109,14 @@ class RunControl:
         if self.is_running():
             self.command("stop")
             self.run_state = "Stopping"
-            self.state_label.setText("Durduruluyor")
+            self.state_label.setText(tr("Durduruluyor"))
             self.stop_timer.start()
             self.update_actions()
 
     def force_stop(self):
         if self.is_running():
             self.worker.kill()
-            self.execution_log.appendPlainText("Test zamanında durmadı, çalıştırma süreci kapatıldı.")
+            self.execution_log.appendPlainText(tr("Test zamanında durmadı, çalıştırma süreci kapatıldı."))
 
     def read_events(self):
         self.buffer += bytes(self.worker.readAllStandardOutput())
@@ -137,7 +138,7 @@ class RunControl:
         stamp = dt.datetime.now().strftime("%H:%M:%S")
         if kind == "state":
             self.run_state = event["state"]
-            self.state_label.setText(STATUS_NAMES.get(self.run_state, self.run_state))
+            self.state_label.setText(status_label(self.run_state))
             if event.get("run_id") and self.project:
                 self.run_log_path = self.project.path(f'logs/{event["run_id"]}.jsonl')
             self.update_actions()
@@ -156,14 +157,14 @@ class RunControl:
             note = "  " + event["message"] if event.get("message") else ""
             self.execution_log.appendPlainText(f"{stamp}   [{status}]   {event['description']}{note}")
             if event.get("action") == "web.open" and status == "PASS":
-                self.browser_label.setText("Tarayıcı bağlı")
+                self.browser_label.setText(tr("Tarayıcı bağlı"))
         elif kind == "case_end":
-            status = STATUS_NAMES.get(event["status"], event["status"])
-            self.results.addItem(f"{status}   {event['name']}   ·   {event['duration']} sn")
+            status = status_label(event["status"])
+            self.results.addItem(tr("{}   {}   ·   {} sn", status, event['name'], event['duration']))
         elif kind == "finished":
             self.last_report = Path(event["report"])
-            status = STATUS_NAMES.get(event["status"], event["status"])
-            self.results.addItem(f"{status}   {event['cases']} test   ·   {event['duration']} sn")
+            status = status_label(event["status"])
+            self.results.addItem(tr("{}   {} test   ·   {} sn", status, event['cases'], event['duration']))
             self.state_label.setText(status)
             self.output.setCurrentWidget(self.results)
             self.update_actions()
@@ -217,7 +218,7 @@ class RunControl:
     def finish_results(self, code):
         failed = self.last_report is None and self.run_state != "Stopping"
         lines = self.console.toPlainText().strip().splitlines()
-        outcome = {"status": "ERROR", "message": lines[-1] if lines else f"Test başlatılamadı. Çıkış kodu {code}."} if failed else {
+        outcome = {"status": "ERROR", "message": lines[-1] if lines else tr("Test başlatılamadı. Çıkış kodu {}.", code)} if failed else {
             "status": "CANCELLED", "message": ""}
         if isinstance(self.run_target, SuiteEditor) and failed and self.tabs.indexOf(self.run_target) >= 0:
             self.run_target.show_problem(outcome["message"])
@@ -235,12 +236,12 @@ class RunControl:
         if path.is_file():
             self.open_external(path)
         else:
-            self.message("Ekran görüntüsü dosyası bulunamadı.", True)
+            self.message(tr("Ekran görüntüsü dosyası bulunamadı."), True)
 
     def process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
             self.console.appendPlainText(self.worker.errorString())
-            self.state_label.setText("Başlatma hatası")
+            self.state_label.setText(tr("Başlatma hatası"))
             self.finish_results(-1)
             self.update_actions()
 
@@ -249,7 +250,7 @@ class RunControl:
         self.read_console()
         self.stop_timer.stop()
         if self.last_report is None:
-            self.state_label.setText("Durduruldu" if self.run_state == "Stopping" else f"Çıkış kodu {code}")
+            self.state_label.setText(tr("Durduruldu") if self.run_state == "Stopping" else tr("Çıkış kodu {}", code))
         self.finish_results(code)
         self.run_state = "Idle"
         self.browser_label.clear()

@@ -17,6 +17,7 @@ from app.project import ProjectError, browser_url, read_json
 from .actions import ACTIONS
 from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget
+from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
 _REFERENCE = re.compile(r"\$\{([\w.:-]+)}")
@@ -200,7 +201,7 @@ class Runtime:
         self.web.open_target_page(browser_url(self.project, url), timeout=max(0.001, timeout - (time.monotonic() - started)))
         remaining = timeout - (time.monotonic() - started)
         if remaining <= 0:
-            raise MissingTarget("Nesnenin sayfasını açarken işlem süresi doldu.")
+            raise MissingTarget(tr("Nesnenin sayfasını açarken işlem süresi doldu."))
         return remaining
 
     def operate(self, name, target, *, timeout=None, **params):
@@ -233,7 +234,7 @@ class Runtime:
                 raise AutomationError("Both drag targets must use the same engine.")
             route = destination.get("metadata", {}).get("page_url")
             if route and browser_url(self.project, route) != self.web.active().url:
-                raise AutomationError("Sürükleme hedefleri aynı web sayfasında olmalıdır.")
+                raise AutomationError(tr("Sürükleme hedefleri aynı web sayfasında olmalıdır."))
             params["destination"] = [destination["locator"], *destination.get("alternatives", [])]
         try:
             return binding.perform(name, locators, timeout=timeout, **params)
@@ -338,7 +339,7 @@ class Runtime:
         expected = hex_color(expected)
         matches = color_test(expected, tolerance, minimum)
         if self.resolve(target)["engine"] != "web":
-            raise AutomationError("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullanın.")
+            raise AutomationError(tr("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullanın."))
         actual = self._until(timeout, lambda remaining: self.operate("read_color", target, timeout=remaining, value=value),
                              matches)
         if matches(actual):
@@ -350,12 +351,12 @@ class Runtime:
         from .vision import _bgr, image_agreement, read_image
         minimum = float(minimum)
         if not 0 < minimum <= 100:
-            raise ValueError("En az benzerlik 0 ile 100 arasında olmalıdır.")
+            raise ValueError(tr("En az benzerlik 0 ile 100 arasında olmalıdır."))
         path = self.project.path(reference)
         if not path.is_file():
-            raise AutomationError("Referans görsel yok. Önce nesnenin şu anki hâlini referans yapın.")
+            raise AutomationError(tr("Referans görsel yok. Önce nesnenin şu anki hâlini referans yapın."))
         origin = _bgr(read_image(path))
-        size = lambda image: f"{image.shape[1]} × {image.shape[0]} px"
+        size = lambda image: tr("{} × {} px", image.shape[1], image.shape[0])
         options = {"highlight": False} if self.resolve(target)["engine"] == "web" else {}
         with tempfile.TemporaryDirectory(prefix="rpa-image-") as folder:
             capture = str(Path(folder) / "object.png")
@@ -367,10 +368,10 @@ class Runtime:
 
             dimensions, score = self._until(timeout, observe, lambda found: found[1] is not None and found[1] >= minimum)
         if score is None:
-            return self.assertion(f"{size(origin)} boyutunda görsel", f"{dimensions} boyutunda görsel", soft=soft)
+            return self.assertion(tr("{} boyutunda görsel", size(origin)), tr("{} boyutunda görsel", dimensions), soft=soft)
         if score >= minimum:
-            return {"expected": f"en az %{minimum:g}", "actual": f"%{score:.1f}", "passed": True, "soft": soft}
-        return self.assertion(f"en az %{minimum:g} benzerlik", f"%{score:.1f} benzerlik", soft=soft)
+            return {"expected": tr("en az %{}", format(minimum, "g")), "actual": f"%{score:.1f}", "passed": True, "soft": soft}
+        return self.assertion(tr("en az %{} benzerlik", format(minimum, "g")), tr("%{} benzerlik", format(score, ".1f")), soft=soft)
 
     def _audio(self, name, target, timeout, params):
         from .audio import measure

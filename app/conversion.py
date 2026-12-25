@@ -4,6 +4,7 @@ from app.project import new_id, read_json, write_text
 from app.references import replace_in_code
 from automation.names import CodeNames
 from automation.script import HIDDEN_NAME, dotted
+from app.language import tr
 
 HEADER = "from automation import *\n\n\n"
 
@@ -15,11 +16,11 @@ def used_names(tree, names):
 
 def python_source(source, project, names, save):
     if HIDDEN_NAME in source:
-        raise ValueError("Bu testte düz metin bir parola var. Önce onu \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeniyle değiştir.")
+        raise ValueError(tr("Bu testte düz metin bir parola var. Önce onu \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeniyle değiştir."))
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
-        raise ValueError(f"{exc.lineno}. satır hatalı yazılmış. Önce onu düzelt.") from exc
+        raise ValueError(tr("{}. satır hatalı yazılmış. Önce onu düzelt.", exc.lineno)) from exc
     identifiers = {}
     for name in used_names(tree, names):
         found = names.objects[name]

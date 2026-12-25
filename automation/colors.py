@@ -1,4 +1,5 @@
 import re
+from app.language import tr
 
 SIMILARITY = 90
 _FUNCTION = re.compile(r"rgba?\(\s*([^)]+)\)", re.IGNORECASE)
@@ -25,7 +26,7 @@ def parse_color(text):
         if not all(0 <= channel <= 255 for channel in channels):
             raise ValueError
     except ValueError:
-        raise ValueError(f"Rengi #1A1E2A veya rgb(26, 30, 42) biçiminde yazın: {text}") from None
+        raise ValueError(tr("Rengi #1A1E2A veya rgb(26, 30, 42) biçiminde yazın: {}", text)) from None
     return tuple(round(channel) for channel in channels)
 
 
@@ -42,9 +43,9 @@ def color_test(expected, tolerance=None, minimum=None):
     if tolerance is None:
         minimum = float(SIMILARITY if minimum is None else minimum)
         if not 0 < minimum <= 100:
-            raise ValueError("En az benzerlik 0 ile 100 arasında olmalıdır.")
+            raise ValueError(tr("En az benzerlik 0 ile 100 arasında olmalıdır."))
         tolerance = 255 * (100 - minimum) / 100
     tolerance = float(tolerance)
     if not 0 <= tolerance <= 255:
-        raise ValueError("Renk toleransı 0 ile 255 arasında olmalıdır.")
+        raise ValueError(tr("Renk toleransı 0 ile 255 arasında olmalıdır."))
     return lambda actual: color_distance(expected, actual) <= tolerance

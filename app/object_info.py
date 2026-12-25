@@ -1,8 +1,9 @@
 from urllib.parse import urlsplit
 
 from automation.operations import element_type
+from app.language import tr
 
-BOOLEAN = {True: "Evet", False: "Hayır", None: ""}
+BOOLEAN = {True: tr("Evet"), False: tr("Hayır"), None: ""}
 
 
 def seconds(value):
@@ -26,41 +27,41 @@ def stored(entry):
 def rows(entry, info=None):
     data = info if info is not None else stored(entry)
     kind, media = element_type(entry), data.get("media")
-    enabled = ("Etkin", BOOLEAN.get(data.get("enabled"), ""))
-    colors = [("Yazı rengi", data.get("color", "")), ("Arka plan", data.get("background", ""))]
+    enabled = (tr("Etkin"), BOOLEAN.get(data.get("enabled"), ""))
+    colors = [(tr("Yazı rengi"), data.get("color", "")), (tr("Arka plan"), data.get("background", ""))]
     if data.get("secret"):
-        value = "Gizli"
+        value = tr("Gizli")
     else:
         value = data.get("value")
-        value = "Boş" if value == "" else "" if value is None else str(value)
+        value = tr("Boş") if value == "" else "" if value is None else str(value)
     options = data.get("options") or []
     if media:
-        state = "Bitti" if media["ended"] else "Duraklatıldı" if media["paused"] else "Oynatılıyor"
-        result = [("Oynatma", state), ("Konum", f"{seconds(media['time'])} / {seconds(media['duration'])} saniye"),
-                  ("Ses düzeyi", f"%{round(media['volume'] * 100)}" + (" · sessize alındı" if media["muted"] else "")),
-                  ("Altyazı", "Var" if media["tracks"] else "Yok")]
+        state = tr("Bitti") if media["ended"] else tr("Duraklatıldı") if media["paused"] else tr("Oynatılıyor")
+        result = [(tr("Oynatma"), state), (tr("Konum"), tr("{} / {} saniye", seconds(media['time']), seconds(media['duration']))),
+                  (tr("Ses düzeyi"), f"%{round(media['volume'] * 100)}" + (tr(" · sessize alındı") if media["muted"] else "")),
+                  (tr("Altyazı"), tr("Var") if media["tracks"] else tr("Yok"))]
     elif kind == "liste":
         chosen = [option["label"] for option in options if option.get("selected")]
         labels = [option["label"] for option in options]
-        result = [("Seçili değer", ", ".join(chosen) or value),
-                  ("Seçenekler", ", ".join(labels[:12]) + (f" ve {len(labels) - 12} seçenek daha" if len(labels) > 12 else "")),
-                  ("Çoklu seçim", BOOLEAN.get(data.get("multiple"), "")), enabled]
+        result = [(tr("Seçili değer"), ", ".join(chosen) or value),
+                  (tr("Seçenekler"), ", ".join(labels[:12]) + (tr(" ve {} seçenek daha", len(labels) - 12) if len(labels) > 12 else "")),
+                  (tr("Çoklu seçim"), BOOLEAN.get(data.get("multiple"), "")), enabled]
     elif kind in {"metin_alani", "kaydirici", "dosya"}:
         limits = " – ".join(str(data[key]) for key in ("minimum", "maximum") if data.get(key))
-        result = [("Değer", value), ("İpucu metni", data.get("placeholder", "")), ("Aralık", limits), enabled,
-                  ("Salt okunur", BOOLEAN.get(data.get("readonly"), "")), colors[0]]
+        result = [(tr("Değer"), value), (tr("İpucu metni"), data.get("placeholder", "")), (tr("Aralık"), limits), enabled,
+                  (tr("Salt okunur"), BOOLEAN.get(data.get("readonly"), "")), colors[0]]
     elif kind == "baglanti":
-        result = [("Metin", data.get("text", "")), ("Adres", data.get("href", "")),
-                  ("Yeni sekmede açılır", BOOLEAN.get(data.get("new_tab"), "")), colors[0]]
+        result = [(tr("Metin"), data.get("text", "")), (tr("Adres"), data.get("href", "")),
+                  (tr("Yeni sekmede açılır"), BOOLEAN.get(data.get("new_tab"), "")), colors[0]]
     elif kind == "gorsel":
         natural = data.get("natural")
-        result = [("Açıklama", data.get("alt") or "Yok"), ("Yüklendi", BOOLEAN.get(data.get("loaded"), "")),
-                  ("Biçim", image_format(data.get("source", ""))), ("Özgün boyut", f"{natural[0]} × {natural[1]} px" if natural else "")]
+        result = [(tr("Açıklama"), data.get("alt") or tr("Yok")), (tr("Yüklendi"), BOOLEAN.get(data.get("loaded"), "")),
+                  (tr("Biçim"), image_format(data.get("source", ""))), (tr("Özgün boyut"), tr("{} × {} px", natural[0], natural[1]) if natural else "")]
     elif kind in {"onay", "secenek"}:
-        mark = "Kısmen" if data.get("indeterminate") else BOOLEAN.get(data.get("checked"), "")
-        result = [("İşaretli", mark), enabled]
+        mark = tr("Kısmen") if data.get("indeterminate") else BOOLEAN.get(data.get("checked"), "")
+        result = [(tr("İşaretli"), mark), enabled]
     elif kind == "tablo":
-        result = [("Satır sayısı", "" if data.get("rows") is None else str(data["rows"])), ("Metin", data.get("text", ""))]
+        result = [(tr("Satır sayısı"), "" if data.get("rows") is None else str(data["rows"])), (tr("Metin"), data.get("text", ""))]
     else:
-        result = [("Metin", data.get("text", "")), enabled, *colors]
+        result = [(tr("Metin"), data.get("text", "")), enabled, *colors]
     return [(label, str(text)) for label, text in result if text not in {"", None}]

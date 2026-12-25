@@ -1,39 +1,56 @@
-from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPalette
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView
+from PySide6.QtCore import QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen
+from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget
 
-from .theme import colors, icon_pixmap, scaled
+from .theme import RADIUS, colors, icon_pixmap, scaled
 
 
-def paint_brackets(painter, rect, color, left=True, right=True):
-    length, width = scaled(9), max(2, scaled(2))
-    for active, x, tail in ((left, rect.left(), rect.left()),
-                            (right, rect.right() - width + 1, rect.right() - length + 1)):
-        if active:
-            for y, stem in ((rect.top(), rect.top()), (rect.bottom() - width + 1, rect.bottom() - length + 1)):
-                painter.fillRect(QRect(tail, y, length, width), color)
-                painter.fillRect(QRect(x, stem, width, length), color)
+def paint_brackets(painter, rect, color):
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    size = 14
+    for x, y, start in ((rect.right() - size, rect.top(), 0), (rect.left(), rect.top(), 90),
+                        (rect.left(), rect.bottom() - size, 180), (rect.right() - size, rect.bottom() - size, 270)):
+        painter.drawArc(QRectF(x, y, size, size), start * 16, 90 * 16)
+    painter.restore()
+
+
+def paint_selection(painter, rect, view, left=True, right=True):
+    palette, shape = colors(), QRectF(rect).adjusted(1, 1, -1, -1)
+    painter.save()
+    painter.setClipRect(rect)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(palette["ring"]), 1) if view.hasFocus() else Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(palette["selection"]))
+    painter.drawRoundedRect(shape.adjusted(.5 if left else -20, .5, -.5 if right else 20, -.5), RADIUS, RADIUS)
+    painter.restore()
+
+
+class RowTree(QTreeWidget):
+    def drawRow(self, painter, option, index):
+        if self.selectionModel().isSelected(index):
+            paint_selection(painter, QRect(0, option.rect.top(), self.viewport().width(), option.rect.height()), self)
+        super().drawRow(painter, option, index)
 
 
 class SelectionDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
+        self.paint_row(painter, option, index)
         super().paint(painter, option, index)
-        if not option.state & QStyle.StateFlag.State_Selected:
-            return
+
+    @staticmethod
+    def paint_row(painter, option, index):
         view = option.widget
-        header = view.header() if isinstance(view, QTreeView) else getattr(view, "horizontalHeader", lambda: None)()
+        if isinstance(view, QTreeView) or not option.state & QStyle.StateFlag.State_Selected:
+            return
+        header = getattr(view, "horizontalHeader", lambda: None)()
         order = [index.column()]
         if header is not None:
             order = [header.logicalIndex(position) for position in range(header.count())]
             order = [column for column in order if not header.isSectionHidden(column)] or order
-        rect = QRect(option.rect)
-        if isinstance(view, QTreeView) and index.column() == 0:
-            rect.setLeft(0)
-        painter.save()
-        painter.setClipping(False)
-        paint_brackets(painter, rect, QColor(colors()["focus"]),
-                       index.column() == order[0], index.column() == order[-1])
-        painter.restore()
+        paint_selection(painter, option.rect, view, index.column() == order[0], index.column() == order[-1])
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)

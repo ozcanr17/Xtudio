@@ -4,8 +4,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QStringListModel, Qt
 from PySide6.QtWidgets import QCompleter, QFileDialog
+from app.language import tr
 
-IMAGES = "Görseller (*.png *.jpg *.jpeg *.bmp *.webp)"
+IMAGES = tr("Görseller (*.png *.jpg *.jpeg *.bmp *.webp)")
 LIMIT = 200
 
 
@@ -66,5 +67,5 @@ def browse(parent, title, kind, project, current=""):
         return QFileDialog.getSaveFileName(parent, title, start)[0]
     if kind == "folder":
         return QFileDialog.getExistingDirectory(parent, title, start)
-    filters = {"reference": IMAGES, "program": "Programlar (*.exe *.bat *.cmd);;Tüm dosyalar (*)"}
+    filters = {"reference": IMAGES, "program": tr("Programlar (*.exe *.bat *.cmd);;Tüm dosyalar (*)")}
     return QFileDialog.getOpenFileName(parent, title, start, filters.get(kind, ""))[0]

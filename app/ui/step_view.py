@@ -7,6 +7,7 @@ from automation.colors import hex_color
 from automation.labels import action_label
 from automation.messages import explain
 from automation.operations import describe
+from app.language import tr
 from .step_table import Cell
 from .widgets import text_value
 
@@ -14,22 +15,22 @@ COLOR_CHECKS = {"assert.object_color", "assert.color"}
 PICTURED = {"assert.object_image", "assert.screenshot", "vision.compare"}
 SIMILAR = {"rengi_kontrol_et", "gorseli_karsilastir", "ekran_rengini_dogrula"}
 KINDS = {
-    "web.open": ("Tarayıcı", "site"), "web.navigate": ("Sayfa geçişi", "page"), "web.recorded_page": ("Sayfa geçişi", "page"),
-    "object.click": ("Tıklama", "pick"), "object.double_click": ("Tıklama", "pick"), "object.right_click": ("Tıklama", "pick"),
-    "object.write": ("Yazma", "textbox"), "object.append": ("Yazma", "textbox"), "object.clear": ("Yazma", "textbox"),
-    "object.select": ("Seçim", "combobox"), "object.check": ("İşaretleme", "check"), "object.uncheck": ("İşaretleme", "check"),
-    "object.press": ("Tuş", "textbox"), "object.upload": ("Dosya", "open"), "object.download": ("Dosya", "open"),
-    "object.drag": ("Sürükleme", "pick"), "object.drag_by": ("Sürükleme", "pick"), "web.scroll_to": ("Kaydırma", "down"),
-    "object.scroll_element_to": ("Kaydırma", "down"), "runtime.wait": ("Bekleme", "clock"), "comment": ("Not", "text"),
+    "web.open": (tr("Tarayıcı"), "site"), "web.navigate": (tr("Sayfa geçişi"), "page"), "web.recorded_page": (tr("Sayfa geçişi"), "page"),
+    "object.click": (tr("Tıklama"), "pick"), "object.double_click": (tr("Tıklama"), "pick"), "object.right_click": (tr("Tıklama"), "pick"),
+    "object.write": (tr("Yazma"), "textbox"), "object.append": (tr("Yazma"), "textbox"), "object.clear": (tr("Yazma"), "textbox"),
+    "object.select": (tr("Seçim"), "combobox"), "object.check": (tr("İşaretleme"), "check"), "object.uncheck": (tr("İşaretleme"), "check"),
+    "object.press": (tr("Tuş"), "textbox"), "object.upload": (tr("Dosya"), "open"), "object.download": (tr("Dosya"), "open"),
+    "object.drag": (tr("Sürükleme"), "pick"), "object.drag_by": (tr("Sürükleme"), "pick"), "web.scroll_to": (tr("Kaydırma"), "down"),
+    "object.scroll_element_to": (tr("Kaydırma"), "down"), "runtime.wait": (tr("Bekleme"), "clock"), "comment": (tr("Not"), "text"),
 }
-FIXED = {"object.click": "Tek tıklama", "object.double_click": "Çift tıklama", "object.right_click": "Sağ tıklama",
-         "object.check": "İşaretle", "object.uncheck": "İşareti kaldır", "object.clear": "Temizle"}
+FIXED = {"object.click": tr("Tek tıklama"), "object.double_click": tr("Çift tıklama"), "object.right_click": tr("Sağ tıklama"),
+         "object.check": tr("İşaretle"), "object.uncheck": tr("İşareti kaldır"), "object.clear": tr("Temizle")}
 BROWSERS = {"chrome": "Chrome", "msedge": "Edge"}
 
 
 def kind(step):
     action = step.get("action", "")
-    return KINDS.get(action) or (("Kontrol", "check") if action.startswith("assert.") else (action_label(action), "target"))
+    return KINDS.get(action) or ((tr("Kontrol"), "check") if action.startswith("assert.") else (action_label(action), "target"))
 
 
 def decimal(value):
@@ -55,11 +56,11 @@ def value_text(step):
     if action in {"web.navigate", "web.recorded_page"}:
         return short_url(str(params.get("url", "")))
     if action == "runtime.wait":
-        text = f"{decimal(params.get('seconds', 0))} saniye"
-        return "En çok " + text if params.get("until_next") else text
+        text = tr("{} saniye", decimal(params.get('seconds', 0)))
+        return tr("En çok ") + text if params.get("until_next") else text
     if action in {"object.write", "object.append"}:
         value = str(params.get("value", ""))
-        return "Gizli değer" if value.startswith("${env:") else f"“{value}”" if value else "Boş"
+        return tr("Gizli değer") if value.startswith("${env:") else f"“{value}”" if value else tr("Boş")
     operation, values = describe(action, params)
     if operation is None:
         return " · ".join(text_value(value) for value in params.values())
@@ -68,7 +69,7 @@ def value_text(step):
         if field.name in values and (field.kind != "advanced" or not shown):
             value = values[field.name]
             if field.param == "minimum" and operation.name in SIMILAR:
-                shown.append(f"en az %{decimal(value)}")
+                shown.append(tr("en az %{}", decimal(value)))
                 continue
             label = next((choice[1] for choice in field.choices if choice[0] == value and type(choice[0]) is type(value)), None)
             shown.append(label or (", ".join(map(text_value, value)) if isinstance(value, list) else text_value(value)))
@@ -110,18 +111,18 @@ def value_cell(step, text, project=None, **style):
 
 
 RESULTS = {status: (label, glyph, color, False, "", background) for status, label, glyph, color, background in (
-    ("RUNNING", "Çalışıyor", "run", "focus", "selection"), ("PASS", "Geçti", "check", "success", "success_bg"),
-    ("FAIL", "Başarısız", "close", "error", "error_bg"), ("ERROR", "Hata", "close", "error", "error_bg"),
-    ("CANCELLED", "Durduruldu", "stop", "muted", "surface"), ("SKIP", "Atlandı", "minimize", "muted", "surface"),
-    ("DISABLED", "Kapalı", "minimize", "muted", "surface"), ("", "Çalışmadı", "minimize", "muted", "surface"))}
-STATES = {"visible": ("Görünür", "Gizli"), "enabled": ("Etkin", "Devre dışı"), "exists": ("Sayfada var", "Sayfada yok")}
+    ("RUNNING", tr("Çalışıyor"), "run", "focus", "selection"), ("PASS", tr("Geçti"), "check", "success", "success_bg"),
+    ("FAIL", tr("Başarısız"), "close", "error", "error_bg"), ("ERROR", tr("Hata"), "close", "error", "error_bg"),
+    ("CANCELLED", tr("Durduruldu"), "stop", "muted", "surface"), ("SKIP", tr("Atlandı"), "minimize", "muted", "surface"),
+    ("DISABLED", tr("Kapalı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
+STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
 STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
 UNTIMED = {"runtime.wait", "runtime.set", "runtime.log", "comment"}
 
 
 def step_label(step):
     operation = describe(step["action"], step.get("params"))[0]
-    return operation.label if operation else action_label(step["action"]) if step["action"] else "İşlem seçilmedi"
+    return operation.label if operation else action_label(step["action"]) if step["action"] else tr("İşlem seçilmedi")
 
 
 def actual_text(step, actual):
@@ -129,15 +130,15 @@ def actual_text(step, actual):
     if name in STATES:
         return STATES[name][not actual]
     if actual is None:
-        return "Nesne bulunamadı"
+        return tr("Nesne bulunamadı")
     operation, _ = describe(step["action"], step.get("params"))
     field = operation and next((field for field in operation.fields if field.param == "expected" and field.choices), None)
     if field:
         value = field.from_param(actual)
         return next((label for key, label, _ in field.choices if key == value), text_value(actual))
     if name == "object_image" and isinstance(actual, (int, float)):
-        return f"%{decimal(actual)} benzer"
-    return text_value(actual) or "Boş"
+        return tr("%{} benzer", decimal(actual))
+    return text_value(actual) or tr("Boş")
 
 
 def result_note(step, event):
@@ -146,12 +147,12 @@ def result_note(step, event):
         expected = value_text(step)
         if "${" in expected:
             expected = text_value(event.get("expected"))
-        place = "Sayfada" if step["action"] not in {"assert.equal", "assert.range"} else "Bulunan"
-        parts = [(f"Beklenen: {expected}. {place}: ", "text"), (actual_text(step, event["actual"]), "strong")]
+        place = tr("Sayfada") if step["action"] not in {"assert.equal", "assert.range"} else tr("Bulunan")
+        parts = [(tr("Beklenen: {}. {}: ", expected, place), "text"), (actual_text(step, event["actual"]), "strong")]
     elif status in {"FAIL", "ERROR"}:
         parts = [(explain(event.get("message") or ""), "error")]
     if parts and event.get("screenshot"):
-        parts += [("   ", "text"), ("Ekran görüntüsünü aç", "link")]
+        parts += [("   ", "text"), (tr("Ekran görüntüsünü aç"), "link")]
     return tuple(parts) or None
 
 
@@ -167,13 +168,13 @@ class StepNames:
         action = step.get("action", "")
         if action in {"web.navigate", "web.recorded_page"}:
             url = str((step.get("params") or {}).get("url", ""))
-            return self.pages.get(url) or short_url(url).split("?")[0] or "Sekme"
+            return self.pages.get(url) or short_url(url).split("?")[0] or tr("Sekme")
         if action == "web.open":
-            return "Tarayıcıyı aç"
+            return tr("Tarayıcıyı aç")
         if action == "runtime.wait":
-            return step.get("description") or "Sonraki adımdan önce"
+            return step.get("description") or tr("Sonraki adımdan önce")
         if action == "comment":
-            return step.get("description") or "Not"
+            return step.get("description") or tr("Not")
         item = self.objects.get(step.get("catalog_id"))
         return display_name(item) if item else step.get("object_name") or step.get("description") or action_label(action)
 
@@ -214,7 +215,7 @@ class TestNames(StepNames):
         if isinstance(target, str) and target:
             return self.saved[target][0] if target in self.saved else target
         if isinstance(target, dict) and step.get("catalog_id") not in self.objects:
-            return step.get("object_name") or step.get("description") or "Gömülü seçici"
+            return step.get("object_name") or step.get("description") or tr("Gömülü seçici")
         if step["action"] in {"web.navigate", "web.recorded_page", "comment"} or isinstance(target, dict):
             return super().object(step)
         return step.get("description", "")
@@ -222,5 +223,5 @@ class TestNames(StepNames):
     def value(self, step):
         target = step.get("target")
         if isinstance(target, str) and target in self.private and step["action"] in {"object.write", "object.append"}:
-            return "Gizli değer"
+            return tr("Gizli değer")
         return value_text(step)

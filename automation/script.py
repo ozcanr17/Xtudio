@@ -7,26 +7,27 @@ import tokenize
 
 from .actions import ACTIONS
 from .inspection import ascii_key
+from app.language import tr
 from .operations import STATE, USE, Field, Operation, describe, registry
 
 HIDDEN = "\0gizli"
 HIDDEN_NAME = "gizli_deger"
 WRITES = {"object.write", "object.append"}
-PAGE_OPEN = Operation("ac", "Sayfayı aç", USE, "web.navigate", (Field("url", "Sayfa adresi", "url", required=True),),
-                      topic="Sayfa", description="Sayfayı bu adreste açar.")
-NOTE = Operation("not_ekle", "Not ekle", USE, "comment", (Field("metin", "Not", "description", required=True, blank=True),),
-                 topic="Not", description="Teste bir not ekler. Not çalıştırılmaz.")
+PAGE_OPEN = Operation("ac", tr("Sayfayı aç"), USE, "web.navigate", (Field("url", tr("Sayfa adresi"), "url", required=True),),
+                      topic=tr("Sayfa"), description=tr("Sayfayı bu adreste açar."))
+NOTE = Operation("not_ekle", tr("Not ekle"), USE, "comment", (Field("metin", tr("Not"), "description", required=True, blank=True),),
+                 topic=tr("Not"), description=tr("Teste bir not ekler. Not çalıştırılmaz."))
 COMMON = ("zaman_asimi", "etkin", "kaydet", "devam_et")
 STATES = {key.upper(): key for key, _, _ in registry()[STATE].fields[0].choices}
 UNSUPPORTED = (
-    ((ast.For, ast.While, ast.AsyncFor), "Döngü adım listesinde gösterilemez."),
-    ((ast.If, ast.Match), "Koşul adım listesinde gösterilemez."),
-    ((ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), "Ek fonksiyon veya sınıf adım listesinde gösterilemez."),
-    ((ast.Assign, ast.AnnAssign, ast.AugAssign), "Atama adım listesinde gösterilemez. Sonucu saklamak için işleme kaydet=\"ad\" yaz."),
-    ((ast.Import, ast.ImportFrom), "Bu içe aktarma adım listesinde gösterilemez."),
-    ((ast.With, ast.Try), "Bu blok adım listesinde gösterilemez."),
+    ((ast.For, ast.While, ast.AsyncFor), tr("Döngü adım listesinde gösterilemez.")),
+    ((ast.If, ast.Match), tr("Koşul adım listesinde gösterilemez.")),
+    ((ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), tr("Ek fonksiyon veya sınıf adım listesinde gösterilemez.")),
+    ((ast.Assign, ast.AnnAssign, ast.AugAssign), tr("Atama adım listesinde gösterilemez. Sonucu saklamak için işleme kaydet=\"ad\" yaz.")),
+    ((ast.Import, ast.ImportFrom), tr("Bu içe aktarma adım listesinde gösterilemez.")),
+    ((ast.With, ast.Try), tr("Bu blok adım listesinde gösterilemez.")),
 )
-OTHER = "Bu satır adım listesinde gösterilemez."
+OTHER = tr("Bu satır adım listesinde gösterilemez.")
 STEP_FIELDS = ("action", "target", "params", "timeout", "enabled", "store")
 
 
@@ -71,20 +72,20 @@ def bind(operation, args, kwargs):
     common = {name: kwargs.pop(name) for name in COMMON if name in kwargs}
     fields = operation.fields
     if len(args) > len(fields):
-        raise ScriptError(f"{operation.name} en çok {len(fields)} değer alır.")
+        raise ScriptError(tr("{} en çok {} değer alır.", operation.name, len(fields)))
     values = {field.name: value for field, value in zip(fields, args)}
     for name, value in kwargs.items():
         if operation.field(name) is None:
             known = ", ".join([field.name for field in fields] + ["zaman_asimi"])
-            raise ScriptError(f"{operation.name} işleminde “{name}” parametresi yok. Kullanılabilenler: {known}.")
+            raise ScriptError(tr("{} işleminde “{}” parametresi yok. Kullanılabilenler: {}.", operation.name, name, known))
         if name in values:
-            raise ScriptError(f"“{name}” iki kez verilmiş.")
+            raise ScriptError(tr("“{}” iki kez verilmiş.", name))
         values[name] = value
     for name, value in values.items():
         field = operation.field(name)
         keys = [choice[0] for choice in field.choices]
         if field.kind == "choice" and value not in keys and not (isinstance(value, str) and "${" in value):
-            raise ScriptError(f"“{name}” için şunlardan birini kullan: " + ", ".join(field_literal(operation, field, key) for key in keys) + ".")
+            raise ScriptError(tr("“{}” için şunlardan birini kullan: ", name) + ", ".join(field_literal(operation, field, key) for key in keys) + ".")
     try:
         action, params = operation.build({**operation.defaults(), **values})
     except ValueError as exc:
@@ -97,18 +98,18 @@ def finish(action, params, common):
     timeout = common.get("zaman_asimi")
     if timeout is not None:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
-            raise ScriptError("zaman_asimi sıfırdan büyük bir sayı olmalı.")
+            raise ScriptError(tr("zaman_asimi sıfırdan büyük bir sayı olmalı."))
         spec["timeout"] = timeout
     if not isinstance(common.get("etkin", True), bool):
-        raise ScriptError("etkin için True veya False kullan.")
+        raise ScriptError(tr("etkin için True veya False kullan."))
     spec["enabled"] = common.get("etkin", True)
     if common.get("kaydet") is not None:
         if not isinstance(common["kaydet"], str) or not common["kaydet"]:
-            raise ScriptError("kaydet için bir değişken adı yaz.")
+            raise ScriptError(tr("kaydet için bir değişken adı yaz."))
         spec["store"] = common["kaydet"]
     if common.get("devam_et"):
         if not action.startswith("assert."):
-            raise ScriptError("devam_et yalnızca kontrol işlemlerinde kullanılır.")
+            raise ScriptError(tr("devam_et yalnızca kontrol işlemlerinde kullanılır."))
         params["soft"] = True
     return spec
 
@@ -200,24 +201,24 @@ def constant(node):
     path = dotted(node)
     if path and path.startswith("Durum."):
         if path[6:] not in STATES:
-            raise ScriptError("Durum için şunlardan birini kullan: " + ", ".join("Durum." + key for key in STATES) + ".")
+            raise ScriptError(tr("Durum için şunlardan birini kullan: ") + ", ".join("Durum." + key for key in STATES) + ".")
         return STATES[path[6:]]
     try:
         return ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError):
-        raise ScriptError("Adımda yalnızca sabit değer kullanılabilir. Değişken için \"${ad}\" yaz.", True) from None
+        raise ScriptError(tr("Adımda yalnızca sabit değer kullanılabilir. Değişken için \"${ad}\" yaz."), True) from None
 
 
 def find_object(path, names):
     found = names.objects.get(path)
     if found is None:
-        raise ScriptError(f"“{path}” nesne kataloğunda yok. Ctrl+Boşluk ile önerilere bak.")
+        raise ScriptError(tr("“{}” nesne kataloğunda yok. Ctrl+Boşluk ile önerilere bak.", path))
     return found
 
 
 def raw_action(node, args, kwargs, names):
     if not args or not isinstance(args[0], str) or args[0] not in ACTIONS and args[0] != "comment":
-        raise ScriptError("action için geçerli bir işlem adı yaz.")
+        raise ScriptError(tr("action için geçerli bir işlem adı yaz."))
     target = args[1] if len(args) > 1 else kwargs.pop("target", "")
     if "timeout" in kwargs:
         kwargs["zaman_asimi"] = kwargs.pop("timeout")
@@ -232,7 +233,7 @@ def raw_action(node, args, kwargs, names):
 def interpret(node, names):
     if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
         message = next((text for types, text in UNSUPPORTED if isinstance(node, types)), OTHER)
-        raise ScriptError(message + " Test Python testine dönüştürülürse bu satır çalışır.", True)
+        raise ScriptError(message + tr(" Test Python testine dönüştürülürse bu satır çalışır."), True)
     call, path = node.value, dotted(node.value.func)
     if path is None or any(isinstance(item, ast.Starred) for item in call.args):
         raise ScriptError(OTHER, True)
@@ -259,22 +260,22 @@ def interpret(node, names):
             return {"action": "comment", "params": {}, "description": str(params["description"]), "enabled": common.get("etkin", True)}, ""
         operation = registry().get(name)
         if operation is None or operation.target_kind == "object":
-            raise ScriptError(f"“{name}” bir test işlemi değil. Python testine dönüştürürsen kendi fonksiyonlarını kullanabilirsin."
-                              if operation is None else f"{name} bir nesne üzerinde kullanılır. Örnek: sayfa.nesne.{name}(…)", operation is None)
+            raise ScriptError(tr("“{}” bir test işlemi değil. Python testine dönüştürürsen kendi fonksiyonlarını kullanabilirsin.", name)
+                              if operation is None else tr("{} bir nesne üzerinde kullanılır. Örnek: sayfa.nesne.{}(…)", name, name), operation is None)
         target = kwargs.pop("hedef", "")
         if operation.target_kind and not target:
-            raise ScriptError(f"{name} için hedef=\"…\" yaz.")
+            raise ScriptError(tr("{} için hedef=\"…\" yaz.", name))
         return finish(*bind(operation, args, kwargs)), target
     if name == PAGE_OPEN.name and names.is_group(owner):
         return finish(*bind(PAGE_OPEN, args, kwargs)), ""
     operation = registry().get(name)
     target = find_object(owner, names)
     if operation is None or operation.target_kind != "object":
-        raise ScriptError(f"“{name}” işlemi bu nesnede yok. Ctrl+Boşluk ile önerilere bak.")
+        raise ScriptError(tr("“{}” işlemi bu nesnede yok. Ctrl+Boşluk ile önerilere bak.", name))
     spec = finish(*bind(operation, args, kwargs))
     value = spec["params"].get("value")
     if target.private and spec["action"] in WRITES and value != HIDDEN and not str(value).startswith("${"):
-        raise ScriptError("Parolayı teste yazma. Bunun yerine \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeni kullan.")
+        raise ScriptError(tr("Parolayı teste yazma. Bunun yerine \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeni kullan."))
     return spec, target
 
 
@@ -289,8 +290,8 @@ def comments(source):
 
 def syntax_message(error):
     if isinstance(error, IndentationError):
-        return "Girinti hatalı. Adımlar fonksiyonun içinde dört boşlukla başlar."
-    return "Satır tamamlanmadı veya hatalı yazıldı. Parantez, tırnak ve virgülleri kontrol et."
+        return tr("Girinti hatalı. Adımlar fonksiyonun içinde dört boşlukla başlar.")
+    return tr("Satır tamamlanmadı veya hatalı yazıldı. Parantez, tırnak ve virgülleri kontrol et.")
 
 
 def parse(source, names):
@@ -299,14 +300,14 @@ def parse(source, names):
         own, inline = comments(source)
     except (SyntaxError, ValueError, RecursionError, tokenize.TokenError) as exc:
         return [], [Issue(getattr(exc, "lineno", None) or 1, syntax_message(exc))]
-    issues = [Issue(line, "Satır sonundaki not adımda saklanamaz. Notu kendi satırına taşı.") for line, _ in inline]
+    issues = [Issue(line, tr("Satır sonundaki not adımda saklanamaz. Notu kendi satırına taşı.")) for line, _ in inline]
     result = [Statement(line, {"action": "comment", "params": {}, "description": text, "enabled": True}) for line, text in own]
     body, opened = [], False
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and not opened:
             opened = True
             if node.args.args or node.args.kwonlyargs or node.args.vararg or node.args.kwarg or node.decorator_list:
-                issues.append(Issue(node.lineno, "Test fonksiyonu parametre veya süsleyici almaz.", True))
+                issues.append(Issue(node.lineno, tr("Test fonksiyonu parametre veya süsleyici almaz."), True))
             body += node.body
         elif not (isinstance(node, ast.ImportFrom) and node.module == "automation"):
             body.append(node)
@@ -340,7 +341,7 @@ def updated(old, statement, new_id):
     if spec["params"].get("value") == HIDDEN:
         before = (old or {}).get("params", {}).get("value")
         if before is None or old.get("action") not in WRITES:
-            raise ScriptError("Gizli değer yalnızca kendi adımında kalabilir. Yeni satırda \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeni kullan.")
+            raise ScriptError(tr("Gizli değer yalnızca kendi adımında kalabilir. Yeni satırda \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeni kullan."))
         spec["params"]["value"] = before
     for key in ("timeout", "store"):
         step.pop(key, None)

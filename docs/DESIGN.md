@@ -1,0 +1,10 @@
+# Tasarım dili
+
+Xtudio tek bir koyu tema kullanır. Renk, yarıçap ve yazı boyutları [`app/ui/theme.py`](../app/ui/theme.py) içinde tanımlıdır; ekran kodunda ayrı renk yazılmaz.
+
+- **Yüzeyler** Başlık, zemin, panel, kart ve giriş alanı aynı gri-mavi tonun komşu basamaklarıdır. Ayrım çizgiden çok tonla yapılır.
+- **Köşeler** Düğme, giriş alanı ve seçili satır 8 px, metin kutusu 10 px, kart ve menü 12 px, panel 14 px. Durum etiketleri hap biçimindedir.
+- **Vurgu** Sarı yalnızca sıradaki asıl işlem, mercan yalnızca kayıt ve hata, mavi seçim ve odak içindir. Seçim yumuşak dolguyla, klavye odağı ince çerçeveyle gösterilir.
+- **Yazı** 14 px, ikincil metin 13 px. Yazı tipi Ayarlar’dan seçilir.
+- **Düğmeler** [`app/ui/buttons.py`](../app/ui/buttons.py) yazıyı büyük harf yüksekliğine, simgeyi çizilen şeklinin ortasına göre yerleştirir. Simge ile yazı arası 7 px, yan boşluk 11 px’tir. Yeni düğmeler `button()` veya `glyph_button()` ile oluşturulur. `tests/test_buttons.py` ortalamayı piksel olarak ölçer.
+- **Metinler** Türkçe yazılır ve `tr()` ile sarılır, İngilizcesi [`app/english.json`](../app/english.json) dosyasına eklenir. `tests/test_language.py` eksik çeviriyi bildirir.

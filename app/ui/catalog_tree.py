@@ -1,9 +1,10 @@
 """Object hierarchy with explicit drop feedback and row-level updates."""
 from PySide6.QtCore import QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter, QPen
-from PySide6.QtWidgets import QAbstractItemView, QTreeWidget, QTreeWidgetItem
+from PySide6.QtWidgets import QAbstractItemView, QTreeWidgetItem
 
-from .delegates import TreeDelegate
+from app.language import tr
+from .delegates import RowTree, TreeDelegate
 from .theme import colors, scaled
 
 NODE = Qt.ItemDataRole.UserRole
@@ -11,7 +12,7 @@ GLYPH = NODE + 5
 MOVES = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "outdent", Qt.Key.Key_Right: "indent"}
 
 
-class CatalogTree(QTreeWidget):
+class CatalogTree(RowTree):
     moved = Signal(str, str, str)
     renamed = Signal(str, str)
     removal = Signal(str)
@@ -20,7 +21,7 @@ class CatalogTree(QTreeWidget):
     def __init__(self):
         super().__init__()
         self.setObjectName("objectTree")
-        self.setHeaderLabels(["Nesne", "Tür"])
+        self.setHeaderLabels([tr("Nesne"), tr("Tür")])
         self.setUniformRowHeights(True)
         self.setIndentation(18)
         self.setItemDelegate(TreeDelegate(self))

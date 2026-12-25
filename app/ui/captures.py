@@ -5,9 +5,10 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QInputDialog
 
 from app.project import new_id, read_json
+from app.language import tr
 from .widgets import choose_screenshot
 
-BOUNDS = {"Pencerenin içi": "client", "Tüm pencere": "window"}
+BOUNDS = {tr("Pencerenin içi"): "client", tr("Tüm pencere"): "window"}
 
 
 class Captures:
@@ -34,7 +35,7 @@ class Captures:
         chosen = choose_screenshot(self, pixels, bounds, for_region)
         if not chosen:
             return
-        name = self.prompt("Seçimi kaydet", "Bölge adı" if for_region else "Görsel adı")
+        name = self.prompt(tr("Seçimi kaydet"), tr("Bölge adı") if for_region else tr("Görsel adı"))
         if not name:
             return
         x, y, width, height = chosen
@@ -57,7 +58,7 @@ class Captures:
             self.open_editor(relative)
 
     def import_image(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Görsel içe aktar", filter="Görseller (*.png *.jpg *.jpeg *.bmp *.webp)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Görsel içe aktar"), filter=tr("Görseller (*.png *.jpg *.jpeg *.bmp *.webp)"))
         if path:
             relative = self.call(lambda: self.project.import_image(path))
             if relative:
@@ -90,8 +91,8 @@ class Captures:
             if result is not None:
                 details = [f"{match.confidence:.3f} · {match.region.width}×{match.region.height} · "
                            f"({match.region.x}, {match.region.y}) · {match.scale:g}×" for match in result]
-                self.message(f"{len(result)} eşleşme")
-                self.show_problems(details or ["Benzerlik eşiğini geçen eşleşme yok."])
+                self.message(tr("{} eşleşme", len(result)))
+                self.show_problems(details or [tr("Benzerlik eşiğini geçen eşleşme yok.")])
         QTimer.singleShot(240, check)
 
     def new_region(self):
@@ -99,11 +100,11 @@ class Captures:
         available = self.call(Windows.list_windows)
         if not available:
             return
-        title, accepted = QInputDialog.getItem(self, "Pencereye bağlı bölge", "Hedef pencere",
+        title, accepted = QInputDialog.getItem(self, tr("Pencereye bağlı bölge"), tr("Hedef pencere"),
                                                [entry["title"] for entry in available], editable=False)
         if not accepted:
             return
-        kind, accepted = QInputDialog.getItem(self, "Pencereye bağlı bölge", "Alan", list(BOUNDS), editable=False)
+        kind, accepted = QInputDialog.getItem(self, tr("Pencereye bağlı bölge"), tr("Alan"), list(BOUNDS), editable=False)
         if not accepted:
             return
 
@@ -113,7 +114,7 @@ class Captures:
                                      "type": BOUNDS[kind], "window": title})
             return path
 
-        self._resource("Bölge adı", save)
+        self._resource(tr("Bölge adı"), save)
 
     def highlight_region(self, relative):
         from automation.vision import Vision

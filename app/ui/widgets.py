@@ -8,11 +8,13 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal, QStringListModel
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QCompleter, QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
-    QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem,
+    QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 from automation.actions import ACTIONS
+from app.language import tr
+from .buttons import Button
 from .delegates import SelectionDelegate
 from .theme import FONT_SIZE, MONO_FAMILIES, colors, icon, scaled, smooth_font
 
@@ -70,8 +72,16 @@ def set_glyph(widget, glyph):
     paint_glyph(widget)
 
 
+def ask(parent, title, text, accept, refuse):
+    box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=parent)
+    chosen = box.addButton(accept, QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(box.addButton(refuse, QMessageBox.ButtonRole.RejectRole))
+    box.exec()
+    return box.clickedButton() is chosen
+
+
 def button(label, callback, *, primary=False, quiet=False, outline=False, glyph=""):
-    item = QPushButton(label)
+    item = Button(label)
     for name, value in (("primary", primary), ("quiet", quiet), ("outline", outline)):
         if value:
             item.setProperty(name, True)
@@ -292,25 +302,25 @@ class ScreenshotSelector(QWidget):
 
 def choose_screenshot(parent, pixels, bounds, for_region):
     dialog = QDialog(parent)
-    dialog.setWindowTitle("Ekran bölgesi seç" if for_region else "Görsel seç")
+    dialog.setWindowTitle(tr("Ekran bölgesi seç") if for_region else tr("Görsel seç"))
     dialog.resize(980, 625)
     layout = QVBoxLayout(dialog)
     selector = ScreenshotSelector(pixels, (bounds.x, bounds.y))
     layout.addWidget(selector, 1)
     actions = QHBoxLayout()
-    prompt = muted("Alanı seçmek için ekran görüntüsünün üzerinde sürükle.")
+    prompt = muted(tr("Alanı seçmek için ekran görüntüsünün üzerinde sürükle."))
     actions.addWidget(prompt, 1)
     chosen = []
-    accept = button("Bölgeyi kaydet" if for_region else "Görseli kaydet", dialog.accept, primary=True)
+    accept = button(tr("Bölgeyi kaydet") if for_region else tr("Görseli kaydet"), dialog.accept, primary=True)
     accept.setEnabled(False)
 
     def selected(rect):
         chosen[:] = rect
-        prompt.setText(f"{rect[2]} × {rect[3]} piksel · konum {rect[0]}, {rect[1]}")
+        prompt.setText(tr("{} × {} piksel · konum {}, {}", rect[2], rect[3], rect[0], rect[1]))
         accept.setEnabled(rect[2] >= 2 and rect[3] >= 2)
 
     selector.changed.connect(selected)
-    actions.addWidget(button("Vazgeç", dialog.reject))
+    actions.addWidget(button(tr("Vazgeç"), dialog.reject))
     actions.addWidget(accept)
     layout.addLayout(actions)
     return chosen if dialog.exec() == QDialog.DialogCode.Accepted else None

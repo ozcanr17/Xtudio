@@ -9,7 +9,16 @@
 - **Testler** adımları, düzenleme panelini ve sonuçları aynı ekranda gösterir. Hata, adımın altında açıklanır.
 - **Kod** görünümü adımlarla iki yönlü eşlenir: `ana_sayfa.arama_alani.yaz("kupa")`. Nesne, işlem ve parametre tamamlaması vardır. Adım listesine sığmayan kod ayrı bir Python testine dönüştürülür.
 - **Ayarlar** tek pencerededir. Ekran, pencere boyutu, kalıcı oturum, tarama kapsamı, uyarı kutuları, izinler ve indirmeler gerçek davranışa bağlıdır. "Sağ ekran" ayarı seçilen ekrana dönüşür.
-- Hata iletileri Türkçedir. Çalıştırıcı, süre sonunda başarısız olan doğrulamayı ERROR yerine FAIL olarak bildirir.
+- **Dil** Ayarlar’dan Türkçe veya İngilizce seçilir ve uygulama yeniden açılınca değişir. Koddaki işlem ve parametre adları iki dilde de aynıdır.
+- **Görünüm** tek koyu temadır. Yumuşak renkler, yuvarlak köşeler ve ortalanmış düğmeler ortak bir tasarım diline bağlıdır (`docs/DESIGN.md`). Açık tema ve ölçek ayarı kaldırıldı. Yazı tipi Ayarlar’dan seçilir; beş yazı tipi lisanslarıyla uygulamanın içindedir.
+- Pencere kenarlarından ve köşelerinden boyutlandırılır. Proje menüsü sekmelerin yanındadır.
+- Adımlar testte ve taslakta araya eklenebilir, silinebilir, testler ile taslaklar arasında kopyalanabilir. Kayıt, seçili adımdan sonrasına yapılabilir.
+- **Tıklayarak seç** yeni adımın nesnesini ve işlemini tarayıcıda tıklanan öğeden alır. Dosya, klasör ve program alanlarında gezgin ve yol tamamlama vardır.
+- Renk ekrandan damlalıkla alınır ve adımda renkli gösterilir, görselin küçük önizlemesi tıklanınca büyür.
+- **Davranış değişikliği** Renk kontrolü, tolerans veya benzerlik verilmemişse en az %90 benzerlik arar. Kayıtlı `tolerance` değerleri aynen çalışır.
+- Ağaçta bir dalı yeniden adlandırmak alttaki değişken adlarını ve kod dosyalarını da günceller. Site düğümünün adı ve değişken adı düzenlenebilir. Aynı adlı sayfalar adresleriyle ayrılır.
+- Sayfa stillerini ad olarak alan ve benzer renk düğmelerini seçicisiz bırakan kayıt hatası düzeltildi.
+- Hata iletileri uygulamanın dilindedir. Çalıştırıcı, süre sonunda başarısız olan doğrulamayı ERROR yerine FAIL olarak bildirir.
 
 ## 0.4.3
 

@@ -1,5 +1,6 @@
 """Display names for structured actions. Saved automation keys stay language-independent."""
 from automation.actions import ACTIONS
+from app.language import tr
 
 ACTION_NAMES = {
     "web.open": "Tarayıcı aç", "web.close": "Tarayıcıyı kapat", "web.navigate": "Sayfaya git",
@@ -86,13 +87,25 @@ STATUS_NAMES = {
 }
 
 
-def action_label(key):
+def action_name(key):
     if key.startswith("object."):
         return OBJECT_OPERATIONS.get(key.split(".", 1)[1], ACTIONS[key].label if key in ACTIONS else key)
     return ACTION_NAMES.get(key, ACTIONS[key].label if key in ACTIONS else key)
 
 
+def action_label(key):
+    return tr(action_name(key))
+
+
+def status_label(key):
+    return tr(STATUS_NAMES.get(key, key))
+
+
 def field_label(key, action=""):
+    return tr(field_name(key, action))
+
+
+def field_name(key, action=""):
     if key == "value":
         return {
             "object.write": "Yazılacak metin", "object.append": "Eklenecek metin",

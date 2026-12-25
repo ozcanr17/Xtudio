@@ -1,8 +1,9 @@
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
-from .theme import colors, icon, scaled
-from .widgets import button, muted, set_flag
+from app.language import tr
+from .theme import scaled
+from .widgets import button, muted, set_flag, set_glyph
 
 
 class ElidedLabel(QLabel):
@@ -50,7 +51,7 @@ class FooterBar(QWidget):
         row.setContentsMargins(16, 10, 16, 10)
         row.setSpacing(8)
         self.here, self.selected, self.done, self.note = ElidedLabel(), ElidedLabel(), ElidedLabel(), ElidedLabel()
-        for title, value in (("Buradasın", self.here), ("Seçili", self.selected), ("Tamamlanan", self.done)):
+        for title, value in ((tr("Buradasın"), self.here), (tr("Seçili"), self.selected), (tr("Tamamlanan"), self.done)):
             caption = muted(title)
             row.addWidget(caption)
             value.setProperty("strong", True)
@@ -62,7 +63,7 @@ class FooterBar(QWidget):
         policy.setRetainSizeWhenHidden(True)
         self.note.setSizePolicy(policy)
         row.addWidget(self.note, 1)
-        row.addWidget(muted("Sıradaki"))
+        row.addWidget(muted(tr("Sıradaki")))
         self.hint = ElidedLabel()
         self.hint.setProperty("strong", True)
         row.addWidget(self.hint)
@@ -90,11 +91,8 @@ class FooterBar(QWidget):
         self.note.setVisible(self.width() >= scaled(960))
 
     def apply_colors(self):
-        if self.guide and self.guide.glyph:
-            palette = colors()
-            self.next_btn.setIcon(icon(self.guide.glyph, palette["next_text"], palette["muted"]))
-        elif self.guide:
-            self.next_btn.setIcon(icon("arrow", colors()["next_text"]))
+        if self.guide:
+            set_glyph(self.next_btn, self.guide.glyph or "arrow")
 
     def message(self, text, duration=4800, error=False):
         set_flag(self.note, "error", error)

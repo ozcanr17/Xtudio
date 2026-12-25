@@ -15,6 +15,7 @@ from app.project import new_step, write_text
 from app.web_recording import python_script
 from automation.messages import explain
 from automation.steps import bounded_wait, wait_params
+from app.language import tr
 from .browser_preferences import browser_session_options
 from .object_panel import line
 from .step_clipboard import can_paste, copy_steps, pasted_steps
@@ -36,23 +37,23 @@ def draft_path(settings):
 class TransferDialog(QDialog):
     def __init__(self, parent, cases):
         super().__init__(parent)
-        self.setWindowTitle("Teste aktar")
+        self.setWindowTitle(tr("Teste aktar"))
         self.setMinimumWidth(420)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(8)
-        layout.addWidget(heading("Taslağı hangi teste aktaralım?"))
-        layout.addWidget(muted("Hedef test"))
+        layout.addWidget(heading(tr("Taslağı hangi teste aktaralım?")))
+        layout.addWidget(muted(tr("Hedef test")))
         self.target = combo()
-        self.target.setAccessibleName("Hedef test")
-        self.target.addItem("Yeni test", None)
+        self.target.setAccessibleName(tr("Hedef test"))
+        self.target.addItem(tr("Yeni test"), None)
         for relative, name in cases:
             self.target.addItem(name, relative)
         layout.addWidget(self.target)
-        self.name_label = muted("Test adı")
+        self.name_label = muted(tr("Test adı"))
         layout.addWidget(self.name_label)
-        self.name = QLineEdit("Yeni senaryo")
-        self.name.setAccessibleName("Test adı")
+        self.name = QLineEdit(tr("Yeni senaryo"))
+        self.name.setAccessibleName(tr("Test adı"))
         self.name.selectAll()
         layout.addWidget(self.name)
         self.note = muted("")
@@ -60,8 +61,8 @@ class TransferDialog(QDialog):
         layout.addWidget(self.note)
         row = QHBoxLayout()
         row.addStretch()
-        row.addWidget(button("Vazgeç", self.reject))
-        self.accept_btn = button("Aktar", self.accept, primary=True)
+        row.addWidget(button(tr("Vazgeç"), self.reject))
+        self.accept_btn = button(tr("Aktar"), self.accept, primary=True)
         self.accept_btn.setDefault(True)
         row.addWidget(self.accept_btn)
         layout.addLayout(row)
@@ -74,7 +75,7 @@ class TransferDialog(QDialog):
         new = self.target.currentData() is None
         self.name.setVisible(new)
         self.name_label.setVisible(new)
-        self.note.setText("" if new else "Adımlar seçtiğin testin sonuna eklenir.")
+        self.note.setText("" if new else tr("Adımlar seçtiğin testin sonuna eklenir."))
         self.accept_btn.setEnabled(not new or bool(self.name.text().strip()))
 
 
@@ -149,10 +150,10 @@ class RecordingPage(QWidget):
         texts.addWidget(self.title)
         texts.addWidget(self.feedback)
         row.addLayout(texts, 1)
-        self.play_btn = button("Taslağı oynat", self.play, glyph="run")
-        self.stop_btn = button("Durdur", self.stop, glyph="stop")
-        self.clear_btn = button("Taslağı sil", self.clear, quiet=True)
-        self.menu_btn = glyph_button("more", "Taslak seçenekleri", self.open_menu)
+        self.play_btn = button(tr("Taslağı oynat"), self.play, glyph="run")
+        self.stop_btn = button(tr("Durdur"), self.stop, glyph="stop")
+        self.clear_btn = button(tr("Taslağı sil"), self.clear, quiet=True)
+        self.menu_btn = glyph_button("more", tr("Taslak seçenekleri"), self.open_menu)
         for control in (self.play_btn, self.stop_btn, self.clear_btn, self.menu_btn):
             row.addWidget(control)
         layout.addWidget(self.strip)
@@ -166,15 +167,15 @@ class RecordingPage(QWidget):
         top = QHBoxLayout()
         top.setContentsMargins(15, 7, 10, 7)
         top.setSpacing(8)
-        top.addWidget(heading("Kaydedilen adımlar"))
+        top.addWidget(heading(tr("Kaydedilen adımlar")))
         self.count = muted("")
         top.addWidget(self.count)
         top.addStretch()
-        self.undo_btn = button("Geri al", self.undo, quiet=True)
-        self.wait_btn = button("Bekleme ekle", self.insert_wait, quiet=True, glyph="clock")
-        self.wait_btn.setToolTip("Sonraki nesne görününce bekleme erken biter.")
-        self.step_btn = button("Adım ekle", self.show_adder, quiet=True, glyph="add")
-        self.step_btn.setToolTip("Seçili adımın altına yeni bir adım ekler.")
+        self.undo_btn = button(tr("Geri al"), self.undo, quiet=True)
+        self.wait_btn = button(tr("Bekleme ekle"), self.insert_wait, quiet=True, glyph="clock")
+        self.wait_btn.setToolTip(tr("Sonraki nesne görününce bekleme erken biter."))
+        self.step_btn = button(tr("Adım ekle"), self.show_adder, quiet=True, glyph="add")
+        self.step_btn.setToolTip(tr("Seçili adımın altına yeni bir adım ekler."))
         top.addWidget(self.undo_btn)
         top.addWidget(self.step_btn)
         top.addWidget(self.wait_btn)
@@ -185,16 +186,16 @@ class RecordingPage(QWidget):
         box = QVBoxLayout(empty)
         box.setContentsMargins(24, 24, 24, 24)
         box.addStretch()
-        title = QLabel("Henüz adım yok")
+        title = QLabel(tr("Henüz adım yok"))
         title.setProperty("title", True)
-        note = muted("Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar, sayfa geçişleri ve beklemeler buraya düşer.")
+        note = muted(tr("Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar, sayfa geçişleri ve beklemeler buraya düşer."))
         note.setWordWrap(True)
         box.addWidget(title)
         box.addWidget(note)
         box.addStretch(2)
         self.pages.addWidget(empty)
-        self.grid = StepTable(["Sıra", "Tür", "Nesne", "Değer", "Sonuç"], [40, 142, 0, 0, 104])
-        self.grid.setAccessibleName("Taslak adımları")
+        self.grid = StepTable([tr("Sıra"), tr("Tür"), tr("Nesne"), tr("Değer"), tr("Sonuç")], [40, 142, 0, 0, 104])
+        self.grid.setAccessibleName(tr("Taslak adımları"))
         self.grid.itemSelectionChanged.connect(self.selected)
         self.grid.moved.connect(self.drag)
         self.grid.shifted.connect(self.move)
@@ -215,7 +216,7 @@ class RecordingPage(QWidget):
             if path.is_file():
                 self.draft = Draft.load(path)
         except (OSError, ValueError, TypeError) as exc:
-            self.notice = f"Önceki taslak açılamadı: {exc}"
+            self.notice = tr("Önceki taslak açılamadı: {}", exc)
         self.refresh(0 if self.steps else -1)
 
     def save(self):
@@ -223,7 +224,7 @@ class RecordingPage(QWidget):
         try:
             self.draft.save(draft_path(self.studio.settings))
         except OSError as exc:
-            self.show_notice(f"Taslak saklanamadı: {exc}")
+            self.show_notice(tr("Taslak saklanamadı: {}", exc))
 
     def show_notice(self, text=""):
         self.notice = text
@@ -232,17 +233,17 @@ class RecordingPage(QWidget):
     def update_strip(self):
         step = self.index if self.running else 0
         if self.recording:
-            title, note = "Kaydediliyor", "Tarayıcıdaki tıklama, yazma, sayfa geçişi ve beklemeler listeye eklenir."
+            title, note = tr("Kaydediliyor"), tr("Tarayıcıdaki tıklama, yazma, sayfa geçişi ve beklemeler listeye eklenir.")
         elif self.running:
-            title, note = "Taslak oynatılıyor", f"{step} / {len(self.snapshot)}. adım çalışıyor." if step else "Tarayıcı hazırlanıyor…"
+            title, note = tr("Taslak oynatılıyor"), tr("{} / {}. adım çalışıyor.", step, len(self.snapshot)) if step else tr("Tarayıcı hazırlanıyor…")
         elif not self.steps:
-            title, note = "Senaryonu kaydet", "Kaydı başlatınca tarayıcıda yaptıkların adıma dönüşür."
+            title, note = tr("Senaryonu kaydet"), tr("Kaydı başlatınca tarayıcıda yaptıkların adıma dönüşür.")
         elif "error" in self.results.values():
-            title, note = f"Taslak {self.index}. adımda durdu", "Adımı düzeltip taslağı yeniden oynat."
+            title, note = tr("Taslak {}. adımda durdu", self.index), tr("Adımı düzeltip taslağı yeniden oynat.")
         elif self.draft.transferred:
-            title, note = "Taslak teste aktarıldı", "Değiştirip yeniden aktarabilir veya kayda devam edebilirsin."
+            title, note = tr("Taslak teste aktarıldı"), tr("Değiştirip yeniden aktarabilir veya kayda devam edebilirsin.")
         else:
-            title, note = "Kayıt durdu, taslak hazır", "Taslak henüz teste aktarılmadı. Oynatmak için kaydetmen gerekmez."
+            title, note = tr("Kayıt durdu, taslak hazır"), tr("Taslak henüz teste aktarılmadı. Oynatmak için kaydetmen gerekmez.")
         self.title.setText(title)
         self.feedback.setText(self.notice or note)
         set_flag(self.strip, "recording", self.recording)
@@ -278,7 +279,7 @@ class RecordingPage(QWidget):
         self.grid.setColumnHidden(4, not self.results)
         self.grid.set_rows([self.row(step, index, names) for index, step in enumerate(self.steps)], current)
         self.pages.setCurrentIndex(1 if self.steps else 0)
-        self.count.setText(f"{len(self.steps)} adım" if self.steps else "")
+        self.count.setText(tr("{} adım", len(self.steps)) if self.steps else "")
         if editor:
             self.show_editor(names)
         self.update_buttons()
@@ -369,7 +370,7 @@ class RecordingPage(QWidget):
         if rows:
             copy_steps([self.steps[row] for row in rows],
                        [f"{row + 1}. {kind(self.steps[row])[0]}: {names.object(self.steps[row])}" for row in rows], self.studio.project)
-            self.show_notice(f"{len(rows)} adım kopyalandı. Taslağa veya bir teste yapıştırabilirsin.")
+            self.show_notice(tr("{} adım kopyalandı. Taslağa veya bir teste yapıştırabilirsin.", len(rows)))
 
     def cut(self):
         if self.grid.rows() and not self.running and not self.recording:
@@ -384,8 +385,8 @@ class RecordingPage(QWidget):
         if not self.running and not self.recording and rows:
             self.draft.remove(*rows)
             self.mutate(min(rows[0], len(self.steps) - 1))
-            self.show_notice(f"{len(rows)} adım silindi. Geri almak için Geri al düğmesine bas." if len(rows) > 1 else
-                             "Adım silindi. Geri almak için Geri al düğmesine bas.")
+            self.show_notice(tr("{} adım silindi. Geri almak için Geri al düğmesine bas.", len(rows)) if len(rows) > 1 else
+                             tr("Adım silindi. Geri almak için Geri al düğmesine bas."))
 
     def record_here(self):
         self.record_at = self.insertion_row()
@@ -394,14 +395,14 @@ class RecordingPage(QWidget):
     def step_menu(self, position):
         menu, chosen, idle = Menu(parent=self), bool(self.grid.rows()), not self.running and not self.recording
         if self.grid.picture_of(self.grid.currentRow()):
-            menu.addAction("Görseli aç", self.grid.show_picture)
+            menu.addAction(tr("Görseli aç"), self.grid.show_picture)
             menu.addSeparator()
         for label, callback, enabled, *keys in (
-                ("Kopyala", self.copy, chosen, "Ctrl+C"), ("Kes", self.cut, chosen and idle, "Ctrl+X"),
-                ("Yapıştır", self.paste, idle and can_paste(), "Ctrl+V"), (None, None, None),
-                ("Altına adım ekle…", self.show_adder, idle), ("Altına bekleme ekle", self.insert_wait, idle and self.steps),
-                ("Buradan sonrasına kaydet", self.record_here, idle and chosen), (None, None, None),
-                ("Sil", self.remove, chosen and idle, "Delete")):
+                (tr("Kopyala"), self.copy, chosen, "Ctrl+C"), (tr("Kes"), self.cut, chosen and idle, "Ctrl+X"),
+                (tr("Yapıştır"), self.paste, idle and can_paste(), "Ctrl+V"), (None, None, None),
+                (tr("Altına adım ekle…"), self.show_adder, idle), (tr("Altına bekleme ekle"), self.insert_wait, idle and self.steps),
+                (tr("Buradan sonrasına kaydet"), self.record_here, idle and chosen), (None, None, None),
+                (tr("Sil"), self.remove, chosen and idle, "Delete")):
             if label is None:
                 menu.addSeparator()
                 continue
@@ -423,7 +424,7 @@ class RecordingPage(QWidget):
         if self.steps and not self.running and not self.recording:
             self.draft.clear()
             self.mutate(-1)
-            self.show_notice("Taslak silindi. Geri almak için Geri al düğmesine bas.")
+            self.show_notice(tr("Taslak silindi. Geri almak için Geri al düğmesine bas."))
 
     def undo(self):
         if not self.running and not self.recording and self.draft.undo():
@@ -457,15 +458,15 @@ class RecordingPage(QWidget):
             changed = self.draft.finish(None if closed else tabs, tab)
             self.refresh(last)
             self.save()
-            message = "" if changed else "Yeni işlem kaydedilmedi."
-            self.show_notice(("Tarayıcı kapandı. " + (message or "Kaydedilen adımlar taslakta.")) if closed else message)
+            message = "" if changed else tr("Yeni işlem kaydedilmedi.")
+            self.show_notice((tr("Tarayıcı kapandı. ") + (message or tr("Kaydedilen adımlar taslakta."))) if closed else message)
 
     def play(self):
         inspector = self.studio.inspector
         if not self.steps or self.running:
             return
         if inspector.mode or inspector.busy():
-            self.show_notice("Önce taramayı durdur, sonra taslağı yeniden oynat.")
+            self.show_notice(tr("Önce taramayı durdur, sonra taslağı yeniden oynat."))
             return
         self.snapshot = copy.deepcopy(self.steps)
         self.running = True
@@ -486,7 +487,7 @@ class RecordingPage(QWidget):
         if not self.running:
             return
         if self.index >= len(self.snapshot):
-            self.completed("Taslak başarıyla çalıştı.")
+            self.completed(tr("Taslak başarıyla çalıştı."))
             return
         step = bounded_wait(self.snapshot, self.index)
         self.index += 1
@@ -549,7 +550,7 @@ class RecordingPage(QWidget):
         if self.running:
             if self.index:
                 self.results.pop(self.snapshot[self.index - 1]["id"], None)
-            self.completed("Taslak durduruldu.")
+            self.completed(tr("Taslak durduruldu."))
 
     def completed(self, message):
         self.timer.stop()
@@ -576,10 +577,10 @@ class RecordingPage(QWidget):
         menu = Menu(parent=self)
         idle = not self.running and not self.recording
         for label, callback, enabled in (
-                ("Teste aktar…", self.transfer, idle and self.steps), ("Geri al", self.undo, idle and self.draft.past),
-                ("Yinele", self.redo, idle and self.draft.future), (None, None, None),
-                ("Python dosyası olarak kaydet…", self.export, self.steps),
-                ("Python kodunu kopyala", self.copy_code, self.steps)):
+                (tr("Teste aktar…"), self.transfer, idle and self.steps), (tr("Geri al"), self.undo, idle and self.draft.past),
+                (tr("Yinele"), self.redo, idle and self.draft.future), (None, None, None),
+                (tr("Python dosyası olarak kaydet…"), self.export, self.steps),
+                (tr("Python kodunu kopyala"), self.copy_code, self.steps)):
             if label is None:
                 menu.addSeparator()
             else:
@@ -591,10 +592,10 @@ class RecordingPage(QWidget):
 
     def copy_code(self):
         QApplication.clipboard().setText(self.script())
-        self.show_notice("Python kodu panoya kopyalandı.")
+        self.show_notice(tr("Python kodu panoya kopyalandı."))
 
     def export(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Python dosyası oluştur", "web_kaydi.py", "Python (*.py)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Python dosyası oluştur"), "web_kaydi.py", "Python (*.py)")
         if path:
             self.studio.call(lambda: write_text(Path(path), self.script()))
-            self.show_notice(f"Python dosyası kaydedildi: {Path(path).name}")
+            self.show_notice(tr("Python dosyası kaydedildi: {}", Path(path).name))

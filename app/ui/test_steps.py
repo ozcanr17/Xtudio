@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QAbstractItemView, QDialog, QHBoxLayout, QLabel, Q
 
 from app.draft import StepList
 from app.project import new_id, new_step, read_json
+from app.language import tr
 from .object_panel import line
 from .step_clipboard import can_paste, copy_steps, pasted_steps
 from .step_dialog import StepDialog
@@ -33,17 +34,17 @@ class StepsView(QWidget):
         box = QVBoxLayout(empty)
         box.setContentsMargins(24, 24, 24, 24)
         box.addStretch()
-        title = QLabel("Bu testte henüz adım yok")
+        title = QLabel(tr("Bu testte henüz adım yok"))
         title.setProperty("title", True)
         title.setWordWrap(True)
-        hint = muted("Sağdaki panelden bir nesne ve işlem seçip Adımı ekle düğmesine bas. Kayıt ekranındaki taslağı da buraya aktarabilirsin.")
+        hint = muted(tr("Sağdaki panelden bir nesne ve işlem seçip Adımı ekle düğmesine bas. Kayıt ekranındaki taslağı da buraya aktarabilirsin."))
         hint.setWordWrap(True)
         box.addWidget(title)
         box.addWidget(hint)
         box.addStretch(2)
         self.pages.addWidget(empty)
-        self.grid = StepTable(["Sıra", "İşlem", "Değer", "Zaman aşımı", "Sonuç"], [44, 0, 0, 64, 128], lines=2)
-        self.grid.setAccessibleName("Test adımları")
+        self.grid = StepTable([tr("Sıra"), tr("İşlem"), tr("Değer"), tr("Zaman aşımı"), tr("Sonuç")], [44, 0, 0, 64, 128], lines=2)
+        self.grid.setAccessibleName(tr("Test adımları"))
         self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.grid.itemSelectionChanged.connect(self.selected_changed)
         self.grid.itemDoubleClicked.connect(self.edit_selected)
@@ -62,9 +63,9 @@ class StepsView(QWidget):
         bar = QHBoxLayout()
         bar.setContentsMargins(8, 7, 8, 7)
         bar.setSpacing(4)
-        self.up_btn = button("Yukarı taşı", lambda: self.move(-1), quiet=True, glyph="up")
-        self.down_btn = button("Aşağı taşı", lambda: self.move(1), quiet=True, glyph="down")
-        self.delete_btn = button("Adımı sil", self.delete, quiet=True)
+        self.up_btn = button(tr("Yukarı taşı"), lambda: self.move(-1), quiet=True, glyph="up")
+        self.down_btn = button(tr("Aşağı taşı"), lambda: self.move(1), quiet=True, glyph="down")
+        self.delete_btn = button(tr("Adımı sil"), self.delete, quiet=True)
         bar.addWidget(self.up_btn)
         bar.addWidget(self.down_btn)
         bar.addStretch()
@@ -101,7 +102,7 @@ class StepsView(QWidget):
         sub = self.names.object(step)
         if step.get("group"):
             sub = f'{step["group"]} · {sub}' if sub else step["group"]
-        timeout = "" if step["action"] in UNTIMED else f'{decimal(step.get("timeout") or self.default_timeout)} sn'
+        timeout = "" if step["action"] in UNTIMED else tr("{} sn", decimal(step.get("timeout") or self.default_timeout))
         status = event.get("status", "") if enabled else "DISABLED"
         stop = step.get("breakpoint")
         return ((Cell(index + 1, "record" if stop else None, "error" if stop else "muted"), Cell(step_label(step), color=color, strong=True, sub=sub),
@@ -130,7 +131,7 @@ class StepsView(QWidget):
     def set_narrow(self, narrow):
         for column in (2, 3):
             self.grid.setColumnHidden(column, narrow)
-        for control, label in ((self.up_btn, "Yukarı taşı"), (self.down_btn, "Aşağı taşı")):
+        for control, label in ((self.up_btn, tr("Yukarı taşı")), (self.down_btn, tr("Aşağı taşı"))):
             control.setText("" if narrow else label)
             control.setAccessibleName(label)
             control.setToolTip(label if narrow else "")
@@ -252,24 +253,24 @@ class StepsView(QWidget):
         step = self.steps[row] if row is not None else {}
         chosen, free = row is not None, not self.locked
         if self.screenshot(row):
-            menu.addAction("Ekran görüntüsünü aç", lambda: self.open_screenshot(row))
+            menu.addAction(tr("Ekran görüntüsünü aç"), lambda: self.open_screenshot(row))
             menu.addSeparator()
         if self.grid.picture_of(-1 if row is None else row):
-            menu.addAction("Görseli aç", lambda: self.grid.show_picture(row))
+            menu.addAction(tr("Görseli aç"), lambda: self.grid.show_picture(row))
             menu.addSeparator()
         for label, callback, enabled, *keys in (
-                ("Kopyala", self.copy, chosen, "Ctrl+C"), ("Kes", self.cut, chosen, "Ctrl+X"),
-                ("Yapıştır", self.paste, can_paste(), "Ctrl+V"), (None, None, None),
-                ("Tüm ayarlar…", self.edit_selected, chosen), ("Araya adım ekle…", lambda: self.add_dialog(True), True),
-                ("Not ekle", lambda: self.add(new_step("comment", description="Not")), True),
-                ("Çoğalt", self.duplicate, chosen), ("Sil", self.delete, chosen, "Delete"), (None, None, None),
-                ("Adımı aç" if step.get("enabled") is False else "Adımı kapat", lambda: self.toggle("enabled"), chosen),
-                ("Kesme noktasını kaldır" if step.get("breakpoint") else "Kesme noktası koy", lambda: self.toggle("breakpoint"), chosen)):
+                (tr("Kopyala"), self.copy, chosen, "Ctrl+C"), (tr("Kes"), self.cut, chosen, "Ctrl+X"),
+                (tr("Yapıştır"), self.paste, can_paste(), "Ctrl+V"), (None, None, None),
+                (tr("Tüm ayarlar…"), self.edit_selected, chosen), (tr("Araya adım ekle…"), lambda: self.add_dialog(True), True),
+                (tr("Not ekle"), lambda: self.add(new_step("comment", description=tr("Not"))), True),
+                (tr("Çoğalt"), self.duplicate, chosen), (tr("Sil"), self.delete, chosen, "Delete"), (None, None, None),
+                (tr("Adımı aç") if step.get("enabled") is False else tr("Adımı kapat"), lambda: self.toggle("enabled"), chosen),
+                (tr("Kesme noktasını kaldır") if step.get("breakpoint") else tr("Kesme noktası koy"), lambda: self.toggle("breakpoint"), chosen)):
             if label is None:
                 menu.addSeparator()
             else:
                 action = menu.addAction(label, callback)
-                action.setEnabled(enabled and (free or label == "Kopyala"))
+                action.setEnabled(enabled and (free or label == tr("Kopyala")))
                 if keys:
                     action.setShortcut(QKeySequence(keys[0]))
         menu.exec(self.grid.viewport().mapToGlobal(position))

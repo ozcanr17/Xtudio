@@ -1,5 +1,7 @@
 import re
 
+from app.language import tr
+
 RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in (
     (r"Missing web target|No locator is available|Missing target", "Nesne sayfada bulunamadı. Sayfayı yeniden tarayıp nesneyi kontrol edin."),
     (r"Locator matched (\d+) elements", r"Seçici \1 nesneyle eşleşti. Tek nesneyle eşleşen bir seçici kullanın."),
@@ -35,6 +37,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Windows control did not reach", "Windows nesnesi bulunamadı veya beklenen duruma geçmedi."),
     (r"Image was not confirmed|Image did not reach", "Görsel ekranda bulunamadı."),
     (r"OCR text was not found: (.*)", r"Yazı ekranda bulunamadı: \1"),
+    (r"Media is (\S+) seconds long", r"Medya \1 saniye. Daha küçük bir süre yazın."),
     (r"Expected HTML media", "Bu nesne ses veya video değil."),
     (r"Image file is unavailable|Could not read image|Invalid image", "Görsel dosyası okunamadı. Dosyayı kontrol edin."),
     (r"Execution stopped", "Çalıştırma durduruldu."),
@@ -98,6 +101,6 @@ def explain(error):
     text = str(error).strip()
     for pattern, message in RULES:
         if match := pattern.search(text):
-            return match.expand(message).splitlines()[0]
+            return match.expand(tr(message)).splitlines()[0]
     line = text.splitlines()[0] if text else ""
-    return re.sub(r"^(?:\w+(?:Error|Failure|Target|Exception)):\s*", "", line) or "İşlem tamamlanamadı."
+    return re.sub(r"^(?:\w+(?:Error|Failure|Target|Exception)):\s*", "", line) or tr("İşlem tamamlanamadı.")

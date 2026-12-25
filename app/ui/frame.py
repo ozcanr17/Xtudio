@@ -8,6 +8,8 @@ from ctypes import wintypes
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QToolButton, QWidget
 
+from app.language import tr
+from .buttons import ToolButton
 from .theme import colors, icon, icon_pixmap
 
 
@@ -69,19 +71,19 @@ class WindowCaption(QWidget):
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.addWidget(title)
         bar.addWidget(branding)
-        self.menu_button = QToolButton(self)
+        self.menu_button = ToolButton(self)
         self.menu_button.setObjectName("projectMenu")
         self.menu_button.setMenu(project_menu)
         self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.menu_button.setToolTip("Menü")
-        self.menu_button.setAccessibleName("Menü")
+        self.menu_button.setToolTip(tr("Menü"))
+        self.menu_button.setAccessibleName(tr("Menü"))
         self.menu_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.glyphs[self.menu_button] = "menu"
         bar.addWidget(self.menu_button)
         bar.addSpacing(4)
         self.navigation = QButtonGroup(self)
         for index, name in enumerate(pages):
-            control = QToolButton()
+            control = ToolButton()
             control.setText(name)
             control.setCheckable(True)
             control.setProperty("nav", True)
@@ -90,7 +92,7 @@ class WindowCaption(QWidget):
             bar.addWidget(control)
         self.navigation.idClicked.connect(self.navigated)
         bar.addSpacing(10)
-        self.project = QToolButton(self)
+        self.project = ToolButton(self)
         self.project.setObjectName("projectName")
         self.project.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.project.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -100,20 +102,20 @@ class WindowCaption(QWidget):
         self.project_name = ""
 
         drag = CaptionDragArea(window)
-        drag.setAccessibleName("Pencereyi taşı")
+        drag.setAccessibleName(tr("Pencereyi taşı"))
         bar.addWidget(drag, 1)
-        self.settings = self.tool("settings", "Ayarlar", settings)
+        self.settings = self.tool("settings", tr("Ayarlar"), settings)
         bar.addWidget(self.settings)
-        self.minimize = self.tool("minimize", "Küçült", window.showMinimized)
-        self.maximize = self.tool("maximize", "Büyüt", self.toggle_maximize)
-        self.close_button = self.tool("close", "Kapat", window.close)
+        self.minimize = self.tool("minimize", tr("Küçült"), window.showMinimized)
+        self.maximize = self.tool("maximize", tr("Büyüt"), self.toggle_maximize)
+        self.close_button = self.tool("close", tr("Kapat"), window.close)
         for control in (self.minimize, self.maximize, self.close_button):
             bar.addWidget(control)
         self.close_button.setProperty("captionClose", True)
         window.installEventFilter(self)
 
     def tool(self, glyph, label, callback):
-        control = QToolButton(self)
+        control = ToolButton(self)
         control.setObjectName(f"caption_{glyph}")
         control.setProperty("captionButton", True)
         control.setToolTip(label)
@@ -131,6 +133,7 @@ class WindowCaption(QWidget):
         for control, glyph in self.glyphs.items():
             control.setIconSize(QSize(16, 16))
             control.setIcon(icon(glyph, self.text_color))
+            control.setProperty("glyphName", glyph)
         self.project.setIconSize(QSize(14, 14))
         self.fit()
         self.update_maximize()
@@ -145,8 +148,8 @@ class WindowCaption(QWidget):
     def fit(self):
         self.title.setVisible(self.owner.width() >= 900)
         room = max(90, self.owner.width() - 620)
-        name = self.project_name or "Yeni proje"
-        hint = f"Proje: {name}. Yeniden adlandırmak için tıkla." if self.project_name else "Açık proje yok. Yeni proje oluşturmak için tıkla."
+        name = self.project_name or tr("Yeni proje")
+        hint = tr("Proje: {}. Yeniden adlandırmak için tıkla.", name) if self.project_name else tr("Açık proje yok. Yeni proje oluşturmak için tıkla.")
         self.project.setText(self.project.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room))
         self.project.setToolTip(hint)
         self.project.setAccessibleName(hint)
@@ -159,8 +162,9 @@ class WindowCaption(QWidget):
         if not hasattr(self, "text_color"):
             return
         maximized = self.owner.isMaximized()
-        self.maximize.setIcon(icon("restore" if maximized else "maximize", self.text_color))
-        label = "Geri yükle" if maximized else "Büyüt"
+        self.maximize.setProperty("glyphName", "restore" if maximized else "maximize")
+        self.maximize.setIcon(icon(self.maximize.property("glyphName"), self.text_color))
+        label = tr("Geri yükle") if maximized else tr("Büyüt")
         self.maximize.setAccessibleName(label)
         self.maximize.setToolTip(label)
 

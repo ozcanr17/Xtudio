@@ -13,6 +13,7 @@ from automation.actions import ACTIONS
 from automation.messages import explain
 from automation.names import CodeNames
 from automation.script import Issue, IssueError, generate, parse, reconcile, render
+from app.language import tr
 from .code_editor import CodeView, ScriptEdit
 from .editors import Editor, make_target_entries
 from .footer import ElidedLabel
@@ -22,9 +23,9 @@ from .test_steps import StepsView
 from .theme import colors, scaled
 from .widgets import CodeEdit, Menu, button, format_json, glyph_button, set_flag
 
-NEVER, STALE = "Henüz çalışmadı", "Son değişiklikten sonra çalışmadı"
-BROKEN = ("Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. "
-          "Adımları değiştirmek veya testi çalıştırmak için önce Kod görünümündeki satırı düzelt.")
+NEVER, STALE = tr("Henüz çalışmadı"), tr("Son değişiklikten sonra çalışmadı")
+BROKEN = (tr("Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. "
+          "Adımları değiştirmek veya testi çalıştırmak için önce Kod görünümündeki satırı düzelt."))
 
 
 PROTECTED = ("id", "mode", "script", "steps", "code_draft")
@@ -58,10 +59,10 @@ class CaseHeader(QWidget):
         self.views = QHBoxLayout()
         self.views.setSpacing(0)
         row.addLayout(self.views)
-        self.panel_btn = button("Adımı düzenle", panel)
+        self.panel_btn = button(tr("Adımı düzenle"), panel)
         self.panel_btn.hide()
         row.addWidget(self.panel_btn)
-        self.menu_btn = glyph_button("more", "Test seçenekleri", menu)
+        self.menu_btn = glyph_button("more", tr("Test seçenekleri"), menu)
         row.addWidget(self.menu_btn)
 
 
@@ -124,10 +125,10 @@ class CaseEditor(Editor):
         self.script.completion_changed.connect(self.changed.emit)
         self.script.textChanged.connect(self.changed_content)
         self.pages.addWidget(self.script)
-        self.panel = StepPanel(self.project, inspector, add_label="Koda ekle", only_new=True)
+        self.panel = StepPanel(self.project, inspector, add_label=tr("Koda ekle"), only_new=True)
         self.panel.created.connect(self.insert_action)
         self.panel.choice_changed.connect(self.changed.emit)
-        self.add_view("Kod", 0)
+        self.add_view(tr("Kod"), 0)
 
     def build_steps(self, inspector):
         self.steps = StepsView(self.project, self.data.setdefault("steps", []), inspector)
@@ -147,8 +148,8 @@ class CaseEditor(Editor):
         self.steps.edited.connect(self.changed_content)
         self.steps.edited.connect(self.generate)
         self.steps.selection_changed.connect(self.show_selected)
-        self.add_view("Adımlar", 0)
-        self.add_view("Kod", 1)
+        self.add_view(tr("Adımlar"), 0)
+        self.add_view(tr("Kod"), 1)
         if inspector:
             inspector.catalog_changed.connect(self.refresh_names)
             inspector.resources_changed.connect(self.refresh_names)
@@ -394,19 +395,19 @@ class CaseEditor(Editor):
         total, passed, failed = self.steps.counts() if self.steps else (0, 0, 0)
         status = (self.outcome or {}).get("status")
         if self.running:
-            text, kind = f"Çalışıyor, {min(total, passed + failed + 1)} / {total}" if total else "Çalışıyor", "running"
+            text, kind = tr("Çalışıyor, {} / {}", min(total, passed + failed + 1), total) if total else tr("Çalışıyor"), "running"
         elif not status:
             text, kind = STALE if self.stale else NEVER, "muted"
         elif failed:
-            text, kind = f"{failed} adım başarısız" + (f", {passed} geçti" if passed else ""), "error"
+            text, kind = tr("{} adım başarısız", failed) + (tr(", {} geçti", passed) if passed else ""), "error"
         elif status in {"FAIL", "ERROR"}:
-            text, kind = "Başarısız" if status == "FAIL" else "Hata", "error"
+            text, kind = tr("Başarısız") if status == "FAIL" else tr("Hata"), "error"
         elif status == "CANCELLED":
-            text, kind = "Durduruldu" + (f", {passed} adım geçti" if passed else ""), "muted"
+            text, kind = tr("Durduruldu") + (tr(", {} adım geçti", passed) if passed else ""), "muted"
         elif total and passed < total:
-            text, kind = f"{passed} adım geçti, {total - passed} çalışmadı", "muted"
+            text, kind = tr("{} adım geçti, {} çalışmadı", passed, total - passed), "muted"
         else:
-            text, kind = f"{total} adımın hepsi geçti" if total > 1 else "Geçti", "success"
+            text, kind = tr("{} adımın hepsi geçti", total) if total > 1 else tr("Geçti"), "success"
         self.header.badge.show_status(text, kind)
 
     def apply_colors(self):
@@ -423,7 +424,7 @@ class CaseEditor(Editor):
         changed = narrow != self.narrow
         self.narrow = narrow
         steps = self.steps is not None and self.pages.currentWidget() is self.steps or self.script is not None and self.pages.currentIndex() == 0
-        self.header.panel_btn.setText("Koda işlem ekle" if self.script else "Düzenle")
+        self.header.panel_btn.setText(tr("Koda işlem ekle") if self.script else tr("Düzenle"))
         self.header.panel_btn.setVisible(steps and (narrow or self.script is not None) and self.panel.isHidden())
         self.panel.close_btn.setVisible(narrow or self.script is not None)
         if changed or not steps:
@@ -451,9 +452,9 @@ class CaseEditor(Editor):
         for action in self.commands:
             menu.addAction(action) if action else menu.addSeparator()
         menu.addSeparator()
-        menu.addAction("Test ayarları", self.show_settings)
+        menu.addAction(tr("Test ayarları"), self.show_settings)
         if self.steps:
-            menu.addAction("Python testine dönüştür", self.convert).setEnabled(bool(self.steps.steps) and not self.locked)
+            menu.addAction(tr("Python testine dönüştür"), self.convert).setEnabled(bool(self.steps.steps) and not self.locked)
         menu.exec(self.header.menu_btn.mapToGlobal(self.header.menu_btn.rect().bottomLeft()))
 
     def save(self):
@@ -462,7 +463,7 @@ class CaseEditor(Editor):
         if self.dirty:
             details = json.loads(self.details.toPlainText())
             if not isinstance(details, dict) or not isinstance(details.get("name"), str):
-                raise ValueError("Test ayarlarında bir ad olmalı.")
+                raise ValueError(tr("Test ayarlarında bir ad olmalı."))
             for protected in PROTECTED:
                 details.pop(protected, None)
             preserved = {key: self.data[key] for key in ("id", "mode", "script", "steps") if key in self.data}

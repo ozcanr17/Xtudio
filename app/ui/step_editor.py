@@ -3,6 +3,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayou
 
 from automation.operations import describe
 from automation.steps import following_target
+from app.language import tr
 from .object_panel import line, scroll_area
 from .operation_form import OperationForm, read_timeout
 from .step_view import decimal, kind
@@ -22,7 +23,7 @@ class StepEditor(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        title = heading("Adımı düzenle")
+        title = heading(tr("Adımı düzenle"))
         title.setContentsMargins(15, 14, 15, 14)
         outer.addWidget(title)
         outer.addWidget(line())
@@ -49,10 +50,10 @@ class StepEditor(QFrame):
         limits = QVBoxLayout(self.limits)
         limits.setContentsMargins(0, 0, 0, 0)
         limits.setSpacing(5)
-        limits.addWidget(muted("Zaman aşımı (saniye)"))
+        limits.addWidget(muted(tr("Zaman aşımı (saniye)")))
         self.timeout = QLineEdit()
-        self.timeout.setAccessibleName("Zaman aşımı (saniye)")
-        self.timeout.setPlaceholderText("Varsayılan")
+        self.timeout.setAccessibleName(tr("Zaman aşımı (saniye)"))
+        self.timeout.setPlaceholderText(tr("Varsayılan"))
         self.timeout.textEdited.connect(lambda *_: self.commit())
         limits.addWidget(self.timeout)
         self.timeout_error = QLabel()
@@ -66,10 +67,10 @@ class StepEditor(QFrame):
         order = QVBoxLayout(self.order)
         order.setContentsMargins(0, 0, 0, 0)
         order.setSpacing(5)
-        order.addWidget(muted("Sıra"))
+        order.addWidget(muted(tr("Sıra")))
         moves = QHBoxLayout()
-        self.up_btn = button("Yukarı taşı", lambda: self.shifted.emit(-1), glyph="up")
-        self.down_btn = button("Aşağı taşı", lambda: self.shifted.emit(1), glyph="down")
+        self.up_btn = button(tr("Yukarı taşı"), lambda: self.shifted.emit(-1), glyph="up")
+        self.down_btn = button(tr("Aşağı taşı"), lambda: self.shifted.emit(1), glyph="down")
         moves.addWidget(self.up_btn, 1)
         moves.addWidget(self.down_btn, 1)
         order.addLayout(moves)
@@ -82,10 +83,10 @@ class StepEditor(QFrame):
         bottom.addWidget(line())
         row = QHBoxLayout()
         row.setContentsMargins(0, 8, 0, 0)
-        note = muted("Değişiklikler taslağa hemen işlenir.")
+        note = muted(tr("Değişiklikler taslağa hemen işlenir."))
         note.setWordWrap(True)
         row.addWidget(note, 1)
-        self.remove_btn = button("Adımı sil", self.removal.emit)
+        self.remove_btn = button(tr("Adımı sil"), self.removal.emit)
         self.remove_btn.setProperty("danger", True)
         row.addWidget(self.remove_btn)
         bottom.addLayout(row)
@@ -105,19 +106,19 @@ class StepEditor(QFrame):
         if step is None:
             self.operation = None
             self.form.show_operation(None)
-            self.name.setText("Adım seçilmedi")
-            self.detail.setText("Düzenlemek için listeden bir adım seç." if steps else "Kaydettiğin adımlar burada düzenlenir.")
+            self.name.setText(tr("Adım seçilmedi"))
+            self.detail.setText(tr("Düzenlemek için listeden bir adım seç.") if steps else tr("Kaydettiğin adımlar burada düzenlenir."))
             self.note.clear()
             return
         page = names.page(steps, index)
         self.name.setText(f"{index + 1}. {names.object(step)}")
-        self.detail.setText(kind(step)[0] + (f", sayfa: {page}" if page else ""))
+        self.detail.setText(kind(step)[0] + (tr(", sayfa: {}", page) if page else ""))
         self.operation, values = describe(step["action"], step.get("params"))
         item = names.objects.get(step.get("catalog_id"), {})
         self.form.show_operation(self.operation, values, secret=bool(item.get("sensitive")), project=project)
         if self.operation is None and step["action"] != "comment":
             self.note.show()
-            self.note.setText("Bu adımın ayarları teste aktarınca Testler ekranında düzenlenebilir.")
+            self.note.setText(tr("Bu adımın ayarları teste aktarınca Testler ekranında düzenlenebilir."))
         else:
             self.show_note(steps, index)
         self.timeout.setText("" if step.get("timeout") is None else decimal(step["timeout"]))
@@ -133,13 +134,13 @@ class StepEditor(QFrame):
         step, notes = steps[index], []
         if step["action"] == "runtime.wait":
             if step.get("measured") is not None:
-                notes.append(f"Kayıtta {decimal(step['measured'])} saniye ölçüldü.")
+                notes.append(tr("Kayıtta {} saniye ölçüldü.", decimal(step['measured'])))
             if step["params"].get("until_next") and not following_target(steps, index):
-                notes.append("Sonraki adımın nesnesi yok, sürenin tamamı beklenir.")
+                notes.append(tr("Sonraki adımın nesnesi yok, sürenin tamamı beklenir."))
         elif step["action"] == "comment":
-            notes.append("Kayıtta bu nesne için benzersiz seçici bulunamadı. Adım oynatılırken atlanır.")
+            notes.append(tr("Kayıtta bu nesne için benzersiz seçici bulunamadı. Adım oynatılırken atlanır."))
         elif str((step.get("params") or {}).get("value", "")).startswith("${env:"):
-            notes.append("Gizli değer kaydedilmez, çalışırken ortam değişkeninden okunur.")
+            notes.append(tr("Gizli değer kaydedilmez, çalışırken ortam değişkeninden okunur."))
         self.note.setText(" ".join(notes))
         self.note.setVisible(bool(notes))
 
@@ -150,7 +151,7 @@ class StepEditor(QFrame):
         try:
             step["action"], step["params"] = self.operation.build(self.form.values(focus=False))
             if step["action"] == "runtime.wait" and isinstance(step["params"]["seconds"], (int, float)) and step["params"]["seconds"] > 86400:
-                self.form.fields["sure"].show_error("Bekleme 0 ile 86400 saniye arasında olmalı.")
+                self.form.fields["sure"].show_error(tr("Bekleme 0 ile 86400 saniye arasında olmalı."))
                 return
         except ValueError:
             return

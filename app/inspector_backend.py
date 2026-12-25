@@ -14,6 +14,7 @@ from app.project import Project
 from automation.inspection import WebInspector
 from automation.runtime import Runtime
 from automation.web import Web
+from app.language import tr
 
 
 SESSION = {"quiet_prompts": True, "decline_cookie_notices": True}
@@ -73,7 +74,7 @@ class InspectorWorker:
         except Exception:
             self.close_replay()
             raise
-        return "Hazır"
+        return tr("Hazır")
 
     def run_action(self, payload):
         if payload.get("project"):
@@ -81,7 +82,7 @@ class InspectorWorker:
         else:
             if self.scratch is None:
                 self.scratch = tempfile.TemporaryDirectory(prefix="rpa-inspect-")
-                Project.create(self.scratch.name, "Deneme")
+                Project.create(self.scratch.name, tr("Deneme"))
             project = Project(self.scratch.name)
         definition = {key: payload[key] for key in ("engine", "locator", "alternatives")}
         web = payload["engine"] == "web"
@@ -89,7 +90,7 @@ class InspectorWorker:
         action, params, config = payload["action"], dict(payload["params"]), None
         if web:
             if self.web is None:
-                raise ValueError("Önce bir web sayfası aç.")
+                raise ValueError(tr("Önce bir web sayfası aç."))
             self.web.web.page = self.web.page_for(payload.get("scope", {}), navigate=True, timeout=payload["timeout"])
             config = self.web.web.config
             before = config.get("highlight", False)
@@ -159,7 +160,7 @@ class InspectorWorker:
             return self.begin_replay(payload)
         if command == "replay_step":
             if self.replay_runtime is None:
-                raise ValueError("Önce taslağı başlatın.")
+                raise ValueError(tr("Önce taslağı başlatın."))
             return self.replay_runtime.action(payload["action"], payload.get("target", ""),
                                               payload.get("params", {}), payload.get("timeout"))
         if command == "replay_visible":

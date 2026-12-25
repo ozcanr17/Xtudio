@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from app.browser_targets import placement
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
+from app.language import tr
 
 LOCATOR_KEYS = {"css", "xpath", "role", "testid", "label", "text", "id", "name", "placeholder"}
 TARGET_MARKER = "data-rpa-studio-target"
@@ -102,7 +103,7 @@ _SEEK = """(el, seconds) => new Promise((resolve, reject) => {
     if (!(el instanceof HTMLMediaElement)) return reject(new TypeError('Expected HTML media.'));
     const go = () => {
         const last = Number.isFinite(el.duration) ? el.duration : Infinity;
-        if (seconds > last) return reject(new Error(`Medya ${last.toFixed(1)} saniye. Daha küçük bir süre yazın.`));
+        if (seconds > last) return reject(new Error(`Media is ${last.toFixed(1)} seconds long`));
         if (Math.abs(el.currentTime - seconds) < .001) return resolve(el.currentTime);
         el.addEventListener('seeked', () => resolve(el.currentTime), {once:true});
         el.currentTime = seconds;
@@ -199,7 +200,7 @@ class Web:
                 self._temporary_profile.cleanup()
                 self._temporary_profile = None
             if profile and self.config.get("kept_profile") and "existing browser session" in str(exc):
-                raise AutomationError("Saklanan tarayıcı oturumu başka bir pencerede açık. O tarayıcı penceresini kapatıp yeniden dene.") from exc
+                raise AutomationError(tr("Saklanan tarayıcı oturumu başka bir pencerede açık. O tarayıcı penceresini kapatıp yeniden dene.")) from exc
             raise
 
     @staticmethod
@@ -277,7 +278,7 @@ class Web:
 
     def download_to(self, locator, value, timeout):
         if self.config.get("downloads") == "block" and not self.attached:
-            raise AutomationError("Dosya indirme engelli. Ayarlar > Açılır istemler bölümünden izin ver.")
+            raise AutomationError(tr("Dosya indirme engelli. Ayarlar > Açılır istemler bölümünden izin ver."))
         self.expecting_download = True
         try:
             if self.asks_downloads():
@@ -301,7 +302,7 @@ class Web:
                 deadline = time.monotonic() + timeout
                 while "completed" not in states.values():
                     if "canceled" in states.values() or time.monotonic() > deadline:
-                        raise AutomationError("Dosya süresi içinde indirilemedi.")
+                        raise AutomationError(tr("Dosya süresi içinde indirilemedi."))
                     self.active().wait_for_timeout(50)
                 done = next(key for key, state in states.items() if state == "completed")
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -385,13 +386,13 @@ class Web:
         parsed = urlparse(url)
         allowed = parsed.scheme in {"http", "https", "file"} or url == "about:blank"
         if not allowed or parsed.username or parsed.password or self.context is None:
-            raise MissingTarget("Nesnenin kayıtlı sayfası açılamıyor.")
+            raise MissingTarget(tr("Nesnenin kayıtlı sayfası açılamıyor."))
         pages = self.context.pages
         if self.page in pages and self.page.url == url:
             return self.page
         matches = [page for page in pages if page.url == url]
         if len(matches) > 1:
-            raise AmbiguousTarget("Nesnenin kayıtlı sayfası birden fazla sekmede açık.")
+            raise AmbiguousTarget(tr("Nesnenin kayıtlı sayfası birden fazla sekmede açık."))
         if matches:
             self.page = matches[0]
             return self.page
@@ -401,10 +402,10 @@ class Web:
         except PlaywrightError as exc:
             if not page.is_closed():
                 page.close()
-            raise MissingTarget(f"Nesnenin kayıtlı sayfası açılamadı: {url}") from exc
+            raise MissingTarget(tr("Nesnenin kayıtlı sayfası açılamadı: {}", url)) from exc
         if page.url.rstrip("/") != url.rstrip("/"):
             page.close()
-            raise MissingTarget(f"Nesnenin kayıtlı adresi başka bir sayfaya yönlendi: {url}")
+            raise MissingTarget(tr("Nesnenin kayıtlı adresi başka bir sayfaya yönlendi: {}", url))
         self.page = page
         return page
 
@@ -422,12 +423,12 @@ class Web:
 
     def recorded_page(self, index, url="", follow=False):
         if self.context is None or type(index) is not int or index < 0:
-            raise AutomationError("Kayıtlı sekmeye geçmek için tarayıcıyı açın.")
+            raise AutomationError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı açın."))
         pages = self.context.pages
         if index == len(pages) and url:
             return self.tab("open", url=url)
         if not 0 <= index < len(pages):
-            raise MissingTarget(f"Kayıtlı sekme bulunamadı: {index + 1}")
+            raise MissingTarget(tr("Kayıtlı sekme bulunamadı: {}", index + 1))
         self.page = pages[index]
         self.page.bring_to_front()
         if follow and url and (reached := self.follow_page(url)):
@@ -695,19 +696,19 @@ class Web:
             result = locator.evaluate("(el, key) => getComputedStyle(el).getPropertyValue(key)", str(value), **delay)
         elif operation == "read_color":
             if value not in {None, "color", "background-color"}:
-                raise ValueError("Renk alanı olarak yazı veya arka plan seçin.")
+                raise ValueError(tr("Renk alanı olarak yazı veya arka plan seçin."))
             result = locator.evaluate(_READ_COLOR, value or "color", **delay)
         elif operation == "info":
             result = locator.evaluate(_INFO, **delay)
         elif operation == "media_seek":
             seconds = float(options["seconds"])
             if seconds < 0:
-                raise ValueError("Saniye sıfır veya daha büyük olmalıdır.")
+                raise ValueError(tr("Saniye sıfır veya daha büyük olmalıdır."))
             result = locator.evaluate(_SEEK, seconds, **delay)
         elif operation == "media_volume":
             percent = float(options["percent"])
             if not 0 <= percent <= 100:
-                raise ValueError("Ses düzeyi 0 ile 100 arasında olmalıdır.")
+                raise ValueError(tr("Ses düzeyi 0 ile 100 arasında olmalıdır."))
             result = locator.evaluate("""(el, volume) => {
                 if (!(el instanceof HTMLMediaElement)) throw new TypeError('Expected HTML media.');
                 el.volume = volume; return Math.round(el.volume * 100);
@@ -721,7 +722,7 @@ class Web:
             else:
                 related = locator.get_attribute("aria-controls", **delay) or locator.get_attribute("aria-owns", **delay)
                 if not related:
-                    raise AutomationError("Bu özel seçim alanı seçenek listesini erişilebilir olarak bağlamıyor.")
+                    raise AutomationError(tr("Bu özel seçim alanı seçenek listesini erişilebilir olarak bağlamıyor."))
                 if locator.get_attribute("aria-expanded", **delay) != "true":
                     locator.click(**delay)
                 frame = locator.evaluate_handle("el => el.getRootNode()", **delay)
@@ -737,7 +738,7 @@ class Web:
                 finally:
                     frame.dispose()
                 if clicked is None:
-                    raise MissingTarget(f"Seçenek benzersiz bulunamadı: {value}")
+                    raise MissingTarget(tr("Seçenek benzersiz bulunamadı: {}", value))
                 spec = dict(specs[0]) if isinstance(specs[0], dict) else {}
                 child = self.locator({"kind":"css", "value":f"[id={json.dumps(related)}]",
                                       "frames":spec.get("frames", [])}).get_by_role("option")
@@ -747,7 +748,7 @@ class Web:
                     else self.locator({"kind":"role", "value":"option", "name":str(value),
                                        "scope":f"[id={json.dumps(related)}]", "frames":spec.get("frames", [])}))
                 if choice.count() != 1:
-                    raise AmbiguousTarget(f"Seçenek benzersiz bulunamadı: {value}")
+                    raise AmbiguousTarget(tr("Seçenek benzersiz bulunamadı: {}", value))
                 if highlight:
                     choice = self._present(choice, deadline)
                 choice.click(**delay)

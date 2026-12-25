@@ -4,6 +4,7 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QSplitter, QVBoxLayout, QWidget
 
 from app.project import ProjectError, read_json
+from app.language import tr
 from .delegates import SelectionDelegate
 from .object_panel import line
 from .operation_form import FlowLayout
@@ -26,13 +27,13 @@ class TestList(QFrame):
         layout.setSpacing(0)
         top = QHBoxLayout()
         top.setContentsMargins(15, 9, 8, 9)
-        top.addWidget(heading("Testler"), 1)
-        self.add_btn = glyph_button("add", "Yeni test veya paket", self.open_add)
+        top.addWidget(heading(tr("Testler")), 1)
+        self.add_btn = glyph_button("add", tr("Yeni test veya paket"), self.open_add)
         top.addWidget(self.add_btn)
         layout.addLayout(top)
         layout.addWidget(line())
         self.list = QListWidget()
-        self.list.setAccessibleName("Test listesi")
+        self.list.setAccessibleName(tr("Test listesi"))
         self.list.setProperty("inset", True)
         self.list.setItemDelegate(SelectionDelegate(self.list))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -61,7 +62,7 @@ class TestList(QFrame):
                     if isinstance(data, dict):
                         rows.append((data.get("name") or path.stem, project.relative(path)))
                 if rows and folder == "test_suites":
-                    title = QListWidgetItem("Test paketleri")
+                    title = QListWidgetItem(tr("Test paketleri"))
                     title.setFlags(Qt.ItemFlag.NoItemFlags)
                     self.list.addItem(title)
                 for name, relative in sorted(rows, key=lambda row: row[0].casefold()):
@@ -85,9 +86,9 @@ class TestList(QFrame):
 
     def open_add(self):
         menu = Menu(parent=self)
-        menu.addAction("Yeni test", self.studio.new_case)
-        menu.addAction("Yeni Python testi", lambda: self.studio.new_case(mode="python"))
-        menu.addAction("Yeni test paketi", self.studio.new_suite)
+        menu.addAction(tr("Yeni test"), self.studio.new_case)
+        menu.addAction(tr("Yeni Python testi"), lambda: self.studio.new_case(mode="python"))
+        menu.addAction(tr("Yeni test paketi"), self.studio.new_suite)
         menu.exec(self.add_btn.mapToGlobal(self.add_btn.rect().bottomLeft()))
 
     def menu(self, position):
@@ -96,7 +97,7 @@ class TestList(QFrame):
         if not relative:
             return
         menu, running = Menu(parent=self), self.studio.is_running()
-        for label, operation in (("Yeniden adlandır", "rename"), ("Çoğalt", "duplicate"), ("Dosyayı taşı", "move"), ("Sil", "delete")):
+        for label, operation in ((tr("Yeniden adlandır"), "rename"), (tr("Çoğalt"), "duplicate"), (tr("Dosyayı taşı"), "move"), (tr("Sil"), "delete")):
             menu.addAction(label, lambda operation=operation: self.studio.mutate_resource(operation, relative)).setEnabled(not running)
         menu.exec(self.list.viewport().mapToGlobal(position))
 
@@ -139,10 +140,10 @@ class Workspace(QFrame):
         layout.addWidget(self.case_hint)
         holder, flow = QWidget(), FlowLayout()
         holder.setLayout(flow)
-        self.new_case = button("Yeni test", studio.new_case, glyph="add")
-        self.open_project = button("Proje aç", studio.choose_project)
-        self.new_project = button("Yeni proje", studio.new_project)
-        self.demo_project = button("Örnek projeyi aç", studio.demo_project)
+        self.new_case = button(tr("Yeni test"), studio.new_case, glyph="add")
+        self.open_project = button(tr("Proje aç"), studio.choose_project)
+        self.new_project = button(tr("Yeni proje"), studio.new_project)
+        self.demo_project = button(tr("Örnek projeyi aç"), studio.demo_project)
         self.recent = button("", self.open_recent, quiet=True)
         for control in (self.new_case, self.open_project, self.new_project, self.demo_project, self.recent):
             flow.addWidget(control)
@@ -159,16 +160,16 @@ class Workspace(QFrame):
             control.setVisible(project is None)
         self.recent.setVisible(not project and bool(self.last_project))
         if self.last_project:
-            self.recent.setText(f"Son proje: {Path(self.last_project).name}")
+            self.recent.setText(tr("Son proje: {}", Path(self.last_project).name))
             self.recent.setToolTip(self.last_project)
         if not project:
-            self.project_name.setText("Testler bir projede durur")
-            self.case_hint.setText("Bir proje aç veya oluştur. Örnek projede çalıştırabileceğin hazır bir web testi var.")
+            self.project_name.setText(tr("Testler bir projede durur"))
+            self.case_hint.setText(tr("Bir proje aç veya oluştur. Örnek projede çalıştırabileceğin hazır bir web testi var."))
             return
         has_tests = any(next(project.path(folder).rglob("*.json"), None) for folder in ("test_cases", "test_suites"))
-        self.project_name.setText("Soldan bir test seç" if has_tests else "Bu projede henüz test yok")
-        self.case_hint.setText("Adımları, ayarları ve son çalıştırmanın sonucu burada açılır." if has_tests else
-                               "Yeni bir test oluştur veya Kayıt ekranındaki taslağı teste aktar.")
+        self.project_name.setText(tr("Soldan bir test seç") if has_tests else tr("Bu projede henüz test yok"))
+        self.case_hint.setText(tr("Adımları, ayarları ve son çalıştırmanın sonucu burada açılır.") if has_tests else
+                               tr("Yeni bir test oluştur veya Kayıt ekranındaki taslağı teste aktar."))
 
     def open_recent(self):
         if self.last_project:

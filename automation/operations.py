@@ -4,9 +4,10 @@ from .actions import ACTIONS
 from .capabilities import object_actions
 from .colors import SIMILARITY
 from .inspection import ascii_key
-from .labels import action_label, field_label
+from .labels import action_label, action_name, field_label, field_name
+from app.language import tr
 
-USE, CHECK = "Kullan ve oku", "Kontrol et"
+USE, CHECK = tr("Kullan ve oku"), tr("Kontrol et")
 REQUIRED = {
     "web.navigate": ("url",), "web.history": ("direction",), "web.viewport": ("width", "height"),
     "web.storage": ("area",), "web.screenshot": ("path",), "web.scroll_to": ("point",),
@@ -30,18 +31,18 @@ REQUIRED = {
 }
 BLANK_ALLOWED = {("object.write", "value"), ("object.append", "value"), ("assert.text", "expected"),
                  ("assert.value", "expected"), ("runtime.set", "value")}
-YES_NO = ((True, "Evet", True), (False, "Hayır", False))
+YES_NO = ((True, tr("Evet"), True), (False, tr("Hayır"), False))
 CHOICES = {
-    "browser": (("chrome", "Chrome"), ("msedge", "Edge")), "direction": (("back", "Geri"), ("forward", "İleri"), ("refresh", "Yenile")),
-    "policy": (("dismiss", "Reddet"), ("accept", "Kabul et"), ("error", "Hata ver")),
-    "area": (("local", "Yerel depolama"), ("session", "Oturum depolaması"), ("cookies", "Çerezler")),
+    "browser": (("chrome", "Chrome"), ("msedge", "Edge")), "direction": (("back", tr("Geri")), ("forward", tr("İleri")), ("refresh", tr("Yenile"))),
+    "policy": (("dismiss", tr("Reddet")), ("accept", tr("Kabul et")), ("error", tr("Hata ver"))),
+    "area": (("local", tr("Yerel depolama")), ("session", tr("Oturum depolaması")), ("cookies", tr("Çerezler"))),
 }
 OPERATION_CHOICES = {
-    "web.tab": (("list", "Listele"), ("open", "Yeni aç"), ("switch", "Geç"), ("close", "Kapat")),
-    "web.storage": (("read", "Oku"), ("write", "Yaz"), ("clear", "Temizle")),
-    "windows.window": (("focus", "Öne getir"), ("maximize", "Ekranı kapla"), ("minimize", "Simge durumuna küçült"),
-                       ("restore", "Önceki boyuta dön"), ("move", "Taşı"), ("resize", "Boyutlandır"), ("close", "Kapat"),
-                       ("bounds", "Konumunu oku"), ("exists", "Açık mı")),
+    "web.tab": (("list", tr("Listele")), ("open", tr("Yeni aç")), ("switch", tr("Geç")), ("close", tr("Kapat"))),
+    "web.storage": (("read", tr("Oku")), ("write", tr("Yaz")), ("clear", tr("Temizle"))),
+    "windows.window": (("focus", tr("Öne getir")), ("maximize", tr("Ekranı kapla")), ("minimize", tr("Simge durumuna küçült")),
+                       ("restore", tr("Önceki boyuta dön")), ("move", tr("Taşı")), ("resize", tr("Boyutlandır")), ("close", tr("Kapat")),
+                       ("bounds", tr("Konumunu oku")), ("exists", tr("Açık mı"))),
 }
 NUMBERS = {"seconds", "threshold", "index", "width", "height", "percent", "minimum", "maximum", "tolerance", "row",
            "column", "x", "y", "frames", "movement", "stride", "similarity"}
@@ -93,14 +94,14 @@ class Operation:
         variant = values.get(self.selector, self.field(self.selector).default) if self.selector else None
         if variant not in self.actions:
             choices = ", ".join(str(item) for item in self.actions)
-            raise ValueError(f"{self.field(self.selector).label} için şunlardan birini kullanın: {choices}")
+            raise ValueError(tr("{} için şunlardan birini kullanın: {}", self.field(self.selector).label, choices))
         params = dict(self.fixed)
         for field in self.fields:
             if field.param and field.name in values and values[field.name] is not None:
                 params[field.param] = field.to_param(values[field.name])
         for field in self.fields:
             if field.required and field.param not in params:
-                raise ValueError(f"{field.label} alanını doldurun.")
+                raise ValueError(tr("{} alanını doldurun.", field.label))
         return self.actions[variant], params
 
     def read(self, action, params):
@@ -115,114 +116,114 @@ class Operation:
         return values if not set(params) - known else None
 
 
-MATCH = (("icerir", "İçerir"), ("esit", "Eşittir"))
+MATCH = (("icerir", tr("İçerir")), ("esit", tr("Eşittir")))
 SPECIFIC = (
-    Operation("yaz", "Yaz", USE, {True: "object.write", False: "object.append"}, (
-        Field("deger", "Yeni değer", "value", required=True, blank=True),
-        Field("once_temizle", "Önce alanı temizle", kind="choice", default=True, choices=YES_NO)),
-        selector="once_temizle", topic="Kullan", description="Alana değer yazar."),
-    Operation("temizle", "Temizle", USE, "object.clear", topic="Kullan", description="Alanı boşaltır."),
-    Operation("degeri_oku", "Değeri oku", USE, "object.read_value", topic="Oku", description="Nesnenin güncel değerini okur."),
-    Operation("tus_gonder", "Tuş gönder", USE, "object.press", (
-        Field("tus", "Tuş", "value", "editable", "Enter", choices=(
+    Operation("yaz", tr("Yaz"), USE, {True: "object.write", False: "object.append"}, (
+        Field("deger", tr("Yeni değer"), "value", required=True, blank=True),
+        Field("once_temizle", tr("Önce alanı temizle"), kind="choice", default=True, choices=YES_NO)),
+        selector="once_temizle", topic=tr("Kullan"), description=tr("Alana değer yazar.")),
+    Operation("temizle", tr("Temizle"), USE, "object.clear", topic=tr("Kullan"), description=tr("Alanı boşaltır.")),
+    Operation("degeri_oku", tr("Değeri oku"), USE, "object.read_value", topic=tr("Oku"), description=tr("Nesnenin güncel değerini okur.")),
+    Operation("tus_gonder", tr("Tuş gönder"), USE, "object.press", (
+        Field("tus", tr("Tuş"), "value", "editable", "Enter", choices=(
             ("Enter", "Enter"), ("Tab", "Tab"), ("Escape", "Escape"), ("Backspace", "Backspace"), ("Delete", "Delete"),
-            ("ArrowDown", "Aşağı ok"), ("ArrowUp", "Yukarı ok"), ("Space", "Boşluk"), ("Control+A", "Control+A")), required=True),),
-        topic="Kullan", description="Nesneye bir tuş veya kısayol gönderir."),
-    Operation("odaklan", "Odaklan", USE, "object.focus", topic="Kullan", description="Klavye odağını nesneye taşır."),
-    Operation("tikla", "Tıkla", USE, {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click"}, (
-        Field("tur", "Tıklama türü", kind="choice", default="tek", choices=(
-            ("tek", "Tek tıklama"), ("cift", "Çift tıklama"), ("sag", "Sağ tıklama"))),),
-        selector="tur", topic="Kullan", description="Nesneye tıklar."),
-    Operation("uzerine_gel", "Üzerine gel", USE, "object.hover", topic="Kullan", description="Fareyi nesnenin üzerine getirir."),
-    Operation("metni_oku", "Metni oku", USE, "object.read_text", topic="Oku", description="Nesnede görünen metni okur."),
-    Operation("adresi_oku", "Adresi oku", USE, "object.read_attribute", fixed={"value": "href"}, topic="Oku",
-              description="Bağlantının adresini okur."),
-    Operation("sec", "Seç", USE, "object.select", (
-        Field("secenek", "Seçenek", "value", "options", required=True),
-        Field("olcut", "Seçim ölçütü", "by", "advanced", "label", choices=(
-            ("label", "Görünen ad"), ("value", "Değer"), ("index", "Sıra")))), topic="Kullan",
-        description="Listeden bir seçenek seçer."),
-    Operation("secili_degeri_oku", "Seçili değeri oku", USE, "object.read_value", topic="Oku", description="Seçili değeri okur."),
-    Operation("secenekleri_oku", "Seçenekleri oku", USE, "object.options", topic="Oku", description="Listedeki seçenekleri okur."),
-    Operation("gorseli_kaydet", "Görseli kaydet", USE, "object.screenshot", (
-        Field("dosya", "Dosya adı", "value", "save", "screenshots/gorsel.png", required=True),), topic="Kullan",
-        description="Nesnenin görüntüsünü projeye kaydeder."),
-    Operation("oynat", "Oynat", USE, "object.media_play", topic="Kullan", description="Medyayı başlatır."),
-    Operation("duraklat", "Duraklat", USE, "object.media_pause", topic="Kullan", description="Medyayı duraklatır."),
-    Operation("sureye_git", "Süreye git", USE, "object.media_seek", (
-        Field("saniye", "Saniye", "seconds", "number", 10, required=True),), topic="Kullan", description="Medyada verilen saniyeye gider."),
-    Operation("ses_duzeyini_ayarla", "Ses düzeyini ayarla", USE, "object.media_volume", (
-        Field("yuzde", "Ses düzeyi (%)", "percent", "number", 50, required=True),), topic="Kullan",
-        description="Medyanın ses düzeyini ayarlar."),
-    Operation("isaretle", "İşaretle", USE, "object.check", topic="Kullan", description="Kutuyu işaretler."),
-    Operation("isareti_kaldir", "İşareti kaldır", USE, "object.uncheck", topic="Kullan", description="Kutunun işaretini kaldırır."),
-    Operation("dosya_yukle", "Dosya yükle", USE, "object.upload", (
-        Field("dosya", "Yüklenecek dosya", "value", "file", required=True),), topic="Kullan", description="Projedeki bir dosyayı yükler."),
-    Operation("dosya_indir", "Dosya indir", USE, "object.download", (
-        Field("dosya", "Kaydedilecek dosya", "value", "save", required=True),), topic="Kullan",
-        description="Tıklayınca inen dosyayı projeye kaydeder."),
-    Operation("hucreyi_oku", "Hücreyi oku", USE, "object.cell", (
-        Field("satir", "Satır (0’dan başlar)", "row", "number", 0, required=True),
-        Field("sutun", "Sütun (0’dan başlar)", "column", "number", 0, required=True)), topic="Oku", description="Tablodan bir hücre okur."),
-    Operation("bekle", "Bekle", USE, "runtime.wait", (
-        Field("sure", "Bekleme süresi (saniye)", "seconds", "number", 1, required=True),
-        Field("sonraki_nesneyi_bekle", "Sonraki nesne görünürse beklemeyi bitir", "until_next", "choice", choices=YES_NO),
-        Field("nesne", "Görünmesi beklenen nesne", "until", "advanced")), topic="Bekle",
-        description="Verilen süre kadar bekler. İstersen sonraki nesne görününce beklemeyi erken bitirir."),
-    Operation("gorunmesini_bekle", "Görünmesini bekle", USE, "object.wait_visible", topic="Bekle",
-              description="Nesne görünene kadar bekler."),
-    Operation("durumu_kontrol_et", "Durumu kontrol et", CHECK, {
+            ("ArrowDown", tr("Aşağı ok")), ("ArrowUp", tr("Yukarı ok")), ("Space", tr("Boşluk")), ("Control+A", "Control+A")), required=True),),
+        topic=tr("Kullan"), description=tr("Nesneye bir tuş veya kısayol gönderir.")),
+    Operation("odaklan", tr("Odaklan"), USE, "object.focus", topic=tr("Kullan"), description=tr("Klavye odağını nesneye taşır.")),
+    Operation("tikla", tr("Tıkla"), USE, {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click"}, (
+        Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=(
+            ("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")))),),
+        selector="tur", topic=tr("Kullan"), description=tr("Nesneye tıklar.")),
+    Operation("uzerine_gel", tr("Üzerine gel"), USE, "object.hover", topic=tr("Kullan"), description=tr("Fareyi nesnenin üzerine getirir.")),
+    Operation("metni_oku", tr("Metni oku"), USE, "object.read_text", topic=tr("Oku"), description=tr("Nesnede görünen metni okur.")),
+    Operation("adresi_oku", tr("Adresi oku"), USE, "object.read_attribute", fixed={"value": "href"}, topic=tr("Oku"),
+              description=tr("Bağlantının adresini okur.")),
+    Operation("sec", tr("Seç"), USE, "object.select", (
+        Field("secenek", tr("Seçenek"), "value", "options", required=True),
+        Field("olcut", tr("Seçim ölçütü"), "by", "advanced", "label", choices=(
+            ("label", tr("Görünen ad")), ("value", tr("Değer")), ("index", tr("Sıra"))))), topic=tr("Kullan"),
+        description=tr("Listeden bir seçenek seçer.")),
+    Operation("secili_degeri_oku", tr("Seçili değeri oku"), USE, "object.read_value", topic=tr("Oku"), description=tr("Seçili değeri okur.")),
+    Operation("secenekleri_oku", tr("Seçenekleri oku"), USE, "object.options", topic=tr("Oku"), description=tr("Listedeki seçenekleri okur.")),
+    Operation("gorseli_kaydet", tr("Görseli kaydet"), USE, "object.screenshot", (
+        Field("dosya", tr("Dosya adı"), "value", "save", "screenshots/gorsel.png", required=True),), topic=tr("Kullan"),
+        description=tr("Nesnenin görüntüsünü projeye kaydeder.")),
+    Operation("oynat", tr("Oynat"), USE, "object.media_play", topic=tr("Kullan"), description=tr("Medyayı başlatır.")),
+    Operation("duraklat", tr("Duraklat"), USE, "object.media_pause", topic=tr("Kullan"), description=tr("Medyayı duraklatır.")),
+    Operation("sureye_git", tr("Süreye git"), USE, "object.media_seek", (
+        Field("saniye", tr("Saniye"), "seconds", "number", 10, required=True),), topic=tr("Kullan"), description=tr("Medyada verilen saniyeye gider.")),
+    Operation("ses_duzeyini_ayarla", tr("Ses düzeyini ayarla"), USE, "object.media_volume", (
+        Field("yuzde", tr("Ses düzeyi (%)"), "percent", "number", 50, required=True),), topic=tr("Kullan"),
+        description=tr("Medyanın ses düzeyini ayarlar.")),
+    Operation("isaretle", tr("İşaretle"), USE, "object.check", topic=tr("Kullan"), description=tr("Kutuyu işaretler.")),
+    Operation("isareti_kaldir", tr("İşareti kaldır"), USE, "object.uncheck", topic=tr("Kullan"), description=tr("Kutunun işaretini kaldırır.")),
+    Operation("dosya_yukle", tr("Dosya yükle"), USE, "object.upload", (
+        Field("dosya", tr("Yüklenecek dosya"), "value", "file", required=True),), topic=tr("Kullan"), description=tr("Projedeki bir dosyayı yükler.")),
+    Operation("dosya_indir", tr("Dosya indir"), USE, "object.download", (
+        Field("dosya", tr("Kaydedilecek dosya"), "value", "save", required=True),), topic=tr("Kullan"),
+        description=tr("Tıklayınca inen dosyayı projeye kaydeder.")),
+    Operation("hucreyi_oku", tr("Hücreyi oku"), USE, "object.cell", (
+        Field("satir", tr("Satır (0’dan başlar)"), "row", "number", 0, required=True),
+        Field("sutun", tr("Sütun (0’dan başlar)"), "column", "number", 0, required=True)), topic=tr("Oku"), description=tr("Tablodan bir hücre okur.")),
+    Operation("bekle", tr("Bekle"), USE, "runtime.wait", (
+        Field("sure", tr("Bekleme süresi (saniye)"), "seconds", "number", 1, required=True),
+        Field("sonraki_nesneyi_bekle", tr("Sonraki nesne görünürse beklemeyi bitir"), "until_next", "choice", choices=YES_NO),
+        Field("nesne", tr("Görünmesi beklenen nesne"), "until", "advanced")), topic=tr("Bekle"),
+        description=tr("Verilen süre kadar bekler. İstersen sonraki nesne görününce beklemeyi erken bitirir.")),
+    Operation("gorunmesini_bekle", tr("Görünmesini bekle"), USE, "object.wait_visible", topic=tr("Bekle"),
+              description=tr("Nesne görünene kadar bekler.")),
+    Operation("durumu_kontrol_et", tr("Durumu kontrol et"), CHECK, {
         "gorunur": "assert.visible", "etkin": "assert.enabled", "gizli": "assert.hidden", "devre_disi": "assert.disabled",
         "var": "assert.exists", "yok": "assert.not_exists"}, (
-        Field("beklenen", "Beklenen durum", kind="choice", default="gorunur", choices=(
-            ("gorunur", "Görünür"), ("etkin", "Etkin"), ("gizli", "Gizli"), ("devre_disi", "Devre dışı"),
-            ("var", "Sayfada var"), ("yok", "Sayfada yok"))),),
-        selector="beklenen", topic="Durum", description="Görünür, etkin, gizli veya devre dışı olduğunu doğrular."),
-    Operation("metni_kontrol_et", "Metni kontrol et", CHECK, {"icerir": "assert.text_contains", "esit": "assert.text"}, (
-        Field("beklenen", "Beklenen metin", "expected", required=True, blank=True),
-        Field("karsilastirma", "Karşılaştırma", kind="choice", default="icerir", choices=MATCH)),
-        selector="karsilastirma", topic="Metin", description="Nesnede görünen metni beklenen metinle karşılaştırır."),
-    Operation("degeri_kontrol_et", "Değeri kontrol et", CHECK, {"icerir": "assert.value_contains", "esit": "assert.value"}, (
-        Field("beklenen", "Beklenen değer", "expected", required=True, blank=True),
-        Field("karsilastirma", "Karşılaştırma", kind="choice", default="esit", choices=MATCH)),
-        selector="karsilastirma", topic="Değer", description="Alandaki değeri doğrular."),
-    Operation("rengi_kontrol_et", "Rengi kontrol et", CHECK, "assert.object_color", (
-        Field("beklenen", "Beklenen renk", "expected", "color", required=True, hint="#1A1E2A"),
-        Field("kontrol", "Kontrol edilecek renk", "value", "choice", "yazi", choices=(
-            ("yazi", "Yazı", "color"), ("arka_plan", "Arka plan", "background-color"))),
-        Field("en_az_benzerlik", "En az benzerlik (%)", "minimum", "number", SIMILARITY),
-        Field("tolerans", "Tolerans (0–255)", "tolerance", "advanced")), topic="Renk",
-        description="Yazı veya arka plan rengini doğrular."),
-    Operation("ekran_rengini_dogrula", "Ekran rengini doğrula", CHECK, "assert.color", (
-        Field("beklenen_deger", "Beklenen renk", "expected", "color", required=True, hint="#1A1E2A"),
-        Field("ekran_bolgesi", "Ekran bölgesi", "region"),
-        Field("en_az_benzerlik", "En az benzerlik (%)", "minimum", "number", SIMILARITY),
-        Field("tolerans", "Tolerans (0–255)", "tolerance", "advanced")), topic="Renk",
-        description="Ekrandaki bir bölgenin rengini doğrular."),
-    Operation("gorseli_karsilastir", "Görseli karşılaştır", CHECK, "assert.object_image", (
-        Field("referans", "Referans görsel", "reference", "reference", required=True),
-        Field("en_az_benzerlik", "En az benzerlik (%)", "minimum", "number", 95)), topic="Görsel",
-        description="Nesnenin görüntüsünü referans görselle karşılaştırır."),
-    Operation("sesi_kontrol_et", "Sesi kontrol et", CHECK, "assert.web_audio", (
-        Field("beklenen", "Beklenen ses", "expected", "choice", "caliyor", choices=(
-            ("caliyor", "Çalıyor", True), ("sessiz", "Sessiz", False))),
-        Field("dinleme_suresi", "Dinleme süresi (sn)", "seconds", "number", 2),
-        Field("esik", "Sinyal eşiği", "threshold", "advanced", .01)), topic="Ses",
-        description="Medyanın ses çıkarıp çıkarmadığını doğrular."),
-    Operation("isareti_kontrol_et", "İşareti kontrol et", CHECK, "assert.checked", (
-        Field("beklenen", "Beklenen durum", "expected", "choice", "isaretli", choices=(
-            ("isaretli", "İşaretli", True), ("bos", "İşaretsiz", False))),), topic="Durum", description="Kutunun işaretli olup olmadığını doğrular."),
-    Operation("secimi_kontrol_et", "Seçimi kontrol et", CHECK, "assert.selected", (
-        Field("beklenen", "Beklenen durum", "expected", "choice", "secili", choices=(
-            ("secili", "Seçili", True), ("secili_degil", "Seçili değil", False))),), topic="Durum",
-        description="Nesnenin seçili olup olmadığını doğrular."),
+        Field("beklenen", tr("Beklenen durum"), kind="choice", default="gorunur", choices=(
+            ("gorunur", tr("Görünür")), ("etkin", tr("Etkin")), ("gizli", tr("Gizli")), ("devre_disi", tr("Devre dışı")),
+            ("var", tr("Sayfada var")), ("yok", tr("Sayfada yok")))),),
+        selector="beklenen", topic="Durum", description=tr("Görünür, etkin, gizli veya devre dışı olduğunu doğrular.")),
+    Operation("metni_kontrol_et", tr("Metni kontrol et"), CHECK, {"icerir": "assert.text_contains", "esit": "assert.text"}, (
+        Field("beklenen", tr("Beklenen metin"), "expected", required=True, blank=True),
+        Field("karsilastirma", tr("Karşılaştırma"), kind="choice", default="icerir", choices=MATCH)),
+        selector="karsilastirma", topic=tr("Metin"), description=tr("Nesnede görünen metni beklenen metinle karşılaştırır.")),
+    Operation("degeri_kontrol_et", tr("Değeri kontrol et"), CHECK, {"icerir": "assert.value_contains", "esit": "assert.value"}, (
+        Field("beklenen", tr("Beklenen değer"), "expected", required=True, blank=True),
+        Field("karsilastirma", tr("Karşılaştırma"), kind="choice", default="esit", choices=MATCH)),
+        selector="karsilastirma", topic=tr("Değer"), description=tr("Alandaki değeri doğrular.")),
+    Operation("rengi_kontrol_et", tr("Rengi kontrol et"), CHECK, "assert.object_color", (
+        Field("beklenen", tr("Beklenen renk"), "expected", "color", required=True, hint="#1A1E2A"),
+        Field("kontrol", tr("Kontrol edilecek renk"), "value", "choice", "yazi", choices=(
+            ("yazi", tr("Yazı"), "color"), ("arka_plan", tr("Arka plan"), "background-color"))),
+        Field("en_az_benzerlik", tr("En az benzerlik (%)"), "minimum", "number", SIMILARITY),
+        Field("tolerans", tr("Tolerans (0–255)"), "tolerance", "advanced")), topic=tr("Renk"),
+        description=tr("Yazı veya arka plan rengini doğrular.")),
+    Operation("ekran_rengini_dogrula", tr("Ekran rengini doğrula"), CHECK, "assert.color", (
+        Field("beklenen_deger", tr("Beklenen renk"), "expected", "color", required=True, hint="#1A1E2A"),
+        Field("ekran_bolgesi", tr("Ekran bölgesi"), "region"),
+        Field("en_az_benzerlik", tr("En az benzerlik (%)"), "minimum", "number", SIMILARITY),
+        Field("tolerans", tr("Tolerans (0–255)"), "tolerance", "advanced")), topic=tr("Renk"),
+        description=tr("Ekrandaki bir bölgenin rengini doğrular.")),
+    Operation("gorseli_karsilastir", tr("Görseli karşılaştır"), CHECK, "assert.object_image", (
+        Field("referans", tr("Referans görsel"), "reference", "reference", required=True),
+        Field("en_az_benzerlik", tr("En az benzerlik (%)"), "minimum", "number", 95)), topic=tr("Görsel"),
+        description=tr("Nesnenin görüntüsünü referans görselle karşılaştırır.")),
+    Operation("sesi_kontrol_et", tr("Sesi kontrol et"), CHECK, "assert.web_audio", (
+        Field("beklenen", tr("Beklenen ses"), "expected", "choice", "caliyor", choices=(
+            ("caliyor", tr("Çalıyor"), True), ("sessiz", tr("Sessiz"), False))),
+        Field("dinleme_suresi", tr("Dinleme süresi (sn)"), "seconds", "number", 2),
+        Field("esik", tr("Sinyal eşiği"), "threshold", "advanced", .01)), topic=tr("Ses"),
+        description=tr("Medyanın ses çıkarıp çıkarmadığını doğrular.")),
+    Operation("isareti_kontrol_et", tr("İşareti kontrol et"), CHECK, "assert.checked", (
+        Field("beklenen", tr("Beklenen durum"), "expected", "choice", "isaretli", choices=(
+            ("isaretli", tr("İşaretli"), True), ("bos", tr("İşaretsiz"), False))),), topic="Durum", description=tr("Kutunun işaretli olup olmadığını doğrular.")),
+    Operation("secimi_kontrol_et", tr("Seçimi kontrol et"), CHECK, "assert.selected", (
+        Field("beklenen", tr("Beklenen durum"), "expected", "choice", "secili", choices=(
+            ("secili", tr("Seçili"), True), ("secili_degil", tr("Seçili değil"), False))),), topic="Durum",
+        description=tr("Nesnenin seçili olup olmadığını doğrular.")),
 )
 TYPES = {
-    "metin_alani": ("Metin alanı", "textbox"), "dugme": ("Düğme", "button"), "baglanti": ("Bağlantı", "link"),
-    "liste": ("Açılır liste", "combobox"), "gorsel": ("Görsel", "image"), "video": ("Video", "video"), "ses": ("Ses", "live"),
-    "metin": ("Metin", "text"), "onay": ("Onay kutusu", "check"), "secenek": ("Seçenek", "record"), "tablo": ("Tablo", "group"),
-    "dosya": ("Dosya alanı", "open"), "sekme": ("Sekme", "button"), "kaydirici": ("Kaydırıcı", "textbox"),
-    "grup": ("Liste", "group"), "cerceve": ("Çerçeve", "dialog"), "pencere": ("Pencere", "dialog"), "nesne": ("Nesne", "target"),
+    "metin_alani": (tr("Metin alanı"), "textbox"), "dugme": (tr("Düğme"), "button"), "baglanti": (tr("Bağlantı"), "link"),
+    "liste": (tr("Açılır liste"), "combobox"), "gorsel": (tr("Görsel"), "image"), "video": (tr("Video"), "video"), "ses": (tr("Ses"), "live"),
+    "metin": (tr("Metin"), "text"), "onay": (tr("Onay kutusu"), "check"), "secenek": (tr("Seçenek"), "record"), "tablo": (tr("Tablo"), "group"),
+    "dosya": (tr("Dosya alanı"), "open"), "sekme": (tr("Sekme"), "button"), "kaydirici": (tr("Kaydırıcı"), "textbox"),
+    "grup": (tr("Liste"), "group"), "cerceve": (tr("Çerçeve"), "dialog"), "pencere": (tr("Pencere"), "dialog"), "nesne": (tr("Nesne"), "target"),
 }
 ROLES = {
     "textbox": "metin_alani", "searchbox": "metin_alani", "edit": "metin_alani", "password": "metin_alani", "date": "metin_alani",
@@ -269,14 +270,14 @@ def type_label(entry):
 
 def generic_field(action, param):
     label, required = field_label(param, action), param in REQUIRED.get(action, ())
-    name = ascii_key(label.split(" (")[0], param)
+    name = ascii_key(field_name(param, action).split(" (")[0], param)
     choices = OPERATION_CHOICES.get(action, ()) if param == "operation" else CHOICES.get(param, ())
     kind = "choice" if choices else "number" if param in NUMBERS else "text" if param in TEXTS else "auto"
     if param in FLAGS:
         kind, choices = "choice", YES_NO
     kind = PATHS.get(param, kind)
     if param == "value" and action in {"object.read_color", "assert.object_color"}:
-        kind, choices = "choice", (("yazi", "Yazı", "color"), ("arka_plan", "Arka plan", "background-color"))
+        kind, choices = "choice", (("yazi", tr("Yazı"), "color"), ("arka_plan", tr("Arka plan"), "background-color"))
     return Field(name, label, param, kind, choices=choices, required=required, blank=(action, param) in BLANK_ALLOWED)
 
 
@@ -288,7 +289,7 @@ def registry():
         if action in covered or action == "comment":
             continue
         label = action_label(action)
-        name, used = ascii_key(label), set()
+        name, used = ascii_key(action_name(action)), set()
         if name in result:
             name = ascii_key(action.replace(".", "_"))
         fields = []
@@ -301,7 +302,7 @@ def registry():
             used.add(field.name)
             fields.append(field)
         result[name] = Operation(name, label, CHECK if action.startswith("assert.") else USE, action, fields,
-                                 topic="Kontrol" if action.startswith("assert.") else "Diğer")
+                                 topic=tr("Kontrol") if action.startswith("assert.") else tr("Diğer"))
     return result
 
 

@@ -1,1 +1,1 @@
-from automation.labels import STATUS_NAMES, action_label, field_label
+from automation.labels import action_label, field_label, status_label

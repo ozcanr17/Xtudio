@@ -5,11 +5,13 @@
 1. **Nesneler** ekranında hedef **Web sayfası** iken adresi yazıp **Aç** düğmesine basın. Taramak için proje gerekmez.
 2. **Tara**, **Canlı Tarama** veya **Tıklayarak Seç** ile nesneleri toplayın. Katalog, açık projeye kaydedilir.
 3. Nesneyi seçip işlemi belirleyin. **Şimdi çalıştır** sayfada dener. **Teste ekle** açık teste, test yoksa yeni teste ekler. **Test başında bu sayfayı aç** ilk adımda tarayıcı ve sayfa açma adımlarını da ekler.
-4. **Seçici ve teknik özellikler** bölümünde seçiciyi doğrulayın. Birden çok nesne eşleşirse işlem durur.
+4. Ağaçta bir siteyi, sayfayı veya grubu yeniden adlandırınca alttaki değişken adlarının öneki ve kodlar da değişir. Site düğümüne isterseniz bir değişken adı verebilirsiniz; boşsa önek eklenmez.
+5. **Seçici ve teknik özellikler** bölümünde seçiciyi doğrulayın. Birden çok nesne eşleşirse işlem durur.
 
 ## Kayıt
 
-- **Kayda devam et** yeni adımları taslağın sonuna ekler.
+- **Kayda devam et** yeni adımları taslağın sonuna ekler. Araya kaydetmek için adıma sağ tıklayıp **Buradan sonrasına kaydet** seçin.
+- **Adım ekle** seçili adımın altına elle adım ekler. Adımlar Ctrl+C, Ctrl+X ve Ctrl+V ile taslaklar ve testler arasında taşınır.
 - Bekleme adımında **Sonraki nesne görünürse beklemeyi bitir** seçiliyse süre üst sınırdır.
 - Bir tıklamanın açtığı sayfa geçişi, oynatmada o tıklamanın sonucunu bekler. Aynı sayfanın yalnızca sorgusu değişmişse yeni adres kabul edilir; geçiş olmazsa kayıtlı adres açılır.
 - Parola alanları `${env:RPA_TEST_PASSWORD}` olarak kaydedilir.
@@ -22,12 +24,13 @@ Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **
 
 | Bölüm | Etkisi |
 | --- | --- |
+| Genel | Dil, yazı tipi ve otomatik kayıt. Dil, uygulama yeniden açılınca değişir. |
 | Tarayıcı | Kurulu Chrome veya Edge. **Her çalıştırmada temiz oturumla başla** kapalıyken çerezler ve girişler bu bilgisayarda saklanır; tarama ve test oturumları ayrıdır. |
-| Açılış sayfası | Adres alanını doldurur, istenirse projeyle birlikte açılır. |
-| Ekran | Tarayıcının açılacağı ekran ve pencere boyutu. Telefon boyutunda dokunmatik görünüm kullanılır. |
-| Tarama kapsamı | Görünen bölüm, site içi pencereler, iframe’ler, gizli nesneler, metin ve görseller. |
-| Açılır istemler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
-| Gelişmiş | Yerel CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |
+| Tarayıcı, açılış sayfası | Adres alanını doldurur, istenirse projeyle birlikte açılır. |
+| Tarayıcı, ekran | Tarayıcının açılacağı ekran ve pencere boyutu. Telefon boyutunda dokunmatik görünüm kullanılır. |
+| Tarama | Görünen bölüm, site içi pencereler, iframe’ler, gizli nesneler, metin ve görseller. |
+| İstemler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
+| Bağlantı | Yerel CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |
 
 Tarayıcı gizli çalışırken **Bana sor** seçenekleri Vazgeç ve Reddet olarak uygulanır. İndirilen dosyalar projenin `downloads/` klasörüne, aynı ad varsa numarayla kaydedilir. Bir testteki tarayıcı açma adımı farklı bir tarayıcı seçiyorsa adımın seçimi geçerlidir. CLI bu ayarları değil, projenin `configuration/browser.json` dosyasını kullanır.
 
@@ -37,7 +40,7 @@ Tarayıcı gizli çalışırken **Bana sor** seçenekleri Vazgeç ve Reddet olar
 
 ## Görünüm
 
-Varsayılan yazı **Noto Sans**, **14 px**, ölçek **%100**. Pencere en az 820 × 520 olabilir. Tema, yazı ve ölçek **Ayarlar → Görünüm** bölümündedir.
+Xtudio tek koyu temayla çalışır. Yazı tipi **Ayarlar → Genel** bölümündedir. Pencere en az 820 × 520 olabilir. Kurallar [tasarım dilinde](DESIGN.md).
 
 ## Ses, renk ve video
 
@@ -45,6 +48,6 @@ Adım panelinde **Windows sesini ölç** seçin. `process` boşsa varsayılan se
 
 HTML ses veya video öğesinde **Ses sinyalini ölç** seçeneği, desteklenen akışın örneklerini tarayıcı içindeki sessiz bir ses hedefinde inceler. Fixture’da **Play test tone** ile başlayabilirsiniz. **Oynatma durumunu oku** oynatma ve mute durumunu, **Ses sinyalini ölç** PCM sinyalini ayrı ayrı verir.
 
-DOM renklerini **CSS özelliğini oku** veya **CSS özelliğini doğrula** ile okuyun. Fiziksel görüntüde **Ekran rengini oku** ve **Ekran rengini doğrula** kullanın. Bölge medyan rengi RGB olarak ölçülür. `tolerance` kanal başına 0–255 arası farktır.
+DOM renklerini **CSS özelliğini oku** veya **CSS özelliğini doğrula** ile okuyun. Fiziksel görüntüde **Ekran rengini oku** ve **Ekran rengini doğrula** kullanın. Bölge medyan rengi RGB olarak ölçülür. `minimum` en az benzerlik yüzdesidir ve varsayılanı 90’dır. `tolerance` verilirse kanal başına 0–255 arası fark kullanılır.
 
 **Videoda görsel bul** adımında `source` proje içi video yolu veya kamera indeksi, `frames` art arda doğrulanacak kare sayısı, `movement` ise kareden kareye kabul edilen maksimum piksel kaymasıdır. Pattern’in `strategy` alanında `color`, `gray` veya `edge`; `scales` alanında birden fazla ölçek belirleyebilirsiniz. Masaüstünde canlı bir alanı izlerken **Ekranda görsel bul** adımında aynı ardışık kare ayarlarını kullanın.

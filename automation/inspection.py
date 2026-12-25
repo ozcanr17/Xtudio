@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from .errors import AutomationError, MissingTarget
+from app.language import tr
 from .web import Web
 
 INSPECT_JS = Path(__file__).with_name("web_inspector.js")
@@ -174,11 +175,11 @@ class WebInspector:
 
     def _describe_page(self, page, url, title):
         parsed = urlsplit(url)
-        label = (title.strip() or parsed.netloc or parsed.path.rsplit("/", 1)[-1] or "Sayfa")[:130]
+        label = (title.strip() or parsed.netloc or parsed.path.rsplit("/", 1)[-1] or tr("Sayfa"))[:130]
         site = parsed.netloc.lower() or ("local" if parsed.scheme == "file" else "")
         root_url = parsed._replace(path="/", query="", fragment="").geturl() if parsed.netloc else url
         if site:
-            self.site_roots.setdefault(site, (root_url, label if url == root_url else "Ana sayfa"))
+            self.site_roots.setdefault(site, (root_url, label if url == root_url else tr("Ana sayfa")))
         site_url, site_title = self.site_roots.get(site, (url, label))
         return {"page_id": id(page), "page_url": url, "page_title": label,
                 "site_key": site, "site_url": site_url, "site_title": site_title}
@@ -199,7 +200,7 @@ class WebInspector:
             return self.web.open_target_page(url, timeout=timeout)
         if not strict:
             return self.web.active()
-        raise MissingTarget("Nesnenin ait olduğu sayfa açık değil veya birden fazla sekmede açık.")
+        raise MissingTarget(tr("Nesnenin ait olduğu sayfa açık değil veya birden fazla sekmede açık."))
 
     def _record_event(self, source, entry):
         if self.active_mode != "record":

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -16,11 +17,11 @@ def main(argv=None):
     parser.add_argument("--demo", action="store_true", help="Open the offline demo project")
     options = parser.parse_args(argv)
     prepare()
-    from PySide6.QtCore import QSettings, QStandardPaths, QTimer
+    from PySide6.QtCore import QLibraryInfo, QSettings, QStandardPaths, QTimer, QTranslator
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
     from app.identity import FORMER_NAME, ICON, NAME, adopt_former, own_taskbar_button
-    from app.ui.studio import Studio
+    from app.language import VARIABLE, language
 
     own_taskbar_button()
     application = QApplication([sys.argv[0]])
@@ -30,6 +31,12 @@ def main(argv=None):
     adopt_former(QSettings(), QSettings(FORMER_NAME, FORMER_NAME),
                  QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
     application.setStyle("Fusion")
+    os.environ[VARIABLE] = str(QSettings().value("language", "tr"))
+    from app.ui.studio import Studio
+
+    translator = QTranslator(application)
+    if translator.load(f"qtbase_{language()}", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        application.installTranslator(translator)
     studio = Studio()
     if options.project:
         studio.open_project(options.project)

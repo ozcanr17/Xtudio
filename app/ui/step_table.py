@@ -4,7 +4,8 @@ from PySide6.QtCore import QItemSelection, QItemSelectionModel, QPointF, QRect, 
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QTextDocument
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget
 
-from .delegates import SelectionDelegate, paint_brackets
+from app.language import tr
+from .delegates import SelectionDelegate
 from .preview import show_image, thumbnail
 from .theme import colors, icon_pixmap, scaled
 from .widgets import table_cell
@@ -50,6 +51,7 @@ class StepDelegate(SelectionDelegate):
         blank = QStyleOptionViewItem(option)
         self.initStyleOption(blank, index)
         blank.text, blank.icon = "", QIcon()
+        self.paint_row(painter, option, index)
         view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, blank, painter, view)
         data = index.data(CELL)
         note = index.siblingAtColumn(0).data(NOTE)
@@ -66,14 +68,6 @@ class StepDelegate(SelectionDelegate):
             painter.translate(area.topLeft())
             note_document(view, note, area.width()).drawContents(painter)
         painter.restore()
-        if option.state & QStyle.StateFlag.State_Selected:
-            painter.save()
-            painter.setClipping(False)
-            header = view.horizontalHeader()
-            order = [header.logicalIndex(position) for position in range(header.count())]
-            order = [column for column in order if not header.isSectionHidden(column)]
-            paint_brackets(painter, option.rect, QColor(palette["focus"]), index.column() == order[0], index.column() == order[-1])
-            painter.restore()
 
     @staticmethod
     def paint_cell(painter, inner, font, cell, palette):
@@ -85,7 +79,7 @@ class StepDelegate(SelectionDelegate):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(QColor(palette["muted"]))
             painter.setBrush(fill)
-            painter.drawRoundedRect(box, 6, 6)
+            painter.drawRoundedRect(box, 8, 8)
             painter.setPen(QColor("#11141C" if fill.lightnessF() > .55 or fill.green() > 170 else "#FFFFFF"))
             painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
             inner.setLeft(box.right() + 9)
@@ -95,7 +89,7 @@ class StepDelegate(SelectionDelegate):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(QColor(palette["line"]))
             painter.setBrush(QColor(palette["input"]))
-            painter.drawRoundedRect(box, 5, 5)
+            painter.drawRoundedRect(box, 8, 8)
             if not image.isNull():
                 size = image.deviceIndependentSize()
                 painter.drawPixmap(QPointF(box.x() + (box.width() - size.width()) / 2, box.y() + (box.height() - size.height()) / 2), image)
@@ -127,7 +121,7 @@ class StepDelegate(SelectionDelegate):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(palette[cell.badge]))
-        painter.drawRoundedRect(box, scaled(4), scaled(4))
+        painter.drawRoundedRect(box, height / 2, height / 2)
         painter.drawPixmap(box.left() + scaled(9), box.center().y() - size // 2 + 1, icon_pixmap(cell.glyph, palette[cell.color], size))
         painter.setPen(QColor(palette[cell.color]))
         painter.drawText(box.adjusted(scaled(9) + size + gap, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, cell.text)
@@ -208,7 +202,7 @@ class StepTable(QTableWidget):
 
     def show_picture(self, row=None):
         if found := self.picture_of(self.currentRow() if row is None else row):
-            show_image(self, found[1], "Görsel önizleme")
+            show_image(self, found[1], tr("Görsel önizleme"))
 
     def select_rows(self, first, last):
         chosen = QItemSelection(self.model().index(first, 0), self.model().index(last, self.columnCount() - 1))
@@ -237,7 +231,7 @@ class StepTable(QTableWidget):
         if row >= 0:
             self.opened.emit(row)
         elif path := self.picture_at(point):
-            show_image(self, path, "Görsel önizleme")
+            show_image(self, path, tr("Görsel önizleme"))
 
     def fit(self):
         header = self.horizontalHeader()

@@ -4,11 +4,13 @@ from __future__ import annotations
 import copy
 import json
 import re
+from functools import lru_cache
 from urllib.parse import unquote, urlsplit
 
 from app.project import ProjectError, new_id
 from automation.inspection import ascii_key
 from automation.names import reserved_names
+from app.language import tr
 
 VERSION = 2
 HISTORY_LIMIT = 60
@@ -46,7 +48,7 @@ def map_routes(record, convert):
 
 def display_name(record):
     return (record.get("custom_name") or record.get("name") or record.get("label") or record.get("technical_name")
-            or record.get("tag") or "Nesne")
+            or record.get("tag") or tr("Nesne"))
 
 
 def site_word(url):
@@ -62,7 +64,7 @@ def page_name(title, url):
     if len(kept) == len([part for part in parts if part]):
         return title
     if not kept or urlsplit(url).path in {"", "/"}:
-        return "Ana sayfa" if urlsplit(url).path in {"", "/"} else route_name(url) or title
+        return tr("Ana sayfa") if urlsplit(url).path in {"", "/"} else route_name(url) or title
     return " · ".join(kept)
 
 
@@ -76,11 +78,11 @@ def route_name(url):
 def group_path(entry):
     url = entry.get("page_url")
     if not url:
-        return [("desktop:" + (entry.get("window") or ""), entry.get("window") or "Hedef")]
+        return [("desktop:" + (entry.get("window") or ""), entry.get("window") or tr("Hedef"))]
     site = entry.get("site_key")
-    result = [("site:" + site, "Yerel sayfalar" if site == "local" else site)] if site else []
+    result = [("site:" + site, tr("Yerel sayfalar") if site == "local" else site)] if site else []
     result.append(("page:" + url, page_name(entry.get("page_title") or url, url)))
-    result.extend(("frame:" + frame, "Çerçeve · " + frame) for frame in entry.get("frames", ()))
+    result.extend(("frame:" + frame, tr("Çerçeve · ") + frame) for frame in entry.get("frames", ()))
     result.extend(("scope:" + item["key"], item["name"]) for item in entry.get("scopes", ()))
     return result
 
@@ -93,7 +95,7 @@ def legacy_path(entry):
     if not (entry.get("site_key") and root) or url == root:
         return natural
     parts = urlsplit(url).path.strip("/").split("/")
-    middle = [("page:" + root, entry.get("site_title") or "Ana sayfa")]
+    middle = [("page:" + root, entry.get("site_title") or tr("Ana sayfa"))]
     middle += [("path:" + "/".join(parts[:index]), part) for index, part in enumerate(parts[:-1], start=1)]
     return [natural[0], *middle, *natural[1:]]
 
@@ -131,12 +133,17 @@ def short_key(value, fallback):
     return key if len(key) <= 32 else key[:33].rpartition("_")[0] or key[:32]
 
 
+@lru_cache(maxsize=4096)
+def plain_name(name):
+    return ascii_key(name, "x")
+
+
 def same_name(first, second):
-    return ascii_key(first, "x") == ascii_key(second, "x")
+    return plain_name(first) == plain_name(second)
 
 
 class WebCatalog:
-    def __init__(self, name="Web Kataloğu"):
+    def __init__(self, name=tr("Web Kataloğu")):
         self.name = name
         self.items = []
         self.groups = {}
@@ -222,7 +229,7 @@ class WebCatalog:
             if route and (twins or parent and same_name(name, display_name(parent))) and not name.endswith(route):
                 name = f"{name} · {route}"
         elif parent and same_name(name, display_name(parent)):
-            name += " bölümü"
+            name += tr(" bölümü")
         return name
 
     def _next_order(self, parent):
@@ -289,7 +296,7 @@ class WebCatalog:
     def rename(self, name):
         name = name.strip()
         if not name:
-            raise ProjectError("Katalog adı boş olamaz.")
+            raise ProjectError(tr("Katalog adı boş olamaz."))
         self.name = name
 
     def aliases(self):
@@ -298,19 +305,19 @@ class WebCatalog:
     def rename_item(self, node, name):
         name = name.strip()
         if not name:
-            raise ProjectError("Ad boş olamaz.")
+            raise ProjectError(tr("Ad boş olamaz."))
         if name != display_name(node):
             self._remember()
             node["custom_name"] = name
 
-    def create_group(self, name="Yeni grup", target=None):
+    def create_group(self, name=tr("Yeni grup"), target=None):
         parent, order = None, None
         if target:
             inside = self.is_group(target)
             parent = target["id"] if inside else target.get("parent")
             order = None if inside else target["order"] + 1
         self._remember()
-        group = {"id": new_id(), "kind": "group", "name": name.strip() or "Yeni grup", "parent": parent,
+        group = {"id": new_id(), "kind": "group", "name": name.strip() or tr("Yeni grup"), "parent": parent,
                  "order": self._next_order(parent)}
         self.groups[group["id"]] = group
         if order is not None:
@@ -432,9 +439,9 @@ class WebCatalog:
             return self._without_variable(node)
         parts = name.strip().split(".")
         if any(not part or ascii_key(part, "x") != part for part in parts):
-            raise ProjectError("Değişken adında küçük harf, rakam ve alt çizgi kullanın. Ad bir harfle başlamalıdır.")
+            raise ProjectError(tr("Değişken adında küçük harf, rakam ve alt çizgi kullanın. Ad bir harfle başlamalıdır."))
         if len(parts) == 1 and name.strip() in reserved_names():
-            raise ProjectError(f"{name.strip()} adı Studio işlevlerine ayrılmış. Başka bir ad yazın.")
+            raise ProjectError(tr("{} adı Studio işlevlerine ayrılmış. Başka bir ad yazın.", name.strip()))
         name, old = ".".join(parts), node.get("variable") or ""
         changes = [(node, old, name)]
         if self.is_group(node) and not old:
@@ -447,7 +454,7 @@ class WebCatalog:
         moving = {change[0]["id"] for change in changes}
         used = {item.get("variable") for item in self._nodes() if item["id"] not in moving}
         if clash := next((new for _, _, new in changes if new in used), None):
-            raise ProjectError(f"Bu değişken adı zaten kullanılıyor: {clash}")
+            raise ProjectError(tr("Bu değişken adı zaten kullanılıyor: {}", clash))
         return [change for change in changes if change[1] != change[2]]
 
     def _prefix(self, parent):
@@ -463,7 +470,7 @@ class WebCatalog:
         moving, names = {child["id"] for child, _, _ in inner} | {node["id"]}, [name for _, _, name in inner]
         used = {item.get("variable") for item in self._nodes() if item["id"] not in moving}
         if clash := next((name for name in names if name in used or names.count(name) > 1), None):
-            raise ProjectError(f"Bu değişken adı zaten kullanılıyor: {clash}")
+            raise ProjectError(tr("Bu değişken adı zaten kullanılıyor: {}", clash))
         return [(node, old, ""), *inner]
 
     def follows_name(self, node):
@@ -499,15 +506,15 @@ class WebCatalog:
     @classmethod
     def from_document(cls, data, convert_url=lambda url: url):
         if not isinstance(data, dict) or data.get("version") not in {1, VERSION} or not isinstance(data.get("entries"), list):
-            raise ProjectError("Geçerli bir Web Kataloğu dosyası seçin.")
+            raise ProjectError(tr("Geçerli bir Web Kataloğu dosyası seçin."))
         catalog = cls()
         catalog.rename(str(data.get("name", "")))
         ids = set()
         for entry in data["entries"]:
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or entry["id"] in ids:
-                raise ProjectError("Katalogda geçersiz veya yinelenen nesne kimliği var.")
+                raise ProjectError(tr("Katalogda geçersiz veya yinelenen nesne kimliği var."))
             if not isinstance(entry.get("locators"), list):
-                raise ProjectError("Katalog nesnesinin seçici listesi geçersiz.")
+                raise ProjectError(tr("Katalog nesnesinin seçici listesi geçersiz."))
             ids.add(entry["id"])
         entries = copy.deepcopy(data["entries"])
         if data["version"] == 1:
@@ -535,11 +542,11 @@ class WebCatalog:
     def _load(self, entries, data, convert_url, ids):
         groups = data.get("groups")
         if not isinstance(groups, list):
-            raise ProjectError("Katalogdaki grup listesi geçersiz.")
+            raise ProjectError(tr("Katalogdaki grup listesi geçersiz."))
         for group in groups:
             if (not isinstance(group, dict) or not isinstance(group.get("id"), str) or group["id"] in ids
                     or not isinstance(group.get("name"), str)):
-                raise ProjectError("Katalogda geçersiz veya yinelenen grup kimliği var.")
+                raise ProjectError(tr("Katalogda geçersiz veya yinelenen grup kimliği var."))
             ids.add(group["id"])
             self.groups[group["id"]] = map_routes(group, convert_url)
         for group in self.groups.values():

@@ -15,7 +15,7 @@ Xtudio, Windows x64 üzerinde çalışan Türkçe bir otomasyon IDE’si. Öncel
 
 | Alan | Giriş noktası ve sorumluluk |
 | --- | --- |
-| Masaüstü kabuğu | [`main.py`](../main.py) → [`app/ui/studio.py`](../app/ui/studio.py). PySide6 Qt Widgets. [`frame.py`](../app/ui/frame.py) özel pencere çerçevesi, [`theme.py`](../app/ui/theme.py) tema ve ölçek, [`browser_preferences.py`](../app/ui/browser_preferences.py) ayarlar penceresi. |
+| Masaüstü kabuğu | [`main.py`](../main.py) → [`app/ui/studio.py`](../app/ui/studio.py). PySide6 Qt Widgets. [`frame.py`](../app/ui/frame.py) özel pencere çerçevesi, [`theme.py`](../app/ui/theme.py) tema ve yazı tipleri, [`buttons.py`](../app/ui/buttons.py) düğme çizimi, [`browser_preferences.py`](../app/ui/browser_preferences.py) ayarlar penceresi. |
 | Nesneler ve tarama | [`app/ui/inspector.py`](../app/ui/inspector.py) arayüzü, [`catalog_tree.py`](../app/ui/catalog_tree.py) sürükle-bırak, [`app/web_catalog.py`](../app/web_catalog.py) kimlik, gruplama ve takma adlar. [`app/inspector_backend.py`](../app/inspector_backend.py) ayrı süreçte tarayıcı ve UIA oturumlarını yönetir. GUI ile stdin/stdout üzerinden satır bazlı JSON kullanır. |
 | Web hedefleme | [`automation/inspection.py`](../automation/inspection.py) sayfa, iframe ve kayıt yaşam döngüsü, [`web_inspector.js`](../automation/web_inspector.js) DOM taraması ve olay yakalama, [`web.py`](../automation/web.py) Playwright, seçici çözümleme, gezinme ve işlemler. [`cookie_notices.js`](../automation/cookie_notices.js) desteklenen ret kontrollerini tanır. |
 | Kayıt ve test editörü | [`app/web_recording.py`](../app/web_recording.py) olayları adımlara ve Python çıktısına çevirir. [`recording.py`](../app/ui/recording.py) taslak, [`case_editor.py`](../app/ui/case_editor.py) test ekranı, [`step_panel.py`](../app/ui/step_panel.py) adım paneli, [`code_editor.py`](../app/ui/code_editor.py) kod görünümü. |
@@ -24,7 +24,7 @@ Xtudio, Windows x64 üzerinde çalışan Türkçe bir otomasyon IDE’si. Öncel
 
 ## 3. Korunacak kararlar
 
-- **Web öncelikli masaüstü, özgün tasarım.** Özel pencere çerçevesi, Noto Sans ve ayarlanabilir ölçek korunur. Object Studio, yerleşim ve keşfedilebilirlik için referanstır. Son tasarım isteği Xtudio’e özgü tema ve bileşen dili öngörür.
+- **Web öncelikli masaüstü, özgün tasarım.** Özel pencere çerçevesi, tek koyu tema ve seçilebilir yazı tipi korunur ([tasarım dili](DESIGN.md)). Object Studio, yerleşim ve keşfedilebilirlik için referanstır. Son tasarım isteği Xtudio’e özgü tema ve bileşen dili öngörür.
 - **UI, proje biçimi ve çalışma motoru ayrıdır.** GUI ve CLI aynı adım sözleşmesini kullanır. Yürütme ve etkileşimli tarama farklı süreçlerdedir. Tasarım değişiklikleri proje ve motor davranışını korumalıdır.
 - **Kimlik ve hedef doğrulaması önceliklidir.** Mevcut proje JSON’larıyla uyum, UTF-8, göreli proje yolları ve kararlı kimlikler korunur. İşlem anında hedef yeniden çözülür. Belirsiz eşleşme durdurulur, konumsal alternatif için kaydedilen DOM bilgileri doğrulanır. Yan etkili adımlarda yeniden deneme açıkça etkinleştirilir.
 - **Tarama kullanıcı komutuyla, yürütme izole oturumla.** Kurulu Chrome veya Edge kullanılır. Başlatıcı ve test çalıştırıcısı bağımlılık yüklemez. CDP bağlantısı yerel uç noktayla sınırlıdır. Tarayıcı istemlerini kapatma geçici Studio profillerine, otomatik çerez reddi tanınan ret kontrollerine uygulanır.

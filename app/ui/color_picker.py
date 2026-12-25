@@ -4,6 +4,7 @@ from PySide6.QtCore import QEventLoop, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from app.language import tr
 from .theme import colors
 
 RADIUS, ZOOM = 7, 11
@@ -15,7 +16,7 @@ class ColorOverlay(QWidget):
     def __init__(self, screen):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setAccessibleName("Renk seçilecek ekran")
+        self.setAccessibleName(tr("Renk seçilecek ekran"))
         self.setGeometry(screen.geometry())
         self.pixmap = screen.grabWindow(0)
         self.image = self.pixmap.toImage()

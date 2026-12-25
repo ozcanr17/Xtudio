@@ -1,4 +1,5 @@
 from .errors import AutomationError
+from app.language import tr
 from .names import CodeNames
 from .operations import free_operations, registry
 from .script import NOTE, PAGE_OPEN, STATES, ScriptError, bind, finish
@@ -59,9 +60,9 @@ class Nesne:
             return execute(f"{PAGE_OPEN.label}: {owner}", build(PAGE_OPEN, args, kwargs), "")
         operation, found = registry().get(name), known.objects.get(owner)
         if found is None:
-            raise AutomationError(f"“{owner}” projede kayıtlı bir nesne değil.")
+            raise AutomationError(tr("“{}” projede kayıtlı bir nesne değil.", owner))
         if operation is None or operation.target_kind != "object":
-            raise AutomationError(f"“{name}” işlemi bu nesnede yok.")
+            raise AutomationError(tr("“{}” işlemi bu nesnede yok.", name))
         return execute(f"{operation.label}: {found.label}", build(operation, args, kwargs), found.target)
 
 

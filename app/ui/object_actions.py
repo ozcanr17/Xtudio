@@ -3,6 +3,7 @@ from app.project import new_step, read_json
 from app.web_catalog import display_name
 from automation.inspection import suggest_key
 from automation.operations import registry, type_label
+from app.language import tr
 from .widgets import text_value
 
 SECRET = "${env:RPA_TEST_PASSWORD}"
@@ -12,11 +13,11 @@ TRANSIENT = {"candidates", "locators", "token", "page_id", "value", "type", "pre
 
 def result_text(operation, value):
     if isinstance(value, dict) and "passed" in value:
-        return "Kontrol geçti." if value["passed"] else f"Beklenen: {value['expected']}. Bulunan: {value['actual']}."
-    if value is None or operation.topic == "Kullan" and operation.name != "gorseli_kaydet":
-        return "İşlem tamamlandı."
+        return tr("Kontrol geçti.") if value["passed"] else tr("Beklenen: {}. Bulunan: {}.", value['expected'], value['actual'])
+    if value is None or operation.topic == tr("Kullan") and operation.name != "gorseli_kaydet":
+        return tr("İşlem tamamlandı.")
     if value == "":
-        return "Boş"
+        return tr("Boş")
     if isinstance(value, bool):
         return BOOLEAN[value]
     if isinstance(value, list) and value and isinstance(value[0], dict) and "label" in value[0]:
@@ -71,9 +72,9 @@ class ObjectActions:
         try:
             timeout = float(self.panel.timeout.text().replace(",", "."))
         except ValueError:
-            raise ValueError("Zaman aşımını saniye olarak yaz.") from None
+            raise ValueError(tr("Zaman aşımını saniye olarak yaz.")) from None
         if not 0 < timeout <= 300:
-            raise ValueError("Zaman aşımı 0 ile 300 saniye arasında olmalı.")
+            raise ValueError(tr("Zaman aşımı 0 ile 300 saniye arasında olmalı."))
         return timeout
 
     def run_operation(self):
@@ -91,7 +92,7 @@ class ObjectActions:
 
     def run_action(self, action, params, timeout, purpose=""):
         self.run_purpose = purpose
-        self.panel.show_result("Çalışıyor…")
+        self.panel.show_result(tr("Çalışıyor…"))
         self.send("run", {**self.target_payload(), "action": action, "params": params, "timeout": timeout,
                           "project": str(self.project.root) if self.project else ""})
         self.update_buttons()
@@ -104,7 +105,7 @@ class ObjectActions:
             if editor:
                 editor.set(path)
                 editor.edited()
-            self.panel.show_result(f"Referans kaydedildi: {path}")
+            self.panel.show_result(tr("Referans kaydedildi: {}", path))
             self.resources_changed.emit()
             return
         self.panel.show_result(result_text(self.panel.operation, value))
@@ -130,11 +131,11 @@ class ObjectActions:
         pages = sum(group.get("kind") == "page" for group in self.catalog.descendants(node))
         address = next((key[5:] for key in reversed(node.get("source") or ()) if key.startswith("page:")), node.get("url", ""))
         return [(label, value) for label, value in (
-            ("Adres", self.replay_url(address)), ("Sayfa", f"{pages} sayfa tarandı" if node.get("kind") == "site" else ""),
-            ("İçerik", f"{len(objects)} nesne"), ("Türler", ", ".join(f"{count} {name.lower()}" for name, count in kinds.items()))) if value]
+            (tr("Adres"), self.replay_url(address)), (tr("Sayfa"), tr("{} sayfa tarandı", pages) if node.get("kind") == "site" else ""),
+            (tr("İçerik"), tr("{} nesne", len(objects))), (tr("Türler"), ", ".join(f"{count} {name.lower()}" for name, count in kinds.items()))) if value]
 
     def group_address(self, node):
-        return next((value for label, value in self.group_rows(node) if label == "Adres"), "")
+        return next((value for label, value in self.group_rows(node) if label == tr("Adres")), "")
 
     def run_group_operation(self, node, operation):
         if operation.name == "sayfaya_git":
@@ -151,7 +152,7 @@ class ObjectActions:
         choices = entry.get("locators", [])
         locator = locator or (choices[0] if choices else None)
         if locator not in choices:
-            raise ValueError("Tek nesneyle eşleşen bir seçici seç.")
+            raise ValueError(tr("Tek nesneyle eşleşen bir seçici seç."))
         metadata = {key: value for key, value in entry.items() if key not in TRANSIENT}
         if metadata.get("page_url"):
             metadata["page_url"] = self.replay_url(metadata["page_url"])
@@ -183,7 +184,7 @@ class ObjectActions:
             except (OSError, ValueError) as exc:
                 self.panel.show_result(str(exc), True)
                 return
-            self.status.setText("Nesne projeye kaydedildi.")
+            self.status.setText(tr("Nesne projeye kaydedildi."))
             self.resources_changed.emit()
 
     def built_step(self, target, **details):
@@ -206,7 +207,7 @@ class ObjectActions:
             if entry and self.engine == "web" and self.connected_url and self.start_page_wanted():
                 source = {"browser": self.browser_channel, "url": self.replay_url(entry.get("page_url") or self.connected_url)}
             if self.studio.add_steps([step], source):
-                self.panel.show_result(f"Adım eklendi: {self.test_name}")
+                self.panel.show_result(tr("Adım eklendi: {}", self.test_name))
         except (OSError, ValueError) as exc:
             self.panel.show_result(str(exc), True)
 
@@ -219,7 +220,7 @@ class ObjectActions:
                                    catalog_id=entry["id"], object_name=display_name(entry))
             url = self.replay_url(entry.get("page_url") or self.connected_url)
             self.studio.recording_page.append_step(step, self.browser_channel or self.browser.currentData(), url)
-            self.panel.show_result("Taslağa eklendi. Kayıt ekranında görebilirsin.")
+            self.panel.show_result(tr("Taslağa eklendi. Kayıt ekranında görebilirsin."))
         except (KeyError, ValueError) as exc:
             self.panel.show_result(str(exc), True)
 

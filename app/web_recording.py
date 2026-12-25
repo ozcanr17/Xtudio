@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from app.project import new_step
 from automation.steps import bounded_wait, wait_params
+from app.language import tr
 
 TEXT_EVENTS = {"input", "change"}
 SENSITIVE_VALUE = "${env:RPA_TEST_PASSWORD}"
@@ -144,7 +145,7 @@ class BrowserRecording:
             if entry.get("catalog_id"):
                 step["catalog_id"] = entry["catalog_id"]
             if operation == "comment":
-                step["description"] = f'Benzersiz seçici bulunamadı · {entry.get("name") or entry.get("tag") or "Nesne"}'
+                step["description"] = tr("Benzersiz seçici bulunamadı · {}", entry.get("name") or entry.get("tag") or tr("Nesne"))
             elif target and entry.get("name"):
                 step["object_name"] = entry["name"]
             output.append(step)
@@ -180,7 +181,7 @@ def python_script(steps, catalog):
         operation, params = step["action"], dict(step.get("params", {}))
         target = step.get("target") or ""
         if operation == "comment":
-            commands.extend(f"# {line}" for line in step.get("description", "Not").splitlines())
+            commands.extend(f"# {line}" for line in step.get("description", tr("Not")).splitlines())
             continue
         if isinstance(target, dict):
             argument = ", " + variable(step.get("catalog_id") or step["id"], target, step.get("object_name"))

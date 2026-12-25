@@ -6,11 +6,12 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QLineEdit, QListWidget, QVBo
 
 from app.project import Project, new_id, slug
 from automation.messages import explain
+from app.language import tr
 
 
 class ProjectFiles:
     def rename_project(self):
-        name = self.prompt("Projeyi yeniden adlandır", "Proje adı", self.project.name)
+        name = self.prompt(tr("Projeyi yeniden adlandır"), tr("Proje adı"), self.project.name)
         if name:
             def rename():
                 self.project.rename(name)
@@ -19,10 +20,10 @@ class ProjectFiles:
             self.call(rename)
 
     def duplicate_project(self):
-        folder = QFileDialog.getExistingDirectory(self, "Kopyanın konacağı klasörü seç")
+        folder = QFileDialog.getExistingDirectory(self, tr("Kopyanın konacağı klasörü seç"))
         if not folder:
             return
-        name = self.prompt("Projeyi çoğalt", "Yeni ad", f"{self.project.name} kopyası")
+        name = self.prompt(tr("Projeyi çoğalt"), tr("Yeni ad"), tr("{} kopyası", self.project.name))
         if name and self.save_all():
             def duplicate():
                 with tempfile.TemporaryDirectory() as directory:
@@ -34,9 +35,9 @@ class ProjectFiles:
             self.call(duplicate)
 
     def import_zip(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Proje içe aktar", filter="Projeler (*.zip)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Proje içe aktar"), filter="Projeler (*.zip)")
         if path:
-            folder = QFileDialog.getExistingDirectory(self, "Projenin açılacağı klasörü seç")
+            folder = QFileDialog.getExistingDirectory(self, tr("Projenin açılacağı klasörü seç"))
             if folder:
                 target = Path(folder) / Path(path).stem
                 result = self.call(lambda: Project.import_zip(path, target))
@@ -46,18 +47,18 @@ class ProjectFiles:
     def export_zip(self, include_outputs=False):
         if not self.save_all():
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Projeyi dışa aktar",
+        path, _ = QFileDialog.getSaveFileName(self, tr("Projeyi dışa aktar"),
                                             str(self.project.root.parent / (self.project.root.name + ".zip")),
                                             "Projeler (*.zip)")
         if path:
-            self.call(lambda: (self.project.export(path, include_outputs), self.message(f"Dışa aktarıldı: {path}")))
+            self.call(lambda: (self.project.export(path, include_outputs), self.message(tr("Dışa aktarıldı: {}", path))))
 
     def validate_project(self):
         if self.save_all():
             issues = self.call(self.project.validate)
             if issues is not None:
                 named = [(name, explain(text)) for name, _, text in (issue.partition(": ") for issue in issues)]
-                self.show_problems([f"{name}: {text}" for name, text in named] or ["Projede sorun bulunmadı."])
+                self.show_problems([f"{name}: {text}" for name, text in named] or [tr("Projede sorun bulunmadı.")])
 
     def show_problems(self, entries):
         self.problems.clear()
@@ -70,7 +71,7 @@ class ProjectFiles:
             self.open_editor(relative)
 
     def find(self):
-        needle = self.prompt("Projede ara", "Aranacak metin")
+        needle = self.prompt(tr("Projede ara"), tr("Aranacak metin"))
         if needle:
             self.search(needle)
 
@@ -78,15 +79,15 @@ class ProjectFiles:
         results = self.call(lambda: [f"{path}:{line}: {text}" for path, line, text
                                      in self.project.search(needle, references=usages)])
         if results is not None:
-            self.show_problems(results or ["Eşleşme bulunmadı."])
+            self.show_problems(results or [tr("Eşleşme bulunmadı.")])
 
     def palette(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Komut ara")
+        dialog.setWindowTitle(tr("Komut ara"))
         dialog.resize(450, 350)
         layout = QVBoxLayout(dialog)
         field = QLineEdit()
-        field.setPlaceholderText("Komut ara")
+        field.setPlaceholderText(tr("Komut ara"))
         listing = QListWidget()
         layout.addWidget(field)
         layout.addWidget(listing)

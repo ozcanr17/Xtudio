@@ -3,17 +3,19 @@ import re
 from PySide6.QtCore import QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QTextEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from app.code_completion import STAGES, Completion
 from automation.script import parse
+from app.language import tr
+from .delegates import RowTree
 from .object_panel import line
 from .theme import colors, scaled
 from .widgets import CodeEdit, button, muted
 
-NEXT = ("Nesneyi seç", "İşlemi seç", "Parametreyi ekle")
-SYNCED = "Kod ve adım listesi aynı testi gösterir. Birinde yaptığın değişiklik diğerine yansır."
+NEXT = (tr("Nesneyi seç"), tr("İşlemi seç"), tr("Parametreyi ekle"))
+SYNCED = tr("Kod ve adım listesi aynı testi gösterir. Birinde yaptığın değişiklik diğerine yansır.")
 DELAY = 250
 
 
@@ -25,7 +27,7 @@ class CompletionPopup(QFrame):
         super().__init__(parent)
         self.setProperty("popup", True)
         self.setObjectName("completionPopup")
-        self.setAccessibleName("Kod önerileri")
+        self.setAccessibleName(tr("Kod önerileri"))
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.items = []
         layout = QVBoxLayout(self)
@@ -43,13 +45,13 @@ class CompletionPopup(QFrame):
             self.group.addButton(control, index)
             top.addWidget(control)
         top.addStretch()
-        top.addWidget(muted("↑ ↓ gez, Enter seç, Esc kapat"))
+        top.addWidget(muted(tr("↑ ↓ gez, Enter seç, Esc kapat")))
         layout.addLayout(top)
         layout.addWidget(line())
         body = QHBoxLayout()
         body.setSpacing(0)
-        self.list = QTreeWidget()
-        self.list.setAccessibleName("Öneriler")
+        self.list = RowTree()
+        self.list.setAccessibleName(tr("Öneriler"))
         self.list.setHeaderHidden(True)
         self.list.setColumnCount(2)
         self.list.setRootIsDecorated(False)
@@ -139,7 +141,7 @@ class ScriptEdit(CodeEdit):
         self.popup.accepted.connect(self.insert_suggestion)
         self.popup.stage_requested.connect(self.go_to_stage)
         self.setProperty("flat", True)
-        self.setAccessibleName("Kod düzenleyici")
+        self.setAccessibleName(tr("Kod düzenleyici"))
         self.blockCountChanged.connect(self.fit_gutter)
         self.updateRequest.connect(self.scroll_gutter)
         self.cursorPositionChanged.connect(self.cursor_moved)
@@ -373,8 +375,8 @@ class CodeView(QWidget):
         self.note.setWordWrap(True)
         self.note.setProperty("muted", True)
         bar.addWidget(self.note, 1)
-        self.discard_btn = button("Koddaki değişikliği bırak", self.discard_requested.emit, quiet=True)
-        self.convert_btn = button("Python testine dönüştür", self.convert_requested.emit)
+        self.discard_btn = button(tr("Koddaki değişikliği bırak"), self.discard_requested.emit, quiet=True)
+        self.convert_btn = button(tr("Python testine dönüştür"), self.convert_requested.emit)
         for control in (self.discard_btn, self.convert_btn):
             control.hide()
             bar.addWidget(control)
@@ -429,9 +431,9 @@ class CodeView(QWidget):
     def show_issues(self, issues):
         self.issues = issues
         first = issues[0] if issues else None
-        text = f"{first.line}. satır: {first.message}" + (f" ({len(issues) - 1} satır daha)" if len(issues) > 1 else "") if first else SYNCED
+        text = tr("{}. satır: {}", first.line, first.message) + (tr(" ({} satır daha)", len(issues) - 1) if len(issues) > 1 else "") if first else SYNCED
         if first:
-            text += " Adım listesi son geçerli hâlinde duruyor."
+            text += tr(" Adım listesi son geçerli hâlinde duruyor.")
         self.note.setText(text)
         self.note.setStyleSheet(f"color: {colors()['error']};" if first else "")
         self.convert_btn.setVisible(any(issue.convertible for issue in issues))

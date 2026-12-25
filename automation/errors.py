@@ -1,3 +1,4 @@
+from app.language import tr
 class AutomationError(RuntimeError):
     """An operation could not be performed safely."""
 
@@ -18,4 +19,4 @@ class AssertionFailure(AssertionError):
     def __init__(self, expected, actual):
         self.expected = expected
         self.actual = actual
-        super().__init__(f"Beklenen: {expected}. Bulunan: {actual}.")
+        super().__init__(tr("Beklenen: {}. Bulunan: {}.", expected, actual))

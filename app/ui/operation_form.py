@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from automation.colors import hex_color
+from app.language import tr
 from .color_picker import pick_screen_color
 from .path_field import PathCompleter, browse, into_project
 from .theme import colors
@@ -31,7 +32,7 @@ def read_timeout(text):
     except ValueError:
         value = 0
     if not 0 < value <= 300:
-        raise ValueError("Zaman aşımı 0 ile 300 saniye arasında olmalı.")
+        raise ValueError(tr("Zaman aşımı 0 ile 300 saniye arasında olmalı."))
     return int(value) if value.is_integer() else value
 
 
@@ -163,18 +164,18 @@ class FieldEditor(QWidget):
         caption.setBuddy(self.editor)
         row.addWidget(self.editor, 1)
         if field.kind == "color":
-            self.drop_btn = button("Ekrandan al", self.drop_color, glyph="drop")
-            self.drop_btn.setToolTip("Xtudio küçülür, büyüteçle gösterdiğin noktanın rengi alınır. Vazgeçmek için Esc.")
-            self.pick_btn = glyph_button("", "Renk paletini aç", self.pick_color)
+            self.drop_btn = button(tr("Ekrandan al"), self.drop_color, glyph="drop")
+            self.drop_btn.setToolTip(tr("Xtudio küçülür, büyüteçle gösterdiğin noktanın rengi alınır. Vazgeçmek için Esc."))
+            self.pick_btn = glyph_button("", tr("Renk paletini aç"), self.pick_color)
             row.addWidget(self.pick_btn)
             row.addWidget(self.drop_btn)
             self.editor.textChanged.connect(self.show_color)
             self.show_color()
         elif field.kind in PATHS:
             PathCompleter(self.editor, project.root if project else None)
-            row.addWidget(glyph_button("open", "Klasör seç" if field.kind == "folder" else "Dosya gezgininde seç", self.pick_file))
+            row.addWidget(glyph_button("open", tr("Klasör seç") if field.kind == "folder" else tr("Dosya gezgininde seç"), self.pick_file))
         if field.kind == "reference" and capture:
-            layout.addWidget(button("Şu anki hâlini referans yap", capture), 0, Qt.AlignmentFlag.AlignLeft)
+            layout.addWidget(button(tr("Şu anki hâlini referans yap"), capture), 0, Qt.AlignmentFlag.AlignLeft)
         self.info = muted("")
         self.info.setWordWrap(True)
         self.info.hide()
@@ -225,7 +226,7 @@ class FieldEditor(QWidget):
             text = self.editor.text()
         if not text and not field.blank:
             if field.required:
-                raise ValueError(f"{field.label} alanını doldur.")
+                raise ValueError(tr("{} alanını doldur.", field.label))
             return None
         if REFERENCE.search(text):
             return text
@@ -233,9 +234,9 @@ class FieldEditor(QWidget):
             try:
                 number = float(text.replace(",", "."))
             except ValueError:
-                raise ValueError(f"{field.label} için bir sayı yaz. Örnek: 10") from None
+                raise ValueError(tr("{} için bir sayı yaz. Örnek: 10", field.label)) from None
             if number < 0 and field.param not in {"x", "y", "minimum", "maximum"}:
-                raise ValueError(f"{field.label} sıfırdan küçük olamaz.")
+                raise ValueError(tr("{} sıfırdan küçük olamaz.", field.label))
             return int(number) if number.is_integer() else number
         if field.kind == "options" and text.startswith("["):
             return scalar(text)
@@ -265,7 +266,7 @@ class FieldEditor(QWidget):
     def pick_file(self):
         kind = self.field.kind
         if self.project is None and kind != "program":
-            self.show_error("Dosya seçmek için önce bir proje aç.")
+            self.show_error(tr("Dosya seçmek için önce bir proje aç."))
             return
         path = browse(self, self.field.label, kind, self.project, self.editor.text())
         if path:
@@ -282,15 +283,15 @@ class FieldEditor(QWidget):
             else:
                 path, copied = into_project(self.project, path, "images" if kind == "reference" else "resources/documents")
         except ValueError:
-            self.show_error("Proje klasörünün içinde bir yer seç.")
+            self.show_error(tr("Proje klasörünün içinde bir yer seç."))
             return
         except OSError as exc:
-            self.show_error(f"Dosya projeye kopyalanamadı: {exc}")
+            self.show_error(tr("Dosya projeye kopyalanamadı: {}", exc))
             return
         self.editor.setText(path)
         self.edited()
         if copied:
-            self.info.setText("Dosya proje klasörüne kopyalandı. Proje başka bilgisayarda da çalışır.")
+            self.info.setText(tr("Dosya proje klasörüne kopyalandı. Proje başka bilgisayarda da çalışır."))
             self.info.show()
 
     def program_path(self, path):
@@ -375,5 +376,5 @@ class OperationForm(QWidget):
 
     def build(self):
         if self.operation is None:
-            raise ValueError("Önce bir işlem seç.")
+            raise ValueError(tr("Önce bir işlem seç."))
         return self.operation.build(self.values())

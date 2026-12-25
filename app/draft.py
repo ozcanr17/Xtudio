@@ -1,5 +1,6 @@
 import copy
 
+from app.language import tr
 from .project import new_id, new_step, read_json, write_json
 
 LIMIT = 100
@@ -141,7 +142,7 @@ class Draft(StepList):
         steps = data.get("steps") if isinstance(data, dict) and data.get("version") == 1 else None
         if not isinstance(steps, list) or not all(isinstance(step, dict) and step.get("id") and isinstance(step.get("action"), str)
                                                   and isinstance(step.get("params", {}), dict) for step in steps):
-            raise ValueError("Kayıtlı taslak okunamadı.")
+            raise ValueError(tr("Kayıtlı taslak okunamadı."))
         draft = cls([{"params": {}, "target": "", **step} for step in steps])
         draft.transferred = bool(data.get("transferred"))
         return draft
