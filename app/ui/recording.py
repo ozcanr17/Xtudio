@@ -6,20 +6,23 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths, QTimer, Qt
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from app.draft import Draft
 from app.project import new_step, write_text
 from app.web_recording import python_script
 from automation.messages import explain
-from automation.steps import bounded_wait
+from automation.steps import bounded_wait, wait_params
 from .browser_preferences import browser_session_options
 from .object_panel import line
+from .step_clipboard import can_paste, copy_steps, pasted_steps
 from .step_editor import StepEditor
+from .step_panel import StepPanel
 from .step_table import Cell, StepTable
-from .step_view import RESULTS, StepNames, kind, value_text
-from .widgets import button, combo, glyph_button, heading, muted, set_flag
+from .step_view import RESULTS, StepNames, kind, value_cell, value_text
+from .widgets import Menu, button, combo, glyph_button, heading, muted, set_flag
 
 STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
 
@@ -108,7 +111,11 @@ class RecordingPage(QWidget):
         self.editor.changed.connect(self.edited)
         self.editor.shifted.connect(self.move)
         self.editor.removal.connect(self.remove)
-        self.divider.addWidget(self.editor)
+        self.side = QStackedWidget()
+        self.side.addWidget(self.editor)
+        self.adder = None
+        self.record_at = None
+        self.divider.addWidget(self.side)
         self.divider.setStretchFactor(0, 5)
         self.divider.setStretchFactor(1, 2)
         self.divider.setSizes([1000, 400])
@@ -165,7 +172,11 @@ class RecordingPage(QWidget):
         top.addStretch()
         self.undo_btn = button("Geri al", self.undo, quiet=True)
         self.wait_btn = button("Bekleme ekle", self.insert_wait, quiet=True, glyph="clock")
+        self.wait_btn.setToolTip("Sonraki nesne görününce bekleme erken biter.")
+        self.step_btn = button("Adım ekle", self.show_adder, quiet=True, glyph="add")
+        self.step_btn.setToolTip("Seçili adımın altına yeni bir adım ekler.")
         top.addWidget(self.undo_btn)
+        top.addWidget(self.step_btn)
         top.addWidget(self.wait_btn)
         layout.addLayout(top)
         layout.addWidget(line())
@@ -188,6 +199,12 @@ class RecordingPage(QWidget):
         self.grid.moved.connect(self.drag)
         self.grid.shifted.connect(self.move)
         self.grid.removal.connect(self.remove)
+        self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.grid.copied.connect(self.copy)
+        self.grid.cut.connect(self.cut)
+        self.grid.pasted.connect(self.paste)
+        self.grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.grid.customContextMenuRequested.connect(self.step_menu)
         self.pages.addWidget(self.grid)
         layout.addWidget(self.pages, 1)
         self.divider.addWidget(panel)
@@ -234,6 +251,10 @@ class RecordingPage(QWidget):
         idle, filled = not self.running and not self.recording, bool(self.steps)
         for control in (self.play_btn, self.clear_btn, self.wait_btn):
             control.setEnabled(idle and filled)
+        self.step_btn.setEnabled(idle)
+        if self.adder:
+            self.adder.body.setEnabled(idle)
+            self.adder.add_btn.setEnabled(idle)
         self.undo_btn.setEnabled(idle and bool(self.draft.past))
         self.play_btn.setVisible(not self.running)
         self.stop_btn.setVisible(self.running)
@@ -246,7 +267,7 @@ class RecordingPage(QWidget):
         result = STATUS.get(self.results.get(step["id"]))
         note = self.notes.get(step["id"])
         return ((Cell(index + 1, color="muted"), Cell(label, glyph, "muted"), Cell(names.object(step), strong=True),
-                 Cell(value_text(step)), Cell(*RESULTS[result]) if result else Cell("")),
+                 value_cell(step, value_text(step), self.studio.project), Cell(*RESULTS[result]) if result else Cell("")),
                 ((note, "error"),) if note else None)
 
     def refresh(self, current=None, *, editor=True):
@@ -267,6 +288,7 @@ class RecordingPage(QWidget):
                               self.studio.project, self.running or self.recording)
 
     def selected(self):
+        self.hide_adder()
         self.show_editor()
         self.studio.update_guide()
 
@@ -296,20 +318,98 @@ class RecordingPage(QWidget):
     def insert_wait(self):
         if self.running or self.recording:
             return
-        row = self.grid.currentRow()
-        index = row + 1 if row >= 0 else len(self.steps)
-        self.draft.insert(index, new_step("runtime.wait", params={"seconds": 1}))
+        index = self.insertion_row()
+        self.hide_adder()
+        self.draft.insert(index, new_step("runtime.wait", params=wait_params()))
         self.mutate(index)
         field = self.editor.form.fields["sure"].editor
         field.setFocus()
         field.selectAll()
 
+    def insertion_row(self):
+        rows = self.grid.rows()
+        return rows[-1] + 1 if rows else len(self.steps)
+
+    def show_adder(self):
+        if self.running or self.recording:
+            return
+        if self.adder is None or self.adder.project is not self.studio.project:
+            if self.adder:
+                self.side.removeWidget(self.adder)
+                self.adder.deleteLater()
+            self.adder = StepPanel(self.studio.project, self.studio.inspector, only_new=True, embed=True)
+            self.adder.close_btn.show()
+            self.adder.created.connect(self.create_step)
+            self.adder.closed.connect(self.hide_adder)
+            self.side.addWidget(self.adder)
+        self.adder.start_new()
+        self.side.setCurrentWidget(self.adder)
+
+    def hide_adder(self):
+        self.side.setCurrentWidget(self.editor)
+
+    def create_step(self, step):
+        inspector = self.studio.inspector
+        if not self.steps and inspector.connected and step["action"].startswith(("object.", "assert.")):
+            self.append_step(step, inspector.browser_channel or inspector.browser.currentData(), inspector.replay_url(inspector.connected_url))
+        else:
+            self.insert_steps([step])
+        self.hide_adder()
+
+    def insert_steps(self, steps):
+        if not steps or self.running or self.recording:
+            return
+        index = self.insertion_row()
+        self.draft.insert_all(index, steps)
+        self.mutate(index)
+        self.grid.select_rows(index, index + len(steps) - 1)
+
+    def copy(self):
+        names, rows = StepNames(self.studio.inspector), self.grid.rows()
+        if rows:
+            copy_steps([self.steps[row] for row in rows],
+                       [f"{row + 1}. {kind(self.steps[row])[0]}: {names.object(self.steps[row])}" for row in rows], self.studio.project)
+            self.show_notice(f"{len(rows)} adım kopyalandı. Taslağa veya bir teste yapıştırabilirsin.")
+
+    def cut(self):
+        if self.grid.rows() and not self.running and not self.recording:
+            self.copy()
+            self.remove()
+
+    def paste(self):
+        self.insert_steps(pasted_steps())
+
     def remove(self):
-        row = self.grid.currentRow()
-        if not self.running and not self.recording and 0 <= row < len(self.steps):
-            self.draft.remove(row)
-            self.mutate(row)
-            self.show_notice("Adım silindi. Geri almak için Geri al düğmesine bas.")
+        rows = self.grid.rows()
+        if not self.running and not self.recording and rows:
+            self.draft.remove(*rows)
+            self.mutate(min(rows[0], len(self.steps) - 1))
+            self.show_notice(f"{len(rows)} adım silindi. Geri almak için Geri al düğmesine bas." if len(rows) > 1 else
+                             "Adım silindi. Geri almak için Geri al düğmesine bas.")
+
+    def record_here(self):
+        self.record_at = self.insertion_row()
+        self.studio.record()
+
+    def step_menu(self, position):
+        menu, chosen, idle = Menu(parent=self), bool(self.grid.rows()), not self.running and not self.recording
+        if self.grid.picture_of(self.grid.currentRow()):
+            menu.addAction("Görseli aç", self.grid.show_picture)
+            menu.addSeparator()
+        for label, callback, enabled, *keys in (
+                ("Kopyala", self.copy, chosen, "Ctrl+C"), ("Kes", self.cut, chosen and idle, "Ctrl+X"),
+                ("Yapıştır", self.paste, idle and can_paste(), "Ctrl+V"), (None, None, None),
+                ("Altına adım ekle…", self.show_adder, idle), ("Altına bekleme ekle", self.insert_wait, idle and self.steps),
+                ("Buradan sonrasına kaydet", self.record_here, idle and chosen), (None, None, None),
+                ("Sil", self.remove, chosen and idle, "Delete")):
+            if label is None:
+                menu.addSeparator()
+                continue
+            action = menu.addAction(label, callback)
+            action.setEnabled(bool(enabled))
+            if keys:
+                action.setShortcut(QKeySequence(keys[0]))
+        menu.exec(self.grid.viewport().mapToGlobal(position))
 
     def move(self, direction):
         row = self.grid.currentRow()
@@ -334,25 +434,28 @@ class RecordingPage(QWidget):
             self.mutate(max(0, self.grid.currentRow()))
 
     def continuation(self):
-        return self.draft.continuation()
+        return self.draft.continuation(self.record_at)
 
     def begin_recording(self):
         self.results.clear()
         self.notes.clear()
         self.notice = ""
-        self.draft.begin()
+        self.hide_adder()
+        self.draft.begin(self.record_at)
+        self.record_at = None
         self.refresh()
 
     def live(self, steps):
         if self.recording:
             self.draft.record(steps)
-            self.refresh(len(self.steps) - 1)
+            self.refresh(self.draft.end - 1)
 
     def finish_recording(self, steps, tabs, tab, closed):
         if self.recording:
             self.draft.record(steps)
+            last = self.draft.end - 1
             changed = self.draft.finish(None if closed else tabs, tab)
-            self.refresh(len(self.steps) - 1)
+            self.refresh(last)
             self.save()
             message = "" if changed else "Yeni işlem kaydedilmedi."
             self.show_notice(("Tarayıcı kapandı. " + (message or "Kaydedilen adımlar taslakta.")) if closed else message)
@@ -470,7 +573,7 @@ class RecordingPage(QWidget):
             self.update_buttons()
 
     def open_menu(self):
-        menu = QMenu(self)
+        menu = Menu(parent=self)
         idle = not self.running and not self.recording
         for label, callback, enabled in (
                 ("Teste aktar…", self.transfer, idle and self.steps), ("Geri al", self.undo, idle and self.draft.past),

@@ -171,8 +171,8 @@ class ObjectActions:
             self.catalog_changed.emit()
         return stored
 
-    def add_catalog_target(self, entry):
-        stored = self._save(entry, engine="web")
+    def add_catalog_target(self, entry, engine="web"):
+        stored = self._save(entry, engine=engine)
         self.resources_changed.emit()
         return stored
 
@@ -222,3 +222,27 @@ class ObjectActions:
             self.panel.show_result("Taslağa eklendi. Kayıt ekranında görebilirsin.")
         except (KeyError, ValueError) as exc:
             self.panel.show_result(str(exc), True)
+
+    def pick_for(self, panel):
+        active = self.picking_for == panel
+        self.picking_for = None if active else panel
+        self.picking_page = self.studio.pages.currentWidget()
+        if active == (self.mode == "pick"):
+            self.request_capture("pick")
+        self.picking_changed.emit()
+        self.check_picking()
+
+    def picking_finished(self, entry=None):
+        panel, self.picking_for = self.picking_for, None
+        if panel is None:
+            return
+        self.picking_changed.emit()
+        if entry:
+            self.studio.pages.setCurrentWidget(self.picking_page)
+            self.studio.raise_()
+            self.studio.activateWindow()
+            panel.receive_pick(entry)
+
+    def check_picking(self):
+        if self.picking_for and not self.pending and self.mode != "pick" and not self.capture_after_open:
+            self.picking_finished()

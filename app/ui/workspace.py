@@ -1,14 +1,14 @@
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QSplitter, QVBoxLayout, QWidget
 
 from app.project import ProjectError, read_json
 from .delegates import SelectionDelegate
 from .object_panel import line
 from .operation_form import FlowLayout
 from .theme import scaled
-from .widgets import button, glyph_button, heading, muted
+from .widgets import Menu, button, glyph_button, heading, muted
 
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -84,7 +84,7 @@ class TestList(QFrame):
             self.studio.open_editor(item.data(ROLE))
 
     def open_add(self):
-        menu = QMenu(self)
+        menu = Menu(parent=self)
         menu.addAction("Yeni test", self.studio.new_case)
         menu.addAction("Yeni Python testi", lambda: self.studio.new_case(mode="python"))
         menu.addAction("Yeni test paketi", self.studio.new_suite)
@@ -95,7 +95,7 @@ class TestList(QFrame):
         relative = item.data(ROLE) if item else ""
         if not relative:
             return
-        menu, running = QMenu(self), self.studio.is_running()
+        menu, running = Menu(parent=self), self.studio.is_running()
         for label, operation in (("Yeniden adlandır", "rename"), ("Çoğalt", "duplicate"), ("Dosyayı taşı", "move"), ("Sil", "delete")):
             menu.addAction(label, lambda operation=operation: self.studio.mutate_resource(operation, relative)).setEnabled(not running)
         menu.exec(self.list.viewport().mapToGlobal(position))

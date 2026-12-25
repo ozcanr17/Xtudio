@@ -1,4 +1,9 @@
 SKIPPED = {"comment"}
+WAIT_SECONDS = 5
+
+
+def wait_params(seconds=WAIT_SECONDS):
+    return {"seconds": seconds, "until_next": True}
 
 
 def following_target(steps, index):

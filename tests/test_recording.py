@@ -204,10 +204,11 @@ class RecordingPageTests(unittest.TestCase):
         self.fill("sure", "2,4")
         QTest.mouseClick(page.editor.up_btn, Qt.MouseButton.LeftButton)
         self.assertEqual(page.steps[2]["action"], "runtime.wait")
-        flag = page.editor.form.fields["sonraki_nesneyi_bekle"].editor
-        flag.click()
         self.assertTrue(page.steps[2]["params"]["until_next"])
         self.assertEqual(page.grid.item(2, 3).text(), "En çok 2,4 saniye")
+        page.editor.form.fields["sonraki_nesneyi_bekle"].editor.click()
+        self.assertFalse(page.steps[2]["params"]["until_next"])
+        self.assertEqual(page.grid.item(2, 3).text(), "2,4 saniye")
         page.grid.drop(2, 4)
         self.assertEqual(page.steps[3]["action"], "runtime.wait")
         page.remove()

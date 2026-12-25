@@ -50,6 +50,7 @@ class StatusText:
 class Inspector(CatalogEditing, ObjectActions, QWidget):
     resources_changed = Signal()
     catalog_changed = Signal()
+    picking_changed = Signal()
 
     def __init__(self, studio):
         super().__init__(studio)
@@ -73,6 +74,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.mode = ""
         self.capture_after_open = ""
         self.live_after_pick = False
+        self.picking_for = self.picking_page = None
         self.restore_maximized = False
         self.restore_after_pick = False
         self.initial_split = True
@@ -146,7 +148,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         row.addWidget(self.url, 1)
         self.open_btn = button("Aç", self.open_browser, glyph="arrow")
         row.addWidget(self.open_btn)
-        self.tab_btn = glyph_button("page", "Tarayıcı sekmesini değiştir", lambda: self.send("tabs"))
+        self.tab_btn = glyph_button("tabs", "Çalışılacak tarayıcı sekmesini seç", lambda: self.send("tabs"))
         row.addWidget(self.tab_btn)
         self.sources.addWidget(browser)
         self.engine_choice.setCurrentIndex(1)
@@ -456,6 +458,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     if not self.pending and self.deferred_request:
                         request, self.deferred_request = self.deferred_request, None
                         self.send(*request)
+                    self.check_picking()
                     self.flush_info()
 
     def read_errors(self):
@@ -467,6 +470,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         if not self.shutting_down:
             self.connected = False
             self.received("error", "Hedef bağlantısı kapandı. Yeniden bağlanmak için hedefi açın veya yenileyin.")
+            self.check_picking()
 
     def worker_error(self, error):
         if error == QProcess.ProcessError.FailedToStart and not self.shutting_down:
@@ -584,14 +588,15 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.send("poll", {"engine": self.engine, "mode": self.mode, "position": position, **self.scan_options()})
 
     def receive_entries(self, entries, select=False):
-        chosen = self.entry()
+        chosen, found = self.entry(), None
         for raw in entries:
             item = self.catalog.ingest(raw, explicit=select)
             if select and item:
-                chosen = item
+                chosen = found = item
         self.rebuild_catalog(chosen["id"] if chosen else None)
         if entries:
             self.catalog_updated()
+        return found
 
     item_type = staticmethod(type_label)
 
@@ -728,7 +733,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                         self.live_after_pick = False
                         self.set_mode("live")
                     else:
-                        self.receive_entries([entry], select=True)
+                        found = self.receive_entries([entry], select=True)
+                        self.picking_finished(found)
                         self.status.setText("Nesne seçildi. Ayrıntılarını inceleyebilir veya bir işlem seçebilirsiniz.")
                 elif kind == "live":
                     live_entries.append(entry)

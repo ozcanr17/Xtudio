@@ -2,14 +2,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMenu, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
 from app.project import ProjectError, read_json, write_json
 from app.references import affected_tests, rename_in_code
 from app.web_catalog import WebCatalog, display_name
 from automation.operations import TYPES, element_type
 from .catalog_tree import NODE
-from .widgets import table_cell
+from .widgets import Menu, table_cell
 
 KINDS = {"site": "Site", "page": "Sayfa", "frame": "Çerçeve", "dialog": "Site içi pencere", "window": "Pencere", "group": "Grup"}
 GLYPHS = {"site": "site", "page": "page", "frame": "dialog", "dialog": "dialog", "window": "dialog"}
@@ -60,7 +60,7 @@ class CatalogEditing:
         self.build_catalog_menu().exec(self.extra_controls.mapToGlobal(self.extra_controls.rect().bottomLeft()))
 
     def build_catalog_menu(self):
-        menu, node = QMenu(self), self.node()
+        menu, node = Menu(parent=self), self.node()
 
         def add(label, callback, enabled=True, shortcut=None):
             action = menu.addAction(label, callback)

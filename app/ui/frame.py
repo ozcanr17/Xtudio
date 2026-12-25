@@ -8,7 +8,7 @@ from ctypes import wintypes
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QToolButton, QWidget
 
-from .theme import colors, icon, icon_pixmap, scaled
+from .theme import colors, icon, icon_pixmap
 
 
 class CaptionDragArea(QWidget):
@@ -45,6 +45,7 @@ class CaptionDragArea(QWidget):
 
 class WindowCaption(QWidget):
     navigated = Signal(int)
+    project_clicked = Signal()
 
     def __init__(self, window, project_menu, settings, pages):
         super().__init__(window)
@@ -52,14 +53,14 @@ class WindowCaption(QWidget):
         self.setObjectName("studioCaption")
         self.glyphs = {}
         bar = QHBoxLayout(self)
-        bar.setContentsMargins(16, 0, 0, 0)
+        bar.setContentsMargins(12, 0, 0, 0)
         bar.setSpacing(2)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
 
         branding = CaptionDragArea(window)
         brand = QHBoxLayout(branding)
-        brand.setContentsMargins(0, 0, 14, 0)
-        brand.setSpacing(10)
+        brand.setContentsMargins(0, 0, 8, 0)
+        brand.setSpacing(8)
         self.symbol = QLabel()
         self.symbol.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.addWidget(self.symbol)
@@ -68,6 +69,16 @@ class WindowCaption(QWidget):
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.addWidget(title)
         bar.addWidget(branding)
+        self.menu_button = QToolButton(self)
+        self.menu_button.setObjectName("projectMenu")
+        self.menu_button.setMenu(project_menu)
+        self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.menu_button.setToolTip("Menü")
+        self.menu_button.setAccessibleName("Menü")
+        self.menu_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.glyphs[self.menu_button] = "menu"
+        bar.addWidget(self.menu_button)
+        bar.addSpacing(4)
         self.navigation = QButtonGroup(self)
         for index, name in enumerate(pages):
             control = QToolButton()
@@ -78,13 +89,13 @@ class WindowCaption(QWidget):
             self.navigation.addButton(control, index)
             bar.addWidget(control)
         self.navigation.idClicked.connect(self.navigated)
-        bar.addSpacing(8)
+        bar.addSpacing(10)
         self.project = QToolButton(self)
-        self.project.setObjectName("projectMenu")
-        self.project.setMenu(project_menu)
-        self.project.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.project.setObjectName("projectName")
         self.project.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.project.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.project.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.project.clicked.connect(self.project_clicked)
+        self.glyphs[self.project] = "project"
         bar.addWidget(self.project)
         self.project_name = ""
 
@@ -115,12 +126,12 @@ class WindowCaption(QWidget):
     def apply_colors(self):
         palette = colors()
         self.text_color = palette["muted"]
-        self.symbol.setPixmap(icon_pixmap("logo", palette["logo"], scaled(24)))
-        self.setFixedHeight(scaled(52))
-        for control, glyph in (*self.glyphs.items(), (self.project, "expand")):
-            control.setIconSize(QSize(scaled(18), scaled(18)))
+        self.symbol.setPixmap(icon_pixmap("logo", palette["logo"], 18))
+        self.setFixedHeight(40)
+        for control, glyph in self.glyphs.items():
+            control.setIconSize(QSize(16, 16))
             control.setIcon(icon(glyph, self.text_color))
-        self.project.setIconSize(QSize(scaled(12), scaled(12)))
+        self.project.setIconSize(QSize(14, 14))
         self.fit()
         self.update_maximize()
 
@@ -128,15 +139,17 @@ class WindowCaption(QWidget):
         self.navigation.button(index).setChecked(True)
 
     def set_project(self, name):
-        self.project_name = f"Proje: {name}" if name else "Yeni proje"
+        self.project_name = name
         self.fit()
 
     def fit(self):
-        self.title.setVisible(self.owner.width() >= scaled(960))
-        room = max(scaled(90), self.owner.width() - scaled(760))
-        self.project.setText(self.project.fontMetrics().elidedText(self.project_name, Qt.TextElideMode.ElideRight, room))
-        self.project.setToolTip(self.project_name)
-        self.project.setAccessibleName(f"{self.project_name}, proje menüsü")
+        self.title.setVisible(self.owner.width() >= 900)
+        room = max(90, self.owner.width() - 620)
+        name = self.project_name or "Yeni proje"
+        hint = f"Proje: {name}. Yeniden adlandırmak için tıkla." if self.project_name else "Açık proje yok. Yeni proje oluşturmak için tıkla."
+        self.project.setText(self.project.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room))
+        self.project.setToolTip(hint)
+        self.project.setAccessibleName(hint)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -174,11 +187,31 @@ def resize_hit(x, y, width, height, border):
     return 10 if left else 11 if right else None
 
 
-def native_resize_edge(window, event_type, message):
-    if sys.platform != "win32" or event_type != b"windows_generic_MSG" or window.isMaximized() or window.isFullScreen():
+def round_corners(window):
+    if sys.platform == "win32":
+        choice = ctypes.c_int(2)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(int(window.winId())), 33, ctypes.byref(choice), 4)
+
+
+def make_resizable(window):
+    if sys.platform != "win32":
+        return
+    user, handle = ctypes.windll.user32, wintypes.HWND(int(window.winId()))
+    style = user.GetWindowLongW(handle, -16)
+    wanted = style | 0x00070000
+    if style != wanted:
+        user.SetWindowLongW(handle, -16, wanted)
+        user.SetWindowPos(handle, None, 0, 0, 0, 0, 0x0037)
+    round_corners(window)
+
+
+def native_frame(window, event_type, message):
+    if sys.platform != "win32" or event_type != b"windows_generic_MSG":
         return None
     msg = wintypes.MSG.from_address(int(message))
-    if msg.message != 0x0084:
+    if msg.message == 0x0083 and msg.wParam:
+        return 0
+    if msg.message != 0x0084 or window.isMaximized() or window.isFullScreen():
         return None
     rect = wintypes.RECT()
     get_rect = ctypes.windll.user32.GetWindowRect
@@ -187,5 +220,4 @@ def native_resize_edge(window, event_type, message):
         return None
     x = ctypes.c_short(msg.lParam & 0xffff).value - rect.left
     y = ctypes.c_short((msg.lParam >> 16) & 0xffff).value - rect.top
-    return resize_hit(x, y, rect.right - rect.left, rect.bottom - rect.top,
-                      max(5, round(5 * window.devicePixelRatio())))
+    return resize_hit(x, y, rect.right - rect.left, rect.bottom - rect.top, round(6 * window.devicePixelRatio()))

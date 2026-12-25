@@ -10,7 +10,7 @@ os.environ.setdefault("RPA_STUDIO_TEST_RIGHT_MONITOR", "1")
 try:
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QMenuBar, QPushButton, QSpinBox, QToolBar
+    from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QMenuBar, QPushButton, QToolBar
 except ImportError:
     QApplication = None
 
@@ -77,32 +77,27 @@ class StudioTests(unittest.TestCase):
         studio = Studio()
         self.addCleanup(studio.close)
         studio.show()
-        self.assertEqual(QApplication.font().family(), "Noto Sans")
+        started = QApplication.font().family()
         self.assertEqual(QApplication.font().pixelSize(), 14)
 
-        def set_appearance():
+        def choose_font():
             dialog = QApplication.activeModalWidget()
-            self.assertEqual(list(dialog.sections), ["Tarayıcı", "Açılış sayfası", "Ekran", "Tarama kapsamı",
-                                                     "Açılır istemler", "Görünüm", "Proje", "Gelişmiş"])
-            dialog.findChild(QSpinBox, "fontSize").setValue(16)
-            scale = dialog.findChild(QComboBox, "interfaceScale")
-            scale.setCurrentIndex(scale.findData(125))
-            next(btn for btn in dialog.findChildren(QPushButton) if btn.text() == "Ayarları kaydet").click()
+            self.assertEqual(list(dialog.sections), ["Genel", "Tarayıcı", "Tarama", "İstemler", "Bağlantı"])
+            fonts = dialog.findChild(QComboBox, "fontChoice")
+            self.assertLessEqual({"Inter", "Figtree", "DM Sans", "Source Sans 3", "Nunito Sans", "Noto Sans"},
+                                 {fonts.itemText(index) for index in range(fonts.count())})
+            fonts.setCurrentIndex(fonts.findText("Figtree"))
+            self.assertEqual(QApplication.font().family(), "Figtree")
+            return dialog
 
-        QTimer.singleShot(0, set_appearance)
+        QTimer.singleShot(0, lambda: choose_font().reject())
         QTest.mouseClick(studio.caption.settings, Qt.MouseButton.LeftButton)
-        self.assertEqual(QApplication.font().pixelSize(), 20)
-        self.assertEqual(studio.settings.value("ui_scale", type=int), 125)
-
-        def reset_appearance():
-            dialog = QApplication.activeModalWidget()
-            buttons = {btn.text(): btn for btn in dialog.findChildren(QPushButton)}
-            buttons["Varsayılana dön"].click()
-            buttons["Ayarları kaydet"].click()
-
-        QTimer.singleShot(0, reset_appearance)
-        studio.appearance()
-        self.assertEqual(QApplication.font().pixelSize(), 14)
+        self.assertEqual(QApplication.font().family(), started)
+        QTimer.singleShot(0, lambda: choose_font().save())
+        QTest.mouseClick(studio.caption.settings, Qt.MouseButton.LeftButton)
+        self.assertEqual((QApplication.font().family(), studio.settings.value("ui_font")), ("Figtree", "Figtree"))
+        studio.settings.remove("ui_font")
+        studio.apply_theme()
         with tempfile.TemporaryDirectory() as folder:
             def fill_project():
                 dialog = QApplication.activeModalWidget()
@@ -217,7 +212,11 @@ class StudioTests(unittest.TestCase):
             QTest.mouseClick(panel.new_btn, Qt.MouseButton.LeftButton)
             panel.list.setCurrentItem(panel.items[captured["id"]])
             self.assertEqual(panel.operation.name, "yaz")
+            self.assertFalse(panel.timeout.isVisible())
+            QTest.mouseClick(panel.more_btn, Qt.MouseButton.LeftButton)
             self.assertTrue(panel.timeout.isVisible())
+            self.assertEqual(panel.form.fields["deger"].editor.text(), "${env:RPA_TEST_PASSWORD}")
+            panel.form.fields["deger"].editor.clear()
             QTest.keyClicks(panel.form.fields["deger"].editor, "acik-parola")
             count = len(editor.steps.steps)
             QTest.mouseClick(panel.add_btn, Qt.MouseButton.LeftButton)

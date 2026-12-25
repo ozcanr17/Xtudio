@@ -2,20 +2,24 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
+    QCheckBox, QColorDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
 )
 
 from automation.colors import hex_color
+from .color_picker import pick_screen_color
+from .path_field import PathCompleter, browse, into_project
 from .theme import colors
-from .widgets import button, combo, muted, scalar, text_value
+from .widgets import button, combo, glyph_button, muted, scalar, text_value
 
 REFERENCE = re.compile(r"\$\{[^}]+\}")
 TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula", "css_ozelligini_dogrula"}
 
 
-WIDE = {"color", "file", "reference", "save"}
+PATHS = {"file", "reference", "save", "program", "folder"}
+WIDE = {"color", *PATHS}
+CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id")}
 
 
 def read_timeout(text):
@@ -31,10 +35,35 @@ def read_timeout(text):
     return int(value) if value.is_integer() else value
 
 
+def swatch_icon(color):
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QColor(colors()["muted"]))
+    if color.isValid():
+        painter.setBrush(color)
+    painter.drawRoundedRect(1, 1, 30, 30, 9, 9)
+    painter.end()
+    pixmap.setDevicePixelRatio(2)
+    return QIcon(pixmap)
+
+
+def resource_choices(field, project):
+    if project is None or field.param not in CATALOGS:
+        return []
+    folder, key = CATALOGS[field.param]
+    try:
+        return [(relative if key == "path" else item["id"], item.get("name") or item.get("key") or relative)
+                for relative, item in project.catalog(folder)]
+    except ValueError:
+        return []
+
+
 class FlowLayout(QLayout):
-    def __init__(self, spacing=8):
+    def __init__(self, spacing=8, columns=0):
         super().__init__()
-        self.entries, self.gap = [], spacing
+        self.entries, self.gap, self.columns = [], spacing, columns
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item):
@@ -77,6 +106,10 @@ class FlowLayout(QLayout):
             if not item.widget().isVisibleTo(item.widget().parentWidget()):
                 continue
             hint = item.sizeHint()
+            if self.columns:
+                cell = (rect.width() - self.gap * (self.columns - 1)) // self.columns
+                full = item.widget().property("fullRow") or hint.width() > cell
+                hint.setWidth(rect.width() if full else cell)
             if x > rect.x() and x + hint.width() > rect.right() + 1:
                 x, y, line = rect.x(), y + line + self.gap, 0
             if apply:
@@ -109,11 +142,13 @@ class FieldEditor(QWidget):
         row.setSpacing(6)
         layout.addLayout(row)
         self.choices = list(field.choices) or [(option["label"], option["label"], option["label"]) for option in options]
+        resources = resource_choices(field, project)
+        self.choices = self.choices or [(value, label, value) for value, label in resources]
         if self.flag:
             self.editor = QCheckBox(field.label)
             self.editor.toggled.connect(lambda *_: self.edited())
-        elif field.kind in {"choice", "editable", "options"} or field.kind == "advanced" and self.choices:
-            self.editor = combo(editable=field.kind in {"editable", "options"})
+        elif field.kind in {"choice", "editable", "options"} or resources or field.kind == "advanced" and self.choices:
+            self.editor = combo(editable=bool(resources) or field.kind in {"editable", "options"})
             for value, label, _ in self.choices:
                 self.editor.addItem(label, value)
             self.editor.setCurrentIndex(-1)
@@ -128,12 +163,22 @@ class FieldEditor(QWidget):
         caption.setBuddy(self.editor)
         row.addWidget(self.editor, 1)
         if field.kind == "color":
-            self.pick_btn = button("Renk seç", self.pick_color)
+            self.drop_btn = button("Ekrandan al", self.drop_color, glyph="drop")
+            self.drop_btn.setToolTip("Xtudio küçülür, büyüteçle gösterdiğin noktanın rengi alınır. Vazgeçmek için Esc.")
+            self.pick_btn = glyph_button("", "Renk paletini aç", self.pick_color)
             row.addWidget(self.pick_btn)
-        elif field.kind in {"file", "reference"}:
-            row.addWidget(button("Seç…", self.pick_file))
+            row.addWidget(self.drop_btn)
+            self.editor.textChanged.connect(self.show_color)
+            self.show_color()
+        elif field.kind in PATHS:
+            PathCompleter(self.editor, project.root if project else None)
+            row.addWidget(glyph_button("open", "Klasör seç" if field.kind == "folder" else "Dosya gezgininde seç", self.pick_file))
         if field.kind == "reference" and capture:
             layout.addWidget(button("Şu anki hâlini referans yap", capture), 0, Qt.AlignmentFlag.AlignLeft)
+        self.info = muted("")
+        self.info.setWordWrap(True)
+        self.info.hide()
+        layout.addWidget(self.info)
         self.error = QLabel()
         self.error.setProperty("error", True)
         self.error.setWordWrap(True)
@@ -164,6 +209,8 @@ class FieldEditor(QWidget):
             if index < 0 and self.editor.isEditable():
                 self.editor.setEditText("" if value is None else text_value(value))
         self.editor.blockSignals(False)
+        if self.field.kind == "color":
+            self.show_color()
 
     def value(self):
         field = self.field
@@ -194,6 +241,8 @@ class FieldEditor(QWidget):
             return scalar(text)
         if field.kind == "color":
             return hex_color(text)
+        if field.param == "source":
+            return scalar(text)
         if field.kind == "auto" and self.operation.name not in TEXT_OPERATIONS:
             return scalar(text)
         return text
@@ -205,18 +254,50 @@ class FieldEditor(QWidget):
             self.editor.setText(color.name().upper())
             self.edited()
 
+    def show_color(self, *_):
+        self.pick_btn.setIcon(swatch_icon(QColor(self.editor.text())))
+
+    def drop_color(self):
+        if color := pick_screen_color(self.window()):
+            self.editor.setText(color)
+            self.edited()
+
     def pick_file(self):
-        if self.project is None:
+        kind = self.field.kind
+        if self.project is None and kind != "program":
             self.show_error("Dosya seçmek için önce bir proje aç.")
             return
-        path, _ = QFileDialog.getOpenFileName(self, self.field.label, str(self.project.root))
+        path = browse(self, self.field.label, kind, self.project, self.editor.text())
         if path:
-            try:
-                self.editor.setText(self.project.relative(Path(path)))
-            except ValueError:
-                self.show_error("Proje klasöründeki bir dosyayı seç.")
-                return
-            self.edited()
+            self.use_file(path)
+
+    def use_file(self, path):
+        kind, copied = self.field.kind, False
+        self.info.hide()
+        try:
+            if kind == "program":
+                path = self.program_path(path)
+            elif kind in {"save", "folder"}:
+                path = self.project.relative(Path(path))
+            else:
+                path, copied = into_project(self.project, path, "images" if kind == "reference" else "resources/documents")
+        except ValueError:
+            self.show_error("Proje klasörünün içinde bir yer seç.")
+            return
+        except OSError as exc:
+            self.show_error(f"Dosya projeye kopyalanamadı: {exc}")
+            return
+        self.editor.setText(path)
+        self.edited()
+        if copied:
+            self.info.setText("Dosya proje klasörüne kopyalandı. Proje başka bilgisayarda da çalışır.")
+            self.info.show()
+
+    def program_path(self, path):
+        try:
+            return "project:" + self.project.relative(Path(path))
+        except (AttributeError, ValueError):
+            return str(Path(path))
 
 
 class OperationForm(QWidget):
@@ -231,7 +312,7 @@ class OperationForm(QWidget):
         self.extra = {}
         self.body = QGridLayout(self)
         self.body.setContentsMargins(0, 0, 0, 0)
-        self.body.setVerticalSpacing(9)
+        self.body.setVerticalSpacing(13)
         self.body.setHorizontalSpacing(12)
         for column in range(columns):
             self.body.setColumnStretch(column, 1)

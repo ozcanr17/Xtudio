@@ -1,10 +1,11 @@
 from html import escape
 
-from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QTextDocument
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QPointF, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QTextDocument
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget
 
 from .delegates import SelectionDelegate, paint_brackets
+from .preview import show_image, thumbnail
 from .theme import colors, icon_pixmap, scaled
 from .widgets import table_cell
 
@@ -13,11 +14,12 @@ STYLES = {"error": "color:{error}", "strong": "font-weight:600", "link": "color:
 
 
 class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right")
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture=""):
         self.text, self.glyph, self.color, self.strong = str(text), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
+        self.swatch, self.picture = swatch, picture
 
     def data(self):
         return tuple(getattr(self, name) for name in self.__slots__)
@@ -35,6 +37,11 @@ def note_document(view, note, width):
     document.setTextWidth(width)
     document.setHtml(f'<div style="color:{palette["text"]}">{"".join(parts)}</div>')
     return document
+
+
+def picture_rect(inner):
+    height = inner.height() - 6
+    return QRect(inner.left(), inner.top() + 3, min(inner.width(), height * 3 // 2), height)
 
 
 class StepDelegate(SelectionDelegate):
@@ -70,12 +77,35 @@ class StepDelegate(SelectionDelegate):
 
     @staticmethod
     def paint_cell(painter, inner, font, cell, palette):
+        painter.setFont(font)
+        if cell.swatch:
+            fill = QColor(cell.swatch)
+            text, height = cell.swatch.upper(), painter.fontMetrics().height() + 3
+            box = QRect(inner.left(), inner.center().y() - height // 2, min(inner.width(), painter.fontMetrics().horizontalAdvance(text) + 16), height)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QColor(palette["muted"]))
+            painter.setBrush(fill)
+            painter.drawRoundedRect(box, 6, 6)
+            painter.setPen(QColor("#11141C" if fill.lightnessF() > .55 or fill.green() > 170 else "#FFFFFF"))
+            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+            inner.setLeft(box.right() + 9)
+        if cell.picture:
+            box = picture_rect(inner)
+            image = thumbnail(cell.picture, box.width(), box.height())
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QColor(palette["line"]))
+            painter.setBrush(QColor(palette["input"]))
+            painter.drawRoundedRect(box, 5, 5)
+            if not image.isNull():
+                size = image.deviceIndependentSize()
+                painter.drawPixmap(QPointF(box.x() + (box.width() - size.width()) / 2, box.y() + (box.height() - size.height()) / 2), image)
+            inner.setLeft(box.right() + 9)
         if cell.glyph:
             size = scaled(17)
             painter.drawPixmap(inner.left(), inner.center().y() - size // 2, icon_pixmap(cell.glyph, palette[cell.color], size))
             inner.setLeft(inner.left() + size + scaled(9))
         lines = [(cell.text, cell.color, cell.strong)] + ([(cell.sub, "muted", False)] if cell.sub else [])
-        height = painter.fontMetrics().height() + scaled(1)
+        height = painter.fontMetrics().height() + 2
         y = inner.center().y() - height * len(lines) // 2 + 1
         for text, color, strong in lines:
             line = QFont(font)
@@ -111,6 +141,9 @@ class StepTable(QTableWidget):
     shifted = Signal(int)
     removal = Signal()
     opened = Signal(int)
+    copied = Signal()
+    cut = Signal()
+    pasted = Signal()
 
     def __init__(self, headers, widths, *, lines=1):
         super().__init__(0, len(headers))
@@ -140,7 +173,7 @@ class StepTable(QTableWidget):
 
     @property
     def base_height(self):
-        return max(scaled(42 if self.lines == 1 else 58), self.fontMetrics().height() * self.lines + scaled(18))
+        return self.fontMetrics().height() * self.lines + (16 if self.lines == 1 else 17)
 
     def note_rect(self, row):
         left = self.columnViewportPosition(1) + scaled(8)
@@ -157,16 +190,54 @@ class StepTable(QTableWidget):
         found = document.documentLayout().anchorAt(QPointF(point - area.topLeft()))
         return row if found else -1
 
+    def picture_of(self, row):
+        for column in range(self.columnCount()):
+            item = self.item(row, column)
+            if item and item.data(CELL) and (path := Cell(*item.data(CELL)).picture):
+                return column, path
+        return None
+
+    def picture_at(self, point):
+        row = self.rowAt(point.y())
+        found = self.picture_of(row) if row >= 0 else None
+        if not found or found[0] != self.columnAt(point.x()):
+            return ""
+        area = self.visualRect(self.model().index(row, found[0]))
+        area.setHeight(self.base_height)
+        return found[1] if picture_rect(area.adjusted(scaled(8), 0, -scaled(6), 0)).contains(point) else ""
+
+    def show_picture(self, row=None):
+        if found := self.picture_of(self.currentRow() if row is None else row):
+            show_image(self, found[1], "Görsel önizleme")
+
+    def select_rows(self, first, last):
+        chosen = QItemSelection(self.model().index(first, 0), self.model().index(last, self.columnCount() - 1))
+        self.selectionModel().select(chosen, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+
+    def selectRow(self, row):
+        if 0 <= row < self.rowCount():
+            self.setCurrentCell(row, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+            self.select_rows(row, row)
+
+    def rows(self):
+        return sorted({index.row() for index in self.selectedIndexes()})
+
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
-        over = not event.buttons() and self.link_at(event.position().toPoint()) >= 0
+        point = event.position().toPoint()
+        over = not event.buttons() and (self.link_at(point) >= 0 or bool(self.picture_at(point)))
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
-        row = self.link_at(event.position().toPoint())
-        if row >= 0 and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        point = event.position().toPoint()
+        row = self.link_at(point)
+        if row >= 0:
             self.opened.emit(row)
+        elif path := self.picture_at(point):
+            show_image(self, path, "Görsel önizleme")
 
     def fit(self):
         header = self.horizontalHeader()
@@ -202,7 +273,7 @@ class StepTable(QTableWidget):
                 if item.data(CELL) != data:
                     item.setData(CELL, data)
                     item.setText(cell.text)
-                    text = "\n".join(part for part in (cell.text, cell.sub) if part)
+                    text = "\n".join(part for part in (cell.swatch, cell.text, cell.sub) if part)
                     item.setToolTip(text)
                     item.setData(Qt.ItemDataRole.AccessibleTextRole, text.replace("\n", ", "))
                 if not column and item.data(NOTE) != note:
@@ -275,5 +346,11 @@ class StepTable(QTableWidget):
             self.shifted.emit(-1 if event.key() == Qt.Key.Key_Up else 1)
         elif event.key() == Qt.Key.Key_Delete:
             self.removal.emit()
+        elif action := next((signal for sequence, signal in (
+                (QKeySequence.StandardKey.Copy, self.copied), (QKeySequence.StandardKey.Cut, self.cut),
+                (QKeySequence.StandardKey.Paste, self.pasted)) if event.matches(sequence)), None):
+            action.emit()
+        elif event.key() == Qt.Key.Key_Space and self.picture_of(self.currentRow()):
+            self.show_picture()
         else:
             super().keyPressEvent(event)

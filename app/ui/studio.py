@@ -9,7 +9,7 @@ from PySide6.QtCore import QEvent, QFileSystemWatcher, QProcess, QProcessEnviron
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDockWidget, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
-    QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
+    QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
     QScrollArea, QSplitter, QStackedWidget, QTableWidget, QTabWidget, QTextBrowser, QToolButton, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
@@ -26,7 +26,7 @@ from .case_editor import CaseEditor
 from .editors import DocumentEditor, SuiteEditor
 from .code_editor import NEXT
 from .footer import FooterBar
-from .frame import WindowCaption, native_resize_edge
+from .frame import WindowCaption, make_resizable, native_frame
 from .step_table import StepTable
 from .step_view import kind as step_kind
 from .guidance import WorkState, guide
@@ -34,8 +34,8 @@ from .inspector import Inspector
 from .project_files import ProjectFiles
 from .recording import RecordingPage
 from .run_control import RunControl
-from .theme import DEFAULT_FONT_SIZE, DEFAULT_WINDOW, PALETTES, SCALES, apply_palette, icon, load_typography, stylesheet
-from .widgets import CodeEdit, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
+from .theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
+from .widgets import CodeEdit, Menu, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
 from .workspace import TestList, TestSplit, Workspace
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -71,7 +71,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.setObjectName("studio")
         self.setWindowTitle("Xtudio")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
-        self.setMinimumSize(820, 520)
+        self.setMinimumSize(780, 480)
         screen = startup_screen().availableGeometry()
         self.resize(min(DEFAULT_WINDOW[0], screen.width()), min(DEFAULT_WINDOW[1], screen.height()))
         self.setDockOptions(QMainWindow.DockOption.AllowNestedDocks | QMainWindow.DockOption.AllowTabbedDocks)
@@ -112,7 +112,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.worker.finished.connect(self.process_finished)
         self.stop_timer = QTimer(self, interval=6500, singleShot=True)
         self.stop_timer.timeout.connect(self.force_stop)
-        self.apply_theme(self.settings.value("theme", "Dark"))
+        self.apply_theme()
         geometry = self.settings.value("window_geometry")
         if geometry:
             self.restoreGeometry(geometry)
@@ -194,6 +194,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.setCentralWidget(shell)
         self.caption.navigated.connect(self.pages.setCurrentIndex)
         self.pages.currentChanged.connect(self.page_changed)
+        self.caption.project_clicked.connect(self.project_name_clicked)
         self.caption.select(0)
         self.caption.set_project("")
 
@@ -232,7 +233,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         opened = not self.output.isHidden()
         self.history.ensurePolished()
         self.history.layout().invalidate()
-        self.history.setMaximumHeight(16777215 if opened else self.history.sizeHint().height())
+        closed = self.history.sizeHint().height()
+        self.history.setMaximumHeight(16777215 if opened else closed)
+        if not opened and self.tests_page.count() > 1 and self.tests_page.sizes()[1] > closed:
+            self.tests_page.setSizes([self.tests_page.height() - closed, closed])
         if opened and self.output.height() < 120:
             total = max(400, self.tests_page.height())
             self.tests_page.setSizes([round(total * .62), round(total * .38)])
@@ -325,10 +329,14 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         dialog.exec()
 
     def nativeEvent(self, event_type, message):
-        edge = native_resize_edge(self, event_type, message)
-        if edge is not None:
-            return True, edge
+        answer = native_frame(self, event_type, message)
+        if answer is not None:
+            return True, answer
         return super().nativeEvent(event_type, message)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        make_resizable(self)
 
     def dock(self, title, name, widget, area):
         dock = QDockWidget(title, self)
@@ -354,14 +362,14 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         return action
 
     def setup_menu(self):
-        file = QMenu("Proje işlemleri", self)
-        settings_menu = QMenu("Komutlar", self)
+        file = Menu("Menü", self)
+        settings_menu = Menu("Komutlar", self)
         view = settings_menu.addMenu("Görünüm")
         project = settings_menu.addMenu("Proje")
         test = settings_menu.addMenu("Test")
         tools = settings_menu.addMenu("Araçlar")
         edit = settings_menu.addMenu("Düzenle")
-        help = QMenu("Yardım", self)
+        help = Menu("Yardım", self)
         new = self.action("Yeni proje", self.new_project, "Ctrl+Shift+N", "project")
         open_file = self.action("Proje aç", self.choose_project, "Ctrl+O", "open")
         save = self.action("Kaydet", self.save_current, "Ctrl+S", "save", self.project_actions)
@@ -436,33 +444,21 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         tools.addAction(self.action("Windows örneğini aç", self.open_demo_windows))
         for dock in (self.explorer_dock, self.properties_dock):
             view.addAction(dock.toggleViewAction())
-        view.addSeparator()
-        view.addAction(self.action("Yazı tipi ve ölçek…", self.appearance))
-        view.addAction(self.action("Koyu tema", lambda: self.apply_theme("Dark")))
-        view.addAction(self.action("Açık tema", lambda: self.apply_theme("Light")))
         help.addAction(self.action("Kısa yardım", self.show_help))
         help.addAction(self.action("Kullanım kılavuzu", lambda: self.open_external(ROOT / "README.md"), "F1"))
         help.addAction(self.action("Tanılama", self.diagnostics))
         self.caption = WindowCaption(self, file, self.open_settings, ("Nesneler", "Kayıt", "Testler"))
 
-    def apply_theme(self, name):
-        if name not in PALETTES:
-            name = "Dark"
+    def apply_theme(self, font=None):
         application = QApplication.instance()
-        scale = self.settings.value("ui_scale", 100, type=int)
-        scale = scale if scale in SCALES else 100
-        size = max(10, min(19, self.settings.value("ui_font_size", DEFAULT_FONT_SIZE, type=int)))
-        medium = self.settings.value("ui_font_medium", False, type=bool)
-        application.setProperty("studio_scale", scale)
-        load_typography(application, size, scale, medium)
-        apply_palette(application, name)
-        application.setStyleSheet(stylesheet(name, scale, size))
+        font = font or self.settings.value("ui_font", "")
+        load_typography(application, font)
+        apply_palette(application)
+        application.setStyleSheet(stylesheet(font))
         for table in self.findChildren(QTableWidget):
             table.fit() if isinstance(table, StepTable) else fit_table_rows(table)
         for editor in self.findChildren(CodeEdit):
             editor.apply_scale()
-        self.settings.setValue("theme", name)
-        palette = PALETTES[name]
         self.caption.apply_colors()
         self.footer.apply_colors()
         self.inspector.panel.apply_colors()
@@ -476,13 +472,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         roles = {"record": "error", "run": "success", "stop": "error"}
         for action, glyph, _ in self.actions:
             if glyph:
-                action.setIcon(icon(glyph, palette[roles.get(glyph, "muted")]))
+                action.setIcon(icon(glyph, COLORS[roles.get(glyph, "muted")]))
 
     def open_settings(self):
         StudioPreferences(self).exec()
 
-    def appearance(self):
-        StudioPreferences(self, "Görünüm").exec()
+    def project_name_clicked(self):
+        self.rename_project() if self.project else self.new_project()
 
     def open_external(self, path):
         return QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).resolve())))
@@ -886,7 +882,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return
         relative = item.data(0, ROLE)
         path = self.project.path(relative)
-        menu = QMenu(self)
+        menu = Menu(parent=self)
         if path.is_dir():
             if relative.startswith("test_cases"):
                 menu.addAction("Yeni test", lambda: self.new_case(folder=relative))

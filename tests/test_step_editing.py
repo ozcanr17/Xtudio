@@ -1,0 +1,208 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.bootstrap import prepare
+prepare()
+
+from PySide6.QtCore import QPoint, QSettings, QTimer, Qt
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from app.draft import Draft
+from app.project import Project, new_step, read_json
+from app.ui.path_field import into_project, suggestions
+from app.web_recording import BrowserRecording
+
+
+def raw(name, key, role="button", tag="button", **values):
+    locator = {"kind": "testid", "value": key}
+    return {"type": "pick", "token": key, "name": name, "role": role, "tag": tag, "visible": True, "enabled": True,
+            "attributes": {"data-testid": key}, "page_url": "https://a.test/", "page_title": "Mağaza",
+            "locators": [locator], "candidates": [{"locator": locator, "unique": True}], **values}
+
+
+class DraftRecordingTests(unittest.TestCase):
+    def test_recording_is_inserted_after_the_chosen_step(self):
+        draft = Draft([new_step("web.navigate", params={"url": "https://a.test/"}), new_step("object.click"), new_step("object.hover")])
+        kept = [step["id"] for step in draft.steps]
+        self.assertEqual(draft.continuation(2)["last_url"], "https://a.test/")
+        draft.begin(2)
+        for count in (1, 2):
+            draft.record([new_step("object.press", params={"value": "Enter"}) for _ in range(count)])
+        self.assertTrue(draft.finish(None, 0))
+        self.assertEqual([step["action"] for step in draft.steps],
+                         ["web.navigate", "object.click", "object.press", "object.press", "object.hover"])
+        self.assertEqual([draft.steps[index]["id"] for index in (0, 1, 4)], kept)
+        draft.undo()
+        self.assertEqual([step["id"] for step in draft.steps], kept)
+        draft.begin(1)
+        self.assertFalse(draft.finish(None, 0))
+        self.assertEqual(len(draft.steps), 3)
+
+    def test_recorded_waits_end_when_the_next_object_appears(self):
+        recording = BrowserRecording("chrome", "https://a.test/", 1000)
+        recording.events = [{**raw("Ara", "ara"), "type": "click", "time": 1010, "index": 0},
+                            {**raw("Sepet", "sepet"), "type": "click", "time": 3010, "index": 0}]
+        waits = [step["params"] for step in recording.steps() if step["action"] == "runtime.wait"]
+        self.assertEqual(waits, [{"seconds": 2.0, "until_next": True}])
+
+
+class PathTests(unittest.TestCase):
+    def test_paths_complete_and_outside_files_are_copied(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Project.create(Path(folder) / "proje", "Yol")
+            outside = Path(folder) / "liste.txt"
+            outside.write_text("bir", encoding="utf-8")
+            self.assertIn("images/", suggestions("ima", project.root))
+            self.assertEqual(suggestions(f"{Path(folder).as_posix()}/li"), [outside.as_posix()])
+            self.assertEqual(suggestions("yok/bir", project.root), [])
+            first, copied = into_project(project, outside, "resources/documents")
+            self.assertEqual((first, copied), ("resources/documents/liste.txt", True))
+            self.assertEqual(into_project(project, outside, "resources/documents")[0], "resources/documents/liste_2.txt")
+            self.assertEqual(into_project(project, project.path(first), "images"), (first, False))
+            self.assertEqual(outside.read_text(encoding="utf-8"), "bir")
+
+
+class StepEditingTests(unittest.TestCase):
+    def setUp(self):
+        from app.ui.studio import Studio
+        self.app = QApplication.instance() or QApplication([])
+        self.config = tempfile.TemporaryDirectory()
+        self.addCleanup(self.config.cleanup)
+        self.app.setOrganizationName("Xtudio Tests")
+        self.app.setApplicationName("Editing " + Path(self.config.name).name)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, self.config.name)
+        self.project = Project.create(Path(self.config.name) / "proje", "Mağaza")
+        stored = self.project.capture_object("web", "ara", {"kind": "testid", "value": "ara"}, {"name": "Ara", "role": "button", "tag": "button"})
+        self.button = read_json(self.project.path(stored))["id"]
+        self.relative = self.project.create_case("Arama")
+        self.project.save(self.relative, {**read_json(self.project.path(self.relative)), "steps": [
+            new_step("object.click", self.button), new_step("runtime.wait", params={"seconds": 1})]})
+        self.studio = Studio()
+        self.addCleanup(self.studio.close)
+        self.studio.resize(1280, 720)
+        self.studio.show()
+        self.studio.open_project(self.project.root)
+        self.editor = self.studio.open_editor(self.relative)
+        self.steps, self.panel = self.editor.steps, self.editor.panel
+        self.page, self.inspector = self.studio.recording_page, self.studio.inspector
+
+    def pick(self, control, entry):
+        inspector = self.inspector
+        inspector.engine_choice.setCurrentIndex(1)
+        inspector.connected, inspector.pending = True, False
+        with patch.object(inspector, "write_request"):
+            control.click()
+            self.assertEqual(inspector.pending_command, "mode")
+            inspector.received("mode", {"mode": "pick", "url": "https://a.test/"})
+            self.assertEqual(self.panel.pick_btn.text() if control is self.panel.pick_btn else control.text(), "Seçmeyi bırak")
+            inspector.timer.stop()
+            inspector.received("poll", [entry])
+        self.assertEqual(control.text(), "Tıklayarak seç")
+
+    def test_steps_move_between_a_test_and_the_draft(self):
+        self.steps.grid.select_rows(0, 1)
+        self.steps.grid.setFocus()
+        QTest.keyClick(self.steps.grid, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+        self.studio.pages.setCurrentWidget(self.page)
+        self.page.paste()
+        self.assertEqual([step["action"] for step in self.page.steps], ["object.click", "runtime.wait"])
+        self.assertEqual(self.page.steps[0]["target"]["locator"], {"kind": "testid", "value": "ara"})
+        self.assertEqual(self.page.grid.item(0, 2).text(), "Ara")
+        self.page.grid.selectRow(0)
+        self.page.insert_wait()
+        self.assertEqual([step["action"] for step in self.page.steps], ["object.click", "runtime.wait", "runtime.wait"])
+        self.assertTrue(self.page.steps[1]["params"]["until_next"])
+        self.page.grid.select_rows(0, 1)
+        self.page.copy()
+        self.steps.grid.selectRow(0)
+        self.steps.paste()
+        self.assertEqual([step["action"] for step in self.steps.steps], ["object.click", "object.click", "runtime.wait", "runtime.wait"])
+        self.assertEqual(self.steps.selected(), [1, 2])
+        self.assertEqual(len({step["id"] for step in (*self.steps.steps, *self.page.steps)}), 7)
+        self.steps.cut()
+        self.assertEqual(len(self.steps.steps), 2)
+        self.steps.paste()
+        self.assertEqual(len(self.steps.steps), 4)
+        self.steps.undo()
+        self.assertEqual(len(self.steps.steps), 2)
+        self.steps.grid.selectRow(0)
+        self.steps.copy()
+        self.steps.paste()
+        self.assertEqual(self.steps.steps[1]["target"], self.button)
+        self.page.grid.select_rows(1, 2)
+        self.page.remove()
+        self.assertEqual(len(self.page.steps), 1)
+        QApplication.clipboard().setText("düz metin")
+        self.page.paste()
+        self.assertEqual(len(self.page.steps), 1)
+
+    def test_clicking_on_the_page_writes_steps(self):
+        self.steps.grid.selectRow(0)
+        self.panel.start_new()
+        self.pick(self.panel.pick_btn, raw("Sepete ekle", "sepet"))
+        self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
+        step = self.steps.steps[1]
+        self.assertEqual(step["action"], "object.click", self.panel.error.text())
+        self.assertEqual(self.project.lookup("objects", step["target"])[1]["locator"], {"kind": "testid", "value": "sepet"})
+        self.assertEqual(self.panel.title.text(), "Seçili adım: 2")
+        self.pick(self.panel.pick_btn, raw("Arama alanı", "kutu", "textbox", "input"))
+        self.assertEqual(len(self.steps.steps), 3)
+        changed = self.steps.steps[1]
+        self.assertEqual((changed["id"], self.project.lookup("objects", changed["target"])[1]["locator"]["value"]), (step["id"], "kutu"))
+        self.panel.start_new()
+        self.pick(self.panel.pick_btn, raw("Parola", "parola", "textbox", "input", sensitive=True))
+        self.assertEqual(self.steps.steps[2]["params"]["value"], "${env:RPA_TEST_PASSWORD}")
+        self.studio.pages.setCurrentWidget(self.page)
+        self.page.show_adder()
+        self.pick(self.page.adder.pick_btn, raw("Ara", "bul"))
+        self.assertEqual(self.page.steps[-1]["target"]["locator"]["value"], "bul")
+        self.assertEqual(self.page.steps[-1]["object_name"], "Ara")
+        self.assertIs(self.page.side.currentWidget(), self.page.editor)
+
+    def test_color_is_taken_from_the_screen_and_images_are_shown(self):
+        from app.ui.color_picker import ColorOverlay
+        from app.ui.step_table import CELL, Cell
+        image = QImage(80, 40, QImage.Format.Format_RGB32)
+        image.fill(QColor("#2F6FD1"))
+        image.save(str(self.project.path("images/ara.png")))
+        self.steps.grid.selectRow(0)
+        self.panel.choose("rengi_kontrol_et")
+        form = self.panel.form.fields
+        with patch("app.ui.operation_form.pick_screen_color", return_value="#2F6FD1"):
+            form["beklenen"].drop_btn.click()
+        step = self.steps.steps[0]
+        self.assertEqual((step["params"]["expected"], step["params"]["minimum"]), ("#2F6FD1", 90))
+        cell = Cell(*self.steps.grid.item(0, 2).data(CELL))
+        self.assertEqual((cell.swatch, cell.text), ("#2F6FD1", "Yazı, en az %90"))
+        self.panel.choose("gorseli_karsilastir")
+        self.panel.form.fields["referans"].use_file(str(self.project.path("images/ara.png")))
+        cell = Cell(*self.steps.grid.item(0, 2).data(CELL))
+        self.assertEqual((Path(cell.picture).name, cell.text), ("ara.png", "ara.png, en az %95"))
+        shown = []
+
+        def close():
+            shown.append(QApplication.activeModalWidget().windowTitle())
+            QApplication.activeModalWidget().accept()
+
+        grid = self.steps.grid
+        area = grid.visualRect(grid.model().index(0, 2))
+        QTimer.singleShot(0, close)
+        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=area.topLeft() + QPoint(24, 20))
+        self.assertEqual(shown, ["Görsel önizleme"])
+        overlay = ColorOverlay(max(QApplication.screens(), key=lambda screen: screen.geometry().x()))
+        overlay.image.setPixelColor(overlay.pixel(QPoint(10, 10)), QColor("#AA2255"))
+        chosen = []
+        overlay.picked.connect(chosen.append)
+        QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
+        QTest.keyClick(overlay, Qt.Key.Key_Escape)
+        self.assertEqual(chosen, ["#AA2255", None])
+        overlay.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

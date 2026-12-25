@@ -1,12 +1,18 @@
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.object_info import seconds as short_number
 from app.web_catalog import display_name
+from automation.colors import hex_color
 from automation.labels import action_label
 from automation.messages import explain
 from automation.operations import describe
+from .step_table import Cell
 from .widgets import text_value
 
+COLOR_CHECKS = {"assert.object_color", "assert.color"}
+PICTURED = {"assert.object_image", "assert.screenshot", "vision.compare"}
+SIMILAR = {"rengi_kontrol_et", "gorseli_karsilastir", "ekran_rengini_dogrula"}
 KINDS = {
     "web.open": ("Tarayıcı", "site"), "web.navigate": ("Sayfa geçişi", "page"), "web.recorded_page": ("Sayfa geçişi", "page"),
     "object.click": ("Tıklama", "pick"), "object.double_click": ("Tıklama", "pick"), "object.right_click": ("Tıklama", "pick"),
@@ -61,10 +67,46 @@ def value_text(step):
     for field in sorted(operation.fields, key=lambda field: field.name != "karsilastirma"):
         if field.name in values and (field.kind != "advanced" or not shown):
             value = values[field.name]
+            if field.param == "minimum" and operation.name in SIMILAR:
+                shown.append(f"en az %{decimal(value)}")
+                continue
             label = next((choice[1] for choice in field.choices if choice[0] == value and type(choice[0]) is type(value)), None)
             shown.append(label or (", ".join(map(text_value, value)) if isinstance(value, list) else text_value(value)))
     separator = " " if operation.selector == "karsilastirma" else ", "
     return separator.join(text for text in shown if text)
+
+
+def color_of(step):
+    text = str((step.get("params") or {}).get("expected", ""))
+    try:
+        return hex_color(text) if step.get("action") in COLOR_CHECKS else ""
+    except ValueError:
+        return ""
+
+
+def picture_of(step, project):
+    if project is None:
+        return ""
+    target, params = step.get("target"), step.get("params") or {}
+    try:
+        path = params.get("reference") if step.get("action") in PICTURED else None
+        if not path and isinstance(target, str) and target.startswith("images."):
+            path = project.lookup("images", target.removeprefix("images."))[1].get("file")
+        found = project.path(path) if path and "${" not in str(path) else None
+        return str(found) if found and found.is_file() else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def value_cell(step, text, project=None, **style):
+    swatch, picture = color_of(step), picture_of(step, project)
+    if swatch and ", " in text:
+        text = text.partition(", ")[2]
+    elif swatch:
+        text = ""
+    if picture:
+        text = text.replace(str((step.get("params") or {}).get("reference", "")), Path(picture).name)
+    return Cell(text, swatch=swatch, picture=picture, **style)
 
 
 RESULTS = {status: (label, glyph, color, False, "", background) for status, label, glyph, color, background in (

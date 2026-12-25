@@ -583,7 +583,7 @@ class Web:
                 const url = el.href ? new URL(el.href, el.baseURI) : null;
                 const labels = proof.expectedLabel ? Array.from(el.labels || [], label => {
                     const copy = label.cloneNode(true);
-                    copy.querySelectorAll('input,select,textarea,button,output').forEach(child => child.remove());
+                    copy.querySelectorAll('input,select,textarea,button,output,style,script,noscript,template').forEach(child => child.remove());
                     return copy.textContent;
                 }).join(' ').trim().replace(/\s+/g, ' ').slice(0,160) : '';
                 return (!proof.expectedTag || el.localName === proof.expectedTag) &&

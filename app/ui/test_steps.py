@@ -1,15 +1,17 @@
 import copy
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QAbstractItemView, QDialog, QHBoxLayout, QLabel, QMenu, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import QAbstractItemView, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from app.draft import StepList
 from app.project import new_id, new_step, read_json
 from .object_panel import line
+from .step_clipboard import can_paste, copy_steps, pasted_steps
 from .step_dialog import StepDialog
 from .step_table import Cell, StepTable
-from .step_view import RESULTS, UNTIMED, TestNames, decimal, result_note, step_label
-from .widgets import button, muted
+from .step_view import RESULTS, UNTIMED, TestNames, decimal, result_note, step_label, value_cell
+from .widgets import Menu, button, muted
 
 
 class StepsView(QWidget):
@@ -49,6 +51,9 @@ class StepsView(QWidget):
         self.grid.shifted.connect(self.move)
         self.grid.removal.connect(self.delete)
         self.grid.opened.connect(self.open_screenshot)
+        self.grid.copied.connect(self.copy)
+        self.grid.cut.connect(self.cut)
+        self.grid.pasted.connect(self.paste)
         self.grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self.menu)
         self.pages.addWidget(self.grid)
@@ -82,7 +87,7 @@ class StepsView(QWidget):
             self.default_timeout = getattr(self, "default_timeout", 10)
 
     def selected(self):
-        return sorted({index.row() for index in self.grid.selectedIndexes()})
+        return self.grid.rows()
 
     def current(self):
         chosen = self.selected()
@@ -100,7 +105,7 @@ class StepsView(QWidget):
         status = event.get("status", "") if enabled else "DISABLED"
         stop = step.get("breakpoint")
         return ((Cell(index + 1, "record" if stop else None, "error" if stop else "muted"), Cell(step_label(step), color=color, strong=True, sub=sub),
-                 Cell(self.names.value(step), color=color), Cell(timeout, color="muted", right=True),
+                 value_cell(step, self.names.value(step), self.project, color=color), Cell(timeout, color="muted", right=True),
                  Cell(*RESULTS.get(status, RESULTS[""]))), result_note(step, event))
 
     def refresh(self, current=None):
@@ -175,20 +180,32 @@ class StepsView(QWidget):
         self.refresh_targets()
         self.mutated(position)
 
-    def append_steps(self, steps):
+    def append_steps(self, steps, position=None):
         if steps and not self.locked:
-            self.model.remember()
+            first = len(self.steps) if position is None else position
+            self.model.insert_all(first, steps)
             self.refresh_targets()
-            first = len(self.steps)
-            self.steps.extend(steps)
             self.mutated(first)
+            self.grid.select_rows(first, first + len(steps) - 1)
+
+    def copy(self):
+        rows = self.selected()
+        copy_steps([self.steps[row] for row in rows], [f"{row + 1}. {step_label(self.steps[row])}: {self.names.object(self.steps[row])}"
+                                                       for row in rows], self.project) if rows else None
+
+    def cut(self):
+        if self.selected() and not self.locked:
+            self.copy()
+            self.delete()
+
+    def paste(self):
+        chosen = self.selected()
+        self.append_steps(pasted_steps(self.project), chosen[-1] + 1 if chosen else None)
 
     def delete(self):
         rows = self.selected()
         if rows and not self.locked:
-            self.model.remember()
-            for row in reversed(rows):
-                self.steps.pop(row)
+            self.model.remove(*rows)
             self.mutated(min(rows[0], len(self.steps) - 1))
 
     def duplicate(self):
@@ -231,22 +248,30 @@ class StepsView(QWidget):
             self.screenshot_requested.emit(path)
 
     def menu(self, position):
-        menu, row = QMenu(self), self.current()
+        menu, row = Menu(parent=self), self.current()
         step = self.steps[row] if row is not None else {}
         chosen, free = row is not None, not self.locked
         if self.screenshot(row):
             menu.addAction("Ekran görüntüsünü aç", lambda: self.open_screenshot(row))
             menu.addSeparator()
-        for label, callback, enabled in (
-                ("Gelişmiş adım ayarları…", self.edit_selected, chosen), ("Araya adım ekle…", lambda: self.add_dialog(True), True),
+        if self.grid.picture_of(-1 if row is None else row):
+            menu.addAction("Görseli aç", lambda: self.grid.show_picture(row))
+            menu.addSeparator()
+        for label, callback, enabled, *keys in (
+                ("Kopyala", self.copy, chosen, "Ctrl+C"), ("Kes", self.cut, chosen, "Ctrl+X"),
+                ("Yapıştır", self.paste, can_paste(), "Ctrl+V"), (None, None, None),
+                ("Tüm ayarlar…", self.edit_selected, chosen), ("Araya adım ekle…", lambda: self.add_dialog(True), True),
                 ("Not ekle", lambda: self.add(new_step("comment", description="Not")), True),
-                ("Çoğalt", self.duplicate, chosen), ("Sil", self.delete, chosen), (None, None, None),
+                ("Çoğalt", self.duplicate, chosen), ("Sil", self.delete, chosen, "Delete"), (None, None, None),
                 ("Adımı aç" if step.get("enabled") is False else "Adımı kapat", lambda: self.toggle("enabled"), chosen),
                 ("Kesme noktasını kaldır" if step.get("breakpoint") else "Kesme noktası koy", lambda: self.toggle("breakpoint"), chosen)):
             if label is None:
                 menu.addSeparator()
             else:
-                menu.addAction(label, callback).setEnabled(enabled and free)
+                action = menu.addAction(label, callback)
+                action.setEnabled(enabled and (free or label == "Kopyala"))
+                if keys:
+                    action.setShortcut(QKeySequence(keys[0]))
         menu.exec(self.grid.viewport().mapToGlobal(position))
 
     def mark(self, event):

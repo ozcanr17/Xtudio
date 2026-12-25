@@ -136,6 +136,38 @@ class WebIntegrationTests(unittest.TestCase):
         self.assertTrue(result["active"], result)
         self.web.perform("media_pause", media)
 
+    def test_recorder_finds_repeated_colour_choices(self):
+        style = "<style>/* Temporary CSS overrides */ .swatch{color:red}</style>"
+        def choice(place, index, asin, name):
+            return (f'<li {f"data-asin={asin}" if asin else ""}><span class="outer"><input type="submit" role="radio" name="{index}" '
+                    f'aria-labelledby="color_{index}-announce" onclick="document.title=\'{place} {name}\'">'
+                    f'<span id="color_{index}-announce">{style}<img alt="{name}" src=""></span></span></li>')
+        def group(place, coded):
+            rows = "".join(choice(place, index, coded and f"B0{index}ASIN{index}", name) for index, name in enumerate(("Siyah", "Mavi")))
+            return "<section>" + "<div>" * 14 + f'<div class="twister"><ul>{rows}</ul></div>' + "</div>" * 14 + "</section>"
+        odd = '<section><div><b>.</b></div><div style="width:40px;height:40px" id="kutu"></div></section>'
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        page = Path(folder.name) / "renkler.html"
+        page.write_text(f'<meta charset="utf-8"><main>{group("ust", True)}{group("alt", False)}{odd}</main>', encoding="utf-8")
+        self.web.navigate(page.as_uri())
+        inspector = WebInspector(self.web)
+        inspector.mode("record")
+        browser = self.web.active()
+        for place, row in (("ust", 1), ("alt", 0)):
+            browser.locator(".twister").nth(0 if place == "ust" else 1).locator("input").nth(row).click()
+        browser.locator("#kutu").evaluate("el => el.removeAttribute('id')")
+        browser.locator("section > div").last.click()
+        first, second, box = [entry for entry in inspector.poll() if entry["type"] == "click"]
+        self.assertEqual((first["name"], second["name"]), ("Mavi", "Siyah"))
+        self.assertIn("B01ASIN1", first["locators"][0]["value"])
+        inspector.pause()
+        browser.evaluate("document.title = ''")
+        for entry, title in ((first, "ust Mavi"), (second, "alt Siyah")):
+            self.web.perform("click", entry["locators"], timeout=2)
+            self.assertEqual(browser.title(), title)
+        self.assertTrue(self.web.validate(box["locators"][0])["unique"])
+
     def test_recorder_redacts_password(self):
         self.web.navigate((ROOT / "examples/demo_web_app/index.html").as_uri())
         self.inspector.mode("record")

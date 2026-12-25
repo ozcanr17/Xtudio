@@ -11,18 +11,18 @@ def tile(size):
     from PySide6.QtCore import QBuffer, QByteArray, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
 
-    from app.ui.theme import PALETTES, icon_pixmap
+    from app.ui.theme import COLORS, icon_pixmap
 
     image = QImage(size, size, QImage.Format.Format_ARGB32)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(PALETTES["Dark"]["bg"]))
+    painter.setBrush(QColor(COLORS["bg"]))
     painter.drawRoundedRect(QRectF(0, 0, size, size), size * .18, size * .18)
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     edge = size * (.06 if size < 32 else .12)
-    mark = icon_pixmap("logo", PALETTES["Dark"]["logo"], size, 2.4 if size < 32 else 2)
+    mark = icon_pixmap("logo", COLORS["logo"], size, 2.4 if size < 32 else 2)
     painter.drawPixmap(QRectF(edge, edge, size - 2 * edge, size - 2 * edge), mark, QRectF(mark.rect()))
     painter.end()
     data = QByteArray()

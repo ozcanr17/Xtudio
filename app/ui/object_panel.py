@@ -2,7 +2,7 @@ from PySide6.QtCore import QRectF, QSignalBlocker, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QPlainTextEdit, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from app.object_info import rows
@@ -11,7 +11,7 @@ from automation.operations import CHECK, USE, object_operations, type_label
 from .delegates import paint_brackets
 from .operation_form import FlowLayout, OperationForm
 from .theme import colors, icon_pixmap, scaled
-from .widgets import button, format_json, heading, muted, set_flag, set_glyph
+from .widgets import Menu, button, format_json, heading, muted, set_flag, set_glyph
 
 STEPS = (("Sayfayı aç", "Adresi yaz, Aç düğmesine bas."),
          ("Nesneleri tara", "Tara tek sefer çalışır. Canlı Tarama sen gezindikçe ağacı günceller."),
@@ -477,7 +477,7 @@ class ObjectPanel(QFrame):
             self.card.hide()
 
     def open_others(self):
-        menu = QMenu(self)
+        menu = Menu(parent=self)
         for group in (USE, CHECK):
             menu.addSection(group)
             for operation in sorted((item for item in self.others if item.group == group), key=lambda item: item.label):

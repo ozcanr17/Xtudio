@@ -31,15 +31,28 @@
         + 'table,canvas,svg,iframe,img,audio,video,h1,h2,h3,h4,h5,h6,output,progress,meter';
     const containerSelector = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true],[role=tabpanel],'
         + '[role=menu],[role=listbox],[role=region][aria-label],aside[aria-label],nav[aria-label]';
+    const silent = 'style,script,noscript,template';
+    function plain(node) {
+        if (!node) return '';
+        if (node.matches?.(silent)) return '';
+        if (!node.querySelector?.(silent)) return node.textContent;
+        const copy = node.cloneNode(true);
+        for (const hidden of copy.querySelectorAll(silent)) hidden.remove();
+        return copy.textContent;
+    }
+    function pictured(node) {
+        return Array.from(node?.querySelectorAll?.('img[alt]') || [], image => clean(image.alt)).filter(Boolean).join(' ');
+    }
     function labelText(label) {
         const copy = label.cloneNode(true);
-        for (const control of copy.querySelectorAll('input,select,textarea,button,output')) control.remove();
+        for (const control of copy.querySelectorAll('input,select,textarea,button,output,' + silent)) control.remove();
         return copy.textContent;
     }
     function accessibleName(el, limit = 160) {
         const root = el.getRootNode();
         const labelled = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
-            .map(id => root.getElementById?.(id)?.textContent || '').join(' ');
+            .map(id => root.getElementById?.(id)).filter(Boolean)
+            .map(node => [pictured(node), clean(plain(node), limit)].filter(Boolean).join(' ')).join(' ');
         return clean(labelled || el.getAttribute('aria-label') ||
             Array.from(el.labels || [], labelText).join(' ') ||
             el.alt || el.title || el.getAttribute('placeholder'), limit);
@@ -60,7 +73,7 @@
         }
     }
     function textFor(el, limit = 160) {
-        return clean(el.innerText || el.textContent, limit);
+        return clean(el.innerText || plain(el), limit);
     }
     function controlLabel(el, limit = 160) {
         return accessibleName(el, limit) || textFor(el, limit) || clean(el.querySelector('img[alt]')?.getAttribute('alt') ||
@@ -133,13 +146,62 @@
         }
         return parts.join(' > ').replace(/>> > /g, '>> ');
     }
+    function position(el) {
+        const same = Array.from(el.parentNode?.children || []).filter(item => item.localName === el.localName);
+        return el.localName + (same.length > 1 ? ':nth-of-type(' + (same.indexOf(el) + 1) + ')' : '');
+    }
+    function childPath(el, top) {
+        const parts = [];
+        for (let node = el; node && node !== top; node = node.parentElement) parts.unshift(position(node));
+        return parts.join(' > ');
+    }
+    const lasting = /^data-(?!csa|react|track|testid).*(?:asin|sku|id|value|key|name|colou?r|size|code|variant|option)$/;
+    function marks(node) {
+        const found = Array.from(node.attributes).filter(item => lasting.test(item.name)
+            && /^[^\s{}\[\]]{1,80}$/.test(item.value) && !/[a-f0-9]{12}/i.test(item.value))
+            .map(item => attr(node.localName, item.name, item.value));
+        const images = node.querySelectorAll('img[alt]');
+        if (images.length === 1 && clean(images[0].alt))
+            found.push(node.localName + ':has(' + attr('img', 'alt', images[0].getAttribute('alt')) + ')');
+        return found;
+    }
+    function anchored(el, rootList, cache) {
+        let node = el;
+        for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+            if (node.localName === 'body') return '';
+            const simple = node === el ? '' : node.querySelectorAll(el.localName).length === 1 ? ' ' + el.localName
+                : ' > ' + childPath(el, node);
+            for (const mark of marks(node)) {
+                const selector = mark + simple;
+                if (localHealth(selector, el, rootList, cache).correct) return selector;
+            }
+        }
+        return '';
+    }
+    function exactPath(el) {
+        const chain = [];
+        for (let node = el; node;) {
+            const root = node.getRootNode(), parts = [];
+            for (let step = node; step; step = step.parentElement) {
+                parts.unshift(position(step));
+                const id = stable(step.id) && attr(step.localName, 'id', step.id);
+                if (id && root.querySelectorAll(id).length === 1) {
+                    parts[0] = id;
+                    break;
+                }
+            }
+            chain.unshift(parts.join(' > '));
+            node = root.host;
+        }
+        return chain.join(' >> ');
+    }
     function scopeOf(el) {
         const contexts = [];
         for (let node = el.parentElement || el.getRootNode().host; node && contexts.length < 5;
              node = node.parentElement || node.getRootNode().host) {
             if (node.matches(containerSelector)) {
                 const title = accessibleName(node) || clean(
-                    node.querySelector('h1,h2,h3,[role=heading],legend')?.textContent
+                    plain(node.querySelector('h1,h2,h3,[role=heading],legend'))
                 ) || node.getAttribute('role') || node.localName;
                 contexts.unshift({name:title, key:stable(node.id) ? node.id : structural(node),
                     dialog:node.matches('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]')});
@@ -181,7 +243,8 @@
         const technical = technicalName(el);
         const destination = role === 'link' ? linkPath(el) : '';
         const linkName = destination === '/' ? 'Ana sayfa' : destination.split('/').filter(Boolean).pop();
-        const name = humanName || technical || linkName || mediaTitle;
+        const name = humanName || technical || linkName || mediaTitle ||
+            (el.matches('input,select,textarea') ? '' : clean(textFor(el, 80) || pictured(el)));
         const sensitive = el.type === 'password' || /password|cc-|one-time-code/i.test(el.autocomplete || '') ||
             masked.test([el.name, el.id, name, label, el.getAttribute('placeholder')].join(' '));
         const target = [];
@@ -234,7 +297,7 @@
         add('placeholder', el.getAttribute('placeholder'), attr('', 'placeholder', el.getAttribute('placeholder')));
         const ariaLabel = el.getAttribute('aria-label');
         if (ariaLabel) add('css', attr(tag,'aria-label',ariaLabel), attr(tag,'aria-label',ariaLabel));
-        if (!immediate && textual && !sensitive) add('text', clean(el.innerText || el.textContent), null);
+        if (!immediate && textual && !sensitive) add('text', textFor(el), null);
         // Player libraries often generate an ID that is useful only for this page load.
         if (mediaTitle && el.id && !stable(el.id))
             add('id', el.id, attr('', 'id', el.id), {fragile:true});
@@ -244,13 +307,23 @@
             const value = el.getAttribute(key);
             if (value && key !== 'type') evidence[key] = value;
         }
-        const expectedText = sensitive || !textual ? '' : textFor(el);
+        const expectedText = sensitive || !textual && humanName ? '' : textFor(el);
+        if (!target.some(spec => spec._local?.correct)) {
+            const steady = anchored(el, rootList, cache);
+            if (steady) add('css', steady, steady);
+        }
         if (fallback && (expectedText || Object.keys(evidence).length || destination || technical || label)) {
             if (fallback.includes('>>')) {
                 if (!immediate) target.push({kind:'css',value:fallback,fragile:true});
             } else {
                 add('css', fallback, fallback, {fragile:true});
             }
+        }
+        if (!target.some(spec => spec._local?.correct)) {
+            const path = exactPath(el);
+            if (path !== fallback || immediate)
+                target.push({kind:'css', value:path, fragile:true, _local:path.includes('>>') && !immediate ? null
+                    : {count:1, correct:true}});
         }
         const bounds = geometry?.bounds || el.getBoundingClientRect();
         for (const spec of target) {
@@ -270,7 +343,7 @@
         ).map(a => [a.name, a.value.slice(0,160)]));
         return {
             token:objectId(el), tag, role, label, name, technical_name:technical,
-            text:sensitive ? '' : (textual ? clean(el.innerText || el.textContent) : ''),
+            text:sensitive ? '' : (textual ? textFor(el) : ''),
             sensitive, visible, enabled:!el.matches(':disabled,[aria-disabled=true]'),
             bounds:[bounds.x,bounds.y,bounds.width,bounds.height], attributes,
             scopes:scopeOf(el), shadow:!!el.getRootNode().host,

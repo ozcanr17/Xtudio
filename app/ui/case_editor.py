@@ -2,7 +2,7 @@ import json
 import re
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from app.code_completion import Completer
 from app.conversion import convert
@@ -20,7 +20,7 @@ from .object_panel import line
 from .step_panel import StepPanel
 from .test_steps import StepsView
 from .theme import colors, scaled
-from .widgets import CodeEdit, button, format_json, glyph_button, set_flag
+from .widgets import CodeEdit, Menu, button, format_json, glyph_button, set_flag
 
 NEVER, STALE = "Henüz çalışmadı", "Son değişiklikten sonra çalışmadı"
 BROKEN = ("Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. "
@@ -447,7 +447,7 @@ class CaseEditor(Editor):
         self.fit_steps()
 
     def open_menu(self):
-        menu = QMenu(self)
+        menu = Menu(parent=self)
         for action in self.commands:
             menu.addAction(action) if action else menu.addSeparator()
         menu.addSeparator()

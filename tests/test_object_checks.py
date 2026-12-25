@@ -67,10 +67,16 @@ class ObjectCheckTests(unittest.TestCase):
         button = target("color-button")
         self.assertTrue(self.runtime.action("assert.object_color", button, {"expected": "#FFFFFF"})["passed"])
         background = {"expected": "rgb(47, 111, 205)", "value": "background-color"}
+        self.assertTrue(self.runtime.action("assert.object_color", button, background)["passed"])
+        with self.assertRaises(AssertionFailure):
+            self.runtime.action("assert.object_color", button, {**background, "expected": "#64A0FF"}, .3)
+        background["minimum"] = 100
         with self.assertRaises(AssertionFailure) as failure:
             self.runtime.action("assert.object_color", button, background, .3)
         self.assertEqual((failure.exception.expected, failure.exception.actual), ("#2F6FCD", "#2F6FD1"))
         self.assertTrue(self.runtime.action("assert.object_color", button, {**background, "tolerance": 4})["passed"])
+        with self.assertRaises(ValueError):
+            self.runtime.action("assert.object_color", button, {**background, "minimum": 140})
         self.assertEqual(self.runtime.action("object.read_color", target("form-status"), {"value": "background-color"}), "#182432")
 
     def test_image_reference_difference_and_size(self):

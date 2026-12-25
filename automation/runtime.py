@@ -15,6 +15,7 @@ from urllib.request import urlopen
 
 from app.project import ProjectError, browser_url, read_json
 from .actions import ACTIONS
+from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
@@ -290,16 +291,7 @@ class Runtime:
             return self._object_image(target, timeout, soft, **params)
         elif name == "color":
             actual = self.vision.color(params.get("region"))
-            wanted = str(expected).removeprefix("#")
-            if len(wanted) != 6:
-                raise ValueError("Expected a six-digit RGB hex color such as #365f82.")
-            int(wanted, 16)
-            distance = max(abs(int(wanted[index:index + 2], 16) - int(actual[index + 1:index + 3], 16))
-                           for index in (0, 2, 4))
-            tolerance = float(params.get("tolerance", 0))
-            if not 0 <= tolerance <= 255:
-                raise ValueError("Color tolerance must be between 0 and 255.")
-            if distance <= tolerance:
+            if color_test(expected, params.get("tolerance"), params.get("minimum"))(actual):
                 return {"expected": expected, "actual": actual, "passed": True, "soft": soft}
         elif name == "response":
             from urllib.error import HTTPError
@@ -342,16 +334,14 @@ class Runtime:
                 return actual
             self.wait(min(0.1, remaining))
 
-    def _object_color(self, target, timeout, expected, soft, value="color", tolerance=0):
-        from .colors import color_distance, hex_color
-        tolerance, expected = float(tolerance), hex_color(expected)
-        if not 0 <= tolerance <= 255:
-            raise ValueError("Renk toleransı 0 ile 255 arasında olmalıdır.")
+    def _object_color(self, target, timeout, expected, soft, value="color", tolerance=None, minimum=None):
+        expected = hex_color(expected)
+        matches = color_test(expected, tolerance, minimum)
         if self.resolve(target)["engine"] != "web":
             raise AutomationError("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullanın.")
         actual = self._until(timeout, lambda remaining: self.operate("read_color", target, timeout=remaining, value=value),
-                             lambda color: color_distance(expected, color) <= tolerance)
-        if color_distance(expected, actual) <= tolerance:
+                             matches)
+        if matches(actual):
             return {"expected": expected, "actual": actual, "passed": True, "soft": soft}
         return self.assertion(expected, actual, soft=soft)
 

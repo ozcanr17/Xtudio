@@ -5,7 +5,7 @@ import copy
 from dataclasses import dataclass, field
 
 from app.project import new_step
-from automation.steps import bounded_wait
+from automation.steps import bounded_wait, wait_params
 
 TEXT_EVENTS = {"input", "change"}
 SENSITIVE_VALUE = "${env:RPA_TEST_PASSWORD}"
@@ -133,7 +133,7 @@ class BrowserRecording:
                 cause = index, entry["_last"]
             delay = round(max(0, entry["_first"] - last) / 1000, 3)
             if delay >= .05:
-                output.append({**new_step("runtime.wait", params={"seconds":delay}), "measured":delay})
+                output.append({**new_step("runtime.wait", params=wait_params(delay)), "measured":delay})
             last = max(last, entry["_last"])
             if operation != "web.recorded_page" and tab != active:
                 output.append(new_step("web.recorded_page", params={"index":tab, "url":entry.get("page_url") or ""}))

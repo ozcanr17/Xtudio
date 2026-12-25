@@ -1,5 +1,6 @@
 import re
 
+SIMILARITY = 90
 _FUNCTION = re.compile(r"rgba?\(\s*([^)]+)\)", re.IGNORECASE)
 
 
@@ -35,3 +36,15 @@ def hex_color(text):
 
 def color_distance(first, second):
     return max(abs(one - two) for one, two in zip(parse_color(first), parse_color(second)))
+
+
+def color_test(expected, tolerance=None, minimum=None):
+    if tolerance is None:
+        minimum = float(SIMILARITY if minimum is None else minimum)
+        if not 0 < minimum <= 100:
+            raise ValueError("En az benzerlik 0 ile 100 arasında olmalıdır.")
+        tolerance = 255 * (100 - minimum) / 100
+    tolerance = float(tolerance)
+    if not 0 <= tolerance <= 255:
+        raise ValueError("Renk toleransı 0 ile 255 arasında olmalıdır.")
+    return lambda actual: color_distance(expected, actual) <= tolerance

@@ -45,9 +45,14 @@ class StepList:
         self.remember()
         self.steps.insert(index, step)
 
-    def remove(self, index):
+    def insert_all(self, index, steps):
         self.remember()
-        self.steps.pop(index)
+        self.steps[index:index] = steps
+
+    def remove(self, *rows):
+        self.remember()
+        for row in sorted(rows, reverse=True):
+            self.steps.pop(row)
 
     def move(self, source, target):
         if source == target or not (0 <= source < len(self.steps) and 0 <= target < len(self.steps)):
@@ -62,12 +67,12 @@ class StepList:
 
 
 class Draft(StepList):
-    __slots__ = ("transferred", "base", "tabs", "tab")
+    __slots__ = ("transferred", "base", "end", "tabs", "tab")
 
     def __init__(self, steps=()):
         super().__init__(steps)
         self.transferred = False
-        self.base = None
+        self.base = self.end = None
         self.tabs, self.tab = None, 0
 
     def remember(self, editing=None):
@@ -90,31 +95,32 @@ class Draft(StepList):
         self.steps = []
         self.tabs, self.tab = None, 0
 
-    def last_url(self):
-        return next((step["params"].get("url", "") for step in reversed(self.steps)
+    def last_url(self, end=None):
+        return next((step["params"].get("url", "") for step in reversed(self.steps[:end])
                      if step["action"] in {"web.navigate", "web.recorded_page"}), "")
 
-    def continuation(self):
-        if not self.steps:
+    def continuation(self, at=None):
+        if not self.steps[:at]:
             return {}
-        return {"continued": True, "tabs": self.tabs, "tab": self.tab, "last_url": self.last_url()}
+        return {"continued": True, "tabs": self.tabs, "tab": self.tab, "last_url": self.last_url(at)}
 
-    def begin(self):
+    def begin(self, at=None):
         self.remember()
-        self.base = len(self.steps)
+        self.base = self.end = len(self.steps) if at is None else at
 
     def record(self, steps):
-        previous = self.steps[self.base:]
+        previous = self.steps[self.base:self.end]
         for old, step in zip(previous, steps):
             if old["action"] == step["action"]:
                 step["id"] = old["id"]
-        self.steps[self.base:] = steps
+        self.steps[self.base:self.end] = steps
+        self.end = self.base + len(steps)
 
     def finish(self, tabs, tab):
-        changed = len(self.steps) > self.base
+        changed = self.end > self.base
         if not changed and self.past:
             self.past.pop()
-        self.base = None
+        self.base = self.end = None
         if changed:
             self.tabs, self.tab = tabs, tab
         return changed

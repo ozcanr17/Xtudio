@@ -2,24 +2,30 @@ import copy
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from app.project import new_step
 from app.web_catalog import display_name
-from automation.operations import CHECK, USE, describe, element_type, free_operations, object_operations, registry, type_label
+from automation.operations import CHECK, TYPES, USE, describe, element_type, free_operations, object_operations, registry, type_label
+from automation.steps import wait_params
 from .delegates import TreeDelegate
+from .footer import ElidedLabel
 from .object_panel import line, scroll_area
 from .operation_form import FlowLayout, OperationForm, read_timeout
+from .object_actions import SECRET
+from .step_clipboard import embedded
 from .step_dialog import target_options
 from .step_view import UNTIMED, decimal
-from .theme import scaled
-from .widgets import button, combo, glyph_button, heading, muted, set_flag
+from .theme import colors, icon_pixmap, scaled
+from .widgets import Menu, button, combo, glyph_button, heading, muted, set_flag, set_glyph
 
 ROLE = Qt.ItemDataRole.UserRole
-FREE = ("bekle", "sayfaya_git", "degisken_ata", "kutuphane_islevini_calistir", "ekranda_gorsel_bul", "sayfa_basligini_dogrula")
+FREE = ("bekle", "sayfaya_git", "degisken_ata", "ekranda_gorsel_bul", "kutuphane_islevini_calistir", "sayfa_basligini_dogrula")
 RARE = {"uzerine_gel", "odaklan", "tus_gonder"}
 TARGETS = {"pattern": "Görsel", "function": "Kütüphane işlevi", "window": "Pencere"}
+FAMILIES = (("Kontrol et", ("assert.",)), ("Nesne", ("object.",)), ("Tarayıcı", ("web.",)), ("Windows", ("windows.",)),
+            ("Görsel ve video", ("vision.",)), ("Ses", ("audio.",)), ("Akış ve değişken", ("runtime.", "library.")))
 NEW, OLD = "Yeni adım ekle", "Seçili adım: {}"
 
 
@@ -34,8 +40,8 @@ class Choice:
 def section(title):
     box = QWidget()
     layout = QVBoxLayout(box)
-    layout.setContentsMargins(16, 14, 16, 14)
-    layout.setSpacing(10)
+    layout.setContentsMargins(16, 15, 16, 17)
+    layout.setSpacing(11)
     top = QHBoxLayout()
     top.addWidget(heading(title), 1)
     layout.addLayout(top)
@@ -49,10 +55,10 @@ class StepPanel(QFrame):
     choice_changed = Signal()
     closed = Signal()
 
-    def __init__(self, project, inspector=None, *, add_label="Adımı ekle", only_new=False):
+    def __init__(self, project, inspector=None, *, add_label="Adımı ekle", only_new=False, embed=False):
         super().__init__()
         self.setProperty("panel", True)
-        self.project, self.inspector, self.only_new = project, inspector, only_new
+        self.project, self.inspector, self.only_new, self.embed = project, inspector, only_new, embed
         self.step = None
         self.fresh = only_new
         self.choices, self.items = {}, {}
@@ -63,8 +69,9 @@ class StepPanel(QFrame):
         outer.setContentsMargins(1, 1, 1, 1)
         outer.setSpacing(0)
         top = QHBoxLayout()
-        top.setContentsMargins(15, 9, 12, 9)
+        top.setContentsMargins(16, 9, 14, 9)
         self.title = heading("")
+        self.title.setMinimumHeight(30)
         top.addWidget(self.title, 1)
         self.new_btn = button("Yeni adım", self.start_new)
         self.new_btn.setVisible(not only_new)
@@ -80,12 +87,14 @@ class StepPanel(QFrame):
         layout.setSpacing(0)
         self.build_objects(layout)
         self.build_operations(layout)
-        self.build_parameters(layout, add_label)
+        self.build_parameters(layout)
         layout.addStretch()
         outer.addWidget(scroll_area(self.body), 1)
+        self.build_footer(outer, add_label)
         if inspector:
             inspector.catalog_changed.connect(self.refresh)
             inspector.resources_changed.connect(self.refresh)
+            inspector.picking_changed.connect(self.show_picking)
         self.refresh()
         if only_new:
             self.start_new()
@@ -93,9 +102,37 @@ class StepPanel(QFrame):
             self.show_step(None)
 
     def build_objects(self, layout):
-        box, content, top = section("Nesneyi seç")
-        self.chosen = muted("")
-        top.addWidget(self.chosen)
+        box, content, _ = section("Nesne")
+        row = QHBoxLayout()
+        row.setSpacing(9)
+        self.chosen_icon = QLabel()
+        row.addWidget(self.chosen_icon)
+        self.chosen = ElidedLabel("")
+        self.chosen.setProperty("strong", True)
+        self.chosen_kind = muted("")
+        row.addWidget(self.chosen, 1)
+        row.addWidget(self.chosen_kind)
+        content.addLayout(row)
+        choose = QHBoxLayout()
+        choose.setSpacing(8)
+        self.pick_btn = button("Tıklayarak seç", self.pick, outline=True, glyph="pick")
+        self.pick_btn.setToolTip("Tarayıcıda bir öğeye tıkla. Yeni adımda işlem kendiliğinden eklenir.")
+        self.pick_btn.setVisible(self.inspector is not None)
+        self.list_btn = button("Listeden seç", self.toggle_list, glyph="expand")
+        choose.addWidget(self.pick_btn, 1)
+        choose.addWidget(self.list_btn, 1)
+        content.addLayout(choose)
+        self.catalog_box = QWidget(self, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        self.catalog_box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.catalog_box.setAttribute(Qt.WidgetAttribute.WA_NoMouseReplay)
+        frame = QFrame()
+        frame.setProperty("popup", True)
+        holder = QVBoxLayout(self.catalog_box)
+        holder.setContentsMargins(0, 0, 0, 0)
+        holder.addWidget(frame)
+        content = QVBoxLayout(frame)
+        content.setContentsMargins(12, 12, 12, 12)
+        content.setSpacing(10)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Katalogda ara")
         self.search.setAccessibleName("Katalogda ara")
@@ -114,7 +151,9 @@ class StepPanel(QFrame):
         self.list.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.list.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setFixedHeight(scaled(176))
+        self.list.setProperty("roomy", True)
+        self.list.itemClicked.connect(lambda *_: self.catalog_box.hide())
+        self.list.itemActivated.connect(lambda *_: self.catalog_box.hide())
         self.list.currentItemChanged.connect(self.picked)
         content.addWidget(self.list)
         self.empty = muted("Bu adla nesne yok. Nesneler ekranından ekleyebilirsin.")
@@ -125,17 +164,18 @@ class StepPanel(QFrame):
         layout.addWidget(line())
 
     def build_operations(self, layout):
-        box, content, _ = section("İşlemi seç")
+        box, content, _ = section("İşlem")
         holder = QWidget()
-        self.flow = FlowLayout()
+        self.flow = FlowLayout(9, 2)
         holder.setLayout(self.flow)
         content.addWidget(holder)
         self.group = QButtonGroup(self)
         layout.addWidget(box)
         layout.addWidget(line())
 
-    def build_parameters(self, layout, add_label):
-        box, content, _ = section("Parametreleri gir")
+    def build_parameters(self, layout):
+        self.settings_box, content, _ = section("Değerler")
+        box = self.settings_box
         self.target_box = QWidget()
         target = QVBoxLayout(self.target_box)
         target.setContentsMargins(0, 0, 0, 0)
@@ -155,22 +195,98 @@ class StepPanel(QFrame):
         self.timeout.setAccessibleName("Zaman aşımı (sn)")
         self.timeout.textEdited.connect(lambda *_: self.commit())
         timing.addWidget(self.timeout)
-        self.form = OperationForm(2, self.timeout_box)
+        self.form = OperationForm()
         self.form.changed.connect(self.commit)
         content.addWidget(self.form)
+        layout.addWidget(box)
+        layout.addWidget(line())
+        more = QWidget()
+        extra = QVBoxLayout(more)
+        extra.setContentsMargins(8, 8, 16, 12)
+        extra.setSpacing(6)
+        self.more_btn = button("Diğer ayarlar", self.toggle_more, quiet=True, glyph="right")
+        self.more_btn.setCheckable(True)
+        extra.addWidget(self.more_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.more_box = QWidget()
+        hidden = QVBoxLayout(self.more_box)
+        hidden.setContentsMargins(8, 0, 0, 0)
+        hidden.setSpacing(8)
+        hidden.addWidget(self.timeout_box)
+        self.dialog_btn = button("Tüm ayarlar…", self.dialog_requested.emit)
+        self.dialog_btn.setToolTip("Yeniden deneme, sonucu değişkene kaydetme, açıklama ve hata davranışı")
+        hidden.addWidget(self.dialog_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        extra.addWidget(self.more_box)
+        self.more_box.hide()
+        self.more_area = more
+        layout.addWidget(more)
+
+    def build_footer(self, layout, add_label):
+        self.footer = QWidget()
+        outer = QVBoxLayout(self.footer)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(line())
+        content = QVBoxLayout()
+        outer.addLayout(content)
+        content.setContentsMargins(16, 12, 16, 14)
+        content.setSpacing(8)
         self.error = QLabel()
         self.error.setProperty("error", True)
         self.error.setWordWrap(True)
         self.error.hide()
         content.addWidget(self.error)
-        self.add_btn = button(add_label, self.add, outline=True)
+        self.add_btn = button(add_label, self.add, primary=True, glyph="add")
         content.addWidget(self.add_btn)
         self.note = muted("")
         self.note.setWordWrap(True)
         content.addWidget(self.note)
-        self.dialog_btn = button("Gelişmiş adım ayarları…", self.dialog_requested.emit, quiet=True)
-        content.addWidget(self.dialog_btn, 0, Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(box)
+        layout.addWidget(self.footer)
+
+    def toggle_list(self, *_):
+        self.search.clear()
+        width = self.width() - 28
+        height = min(400, 90 + 29 * max(4, len(self.items)))
+        corner = self.list_btn.mapToGlobal(self.list_btn.rect().bottomRight())
+        area = self.screen().availableGeometry()
+        self.catalog_box.setGeometry(corner.x() - width + 1, min(corner.y() + 6, area.bottom() - height), width, height)
+        self.catalog_box.show()
+        self.search.setFocus()
+
+    def toggle_more(self, *_):
+        self.show_more(self.more_box.isHidden())
+
+    def show_more(self, shown):
+        self.more_box.setVisible(shown)
+        self.more_btn.setChecked(shown)
+        set_glyph(self.more_btn, "expand" if shown else "right")
+
+    def show_picking(self):
+        active = self.inspector.picking_for == self
+        self.pick_btn.setText("Seçmeyi bırak" if active else "Tıklayarak seç")
+        set_flag(self.pick_btn, "active", active)
+
+    def pick(self):
+        if self.embed and self.inspector.engine != "web":
+            self.inspector.engine_choice.setCurrentIndex(1)
+        self.inspector.pick_for(self)
+
+    def receive_pick(self, entry):
+        self.refresh()
+        choice = next((item for item in self.choices.values() if item.entry and
+                       entry["id"] in {item.key, item.entry.get("id")}), None)
+        choice = choice or next((item for item in self.choices.values() if item.key and item.key == entry.get("project_id")), None)
+        if choice is None and entry.get("locators"):
+            choice = Choice(entry["id"], display_name(entry), type_label(entry), self.inspector.engine, entry)
+        if choice is None:
+            self.show_error("Bu öğe için benzersiz bir seçici bulunamadı. Yakınındaki başka bir öğeyi dene.")
+            return
+        self.choice = None if self.fresh else self.choice
+        self.choose_object(choice)
+        if self.fresh:
+            self.add()
+
+    def catalog(self, kind):
+        return self.project.catalog(kind) if self.project else []
 
     def collect(self):
         result = [Choice("", "Nesne gerekmiyor", "Genel")]
@@ -181,8 +297,8 @@ class StepPanel(QFrame):
                 if group.get("kind") == "page" and group.get("url"):
                     result.append(Choice("page:" + group["id"], display_name(group), "Sayfa", url=self.inspector.replay_url(group["url"])))
         try:
-            objects = self.project.catalog("objects")
-            images = self.project.catalog("images")
+            objects = self.catalog("objects")
+            images = self.catalog("images")
         except ValueError:
             objects = images = []
         entries = []
@@ -205,7 +321,7 @@ class StepPanel(QFrame):
         except RuntimeError:
             return
         self.aliases = {}
-        for _, item in self.project.catalog("objects"):
+        for _, item in self.catalog("objects"):
             self.aliases[f'{item["engine"]}.{item["key"]}'] = item["id"]
         with QSignalBlocker(self.list):
             self.list.clear()
@@ -240,7 +356,11 @@ class StepPanel(QFrame):
             self.list.setCurrentItem(item)
             if item:
                 self.list.scrollToItem(item)
-        self.chosen.setText(self.choice.label if self.choice else "")
+        label, kind = (self.choice.label, self.choice.kind) if self.choice and self.choice.key else ("Nesne seçilmedi", "")
+        self.chosen.set_text(label)
+        self.chosen_kind.setText(kind)
+        name = "page" if self.choice and self.choice.url else TYPES[element_type(self.choice.entry or {})][1] if kind else "target"
+        self.chosen_icon.setPixmap(icon_pixmap(name, colors()["focus" if kind else "faint"], 17))
 
     def resolve(self, step):
         target, action = step.get("target"), step["action"]
@@ -264,6 +384,9 @@ class StepPanel(QFrame):
         self.body.setVisible(step is not None)
         self.add_btn.hide()
         self.dialog_btn.show()
+        self.new_btn.setVisible(not self.only_new)
+        self.more_area.setVisible(step is not None)
+        self.footer.hide()
         if step is None:
             self.choice = None
             return
@@ -277,14 +400,19 @@ class StepPanel(QFrame):
                 if index < 0:
                     self.target.setEditText(str(step.get("target") or ""))
         self.timeout.setText("" if step.get("timeout") is None else decimal(step["timeout"]))
+        self.show_more(step.get("timeout") is not None)
 
     def start_new(self):
         previous = self.choice
         self.fresh, self.step = True, None
         self.title.setText(NEW)
         self.body.show()
+        self.footer.show()
+        self.more_area.show()
         self.add_btn.show()
         self.dialog_btn.hide()
+        self.new_btn.hide()
+        self.show_more(False)
         self.choice = previous if previous and previous.key in self.choices else self.choices[""]
         self.timeout.clear()
         self.show_choice()
@@ -316,11 +444,18 @@ class StepPanel(QFrame):
         for control in self.group.buttons():
             self.group.removeButton(control)
         self.flow.clear()
-        for item in shown:
-            self.add_chip(item)
+        groups = [[item for item in shown if item.group == group] for group in (USE, CHECK)]
+        for title, items in zip(("Yap", "Kontrol et"), groups):
+            if items and all(groups):
+                caption = muted(title)
+                caption.setProperty("fullRow", True)
+                self.flow.addWidget(caption)
+            for item in items:
+                self.add_chip(item)
         if self.others:
-            self.others_btn = button("Diğer…", self.open_others, quiet=True)
+            self.others_btn = button("Tüm işlemler…", self.open_others, quiet=True)
             self.others_btn.setProperty("chip", True)
+            self.others_btn.setProperty("fullRow", True)
             self.others_btn.setAccessibleName("Diğer işlemler")
             self.flow.addWidget(self.others_btn)
         if operation is None and self.step is None:
@@ -347,9 +482,14 @@ class StepPanel(QFrame):
             (self.chip(operation.name) or self.add_chip(operation)).setChecked(True)
             if values is None and operation.name == "sayfaya_git" and self.choice.url:
                 values = {"sayfa_adresi": self.choice.url}
+            elif values is None and operation.name == "bekle":
+                values = operation.read("runtime.wait", wait_params())
+            elif values is None and entry.get("sensitive") and operation.name == "yaz":
+                values = {"deger": SECRET}
         self.form.show_operation(operation, values, options=entry.get("options") or (), secret=bool(entry.get("sensitive")), project=self.project)
         kind = operation.target_kind if operation else ""
         self.target_box.setVisible(kind in TARGETS)
+        self.settings_box.setVisible(kind in TARGETS or bool(self.form.fields))
         if kind in TARGETS:
             self.target_label.setText(TARGETS[kind])
             self.target.setAccessibleName(TARGETS[kind])
@@ -366,22 +506,29 @@ class StepPanel(QFrame):
         except (OSError, ValueError):
             self.timeout.setPlaceholderText("10")
         if operation is None and self.step and self.step["action"] == "comment":
-            self.note.setText("Not adımı çalıştırılmaz. Metnini gelişmiş ayarlardan değiştirebilirsin.")
+            self.note.setText("Not adımı çalıştırılmaz. Metnini Diğer ayarlar altındaki Tüm ayarlar penceresinden değiştirebilirsin.")
+            self.show_more(True)
         elif operation is None:
-            self.note.setText("Bu adımın değerleri gelişmiş ayarlardan düzenlenir.")
+            self.note.setText("Bu adımın değerleri Diğer ayarlar altındaki Tüm ayarlar penceresinden düzenlenir.")
+            self.show_more(True)
         else:
-            self.note.setText("Değişiklikler seçili adıma hemen işlenir." if not self.fresh else "")
+            self.note.clear()
         self.note.setVisible(bool(self.note.text()))
+        self.fit_footer()
 
     def default_timeout(self):
         from app.project import read_json
+        if self.project is None:
+            return 10
         path = self.project.path("configuration/execution.json")
         return (read_json(path) if path.is_file() else {}).get("timeout", 10)
 
     def picked(self, item, _=None):
         if item is None:
             return
-        choice = self.choices[item.data(0, ROLE)]
+        self.choose_object(self.choices[item.data(0, ROLE)])
+
+    def choose_object(self, choice):
         if choice is self.choice:
             return
         self.choice = choice
@@ -393,7 +540,7 @@ class StepPanel(QFrame):
                 values = self.form.values(focus=False)
             except ValueError:
                 values = None
-            if choice.url:
+            if choice.url or self.fresh or (choice.entry or {}).get("sensitive"):
                 values = None
         self.show_choice(keep or (frequent or others)[0], values)
         self.commit()
@@ -405,17 +552,26 @@ class StepPanel(QFrame):
             self.commit()
 
     def open_others(self):
-        menu = QMenu(self)
-        for group in (USE, CHECK):
-            menu.addSection(group)
-            for operation in sorted((item for item in self.others if item.group == group), key=lambda item: item.label):
-                menu.addAction(operation.label, lambda key=operation.name: self.choose(key))
+        menu = Menu(parent=self)
+        for title, prefixes in FAMILIES:
+            items = sorted((item for item in self.others if next(iter(item.actions.values())).startswith(prefixes)), key=lambda item: item.label)
+            if items:
+                branch = menu.addMenu(title) if len(self.others) > 8 else menu
+                for operation in items:
+                    branch.addAction(operation.label, lambda key=operation.name: self.choose(key))
         menu.exec(self.others_btn.mapToGlobal(self.others_btn.rect().bottomLeft()))
+
+    def fit_footer(self):
+        self.footer.setVisible(self.fresh or bool(self.note.text() or self.error.text()))
 
     def show_error(self, message):
         self.error.setText(message)
         self.error.setVisible(bool(message))
-        set_flag(self.timeout, "invalid", "Zaman aşımı" in message)
+        self.fit_footer()
+        invalid = "Zaman aşımı" in message
+        set_flag(self.timeout, "invalid", invalid)
+        if invalid:
+            self.show_more(True)
 
     def step_target(self):
         kind = self.operation.target_kind
@@ -424,8 +580,10 @@ class StepPanel(QFrame):
                 return self.step["target"]
             if self.choice.entry is None:
                 raise ValueError("Önce bir nesne seç.")
+            if self.embed:
+                return self.embedded_target()["target"]
             if not self.choice.target:
-                stored = self.inspector.add_catalog_target(self.choice.entry)
+                stored = self.inspector.add_catalog_target(self.choice.entry, self.choice.engine)
                 return stored["id"]
             return self.choice.target
         if kind in TARGETS:
@@ -436,6 +594,14 @@ class StepPanel(QFrame):
                 raise ValueError(f"{TARGETS[kind]} seç.")
             return value
         return ""
+
+    def embedded_target(self):
+        choice = self.choice
+        if choice.target:
+            return embedded(self.project, {"target": choice.target})
+        first, *others = choice.entry["locators"]
+        return {"target": {"engine": choice.engine, "locator": first, "alternatives": others},
+                "catalog_id": choice.entry["id"], "object_name": choice.label}
 
     def built(self, *, focus=False):
         if self.operation is None:
@@ -457,6 +623,8 @@ class StepPanel(QFrame):
         step.pop("timeout", None)
         if timeout is not None:
             step["timeout"] = timeout
+        if self.embed and self.operation.target_kind == "object":
+            step.update({key: value for key, value in self.embedded_target().items() if key != "copied_from"})
         return step
 
     def commit(self):

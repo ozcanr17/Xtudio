@@ -266,12 +266,12 @@ class TestPageTests(unittest.TestCase):
 
     def test_theme_change_never_replaces_steps_with_old_code(self):
         before = [step["id"] for step in self.steps.steps]
-        self.studio.apply_theme("Light")
+        self.studio.apply_theme("Segoe UI")
         self.assertTrue(self.editor.ready())
         self.editor.show_view(1)
         self.editor.show_view(0)
         self.steps.grid.selectRow(4)
         self.steps.delete()
-        self.studio.apply_theme("Dark")
+        self.studio.apply_theme()
         self.assertTrue(self.editor.ready())
         self.assertEqual([step["id"] for step in self.steps.steps], before[:4])

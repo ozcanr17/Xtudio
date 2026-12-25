@@ -225,10 +225,10 @@ class PreferenceTests(unittest.TestCase):
 
         def check():
             dialog = QApplication.activeModalWidget()
-            self.assertFalse(dialog.advanced.isVisible())
-            QTest.mouseClick(dialog.more, Qt.MouseButton.LeftButton)
+            dialog.show_section("Bağlantı")
             dialog.endpoint.setText("http://example.com:9222")
             self.assertFalse(dialog.browser.isEnabled() or dialog.screen_choice.isEnabled() or dialog.choices["web_downloads"].isEnabled())
+            dialog.show_section("Tarayıcı")
             self.assertTrue(dialog.local[0][0].isVisible() and dialog.choices["web_dialogs"].isEnabled())
             dialog.save()
             self.assertTrue(dialog.isVisible())

@@ -5,16 +5,46 @@ import json
 import re
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal, QStringListModel
-from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPen, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QCompleter, QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
-    QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem,
+    QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 from automation.actions import ACTIONS
 from .delegates import SelectionDelegate
-from .theme import colors, icon, scaled
+from .theme import FONT_SIZE, MONO_FAMILIES, colors, icon, scaled, smooth_font
+
+
+class Menu(QMenu):
+    def __init__(self, title="", parent=None):
+        super().__init__(title, parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+
+    def addMenu(self, content):
+        menu = content if isinstance(content, QMenu) else Menu(content, self)
+        super().addMenu(menu)
+        return menu
+
+    def initStyleOption(self, option, action):
+        super().initStyleOption(option, action)
+        option.text = option.text.partition("\t")[0]
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        font = self.font()
+        font.setPixelSize(FONT_SIZE - 2)
+        painter.setFont(font)
+        painter.setPen(QColor(colors()["faint"]))
+        for action in self.actions():
+            if action.isVisible() and not action.shortcut().isEmpty():
+                rect = self.actionGeometry(action).adjusted(0, 0, -12, 0)
+                painter.drawText(rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                                 action.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
+        painter.end()
 
 
 def set_flag(widget, name, value):
@@ -32,7 +62,7 @@ def paint_glyph(widget):
         role = next((key for flag, key in (("primary", "next_text"), ("record", "record_text"),
                                            ("outline", "focus"), ("quiet", "muted")) if widget.property(flag)), "text")
         widget.setIcon(icon(glyph, palette[role], palette["muted"]))
-        widget.setIconSize(QSize(scaled(18), scaled(18)))
+        widget.setIconSize(QSize(16, 16))
 
 
 def set_glyph(widget, glyph):
@@ -172,11 +202,8 @@ class CodeEdit(QPlainTextEdit):
         self.completion.model().setStringList(self.completions)
 
     def apply_scale(self):
-        scale = QApplication.instance().property("studio_scale") or 100
         self.setProperty("mono", True)
-        font = QFont("Noto Sans Mono")
-        font.setPixelSize(round(14 * scale / 100))
-        self.setFont(font)
+        self.setFont(smooth_font(MONO_FAMILIES))
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance("    "))
 
     def insert_completion(self, value):

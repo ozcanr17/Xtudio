@@ -2,6 +2,7 @@ from functools import lru_cache
 
 from .actions import ACTIONS
 from .capabilities import object_actions
+from .colors import SIMILARITY
 from .inspection import ascii_key
 from .labels import action_label, field_label
 
@@ -45,6 +46,7 @@ OPERATION_CHOICES = {
 NUMBERS = {"seconds", "threshold", "index", "width", "height", "percent", "minimum", "maximum", "tolerance", "row",
            "column", "x", "y", "frames", "movement", "stride", "similarity"}
 FLAGS = {"offline", "full_page"}
+PATHS = {"path": "save", "source": "file", "reference": "reference", "executable": "program", "profile": "folder"}
 TEXTS = {"url", "text", "message", "path", "executable", "keys", "destination", "lang", "reference", "endpoint",
          "profile", "name", "region", "by", "operation", "key"}
 
@@ -188,8 +190,15 @@ SPECIFIC = (
         Field("beklenen", "Beklenen renk", "expected", "color", required=True, hint="#1A1E2A"),
         Field("kontrol", "Kontrol edilecek renk", "value", "choice", "yazi", choices=(
             ("yazi", "Yazı", "color"), ("arka_plan", "Arka plan", "background-color"))),
-        Field("tolerans", "Tolerans (0–255)", "tolerance", "number", 0)), topic="Renk",
+        Field("en_az_benzerlik", "En az benzerlik (%)", "minimum", "number", SIMILARITY),
+        Field("tolerans", "Tolerans (0–255)", "tolerance", "advanced")), topic="Renk",
         description="Yazı veya arka plan rengini doğrular."),
+    Operation("ekran_rengini_dogrula", "Ekran rengini doğrula", CHECK, "assert.color", (
+        Field("beklenen_deger", "Beklenen renk", "expected", "color", required=True, hint="#1A1E2A"),
+        Field("ekran_bolgesi", "Ekran bölgesi", "region"),
+        Field("en_az_benzerlik", "En az benzerlik (%)", "minimum", "number", SIMILARITY),
+        Field("tolerans", "Tolerans (0–255)", "tolerance", "advanced")), topic="Renk",
+        description="Ekrandaki bir bölgenin rengini doğrular."),
     Operation("gorseli_karsilastir", "Görseli karşılaştır", CHECK, "assert.object_image", (
         Field("referans", "Referans görsel", "reference", "reference", required=True),
         Field("en_az_benzerlik", "En az benzerlik (%)", "minimum", "number", 95)), topic="Görsel",
@@ -265,6 +274,7 @@ def generic_field(action, param):
     kind = "choice" if choices else "number" if param in NUMBERS else "text" if param in TEXTS else "auto"
     if param in FLAGS:
         kind, choices = "choice", YES_NO
+    kind = PATHS.get(param, kind)
     if param == "value" and action in {"object.read_color", "assert.object_color"}:
         kind, choices = "choice", (("yazi", "Yazı", "color"), ("arka_plan", "Arka plan", "background-color"))
     return Field(name, label, param, kind, choices=choices, required=required, blank=(action, param) in BLANK_ALLOWED)

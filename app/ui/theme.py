@@ -1,77 +1,77 @@
 """Offline typography, Studio palettes and toolbar icons."""
-import re
 from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QApplication
 
-SHARED = {"next": "#F5C04A", "next_text": "#1D1705", "record": "#FF8C75", "record_text": "#2A0B05"}
-PALETTES = {
-    "Dark": {**SHARED, "chrome": "#14161D", "bg": "#1A1D26", "panel": "#222632", "surface": "#2C3140",
-             "input": "#171A22", "line": "#3D4457", "text": "#EEF0F5", "muted": "#AEB5C6", "faint": "#767E92",
-             "focus": "#9CBCFF", "selection": "#2A385C", "error": "#FF8C75", "error_bg": "#46272A",
-             "success": "#83D9A8", "success_bg": "#1E3B30", "logo": "#F5C04A", "string": "#F5C04A"},
-    "Light": {**SHARED, "chrome": "#DFE3EC", "bg": "#ECEFF5", "panel": "#FFFFFF", "surface": "#F0F2F7",
-              "input": "#FFFFFF", "line": "#C3CAD8", "text": "#1A1E2A", "muted": "#525A6C", "faint": "#8C94A5",
-              "focus": "#1D51BC", "selection": "#DDE7FD", "error": "#AE2F1B", "error_bg": "#FBE2DD",
-              "success": "#19683F", "success_bg": "#DBF1E4", "logo": "#8A5A00", "string": "#7A5200"},
+COLORS = {
+    "next": "#F5C04A", "next_text": "#1D1705", "record": "#FF8C75", "record_text": "#2A0B05",
+    "chrome": "#14161D", "bg": "#1A1D26", "panel": "#222632", "surface": "#2C3140", "input": "#171A22", "line": "#363C4D",
+    "text": "#EEF0F5", "muted": "#B9C0CF", "faint": "#8890A3", "focus": "#9CBCFF", "selection": "#2A385C", "error": "#FF8C75",
+    "error_bg": "#46272A", "success": "#83D9A8", "success_bg": "#1E3B30", "logo": "#F5C04A", "string": "#F5C04A",
 }
-
-
-def theme_name():
-    app = QApplication.instance()
-    return (app.property("studio_theme") if app else None) or "Dark"
-
-
-def colors():
-    return PALETTES[theme_name()]
-
-
-def scaled(value):
-    app = QApplication.instance()
-    return round(value * ((app.property("studio_scale") if app else None) or 100) / 100)
-
-
-_fonts_loaded = False
-SCALES = (85, 100, 110, 125, 150)
+DENSITY = .86
+FONT_SIZE = 14
+FONT_FAMILIES = ("Segoe UI Variable Text", "Segoe UI", "Noto Sans")
+FONT_CHOICES = (("Segoe UI Variable Text", "Segoe UI Variable"), ("Segoe UI", "Segoe UI"), ("Inter", "Inter"), ("Figtree", "Figtree"),
+                ("DM Sans 14pt", "DM Sans"), ("Source Sans 3", "Source Sans 3"), ("Nunito Sans Normal", "Nunito Sans"),
+                ("Noto Sans", "Noto Sans"), ("Roboto", "Roboto"), ("Rubik", "Rubik"), ("Anthropic Sans", "Anthropic Sans"),
+                ("Styrene B", "Styrene"))
+MONO_FAMILIES = ("Cascadia Mono", "Noto Sans Mono", "Consolas")
 DEFAULT_WINDOW = (1280, 720)
 
 
-DEFAULT_FONT_SIZE = 14
+def colors():
+    return COLORS
 
 
-def load_typography(app, size=DEFAULT_FONT_SIZE, scale=100, medium=False):
-    global _fonts_loaded
-    if not _fonts_loaded:
+def scaled(value):
+    return round(value * DENSITY)
+
+
+def smooth_font(families, size=FONT_SIZE):
+    font = QFont()
+    font.setFamilies(list(families))
+    font.setPixelSize(size)
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+    return font
+
+
+def font_choices():
+    installed = set(QFontDatabase.families())
+    return [choice for choice in FONT_CHOICES if choice[0] in installed]
+
+
+def font_families(chosen=""):
+    return (chosen, *(name for name in FONT_FAMILIES if name != chosen)) if chosen in dict(FONT_CHOICES) else FONT_FAMILIES
+
+
+def load_typography(app, chosen=""):
+    if not app.property("studio_fonts"):
         for path in (Path(__file__).resolve().parents[1] / "assets" / "fonts").glob("*.ttf"):
             QFontDatabase.addApplicationFont(str(path))
-        _fonts_loaded = True
-    family = "Noto Sans" if "Noto Sans" in QFontDatabase.families() else "Segoe UI"
-    font = QFont(family)
-    font.setWeight(QFont.Weight.Medium if medium else QFont.Weight.Normal)
-    font.setPixelSize(round(size * scale / 100))
-    app.setFont(font)
+        app.setProperty("studio_fonts", True)
+    app.setFont(smooth_font(font_families(chosen)))
 
 
-def apply_palette(app, theme):
-    colors = PALETTES[theme]
-    app.setProperty("studio_theme", theme)
+def apply_palette(app):
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     palette = QPalette()
     for role, key in {
         QPalette.ColorRole.Window: "panel", QPalette.ColorRole.Base: "input",
         QPalette.ColorRole.AlternateBase: "panel", QPalette.ColorRole.WindowText: "text",
         QPalette.ColorRole.Text: "text", QPalette.ColorRole.Button: "surface",
-        QPalette.ColorRole.ButtonText: "text", QPalette.ColorRole.PlaceholderText: "muted",
+        QPalette.ColorRole.ButtonText: "text", QPalette.ColorRole.PlaceholderText: "faint",
         QPalette.ColorRole.Highlight: "selection", QPalette.ColorRole.HighlightedText: "text",
         QPalette.ColorRole.ToolTipBase: "panel", QPalette.ColorRole.ToolTipText: "text",
         QPalette.ColorRole.Link: "focus",
     }.items():
-        palette.setColor(role, QColor(colors[key]))
+        palette.setColor(role, QColor(COLORS[key]))
     for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
-        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(colors["muted"]))
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(COLORS["muted"]))
     app.setPalette(palette)
 
 
@@ -86,6 +86,9 @@ ICONS = {
     "maximize": "M6 6h12v12H6z", "restore": "M5 9h10v10H5zM9 9V5h10v10h-4", "add": "M12 5v14M5 12h14",
     "run": "M8 5l11 7-11 7z", "stop": "M7 7h10v10H7z", "pause": "M8 5v14M16 5v14",
     "record": "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10",
+    "menu": "M4 7h16M4 12h16M4 17h16", "tabs": "M3 5h18v14H3zM3 9h18M10 5v4M15 5v4",
+    "copy": "M8 8h12v12H8zM16 8V4H4v12h4", "paste": "M8 5H5v16h14V5h-3M9 3h6v4H9z",
+    "drop": "M14 5l5 5M12.5 6.5l5 5M15 9l-8 8-3 3-1-1 3-3 8-8M16.500 7.500l2-2a1.800 1.800 0 0 0-2.500-2.500l-2 2",
     "more": "M5 12h.1M12 12h.1M19 12h.1",
     "clock": "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2",
     "right": "M9 5l7 7-7 7", "expand": "M5 9l7 7 7-7",
@@ -104,12 +107,13 @@ ICONS["inspect"] = ICONS["pick"]
 
 
 @lru_cache(maxsize=512)
-def icon_pixmap(name, color, size=18, weight=1.75):
+def icon_pixmap(name, color, size=16, weight=1.75):
     ratio = 2
     pixmap = QPixmap(size * ratio, size * ratio)
     pixmap.fill(Qt.GlobalColor.transparent)
+    edge, joint = ("square", "miter") if name == "logo" else ("round", "round")
     source = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{ICONS[name]}" fill="none" '
-              f'stroke="{color}" stroke-width="{weight}" stroke-linecap="square" stroke-linejoin="miter"/></svg>')
+              f'stroke="{color}" stroke-width="{weight}" stroke-linecap="{edge}" stroke-linejoin="{joint}"/></svg>')
     painter = QPainter(pixmap)
     QSvgRenderer(QByteArray(source.encode("ascii"))).render(painter, QRectF(pixmap.rect()))
     painter.end()
@@ -117,114 +121,118 @@ def icon_pixmap(name, color, size=18, weight=1.75):
     return pixmap
 
 
-def icon(name, color, disabled=None, size=18):
+def icon(name, color, disabled=None, size=16):
     result = QIcon(icon_pixmap(name, color, size))
     result.addPixmap(icon_pixmap(name, disabled or color, size), QIcon.Mode.Disabled)
     return result
 
 
-def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
-    c = PALETTES[theme]
-    small, control = max(10, size - 1), size + 22
+def stylesheet(chosen=""):
+    c, size, control = COLORS, FONT_SIZE, 26
+    small = size - 1
+    mono = ", ".join(f'"{family}"' for family in MONO_FAMILIES)
+    text = ", ".join(f'"{family}"' for family in font_families(chosen))
     style = f"""
-    QWidget {{ color: {c['text']}; font-family: "Noto Sans", "Segoe UI"; font-size: {size}px; }}
-    QPlainTextEdit[mono="true"] {{ font-family: "Noto Sans Mono", "Consolas"; font-size: {small}px; }}
+    QWidget {{ color: {c['text']}; font-family: {text}; font-size: {size}px; }}
+    QPlainTextEdit[mono="true"] {{ font-family: {mono}; font-size: {small}px; }}
     QMainWindow, QDialog, QWidget#studioShell {{ background: {c['bg']}; }}
-    QFrame[panel="true"] {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 6px; }}
+    QFrame[panel="true"] {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 8px; }}
     QWidget#studioCaption, QWidget#studioFooter {{ background: {c['chrome']}; }}
     QWidget[bar="true"] {{ border-bottom: 1px solid {c['line']}; }}
-    QToolButton {{ padding: 0 10px; min-height: {control - 4}px; border: 1px solid transparent; border-radius: 5px;
+    QToolButton {{ padding: 0 8px; min-height: {control - 2}px; border: 1px solid transparent; border-radius: 6px;
         background: transparent; color: {c['muted']}; font-weight: 500; }}
     QToolButton:hover {{ background: {c['surface']}; color: {c['text']}; }}
     QToolButton:checked {{ background: {c['selection']}; border-color: {c['focus']}; color: {c['text']}; }}
     QToolButton::menu-indicator {{ image: none; width: 0; }}
-    QToolButton[captionButton="true"] {{ min-width: 48px; max-width: 48px; min-height: 52px; max-height: 52px;
+    QToolButton[captionButton="true"] {{ min-width: 42px; max-width: 42px; min-height: 40px; max-height: 40px;
         padding: 0; border: 0; border-radius: 0; }}
     QToolButton[captionClose="true"]:hover {{ background: {c['error_bg']}; }}
-    QToolButton[nav="true"] {{ min-height: 46px; max-height: 46px; padding: 0 18px; border: 0; border-radius: 0;
-        border-top: 3px solid transparent; border-bottom: 3px solid transparent; }}
+    QToolButton[nav="true"] {{ min-height: 36px; max-height: 36px; padding: 0 13px; border: 0; border-radius: 0;
+        border-top: 2px solid transparent; border-bottom: 2px solid transparent; }}
     QToolButton[nav="true"]:hover {{ background: transparent; }}
-    QToolButton[nav="true"]:checked {{ background: {c['bg']}; border-top: 3px solid {c['focus']};
-        border-bottom: 3px solid {c['bg']}; font-weight: 600; }}
-    QToolButton#projectMenu {{ font-size: {small}px; font-weight: 400; }}
+    QToolButton[nav="true"]:checked {{ background: {c['bg']}; border-top: 2px solid {c['focus']};
+        border-bottom: 2px solid {c['bg']}; font-weight: 600; }}
+    QToolButton#projectName {{ font-size: {small}px; font-weight: 400; min-height: 24px; }}
     QToolButton:focus {{ border: 1px solid {c['focus']}; }}
     QToolButton[captionButton="true"]:focus, QToolButton[nav="true"]:focus {{ border: 2px solid {c['focus']}; }}
-    QMenu {{ background: {c['panel']}; border: 1px solid {c['line']}; padding: 4px; }}
-    QMenu::item {{ padding: 7px 28px 7px 12px; border-radius: 4px; }}
+    QMenu {{ background: {c['panel']}; border: 1px solid {c['line']}; padding: 5px; border-radius: 9px; }}
+    QMenu::item {{ padding: 5px 14px 5px 10px; border-radius: 5px; }}
     QMenu::item:selected {{ background: {c['selection']}; }}
     QMenu::item:disabled {{ color: {c['muted']}; }}
-    QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 8px; }}
+    QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 6px; }}
     QToolTip {{ background: {c['panel']}; color: {c['text']}; border: 1px solid {c['line']}; padding: 4px; }}
     QDockWidget::title {{ background: {c['bg']}; color: {c['muted']}; padding: 8px; border: 1px solid {c['line']}; }}
     QMainWindow::separator {{ background: {c['line']}; width: 3px; height: 3px; }}
     QSplitter::handle {{ background: transparent; }}
     QSplitter::handle:hover {{ background: {c['focus']}; }}
     QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {c['input']}; border: 1px solid {c['line']};
-        border-radius: 5px; padding: 0 11px; min-height: {control}px; selection-background-color: {c['selection']};
+        border-radius: 6px; padding: 0 9px; min-height: {control}px; selection-background-color: {c['selection']};
         selection-color: {c['text']}; }}
-    QPlainTextEdit, QTextBrowser {{ background: {c['input']}; border: 1px solid {c['line']}; border-radius: 5px;
+    QPlainTextEdit, QTextBrowser {{ background: {c['input']}; border: 1px solid {c['line']}; border-radius: 6px;
         padding: 6px 8px; selection-background-color: {c['selection']}; selection-color: {c['text']}; }}
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{
         border-color: {c['focus']}; }}
     QLineEdit[invalid="true"] {{ border-color: {c['error']}; }}
     QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {c['muted']}; border-style: dashed; }}
-    QComboBox::drop-down {{ border: 0; width: 28px; }}
-    QComboBox::down-arrow {{ image: url(ICONS/expand-{theme.lower()}.svg); width: 14px; height: 14px; }}
+    QComboBox::drop-down {{ border: 0; width: 24px; }}
+    QComboBox::down-arrow {{ image: url(ICONS/expand.svg); width: 11px; height: 11px; }}
     QComboBox QLineEdit {{ border: 0; padding: 0; background: transparent; }}
     QComboBox QAbstractItemView {{ background: {c['panel']}; border: 1px solid {c['line']}; outline: 0;
         selection-background-color: {c['selection']}; selection-color: {c['text']}; }}
     QTreeWidget, QTableWidget, QListWidget {{ background: transparent; border: 0; gridline-color: {c['line']};
         alternate-background-color: transparent; outline: 0; selection-background-color: {c['selection']};
         selection-color: {c['text']}; }}
-    QTreeWidget::item, QListWidget::item {{ min-height: 31px; padding: 0 4px; }}
+    QTreeWidget::item, QListWidget::item {{ min-height: 28px; padding: 0 4px; border-radius: 0; }}
     QTreeWidget::item:hover, QListWidget::item:hover, QTableWidget::item:hover {{ background: {c['surface']}; }}
     QTreeWidget::item:selected, QListWidget::item:selected, QTableWidget::item:selected {{
         background: {c['selection']}; color: {c['text']}; }}
+    QTreeWidget[roomy="true"]::item {{ min-height: 29px; padding: 0 6px; }}
+    QFrame[popup="true"] {{ background: {c['panel']}; border: 1px solid {c['muted']}; border-radius: 9px; }}
     QTreeWidget::branch {{ background: transparent; }}
     QTreeWidget::branch:selected {{ background: {c['selection']}; }}
-    QTreeWidget::branch:has-children:open {{ image: url(ICONS/expand-{theme.lower()}.svg); padding: 4px; }}
-    QTreeWidget::branch:has-children:closed {{ image: url(ICONS/right-{theme.lower()}.svg); padding: 4px; }}
+    QTreeWidget::branch:has-children:open {{ image: url(ICONS/expand.svg); padding: 4px; }}
+    QTreeWidget::branch:has-children:closed {{ image: url(ICONS/right.svg); padding: 4px; }}
     QWidget[toolrow="true"] {{ border-top: 1px solid {c['line']}; }}
     QFrame[divider="true"] {{ background: {c['line']}; border: 0; }}
-    QFrame[card="true"] {{ background: {c['surface']}; border: 0; border-radius: 6px; }}
+    QFrame[card="true"] {{ background: {c['surface']}; border: 0; border-radius: 8px; }}
     QFrame[card="true"] QPushButton {{ border-color: {c['muted']}; }}
     QFrame[card="true"] QPushButton[quiet="true"] {{ border-color: transparent; }}
     QWidget[badge="success"] {{ background: {c['success_bg']}; border-radius: 4px; }}
     QWidget[badge="error"] {{ background: {c['error_bg']}; border-radius: 4px; }}
     QWidget[badge="running"] {{ background: {c['selection']}; border-radius: 4px; }}
-    QLabel[badge="success"], QLabel[badge="error"], QLabel[badge="muted"], QLabel[badge="running"] {{ padding: 5px 12px; font-weight: 500; }}
-    QLabel#caseTitle {{ font-size: {size + 6}px; font-weight: 700; }}
+    QLabel[badge="success"], QLabel[badge="error"], QLabel[badge="muted"], QLabel[badge="running"] {{ padding: 3px 9px; font-weight: 500; }}
+    QLabel#caseTitle {{ font-size: {size + 3}px; font-weight: 700; }}
     QPushButton[segment="first"] {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
     QPushButton[segment="last"] {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
-    QPushButton[chip="true"] {{ min-height: {control - 4}px; padding: 0 11px; }}
-    QPushButton[chip="true"]:focus {{ padding: 0 10px; }}
+    QPushButton[chip="true"] {{ min-height: {control - 3}px; padding: 0 9px; }}
+    QPushButton[chip="true"]:focus {{ padding: 0 8px; }}
     QTreeWidget[framed="true"] {{ border: 1px solid {c['line']}; border-radius: 4px; }}
-    QListWidget[inset="true"] {{ padding: 6px; }}
-    QPushButton[stage="true"] {{ min-height: {control - 6}px; padding: 0 12px; }}
+    QListWidget[inset="true"] {{ padding: 4px; }}
+    QPushButton[stage="true"] {{ min-height: {control - 3}px; padding: 0 10px; }}
     QPushButton[stage="true"]:checked {{ background: {c['selection']}; border: 1px solid {c['focus']}; color: {c['text']}; }}
-    #completionPopup {{ background: {c['surface']}; border: 1px solid {c['line']}; border-radius: 5px; }}
+    #completionPopup {{ background: {c['surface']}; border: 1px solid {c['line']}; border-radius: 6px; }}
     #completionPopup QTreeWidget {{ background: transparent; border: 0; }}
-    #completionPopup QTreeWidget::item {{ min-height: {control - 4}px; padding: 0 12px; }}
+    #completionPopup QTreeWidget::item {{ min-height: {control - 1}px; padding: 0 10px; }}
     QPlainTextEdit[flat="true"] {{ border: 0; border-radius: 0; }}
     QWidget[badge="muted"] {{ background: {c['surface']}; border-radius: 4px; }}
     QLabel[number="true"] {{ background: {c['surface']}; color: {c['muted']}; border-radius: 4px; font-weight: 600; }}
     QLabel[number="true"][current="true"] {{ background: {c['selection']}; color: {c['focus']}; }}
     QLabel[lead="true"] {{ color: {c['muted']}; font-size: {size + 1}px; }}
-    QLineEdit[mono="true"], QListWidget[mono="true"] {{ font-family: "Noto Sans Mono", "Consolas"; }}
-    QPushButton[disclosure="true"] {{ text-align: left; min-height: 44px; border-radius: 0; color: {c['text']}; }}
+    QLineEdit[mono="true"], QListWidget[mono="true"] {{ font-family: {mono}; }}
+    QPushButton[disclosure="true"] {{ text-align: left; min-height: 32px; border-radius: 0; color: {c['text']}; }}
     QTableWidget[steps="true"]::item {{ padding: 0; }}
     QWidget[recording="true"] {{ background: {c['error_bg']}; }}
     QPushButton[danger="true"] {{ color: {c['error']}; }}
     QTableWidget::item {{ padding: 4px 8px; border-bottom: 1px solid {c['line']}; }}
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: 0;
-        border-bottom: 1px solid {c['line']}; padding: 6px 8px; font-size: {small}px; }}
+        border-bottom: 1px solid {c['line']}; padding: 4px 8px; font-size: {small}px; }}
     QTabWidget::pane {{ border: 0; border-top: 1px solid {c['line']}; }}
     QTabWidget#editors::pane {{ border: 0; }}
     QListWidget::item:disabled {{ color: {c['muted']}; background: transparent; }}
-    QTabBar::tab {{ color: {c['muted']}; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; }}
+    QTabBar::tab {{ color: {c['muted']}; border: 0; border-bottom: 2px solid transparent; padding: 6px 11px; }}
     QTabBar::tab:selected {{ color: {c['text']}; border-bottom: 2px solid {c['focus']}; }}
-    QPushButton {{ border: 1px solid {c['line']}; border-radius: 5px; background: {c['surface']};
-        min-height: {control}px; padding: 0 13px; font-weight: 500; }}
+    QPushButton {{ border: 1px solid {c['line']}; border-radius: 6px; background: {c['surface']};
+        min-height: {control}px; padding: 0 11px; font-weight: 500; }}
     QPushButton:hover {{ border-color: {c['muted']}; }}
     QPushButton:checked, QPushButton[active="true"] {{ background: {c['selection']}; border-color: {c['focus']}; }}
     QPushButton[outline="true"] {{ border-color: {c['focus']}; color: {c['focus']}; }}
@@ -237,29 +245,29 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
     QPushButton[primary="true"]:hover, QPushButton[record="true"]:hover {{ border-color: {c['text']}; }}
     QPushButton:disabled {{ color: {c['muted']}; background: transparent; border: 1px dashed {c['line']}; }}
     QPushButton[quiet="true"]:disabled {{ border-color: transparent; color: {c['faint']}; }}
-    QPushButton:focus {{ border: 2px solid {c['focus']}; padding: 0 12px; }}
-    QPushButton[glyph="true"] {{ min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; padding: 0; }}
-    QCheckBox {{ spacing: 10px; min-height: 32px; }}
-    QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {c['muted']}; border-radius: 3px;
+    QPushButton:focus {{ border: 2px solid {c['focus']}; padding: 0 10px; min-height: {control - 2}px; }}
+    QPushButton[glyph="true"] {{ min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0; }}
+    QCheckBox {{ spacing: 8px; min-height: 24px; }}
+    QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {c['muted']}; border-radius: 3px;
         background: {c['input']}; }}
-    QCheckBox::indicator:checked {{ background: {c['focus']}; border-color: {c['focus']}; image: url(ICONS/check-{theme.lower()}.svg); }}
+    QCheckBox::indicator:checked {{ background: {c['focus']}; border-color: {c['focus']}; image: url(ICONS/check.svg); }}
     QCheckBox:disabled {{ color: {c['muted']}; }}
     QCheckBox::indicator:disabled {{ background: transparent; border: 1px dashed {c['muted']}; }}
     QCheckBox:focus {{ color: {c['focus']}; }}
-    QLabel[heading="true"] {{ font-size: {size + 1}px; font-weight: 600; }}
-    QLabel#objectTitle, QLabel[title="true"] {{ font-size: {size + 10}px; font-weight: 700; }}
-    QLabel[hero="true"] {{ font-size: {size + 16}px; font-weight: 700; }}
+    QLabel[heading="true"] {{ font-size: {size}px; font-weight: 600; }}
+    QLabel#objectTitle, QLabel[title="true"] {{ font-size: {size + 5}px; font-weight: 700; }}
+    QLabel[hero="true"] {{ font-size: {size + 9}px; font-weight: 700; }}
     QLabel[brand="true"] {{ font-size: {size + 1}px; font-weight: 600; }}
     QLabel[stage="true"], QLabel[strong="true"] {{ font-weight: 500; }}
     QLabel[error="true"] {{ color: {c['error']}; }}
     QLabel[muted="true"] {{ color: {c['muted']}; font-size: {small}px; }}
     QScrollArea, QScrollArea > QWidget > QWidget[scrollBody="true"] {{ background: transparent; border: 0; }}
-    QScrollBar:vertical {{ width: 10px; background: transparent; }}
-    QScrollBar:horizontal {{ height: 10px; background: transparent; }}
+    QScrollBar:vertical {{ width: 9px; background: transparent; }}
+    QScrollBar:horizontal {{ height: 9px; background: transparent; }}
     QScrollBar::handle {{ background: {c['line']}; min-height: 24px; min-width: 24px; border-radius: 4px; margin: 1px; }}
     QScrollBar::handle:hover {{ background: {c['muted']}; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     """
     style = style.replace("ICONS/", (Path(__file__).resolve().parents[1] / "assets" / "icons").as_posix() + "/")
-    return re.sub(r"(?<![\w.])(\d+)px", lambda match: f"{round(int(match[1]) * scale / 100)}px", style)
+    return style

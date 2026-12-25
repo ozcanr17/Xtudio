@@ -103,6 +103,6 @@ def field_label(key, action=""):
             "object.read_color": "Renk alanı", "assert.object_color": "Renk alanı",
             "object.screenshot": "Görüntü dosyası", "object.scroll": "Piksel",
         }.get(action, FIELD_NAMES["value"])
-    if (action, key) in {("assert.object_image", "minimum"), ("object.media_volume", "percent"), ("object.media_seek", "seconds")}:
+    if (action, key) in {("assert.object_image", "minimum"), ("assert.object_color", "minimum"), ("assert.color", "minimum"), ("object.media_volume", "percent"), ("object.media_seek", "seconds")}:
         return {"minimum": "En az benzerlik (%)", "percent": "Ses düzeyi (%)", "seconds": "Saniye"}[key]
     return FIELD_NAMES.get(key, key.replace("_", " ").capitalize())
