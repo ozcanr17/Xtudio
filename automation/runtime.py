@@ -97,6 +97,9 @@ class Runtime:
                 config = {**config, "highlight": True}
             if os.environ.get("RPA_STUDIO_WEB_SESSION"):
                 config = {**config, **json.loads(os.environ["RPA_STUDIO_WEB_SESSION"])}
+            for name in ("quiet_prompts", "decline_cookie_notices"):
+                if key := os.environ.get("RPA_STUDIO_WEB_" + name.upper()):
+                    config[name] = key == "1"
             self._engines["web"] = Web(headless=self.headless, timeout=self.timeout, config=config,
                                        checkpoint=self.checkpoint)
         return self._engines["web"]

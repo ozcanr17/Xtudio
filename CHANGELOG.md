@@ -1,5 +1,16 @@
 # Changelog
 
+## Yayımlanmadı
+
+- Uygulamanın ve projenin adı Xtudio oldu. Eski adla kayıtlı ayarlar ve taslak ilk açılışta bir kez taşınır, eski kopya silinmez. Pencere, görev çubuğu ve masaüstü kısayolu uygulamanın logosunu kullanır (`scripts/desktop_shortcut.py`).
+- **Nesneler** tek panelde sayfadan okunan bilgileri, türüne göre işlemleri ve teknik özellikleri gösterir. Gruplar kalıcıdır; ağaçta taşıma, silme ve geri alma vardır. Değişken adları kalıcıdır ve elle değiştirilebilir.
+- Yeni kontroller: durum, değer, renk, görsel karşılaştırma, medya süresi ve ses düzeyi.
+- **Kayıt** kaldığı yerden devam eder, adımlar yerinde düzenlenir, bekleme sonraki nesne görününce bitebilir, taslak uygulama kapanınca kaybolmaz. Tıklamanın açtığı sayfa, aranan metin düzenlense de izlenir.
+- **Testler** adımları, düzenleme panelini ve sonuçları aynı ekranda gösterir. Hata, adımın altında açıklanır.
+- **Kod** görünümü adımlarla iki yönlü eşlenir: `ana_sayfa.arama_alani.yaz("kupa")`. Nesne, işlem ve parametre tamamlaması vardır. Adım listesine sığmayan kod ayrı bir Python testine dönüştürülür.
+- **Ayarlar** tek pencerededir. Ekran, pencere boyutu, kalıcı oturum, tarama kapsamı, uyarı kutuları, izinler ve indirmeler gerçek davranışa bağlıdır. "Sağ ekran" ayarı seçilen ekrana dönüşür.
+- Hata iletileri Türkçedir. Çalıştırıcı, süre sonunda başarısız olan doğrulamayı ERROR yerine FAIL olarak bildirir.
+
 ## 0.4.3
 
 - Recording captures clicks immediately after a document changes and keeps linked headings associated with their actionable links. An implicit submit from Enter is recorded once.

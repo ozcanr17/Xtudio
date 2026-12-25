@@ -1,5 +1,13 @@
 # Test report
 
+## Yeni arayüz (yayımlanmadı)
+
+- Düzenli takım 99 test çalıştırdı: 96 geçti, 3 atlandı, hata yok. Başlangıçta 30 test geçiyor, aynı 3 test atlanıyordu. Atlananlar fareyi ve ekranı kullanan `tests/test_windows.py` testleridir ve yeni arayüzle çalıştırılmadı.
+- `tests/test_end_to_end.py` senaryonun tamamını internetsiz yürütür: sayfa açma, tarama, arama alanı ve ürün bağlantısını bulma, kayıt, değeri düzenleme, taslağı oynatma, teste aktarma, çalıştırma ve sonucu görme. Üst üste üç kez geçti. Tarayıcıdaki yazma ve tıklamaları test sürücüsü yapar.
+- 500 nesnede ilk gösterim 81 ms, aynı içerik 23 ms, tek değişiklik 24 ms sürdü.
+- Ekranlar koyu ve açık temada, 1440 × 900, 1280 × 720 ve küçük pencerede, ayrıca %125 ölçekte gözle incelendi. Her ekranın her birleşimi alınmadı.
+- Denenmeyenler: taşınabilir paket, canlı internet siteleri, görünür tarayıcıda "Bana sor" kutusunun elle yanıtlanması.
+
 ## Amazon Türkiye recording 0.4.3
 
 - Chrome and Studio were placed on the right monitor. The Studio toolbar recorded `usb c kablo`, Enter and a click on the Belkin result `B0F3JSB8PX`. An initial run reproduced a missed click on the newly loaded search page while the recording mode was still being handed to the document. The follow-up captured the click against the link using its full accessible name.

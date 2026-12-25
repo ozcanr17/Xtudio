@@ -472,6 +472,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         for control in self.findChildren(QPushButton):
             paint_glyph(control)
         self.fit_run_panel()
+        QTimer.singleShot(0, self, self.fit_run_panel)
         roles = {"record": "error", "run": "success", "stop": "error"}
         for action, glyph, _ in self.actions:
             if glyph:

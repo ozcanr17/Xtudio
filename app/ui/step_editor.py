@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from automation.operations import describe
@@ -6,6 +6,7 @@ from automation.steps import following_target
 from .object_panel import line, scroll_area
 from .operation_form import OperationForm, read_timeout
 from .step_view import decimal, kind
+from .theme import scaled
 from .widgets import button, heading, muted, set_flag
 
 
@@ -18,7 +19,6 @@ class StepEditor(QFrame):
         super().__init__()
         self.setProperty("panel", True)
         self.step = self.operation = None
-        self.setMinimumWidth(290)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -90,6 +90,11 @@ class StepEditor(QFrame):
         row.addWidget(self.remove_btn)
         bottom.addLayout(row)
         outer.addWidget(self.bottom)
+
+    def event(self, event):
+        if event.type() in {QEvent.Type.Polish, QEvent.Type.StyleChange}:
+            self.setMinimumWidth(scaled(290))
+        return super().event(event)
 
     def show_step(self, steps, index, names, project, locked):
         step = steps[index] if 0 <= index < len(steps) else None

@@ -8,25 +8,25 @@ Windows masaüstü, web ve görüntü testleri için yerel otomasyon IDE’si.
 - Kaynak geliştirme ortamında Python 3.13 x64 ile bir kez `setup_dev.bat` çalıştırın. Ardından `start.bat` ile IDE’yi açın.
 - `doctor.bat --interactive` yerel tarayıcıyı, çalışma ortamını ve ekran yakalamayı kontrol eder.
 
+- `py -3.13 scripts\desktop_shortcut.py` masaüstüne logolu bir kısayol koyar. Klasörü taşırsanız yeniden çalıştırın.
+
 ## Nesne tarama
 
-Studio **Nesneler** sekmesinde web hedefiyle açılır. Adresi açtıktan sonra **Tara**, **Canlı Tarama** veya **Tıklayarak Seç** ile nesne toplayın. Başlıktaki **Ayarlar** penceresinden tarayıcıyı, açılış sayfasını, ekranı, tarama kapsamını ve görünümü değiştirebilirsiniz.
+**Nesneler** ekranında adresi yazıp **Aç** düğmesine basın. **Tara** açık sayfayı bir kez tarar, **Canlı Tarama** gezindikçe ağacı günceller, **Tıklayarak Seç** sayfada tıkladığınız nesneyi seçer.
 
-Soldaki ağaç nesneleri sayfa, iframe ve açılır panel altında toplar. Nesneleri aralarındaki çizgiyi izleyerek taşıyabilir ve sağ tık menüsünden silebilirsiniz. **Katalog adını değiştir** komutu Python değişken adlarını yeniden üretir.
+Ağaç nesneleri site, sayfa, site içi pencere ve gruplara ayırır. Sürükleyerek veya Alt ile ok tuşlarıyla taşıyabilir, F2 ile adlandırabilir, Delete ile silebilir, Ctrl+Z ile geri alabilirsiniz.
 
-Seçilen nesnenin yanında **Oku**, **Kontrol** ve türüne göre **Seç**, **Değer Ata** veya **Tıkla** görünür. **Göster** hedefte ince sarı çerçeve çizer. Ayrıntılı işlemler **İşlem** sekmesindedir.
+Seçilen nesnenin güncel bilgileri ve türüne uygun işlemler sağdadır. **Şimdi çalıştır** işlemi sayfada dener, **Teste ekle** adım olarak kaydeder, **Göster** nesneyi sayfada çerçeveler.
 
-**Kayıt → Kaydı Durdur** ile işlemleri ve aralarındaki süreleri taslağa alın. **Kayıt** sekmesinde adımları ve beklemeleri düzenleyebilir, kaydetmeden çalıştırabilir veya Python dosyası olarak dışa aktarabilirsiniz.
+## Kayıt
 
-## İlk test
+**Kaydı başlat** ile tarayıcıda yaptıklarınız adımlara dönüşür. Bir adımı seçip sağda düzenleyin, **Taslağı oynat** ile deneyin, **Teste aktar** ile teste taşıyın.
 
-1. Pencerenin sağındaki klasör simgesinden **Örnek projeyi aç** veya **Yeni proje** seçin.
-2. Taranan nesnede **İşlem → Teste ekle** seçin. Hazır bir testi **Testler** sekmesinden de açabilirsiniz.
-3. **Testi çalıştır** ile başlayın. Sonuçlar ve HTML rapor bağlantısı **İşlem Geçmişi** sekmesinde görünür.
+## Testler
 
-Dişli simgesindeki **Görünüm → Yazı tipi ve ölçek…** seçeneğiyle Noto Sans ağırlığını, yazı boyutunu, arayüz ölçeğini ve temayı değiştirebilirsiniz.
+Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni altında yazar. Ayrıntılar ve HTML raporu **Çalıştırma ayrıntıları** bölümündedir.
 
-Canlı tarama, öğeye göre manipülasyonlar, ses, renk ve hareketli görüntü seçenekleri [Inspector ve test yazımı](docs/WORKFLOW.md) kılavuzunda açıklanır.
+Ekranların ayrıntısı [kullanım kılavuzunda](docs/WORKFLOW.md), kod yazımı [API belgesindedir](docs/AUTOMATION_API.md).
 
 ## CLI
 

@@ -32,3 +32,21 @@ görünür görünmez biter. Sonraki adımın nesnesi yoksa sürenin tamamı bek
 ```python
 action("runtime.wait", seconds=5, until="web.ana_sayfa.sepet")
 ```
+
+## Nesne adlarıyla yazım
+
+Testler ekranındaki **Kod** görünümü ve Python testleri katalogdaki değişken adlarını doğrudan kullanır:
+
+```python
+def test_urun_arama():
+    tarayici_ac(tarayici="chrome")
+    ana_sayfa.ac()
+    ana_sayfa.arama_alani.yaz("seramik kupa", zaman_asimi=5)
+    ana_sayfa.ara.tikla()
+    arama_sonuclari.seramik_kupa.durumu_kontrol_et(Durum.GORUNUR)
+```
+
+- Her işleme `zaman_asimi`, `etkin`, `kaydet` ve `devam_et` verilebilir.
+- Karşılığı olmayan işlemler `action("…", …)` biçiminde yazılır.
+- Düz metin parola koda yazılmaz; yerinde `gizli_deger` görünür. `${env:…}` kullanın.
+- Python testlerinde `nesne("ana_sayfa.arama_alani")` aynı nesneyi adıyla bulur.

@@ -2,18 +2,34 @@
 
 ## Web
 
-1. **Nesneler** sekmesinde hedef türünü **Web sayfası** olarak seçin. Taramak için proje gerekmez.
-2. Adresi girin ve **Aç** ile oturum başlatın. **Tara** düğmesine bastığınızda açık sayfa taranır. Tarayıcı, açılış sayfası ve yerel CDP adresi başlıktaki **Ayarlar** penceresindedir.
-3. **Canlı Tarama**, hedefte gezinirken nesneleri site ve sayfa dallarında biriktirir. Bir proje açıldığında katalog projeye kaydedilir. **Tıklayarak Seç** hedefteki sonraki tıklamayı seçim olarak yakalar. **Ayarlar → Tarama** bölümünde kapsamı metinleri ve görselleri de içerecek şekilde genişletebilirsiniz.
-4. Sağdaki **İşlem** sekmesinden bir işlem seçin. **Hedefte dene** canlı hedefe uygular. **Teste ekle** öğeyi ve işlemi kaydeder. İlk web adımını eklerken **Test başında bu sayfayı aç** seçeneği tarayıcı ve sayfa açma adımlarını ekler.
-5. **Seçici** sekmesinden adayları inceleyebilir ve eşleşmeyi doğrulayabilirsiniz. Birden çok eşleşme varsa eylem durur. **Zaman aşımı (sn)** canlı denemede ve kaydedilen adımda kullanılır.
-6. **Teste dön** ile adımları görün. Sağdaki **Nesne işlemleri** panelinden katalog nesnesini ve aksiyonunu seçip parametreleri girin. Kayıtlı sayfa kapalıysa Studio işlem için sekmeyi açar. Mevcut adımı düzenlemek için satırına çift tıklayın.
+1. **Nesneler** ekranında hedef **Web sayfası** iken adresi yazıp **Aç** düğmesine basın. Taramak için proje gerekmez.
+2. **Tara**, **Canlı Tarama** veya **Tıklayarak Seç** ile nesneleri toplayın. Katalog, açık projeye kaydedilir.
+3. Nesneyi seçip işlemi belirleyin. **Şimdi çalıştır** sayfada dener. **Teste ekle** açık teste, test yoksa yeni teste ekler. **Test başında bu sayfayı aç** ilk adımda tarayıcı ve sayfa açma adımlarını da ekler.
+4. **Seçici ve teknik özellikler** bölümünde seçiciyi doğrulayın. Birden çok nesne eşleşirse işlem durur.
 
-**Kayıt** düğmesine basıp tarayıcıda senaryonuzu uygulayın. **Kaydı Durdur** seçildiğinde işlemler ve aralarındaki beklemeler düzenlenebilir bir taslağa dönüşür. Taslağı çalıştırabilir veya bir teste aktarabilirsiniz.
+## Kayıt
 
-**Ayarlar → Tarayıcı** bölümünde çeviri, parola kaydetme ve bildirim istemlerini kapatabilirsiniz. Bu ayar Studio’nun oluşturduğu geçici tarayıcı profillerine uygulanır. Desteklenen çerez panellerinde isteğe bağlı çerezleri reddetme ayarı ayrıdır. Studio’nun yaptığı bu ret işlemleri kayıtta adım oluşturmaz.
+- **Kayda devam et** yeni adımları taslağın sonuna ekler.
+- Bekleme adımında **Sonraki nesne görünürse beklemeyi bitir** seçiliyse süre üst sınırdır.
+- Bir tıklamanın açtığı sayfa geçişi, oynatmada o tıklamanın sonucunu bekler. Aynı sayfanın yalnızca sorgusu değişmişse yeni adres kabul edilir; geçiş olmazsa kayıtlı adres açılır.
+- Parola alanları `${env:RPA_TEST_PASSWORD}` olarak kaydedilir.
 
-Taşınabilen web paneli için başlık tutamağını seçin. **Piksel kadar taşı** işleminde X ve Y değerlerini CSS pikseli olarak girin. Panel içindeki kontrolleri erişilebilir adlarıyla yakalayabilirsiniz.
+## Testler ve kod
+
+Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
+
+## Ayarlar
+
+| Bölüm | Etkisi |
+| --- | --- |
+| Tarayıcı | Kurulu Chrome veya Edge. **Her çalıştırmada temiz oturumla başla** kapalıyken çerezler ve girişler bu bilgisayarda saklanır; tarama ve test oturumları ayrıdır. |
+| Açılış sayfası | Adres alanını doldurur, istenirse projeyle birlikte açılır. |
+| Ekran | Tarayıcının açılacağı ekran ve pencere boyutu. Telefon boyutunda dokunmatik görünüm kullanılır. |
+| Tarama kapsamı | Görünen bölüm, site içi pencereler, iframe’ler, gizli nesneler, metin ve görseller. |
+| Açılır istemler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
+| Gelişmiş | Yerel CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |
+
+Tarayıcı gizli çalışırken **Bana sor** seçenekleri Vazgeç ve Reddet olarak uygulanır. İndirilen dosyalar projenin `downloads/` klasörüne, aynı ad varsa numarayla kaydedilir. Bir testteki tarayıcı açma adımı farklı bir tarayıcı seçiyorsa adımın seçimi geçerlidir. CLI bu ayarları değil, projenin `configuration/browser.json` dosyasını kullanır.
 
 ## Windows
 
@@ -21,14 +37,14 @@ Taşınabilen web paneli için başlık tutamağını seçin. **Piksel kadar ta�
 
 ## Görünüm
 
-Varsayılan yazı tipi **Noto Sans**, boyut **13 px** ve arayüz ölçeği **%100**. İlk pencere boyutu ekrana sığdığında 1280 × 720. Pencereyi başlıktaki boş alandan taşıyabilir veya kenarlarından boyutlandırabilirsiniz. Dişli simgesinden **Ayarlar** penceresinin **Görünüm** sekmesine geçebilirsiniz.
+Varsayılan yazı **Noto Sans**, **14 px**, ölçek **%100**. Pencere en az 820 × 520 olabilir. Tema, yazı ve ölçek **Ayarlar → Görünüm** bölümündedir.
 
 ## Ses, renk ve video
 
-Structured adımda **Measure Windows audio** seçin. `process` boşsa varsayılan ses uç noktası, doluysa PID veya `chrome.exe` gibi süreç adı ölçülür. `seconds` gözlem süresini, `threshold` 0–1 arası minimum PCM tepe seviyesini belirler. **Assert Windows audio** aynı ölçümü beklenen aktif/sessiz durum ile karşılaştırır.
+Adım panelinde **Windows sesini ölç** seçin. `process` boşsa varsayılan ses uç noktası, doluysa PID veya `chrome.exe` gibi süreç adı ölçülür. `seconds` gözlem süresini, `threshold` 0–1 arası minimum PCM tepe seviyesini belirler. **Windows sesini doğrula** aynı ölçümü beklenen aktif/sessiz durum ile karşılaştırır.
 
-HTML ses veya video öğesinde **Measure media audio** seçeneği, desteklenen akışın örneklerini tarayıcı içindeki sessiz bir ses hedefinde inceler. Fixture’da **Play test tone** ile başlayabilirsiniz. **Read media state** oynatma ve mute durumunu, **Measure media audio** PCM sinyalini ayrı ayrı verir.
+HTML ses veya video öğesinde **Ses sinyalini ölç** seçeneği, desteklenen akışın örneklerini tarayıcı içindeki sessiz bir ses hedefinde inceler. Fixture’da **Play test tone** ile başlayabilirsiniz. **Oynatma durumunu oku** oynatma ve mute durumunu, **Ses sinyalini ölç** PCM sinyalini ayrı ayrı verir.
 
-DOM renklerini **Read CSS property** veya **Assert CSS property** ile okuyun. Fiziksel görüntüde **Read visual color** ve **Assert visual color** kullanın. Bölge medyan rengi RGB olarak ölçülür. `tolerance` kanal başına 0–255 arası farktır.
+DOM renklerini **CSS özelliğini oku** veya **CSS özelliğini doğrula** ile okuyun. Fiziksel görüntüde **Ekran rengini oku** ve **Ekran rengini doğrula** kullanın. Bölge medyan rengi RGB olarak ölçülür. `tolerance` kanal başına 0–255 arası farktır.
 
-**Find image in video** adımında `source` proje içi video yolu veya kamera indeksi, `frames` art arda doğrulanacak kare sayısı, `movement` ise kareden kareye kabul edilen maksimum piksel kaymasıdır. Pattern’in `strategy` alanında `color`, `gray` veya `edge`; `scales` alanında birden fazla ölçek belirleyebilirsiniz. Masaüstünde canlı bir alanı izlerken **Find image** adımında aynı ardışık kare ayarlarını kullanın.
+**Videoda görsel bul** adımında `source` proje içi video yolu veya kamera indeksi, `frames` art arda doğrulanacak kare sayısı, `movement` ise kareden kareye kabul edilen maksimum piksel kaymasıdır. Pattern’in `strategy` alanında `color`, `gray` veya `edge`; `scales` alanında birden fazla ölçek belirleyebilirsiniz. Masaüstünde canlı bir alanı izlerken **Ekranda görsel bul** adımında aynı ardışık kare ayarlarını kullanın.
