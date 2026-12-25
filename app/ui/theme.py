@@ -86,6 +86,7 @@ ICONS = {
     "maximize": "M6 6h12v12H6z", "restore": "M5 9h10v10H5zM9 9V5h10v10h-4", "add": "M12 5v14M5 12h14",
     "run": "M8 5l11 7-11 7z", "stop": "M7 7h10v10H7z", "pause": "M8 5v14M16 5v14",
     "record": "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10",
+    "more": "M5 12h.1M12 12h.1M19 12h.1",
     "clock": "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2",
     "right": "M9 5l7 7-7 7", "expand": "M5 9l7 7 7-7",
     "settings": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M10 3h4l.6 2.6 2 1.2 2.6-.8 2 3.4-2 1.9v2.4l2 1.9-2 3.4-2.6-.8"
@@ -180,6 +181,21 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
     QTreeWidget::item:selected, QListWidget::item:selected, QTableWidget::item:selected {{
         background: {c['selection']}; color: {c['text']}; }}
     QTreeWidget::branch {{ background: transparent; }}
+    QTreeWidget::branch:selected {{ background: {c['selection']}; }}
+    QTreeWidget::branch:has-children:open {{ image: url(ICONS/expand-{theme.lower()}.svg); padding: 4px; }}
+    QTreeWidget::branch:has-children:closed {{ image: url(ICONS/right-{theme.lower()}.svg); padding: 4px; }}
+    QWidget[toolrow="true"] {{ border-top: 1px solid {c['line']}; }}
+    QFrame[divider="true"] {{ background: {c['line']}; border: 0; }}
+    QFrame[card="true"] {{ background: {c['surface']}; border: 0; border-radius: 6px; }}
+    QFrame[card="true"] QPushButton {{ border-color: {c['muted']}; }}
+    QFrame[card="true"] QPushButton[quiet="true"] {{ border-color: transparent; }}
+    QWidget[badge="success"] {{ background: {c['success_bg']}; border-radius: 4px; }}
+    QWidget[badge="muted"] {{ background: {c['surface']}; border-radius: 4px; }}
+    QLabel[number="true"] {{ background: {c['surface']}; color: {c['muted']}; border-radius: 4px; font-weight: 600; }}
+    QLabel[number="true"][current="true"] {{ background: {c['selection']}; color: {c['focus']}; }}
+    QLabel[lead="true"] {{ color: {c['muted']}; font-size: {size + 1}px; }}
+    QLineEdit[mono="true"], QListWidget[mono="true"] {{ font-family: "Noto Sans Mono", "Consolas"; }}
+    QPushButton[disclosure="true"] {{ text-align: left; min-height: 44px; border-radius: 0; color: {c['text']}; }}
     QTableWidget::item {{ padding: 4px 8px; border-bottom: 1px solid {c['line']}; }}
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: 0;
         border-bottom: 1px solid {c['line']}; padding: 6px 8px; font-size: {small}px; }}

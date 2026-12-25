@@ -7,7 +7,6 @@ import os
 import sys
 import tempfile
 import time
-from pathlib import Path
 
 from app.browser_targets import right_monitor_bounds
 from app.project import Project
@@ -29,6 +28,7 @@ class InspectorWorker:
         self.replay_browser = None
         self.replay_runtime = None
         self.replay_storage = None
+        self.scratch = None
 
     def close_replay(self):
         try:
@@ -74,6 +74,54 @@ class InspectorWorker:
             raise
         return "Hazır"
 
+    def run_action(self, payload):
+        if payload.get("project"):
+            project = Project(payload["project"])
+        else:
+            if self.scratch is None:
+                self.scratch = tempfile.TemporaryDirectory(prefix="rpa-inspect-")
+                Project.create(self.scratch.name, "Deneme")
+            project = Project(self.scratch.name)
+        definition = {key: payload[key] for key in ("engine", "locator", "alternatives")}
+        web = payload["engine"] == "web"
+        runtime = Runtime(project, web_session=self.web.web if web and self.web else None)
+        action, params, config = payload["action"], dict(payload["params"]), None
+        if web:
+            if self.web is None:
+                raise ValueError("Önce bir web sayfası aç.")
+            self.web.web.page = self.web.page_for(payload.get("scope", {}), navigate=True, timeout=payload["timeout"])
+            config = self.web.web.config
+            before = config.get("highlight", False)
+            config["highlight"] = action.startswith("object.") and action != "object.screenshot"
+        else:
+            runtime._engines["windows"] = self._windows()
+        if action in {"object.screenshot", "object.download"}:
+            project.path(params["value"]).parent.mkdir(parents=True, exist_ok=True)
+        try:
+            result = runtime.action(action, definition, params, payload["timeout"])
+        finally:
+            if config is not None:
+                config["highlight"] = before
+        return runtime.redact(payload["params"]["value"] if action == "object.screenshot" else result)
+
+    def read_info(self, payload):
+        try:
+            specs = [payload["locator"], *payload["alternatives"]]
+            if payload["engine"] == "web":
+                page = self.web.page_for(payload["scope"])
+                web, active = self.web.web, self.web.web.page
+                web.page = page
+                try:
+                    info = web.perform("info", specs, timeout=1.5, highlight=False)
+                finally:
+                    web.page = active
+            else:
+                native = self._windows()
+                info = {"enabled": native.perform("enabled", specs, timeout=1), "text": native.perform("read_text", specs, timeout=1)}
+        except Exception:
+            return None
+        return {"id": payload["id"], "info": info}
+
     def _windows(self):
         if self.native is None:
             from automation.windows import Windows
@@ -91,6 +139,9 @@ class InspectorWorker:
                 self.web.close()
             if self.native:
                 self.native.close()
+            if self.scratch:
+                self.scratch.cleanup()
+                self.scratch = None
             return None
         if command == "web_open":
             self.close_replay()
@@ -204,6 +255,10 @@ class InspectorWorker:
                 except Exception as exc:
                     outcomes.append({"key": key, "status": str(exc).splitlines()[0]})
             return outcomes
+        if command == "run":
+            return self.run_action(payload)
+        if command == "info":
+            return self.read_info(payload)
         engine, operation, locator = payload["engine"], payload["operation"], payload["locator"]
         engine = self.web.web if engine == "web" else self._windows()
         if isinstance(engine, Web):

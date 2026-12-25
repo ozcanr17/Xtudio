@@ -57,7 +57,7 @@ class CatalogTreeTests(unittest.TestCase):
     def test_rename_with_editor_keyboard_moves_delete_and_undo(self):
         self.pick(self.button)
         QTest.keyClick(self.tree, Qt.Key.Key_F2)
-        editor = self.tree.findChild(type(self.panel.key))
+        editor = self.tree.findChild(type(self.panel.panel.key))
         editor.setText("Bul")
         QTest.keyClick(editor, Qt.Key.Key_Return)
         QTest.qWait(30)
@@ -76,7 +76,7 @@ class CatalogTreeTests(unittest.TestCase):
     def test_group_selection_drop_positions_and_unchanged_rows(self):
         group = self.panel.catalog.create_group("Üst menü", self.panel.catalog.path_of(self.cart)[-1])
         self.panel.catalog_edited(group["id"])
-        self.assertEqual(self.panel.item_title.text(), "Üst menü")
+        self.assertEqual(self.panel.panel.title.text(), "Üst menü")
         self.assertIsNone(self.panel.entry())
         self.tree.source_id = self.search["id"]
         rect = self.tree.visualItemRect(self.tree.nodes[group["id"]])
@@ -106,7 +106,7 @@ class CatalogTreeTests(unittest.TestCase):
         script.write_text("from automation import *\nana_sayfa.arama.tikla()\n", encoding="utf-8")
         self.assertEqual({name for _, name in affected_tests(self.project, [self.search])}, {"Adımlı", "Kodlu"})
         self.pick(self.search)
-        self.panel.key.setText("giris.arama")
+        self.panel.panel.key.setText("giris.arama")
         self.panel.rename_object()
         self.assertEqual(self.search["variable"], "giris.arama")
         self.assertIn("giris.arama.tikla()", Path(script).read_text(encoding="utf-8"))

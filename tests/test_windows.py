@@ -158,5 +158,5 @@ class WindowsIntegrationTests(unittest.TestCase):
         self.assertFalse(studio.isMinimized(), inspector.status.text())
         self.assertIsNone(studio.project)
         self.assertEqual(inspector.window.currentText(), self.title)
-        self.assertEqual(inspector.item_title.text(), "Apply")
+        self.assertEqual(inspector.panel.title.text(), "Apply")
         studio.close()

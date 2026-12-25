@@ -7,10 +7,12 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMenu, QM
 from app.project import ProjectError, read_json, write_json
 from app.references import affected_tests, rename_in_code
 from app.web_catalog import WebCatalog, display_name
+from automation.operations import TYPES, element_type
 from .catalog_tree import NODE
 from .widgets import table_cell
 
-KINDS = {"site": "Site", "page": "Sayfa", "frame": "Çerçeve", "dialog": "Pencere", "window": "Pencere", "group": "Grup"}
+KINDS = {"site": "Site", "page": "Sayfa", "frame": "Çerçeve", "dialog": "Site içi pencere", "window": "Pencere", "group": "Grup"}
+GLYPHS = {"site": "site", "page": "page", "frame": "dialog", "dialog": "dialog", "window": "dialog"}
 SHIFTS = {"up": ("shift", -1), "down": ("shift", 1), "indent": ("indent",), "outdent": ("outdent",)}
 
 
@@ -77,6 +79,13 @@ class CatalogEditing:
         add("Geri al", self.undo_catalog, self.catalog.can_undo, "Ctrl+Z")
         add("Yinele", self.redo_catalog, self.catalog.can_redo, "Ctrl+Y")
         menu.addSeparator()
+        menu.addAction(self.hidden_items)
+        table = menu.addAction("Tablo görünümü", self.toggle_results_view)
+        table.setCheckable(True)
+        table.setChecked(self.table_view)
+        add("Dalları genişlet", self.navigation.expandAll)
+        add("Dalları daralt", self.navigation.collapseAll)
+        menu.addSeparator()
         add("Nesneyi projeye kaydet", self.save_selected, self.selection() is not None)
         add("Katalog adını değiştir…", self.rename_catalog)
         add("Katalog aç…", self.load_catalog)
@@ -114,7 +123,7 @@ class CatalogEditing:
         if not node or not node.get("variable"):
             return
         try:
-            changes = self.catalog.variable_changes(node, self.key.text())
+            changes = self.catalog.variable_changes(node, self.panel.key.text())
             if changes and self.project and not self.studio.save_all():
                 return
             for record, _, name in changes:
@@ -123,7 +132,8 @@ class CatalogEditing:
                     self.project.rename_object_key(link, name)
             files = rename_in_code(self.project, [change[1:] for change in changes]) if changes and self.project else []
         except (OSError, ValueError) as exc:
-            self.status.setText(str(exc))
+            self.panel.show_result(str(exc), True)
+            self.status.setText(str(exc), True)
             return
         self.catalog.apply_variables(changes)
         self.catalog_edited(node["id"])
@@ -192,8 +202,9 @@ class CatalogEditing:
 
     def describe(self, node):
         if self.catalog.is_group(node):
-            return display_name(node), KINDS.get(node["kind"], "Grup"), node.get("variable") or ""
-        return display_name(node), self.item_type(node), node["variable"]
+            kind = node["kind"]
+            return display_name(node), KINDS.get(kind, "Grup"), node.get("variable") or "", GLYPHS.get(kind, "group"), True
+        return display_name(node), self.item_type(node), node["variable"], TYPES[element_type(node)][1], False
 
     def rebuild_catalog(self, selected_id=None):
         previous = self.node() if self.entries else None
@@ -207,12 +218,8 @@ class CatalogEditing:
         self.aliases = self.catalog.aliases()
         chosen = None
         with QSignalBlocker(self.navigation), QSignalBlocker(self.results):
-            self.navigation.sync(self.catalog.name, self.catalog.tree(), self.describe)
+            self.navigation.sync(self.catalog.tree(), self.describe)
             self.items_by_id = {entry["id"]: self.navigation.nodes[entry["id"]] for entry in self.entries}
-            for identifier in self.catalog.groups:
-                item = self.navigation.nodes[identifier]
-                if not item.data(1, NODE):
-                    item.setData(1, NODE, True)
             self.results.clearSelection()
             self.results.setCurrentCell(-1, -1)
             self.results.setRowCount(len(self.entries))

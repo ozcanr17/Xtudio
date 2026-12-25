@@ -156,7 +156,10 @@ class WebCatalog:
 
     def _place(self, entry, path):
         parent = None
+        regions = {"scope:" + item["key"] for item in entry.get("scopes", ()) if item.get("dialog") is False}
         for kind, source, name in sources(path):
+            if source[-1] in regions:
+                kind = "group"
             group = next((group for group in self.groups.values() if group.get("source") == source), None)
             if group is None:
                 group = {"id": new_id(), "kind": kind, "name": name, "parent": parent, "order": self._next_order(parent),

@@ -284,6 +284,10 @@ class Runtime:
             actual, comparison = self.compare_images(**params), "minimum"
         elif name in {"audio", "web_audio"}:
             actual = self._audio("signal" if name == "audio" else "web_signal", target, timeout, params)["active"]
+        elif name == "object_color":
+            return self._object_color(target, timeout, expected, soft, **params)
+        elif name == "object_image":
+            return self._object_image(target, timeout, soft, **params)
         elif name == "color":
             actual = self.vision.color(params.get("region"))
             wanted = str(expected).removeprefix("#")
@@ -307,25 +311,76 @@ class Runtime:
                 exc.close()
         else:
             methods = {"not_exists": "exists", "hidden": "visible", "disabled": "enabled",
-                       "text": "read_text", "text_contains": "read_text", "value": "read_value",
+                       "text": "read_text", "text_contains": "read_text", "value": "read_value", "value_contains": "read_value",
                        "attribute": "read_attribute", "css": "read_css", "table_rows": "row_count", "table_cell": "cell"}
             if name in {"not_exists", "hidden", "disabled"}:
                 expected = False
-            if name == "text_contains":
+            if name in {"text_contains", "value_contains"}:
                 comparison = "contains"
             operation = methods.get(name, name)
             deadline = time.monotonic() + timeout
             while True:
-                remaining = max(0.001, deadline - time.monotonic())
+                remaining = max(0.25, deadline - time.monotonic())
                 try:
                     actual = self.operate(operation, target, timeout=remaining, **params)
                 except MissingTarget:
                     actual = None
+                if name == "value" and isinstance(actual, str):
+                    expected = str(expected)
                 same = str(expected) in str(actual) if comparison == "contains" else actual == expected
                 if same or time.monotonic() >= deadline:
                     break
                 self.wait(min(0.1, remaining))
         return self.assertion(expected, actual, comparison=comparison, soft=soft)
+
+    def _until(self, timeout, observe, matches):
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = max(0.25, deadline - time.monotonic())
+            actual = observe(remaining)
+            if matches(actual) or time.monotonic() >= deadline:
+                return actual
+            self.wait(min(0.1, remaining))
+
+    def _object_color(self, target, timeout, expected, soft, value="color", tolerance=0):
+        from .colors import color_distance, hex_color
+        tolerance, expected = float(tolerance), hex_color(expected)
+        if not 0 <= tolerance <= 255:
+            raise ValueError("Renk toleransı 0 ile 255 arasında olmalıdır.")
+        if self.resolve(target)["engine"] != "web":
+            raise AutomationError("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullanın.")
+        actual = self._until(timeout, lambda remaining: self.operate("read_color", target, timeout=remaining, value=value),
+                             lambda color: color_distance(expected, color) <= tolerance)
+        if color_distance(expected, actual) <= tolerance:
+            return {"expected": expected, "actual": actual, "passed": True, "soft": soft}
+        return self.assertion(expected, actual, soft=soft)
+
+    def _object_image(self, target, timeout, soft, reference, minimum=95):
+        import tempfile
+        from .vision import _bgr, image_agreement, read_image
+        minimum = float(minimum)
+        if not 0 < minimum <= 100:
+            raise ValueError("En az benzerlik 0 ile 100 arasında olmalıdır.")
+        path = self.project.path(reference)
+        if not path.is_file():
+            raise AutomationError("Referans görsel yok. Önce nesnenin şu anki hâlini referans yapın.")
+        origin = _bgr(read_image(path))
+        size = lambda image: f"{image.shape[1]} × {image.shape[0]} px"
+        options = {"highlight": False} if self.resolve(target)["engine"] == "web" else {}
+        with tempfile.TemporaryDirectory(prefix="rpa-image-") as folder:
+            capture = str(Path(folder) / "object.png")
+
+            def observe(remaining):
+                self.operate("screenshot", target, timeout=max(remaining, 1), value=capture, **options)
+                image = _bgr(read_image(capture))
+                return size(image), image_agreement(origin, image) if image.shape == origin.shape else None
+
+            dimensions, score = self._until(timeout, observe, lambda found: found[1] is not None and found[1] >= minimum)
+        if score is None:
+            return self.assertion(f"{size(origin)} boyutunda görsel", f"{dimensions} boyutunda görsel", soft=soft)
+        if score >= minimum:
+            return {"expected": f"en az %{minimum:g}", "actual": f"%{score:.1f}", "passed": True, "soft": soft}
+        return self.assertion(f"en az %{minimum:g} benzerlik", f"%{score:.1f} benzerlik", soft=soft)
 
     def _audio(self, name, target, timeout, params):
         from .audio import measure

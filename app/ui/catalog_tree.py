@@ -3,10 +3,11 @@ from PySide6.QtCore import QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QTreeWidget, QTreeWidgetItem
 
-from .delegates import SelectionDelegate
+from .delegates import TreeDelegate
 from .theme import colors, scaled
 
 NODE = Qt.ItemDataRole.UserRole
+GLYPH = NODE + 5
 MOVES = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "outdent", Qt.Key.Key_Right: "indent"}
 
 
@@ -22,7 +23,7 @@ class CatalogTree(QTreeWidget):
         self.setHeaderLabels(["Nesne", "Tür"])
         self.setUniformRowHeights(True)
         self.setIndentation(18)
-        self.setItemDelegate(SelectionDelegate(self))
+        self.setItemDelegate(TreeDelegate(self))
         self.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed | QAbstractItemView.EditTrigger.DoubleClicked)
         self.setExpandsOnDoubleClick(False)
         self.setDragEnabled(True)
@@ -50,25 +51,18 @@ class CatalogTree(QTreeWidget):
             self.collapsed.clear()
             self.clear()
 
-    def sync(self, title, branches, describe):
+    def sync(self, branches, describe):
         with QSignalBlocker(self):
-            if not self.topLevelItemCount():
-                root = QTreeWidgetItem(self, [title, "Katalog"])
-                root.setData(0, NODE, "")
-                root.setFlags(root.flags() & ~Qt.ItemFlag.ItemIsDragEnabled)
-                root.setExpanded(True)
-            root = self.topLevelItem(0)
-            if root.text(0) != title:
-                root.setText(0, title)
             alive = {node["id"] for nodes in branches.values() for node in nodes}
             for identifier in self.nodes.keys() - alive:
                 self.detach(self.nodes[identifier])
             self.nodes = {identifier: item for identifier, item in self.nodes.items() if identifier in alive}
-            self.fill(root, None, branches, describe)
+            self.fill(self.invisibleRootItem(), None, branches, describe)
 
     @staticmethod
     def detach(item):
-        if parent := item.parent():
+        parent = item.parent() or item.treeWidget() and item.treeWidget().invisibleRootItem()
+        if parent:
             parent.removeChild(item)
 
     def fill(self, parent, identifier, branches, describe):
@@ -82,7 +76,11 @@ class CatalogTree(QTreeWidget):
                 self.detach(item)
                 parent.insertChild(position, item)
                 self.restore(item)
-            name, kind, hint = describe(node)
+            name, kind, hint, glyph, container = describe(node)
+            if item.data(0, GLYPH) != glyph:
+                item.setData(0, GLYPH, glyph)
+            if item.data(1, NODE) != container:
+                item.setData(1, NODE, container)
             for column, value in enumerate((name, kind)):
                 if item.text(column) != value:
                     item.setText(column, value)
@@ -143,14 +141,13 @@ class CatalogTree(QTreeWidget):
         return self.target_at(event.position().toPoint())
 
     def target_at(self, point):
-        item = self.itemAt(point) or self.topLevelItem(0)
+        item = self.itemAt(point)
         if item is None:
-            return None
+            bottom = max((self.visualItemRect(node).bottom() for node in self.nodes.values() if not node.isHidden()), default=0)
+            return ("", "into", bottom, 0) if self.can_drop(self.source_id, "", "into") else None
         rect, key, step = self.visualItemRect(item), self.key(item), self.indentation()
         portion = (point.y() - rect.top()) / max(1, rect.height())
-        if not key:
-            target = ("", "into", rect.bottom(), rect.left() + step)
-        elif item.data(1, NODE) and .25 <= portion < .75:
+        if item.data(1, NODE) and .25 <= portion < .75:
             target = (key, "into", rect.bottom(), rect.left() + step)
         elif portion < .5:
             target = (key, "before", rect.top(), rect.left())

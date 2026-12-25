@@ -18,4 +18,4 @@ class AssertionFailure(AssertionError):
     def __init__(self, expected, actual):
         self.expected = expected
         self.actual = actual
-        super().__init__(f"Expected {expected!r}, observed {actual!r}")
+        super().__init__(f"Beklenen: {expected}. Bulunan: {actual}.")

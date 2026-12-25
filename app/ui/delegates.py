@@ -1,8 +1,8 @@
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QTreeView
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPalette
+from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView
 
-from .theme import colors, scaled
+from .theme import colors, icon_pixmap, scaled
 
 
 def paint_brackets(painter, rect, color, left=True, right=True):
@@ -39,3 +39,20 @@ class SelectionDelegate(QStyledItemDelegate):
         super().initStyleOption(option, index)
         option.state &= ~QStyle.StateFlag.State_HasFocus
         option.textElideMode = Qt.TextElideMode.ElideRight
+
+
+class TreeDelegate(SelectionDelegate):
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        palette, group = colors(), bool(index.siblingAtColumn(1).data(Qt.ItemDataRole.UserRole))
+        if index.column():
+            option.displayAlignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            for role in (QPalette.ColorRole.Text, QPalette.ColorRole.HighlightedText):
+                option.palette.setColor(role, QColor(palette["muted"]))
+            return
+        option.font.setWeight(QFont.Weight.DemiBold if group else QFont.Weight.Normal)
+        glyph = index.data(Qt.ItemDataRole.UserRole + 5)
+        if glyph:
+            option.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
+            option.icon = QIcon(icon_pixmap(glyph, palette["muted"], scaled(17)))
+            option.decorationSize = QSize(scaled(22), scaled(17))

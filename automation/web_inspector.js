@@ -141,7 +141,8 @@
                 const title = accessibleName(node) || clean(
                     node.querySelector('h1,h2,h3,[role=heading],legend')?.textContent
                 ) || node.getAttribute('role') || node.localName;
-                contexts.unshift({name:title, key:stable(node.id) ? node.id : structural(node)});
+                contexts.unshift({name:title, key:stable(node.id) ? node.id : structural(node),
+                    dialog:node.matches('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]')});
             }
         }
         return contexts;

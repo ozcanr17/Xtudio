@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from app.bootstrap import ROOT
 from app.libraries import create_library, generate_components
 from app.project import FOLDERS, Project, new_id, new_step, read_json, slug
+from app.web_catalog import display_name
 from .browser_preferences import StudioPreferences
 from .editors import CaseEditor, DocumentEditor, SuiteEditor
 from .footer import FooterBar
@@ -90,8 +91,6 @@ class Studio(QMainWindow):
         self.setup_docks()
         self.inspector = Inspector(self)
         self.inspector.resources_changed.connect(self.refresh_project)
-        self.inspector.add_steps.connect(self.add_steps)
-        self.inspector.return_to_tests.connect(self.show_tests)
         self.setup_menu()
         self.setup_shell()
 
@@ -256,11 +255,11 @@ class Studio(QMainWindow):
     def work_state(self):
         inspector, draft, editor = self.inspector, self.recording_page, self.current_editor()
         page = ("objects", "recording", "tests")[self.pages.currentIndex()]
-        entry = inspector.entry() if page == "objects" else None
+        entry = inspector.node() if page == "objects" else None
         steps = editor.steps.steps if editor and editor.steps else []
         selected = ""
         if entry:
-            selected = entry.get("name") or entry.get("label") or "Nesne"
+            selected = display_name(entry)
         elif page == "recording" and 0 <= draft.grid.currentRow() < len(draft.steps):
             selected = f"Adım {draft.grid.currentRow() + 1}"
         elif page == "tests" and steps and editor.steps.current() is not None:
@@ -444,6 +443,7 @@ class Studio(QMainWindow):
         palette = PALETTES[name]
         self.caption.apply_colors()
         self.footer.apply_colors()
+        self.inspector.panel.apply_colors()
         for control in self.findChildren(QPushButton):
             paint_glyph(control)
         self.fit_run_panel()
@@ -1284,7 +1284,6 @@ class Studio(QMainWindow):
             self.save_editor(editor, quiet=True)
             self.tabs.setCurrentWidget(editor)
             self.inspector.set_test_context(editor.data["name"], False)
-            self.pages.setCurrentWidget(self.inspector)
             self.message(f"{len(steps)} adım teste eklendi")
             return True
         return False

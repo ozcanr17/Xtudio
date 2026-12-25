@@ -49,6 +49,61 @@ _CUSTOM_OPTIONS = """(el) => {
 }"""
 
 
+_READ_COLOR = """(el, key) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const paint = canvas.getContext('2d', {willReadFrequently:true});
+    const channels = color => {
+        paint.clearRect(0, 0, 1, 1); paint.fillStyle = color; paint.fillRect(0, 0, 1, 1);
+        return Array.from(paint.getImageData(0, 0, 1, 1).data);
+    };
+    let node = el, result = channels(getComputedStyle(el).getPropertyValue(key));
+    while (key === 'background-color' && result[3] === 0) {
+        node = node.parentElement || node.getRootNode().host;
+        if (!node) { result = [255, 255, 255, 255]; break; }
+        result = channels(getComputedStyle(node).backgroundColor);
+    }
+    return '#' + result.slice(0, result[3] === 255 ? 3 : 4).map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+}"""
+_INFO = """(el, options) => {
+    const color = """ + _READ_COLOR + """;
+    const secret = el.type === 'password', media = el instanceof HTMLMediaElement;
+    const text = (el.innerText || el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 500);
+    const list = el instanceof HTMLSelectElement || ['combobox', 'listbox'].includes(el.getAttribute('role')) ?
+        (""" + _CUSTOM_OPTIONS + """)(el) : null;
+    const box = el.getBoundingClientRect(), source = el.currentSrc || el.src || '';
+    return {
+        value: secret ? null : el.value ?? (el.isContentEditable ? text : null), secret,
+        placeholder: el.placeholder || '', enabled: !el.matches(':disabled,[aria-disabled=true]'),
+        readonly: !!el.readOnly || el.getAttribute('aria-readonly') === 'true', required: !!el.required,
+        text, color: color(el, 'color'), background: color(el, 'background-color'),
+        href: el.href || '', new_tab: el.target === '_blank', checked: el.checked ?? (el.getAttribute('aria-checked') ?
+            el.getAttribute('aria-checked') === 'true' : null), indeterminate: !!el.indeterminate,
+        options: list, multiple: !!el.multiple, alt: el.alt || el.getAttribute('aria-label') || '',
+        loaded: el instanceof HTMLImageElement ? el.complete && el.naturalWidth > 0 : null,
+        natural: el.naturalWidth ? [el.naturalWidth, el.naturalHeight] : null, source: source.slice(0, 300),
+        selected: el.getAttribute('aria-selected'), expanded: el.getAttribute('aria-expanded'),
+        rows: el instanceof HTMLTableElement ? el.querySelectorAll('tbody tr').length : null,
+        minimum: el.min || el.getAttribute('aria-valuemin') || '', maximum: el.max || el.getAttribute('aria-valuemax') || '',
+        media: media ? {paused:el.paused, ended:el.ended, muted:el.muted, volume:el.volume, time:el.currentTime,
+            duration:Number.isFinite(el.duration) ? el.duration : null, tracks:el.textTracks.length} : null,
+        visible: el.checkVisibility ? el.checkVisibility({visibilityProperty:true}) && box.width > 0 : box.width > 0,
+        bounds: [box.x, box.y, box.width, box.height]
+    };
+}"""
+_SEEK = """(el, seconds) => new Promise((resolve, reject) => {
+    if (!(el instanceof HTMLMediaElement)) return reject(new TypeError('Expected HTML media.'));
+    const go = () => {
+        const last = Number.isFinite(el.duration) ? el.duration : Infinity;
+        if (seconds > last) return reject(new Error(`Medya ${last.toFixed(1)} saniye. Daha küçük bir süre yazın.`));
+        if (Math.abs(el.currentTime - seconds) < .001) return resolve(el.currentTime);
+        el.addEventListener('seeked', () => resolve(el.currentTime), {once:true});
+        el.currentTime = seconds;
+    };
+    el.readyState ? go() : el.addEventListener('loadedmetadata', go, {once:true});
+})"""
+
+
 class Web:
     def __init__(self, *, headless=False, timeout=10, config=None, checkpoint=lambda: None):
         self.headless = headless
@@ -493,6 +548,25 @@ class Web:
             result = locator.get_attribute(str(value), **delay)
         elif operation == "read_css":
             result = locator.evaluate("(el, key) => getComputedStyle(el).getPropertyValue(key)", str(value), **delay)
+        elif operation == "read_color":
+            if value not in {None, "color", "background-color"}:
+                raise ValueError("Renk alanı olarak yazı veya arka plan seçin.")
+            result = locator.evaluate(_READ_COLOR, value or "color", **delay)
+        elif operation == "info":
+            result = locator.evaluate(_INFO, **delay)
+        elif operation == "media_seek":
+            seconds = float(options["seconds"])
+            if seconds < 0:
+                raise ValueError("Saniye sıfır veya daha büyük olmalıdır.")
+            result = locator.evaluate(_SEEK, seconds, **delay)
+        elif operation == "media_volume":
+            percent = float(options["percent"])
+            if not 0 <= percent <= 100:
+                raise ValueError("Ses düzeyi 0 ile 100 arasında olmalıdır.")
+            result = locator.evaluate("""(el, volume) => {
+                if (!(el instanceof HTMLMediaElement)) throw new TypeError('Expected HTML media.');
+                el.volume = volume; return Math.round(el.volume * 100);
+            }""", percent / 100, **delay)
         elif operation == "select":
             by = options.get("by", "label")
             if locator.evaluate("el => el instanceof HTMLSelectElement", **delay):

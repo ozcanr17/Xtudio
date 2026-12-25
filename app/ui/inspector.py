@@ -9,44 +9,45 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from PySide6.QtCore import QProcess, QSignalBlocker, QTimer, Qt, QUrl, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
-    QMenu, QMessageBox,
-    QPlainTextEdit, QScrollArea, QSplitter, QStackedWidget, QTabWidget, QTreeWidgetItem, QTreeWidgetItemIterator,
-    QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from app.browser_targets import browsers
-from app.project import browser_url, new_step, read_json, write_json
+from app.project import browser_url, read_json
 from app.bootstrap import ROOT
-from app.web_catalog import WebCatalog, display_name
+from app.web_catalog import WebCatalog
 from app.web_recording import BrowserRecording
-from automation.actions import ACTIONS
-from automation.capabilities import operations
-from automation.inspection import suggest_key
+from automation.messages import explain
+from automation.operations import type_label
 from .catalog_editing import CatalogEditing
 from .catalog_tree import NODE, CatalogTree
-from .labels import action_label, field_label
-from .step_dialog import REQUIRED, field_value
-from .widgets import button, combo, format_json, glyph_button, heading, muted, set_glyph, table, table_cell, text_value
-
-ELEMENT_NAMES = {
-    "button": "Düğme", "link": "Bağlantı", "textbox": "Metin alanı", "edit": "Metin alanı",
-    "input": "Girdi", "combobox": "Seçim listesi", "listbox": "Liste", "list": "Liste",
-    "checkbox": "Onay kutusu", "radio": "Seçenek", "radiobutton": "Seçenek",
-    "tab": "Sekme", "tabitem": "Sekme", "table": "Tablo", "img": "Görsel",
-    "image": "Görsel", "audio": "Ses", "video": "Video", "dialog": "İletişim kutusu",
-    "menu": "Menü", "menuitem": "Menü öğesi", "slider": "Kaydırıcı",
-    "text": "Metin", "tree": "Ağaç", "treeitem": "Ağaç öğesi",
-}
+from .object_actions import ObjectActions
+from .object_panel import ObjectPanel
+from .theme import scaled
+from .widgets import button, combo, glyph_button, muted, set_flag, set_glyph, table
 
 
-class Inspector(CatalogEditing, QWidget):
+QUIET = {"poll", "info"}
+
+
+class StatusText:
+    def __init__(self, studio):
+        self.studio, self.content = studio, ""
+
+    def text(self):
+        return self.content
+
+    def setText(self, text, error=False):
+        self.content = text
+        if footer := getattr(self.studio, "footer", None):
+            footer.message(text, 9000 if error else 6000, error)
+
+
+class Inspector(CatalogEditing, ObjectActions, QWidget):
     resources_changed = Signal()
     catalog_changed = Signal()
-    add_steps = Signal(object, object)
-    return_to_tests = Signal()
 
     def __init__(self, studio):
         super().__init__(studio)
@@ -62,7 +63,10 @@ class Inspector(CatalogEditing, QWidget):
         self.project_links = {}
         self.recording = None
         self.selected_token = None
-        self.quick_request = ""
+        self.run_purpose = ""
+        self.info_wanted = False
+        self.compact = False
+        self.status = StatusText(studio)
         self.browser_channel = ""
         self.mode = ""
         self.capture_after_open = ""
@@ -97,13 +101,17 @@ class Inspector(CatalogEditing, QWidget):
 
     def setup_workflow(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(10)
-        controls = QHBoxLayout()
-        controls.setSpacing(5)
-        controls.addWidget(muted("Hedef"))
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        address = QWidget()
+        address.setProperty("bar", True)
+        address.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        controls = QHBoxLayout(address)
+        controls.setContentsMargins(16, 12, 16, 12)
+        controls.setSpacing(8)
         self.engine_choice = combo(["Windows penceresi", "Web sayfası"])
         self.engine_choice.setAccessibleName("Hedef türü")
+        self.engine_choice.setSizeAdjustPolicy(self.engine_choice.SizeAdjustPolicy.AdjustToContents)
         controls.addWidget(self.engine_choice)
         self.sources = QStackedWidget()
 
@@ -123,9 +131,8 @@ class Inspector(CatalogEditing, QWidget):
         row = QHBoxLayout(browser)
         row.setContentsMargins(0, 0, 0, 0)
         self.url = QLineEdit()
-        self.url.setPlaceholderText("Web sayfasının adresi")
+        self.url.setPlaceholderText("https://")
         self.url.setAccessibleName("Web sayfasının adresi")
-        self.url.setClearButtonEnabled(True)
         self.url.returnPressed.connect(self.open_browser)
         self.browser = combo()
         for channel, label in browsers():
@@ -137,29 +144,26 @@ class Inspector(CatalogEditing, QWidget):
         row.addWidget(self.url, 1)
         self.open_btn = button("Aç", self.open_browser, glyph="arrow")
         row.addWidget(self.open_btn)
-        row.addWidget(button("Bağlantı", self.toggle_connection_options))
+        self.tab_btn = glyph_button("page", "Tarayıcı sekmesini değiştir", lambda: self.send("tabs"))
+        row.addWidget(self.tab_btn)
         self.sources.addWidget(browser)
         self.engine_choice.setCurrentIndex(1)
         self.sources.setCurrentIndex(1)
         controls.addWidget(self.sources, 1)
+        divider = QFrame()
+        divider.setProperty("divider", True)
+        divider.setFixedSize(1, 28)
+        controls.addWidget(divider)
         self.scan_btn = button("Tara", self.scan, glyph="scan")
         self.live_btn = button("Canlı Tarama", lambda: self.studio.capture_objects("live"), glyph="live")
         self.pick_btn = button("Tıklayarak Seç", lambda: self.studio.capture_objects("pick"), glyph="pick")
         for control in (self.scan_btn, self.live_btn, self.pick_btn):
             controls.addWidget(control)
-        layout.addLayout(controls)
-
-        self.connection_options = QWidget()
-        options = QHBoxLayout(self.connection_options)
-        options.setContentsMargins(0, 0, 0, 0)
-        options.addWidget(muted("Tarayıcı"))
-        options.addWidget(self.browser)
-        options.addWidget(self.endpoint, 1)
-        self.tab_btn = button("Sekme değiştir", lambda: self.send("tabs"))
-        options.addWidget(self.tab_btn)
-        self.connection_options.hide()
+        layout.addWidget(address)
+        for hidden in (self.browser, self.endpoint):
+            hidden.setParent(self)
+            hidden.hide()
         self.endpoint.textChanged.connect(lambda text: self.open_btn.setText("Bağlan" if text.strip() else "Aç"))
-        layout.addWidget(self.connection_options)
 
         self.record_btn = button("Kaydı Başlat", lambda: self.studio.capture_objects("record"))
         self.record_btn.setToolTip("Web işlemlerini ve aralarındaki beklemeleri kaydet · Ctrl+Shift+R")
@@ -168,46 +172,41 @@ class Inspector(CatalogEditing, QWidget):
 
         self.divider = QSplitter(Qt.Orientation.Horizontal)
         self.divider.setChildrenCollapsible(False)
-        self.divider.setHandleWidth(5)
+        self.divider.setHandleWidth(12)
         listing_panel = QFrame()
         listing_panel.setProperty("panel", True)
         listing = QVBoxLayout(listing_panel)
-        listing.setContentsMargins(11, 10, 11, 10)
+        listing.setContentsMargins(9, 12, 9, 0)
         listing.setSpacing(7)
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Etiket, ID, name, değer veya Python adı")
+        self.filter.setPlaceholderText("Ad veya değişken ara")
         self.filter.setAccessibleName("Nesneleri ara")
-        self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self.filter_rows)
-        listing.addWidget(self.filter)
         self.role_filter = combo(["Tüm türler"])
         self.role_filter.setAccessibleName("Nesne türüne göre filtrele")
         self.role_filter.currentIndexChanged.connect(lambda: self.filter_rows(self.filter.text()))
-        type_row = QHBoxLayout()
-        type_row.setSpacing(5)
-        type_row.addWidget(self.role_filter, 1)
-        collapse = glyph_button("minimize", "Dalları daralt", lambda: self.navigation.collapseAll())
-        expand = glyph_button("add", "Dalları genişlet", lambda: self.navigation.expandAll())
-        for control in (collapse, expand):
-            type_row.addWidget(control)
-        listing.addLayout(type_row)
+        self.role_filter.setMinimumContentsLength(8)
+        self.search_row = QWidget()
+        search = QHBoxLayout(self.search_row)
+        search.setContentsMargins(3, 0, 3, 0)
+        search.addWidget(self.filter, 8)
+        search.addWidget(self.role_filter, 5)
+        listing.addWidget(self.search_row)
         self.result_pages = QStackedWidget()
         empty = QFrame()
         empty.setObjectName("objectEmpty")
         empty_layout = QVBoxLayout(empty)
         empty_layout.setContentsMargins(14, 12, 14, 12)
-        empty_layout.addStretch()
-        self.empty_title = QLabel("Nesne listesi boş")
-        self.empty_title.setProperty("stage", True)
-        self.empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_title = QLabel()
+        self.empty_title.setProperty("strong", True)
         empty_layout.addWidget(self.empty_title)
         self.empty_list = muted("")
-        self.empty_list.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_list.setWordWrap(True)
         empty_layout.addWidget(self.empty_list)
         empty_layout.addStretch()
         self.result_pages.addWidget(empty)
         self.navigation = CatalogTree()
+        self.navigation.header().hide()
         self.navigation.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.navigation.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.navigation.header().setStretchLastSection(False)
@@ -227,188 +226,50 @@ class Inspector(CatalogEditing, QWidget):
         self.results.itemSelectionChanged.connect(self.selected)
         self.result_pages.addWidget(self.results)
         listing.addWidget(self.result_pages, 1)
-        self.hidden_items = QCheckBox("Gizli nesneleri göster")
+        self.hidden_items = QAction("Gizli nesneleri göster", self)
+        self.hidden_items.setCheckable(True)
         self.hidden_items.toggled.connect(lambda: self.filter_rows(self.filter.text()))
-        listing.addWidget(self.hidden_items)
-        list_actions = QHBoxLayout()
-        self.view_button = button("Tablo Görünümü", self.toggle_results_view)
-        list_actions.addWidget(self.view_button)
-        list_actions.addStretch()
-        self.extra_controls = button("Katalog", self.open_catalog_menu)
-        list_actions.addWidget(self.extra_controls)
-        listing.addLayout(list_actions)
         self.table_view = False
+        tools = self.tree_tools = QWidget()
+        tools.setProperty("toolrow", True)
+        tools.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        bar = QHBoxLayout(tools)
+        bar.setContentsMargins(4, 6, 4, 6)
+        bar.setSpacing(2)
+        shift = lambda direction: lambda: self.node() and self.shift_object(self.node()["id"], direction)
+        self.up_btn = glyph_button("up", "Yukarı taşı (Alt+Yukarı)", shift("up"))
+        self.down_btn = glyph_button("down", "Aşağı taşı (Alt+Aşağı)", shift("down"))
+        self.rename_btn = button("Yeniden adlandır", self.navigation.rename_current, quiet=True)
+        self.group_btn = button("Yeni grup", self.create_group, quiet=True)
+        self.delete_btn = button("Sil", lambda: self.remove_object(), quiet=True)
+        self.extra_controls = glyph_button("more", "Ağaç seçenekleri", self.open_catalog_menu)
+        for control in (self.up_btn, self.down_btn, self.rename_btn, self.group_btn):
+            bar.addWidget(control)
+        bar.addStretch()
+        bar.addWidget(self.delete_btn)
+        bar.addWidget(self.extra_controls)
+        listing.addWidget(tools)
 
         self.divider.addWidget(listing_panel)
 
-        properties = QFrame()
-        properties.setProperty("panel", True)
-        right = QVBoxLayout(properties)
-        right.setContentsMargins(15, 12, 15, 10)
-        right.setSpacing(7)
-        self.breadcrumb = muted("")
-        right.addWidget(self.breadcrumb)
-        title_row = QHBoxLayout()
-        self.item_title = heading("Bir nesne seçin")
-        self.item_title.setObjectName("objectTitle")
-        self.item_title.setWordWrap(True)
-        title_row.addWidget(self.item_title, 1)
-        self.quick_read = button("Oku", lambda: self.use_quick("read"))
-        self.quick_action = button("Uygula", lambda: self.use_quick("primary"))
-        self.quick_check = button("Kontrol", lambda: self.use_quick("check"))
-        for control in (self.quick_read, self.quick_action, self.quick_check):
-            title_row.addWidget(control)
-        right.addLayout(title_row)
-        self.component_line = muted("")
-        right.addWidget(self.component_line)
-        identity = QHBoxLayout()
-        self.key = QLineEdit()
-        self.key.setPlaceholderText("Python adı")
-        self.key.setAccessibleName("Python değişken adı")
-        self.key.returnPressed.connect(self.rename_object)
-        identity.addWidget(self.key, 1)
-        self.copy_btn = button("Kopyala", self.copy_alias)
-        self.save_btn = button("Adı uygula", self.rename_object)
-        self.highlight_btn = button("Göster", lambda: self.perform("highlight"))
-        identity.addWidget(self.copy_btn)
-        identity.addWidget(self.save_btn)
-        identity.addWidget(self.highlight_btn)
-        right.addLayout(identity)
-        self.quick_value_row = QWidget()
-        value_row = QHBoxLayout(self.quick_value_row)
-        value_row.setContentsMargins(0, 0, 0, 0)
-        self.quick_label = muted("Yeni değer")
-        self.quick_value = QLineEdit()
-        self.quick_value.returnPressed.connect(self.apply_quick_value)
-        self.quick_choices = combo()
-        value_row.addWidget(self.quick_label)
-        value_row.addWidget(self.quick_value, 1)
-        value_row.addWidget(self.quick_choices, 1)
-        self.quick_apply = button("Uygula", self.apply_quick_value)
-        value_row.addWidget(self.quick_apply)
-        right.addWidget(self.quick_value_row)
-        self.quick_value_row.hide()
-        self.details = QTabWidget()
-        self.details.setObjectName("objectDetails")
-
-        summary = QWidget()
-        summary_layout = QVBoxLayout(summary)
-        self.item_hint = muted("Taranan nesnelerin verileri burada görünür.")
-        self.item_hint.setWordWrap(True)
-        summary_layout.addWidget(self.item_hint)
-        self.summary_form = QFormLayout()
-        self.summary_values = {}
-        for key, title in (("type", "Tür"), ("state", "Durum"), ("html_name", "HTML name"),
-                           ("html_id", "HTML ID"), ("value", "Değer"),
-                           ("scope", "Pencere / sayfa"), ("bounds", "Konum ve boyut")):
-            label = QLabel("")
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setWordWrap(True)
-            self.summary_form.addRow(title, label)
-            self.summary_values[key] = label
-            self.summary_form.setRowVisible(label, False)
-        summary_layout.addLayout(self.summary_form)
-        summary_layout.addStretch()
-        self.details.addTab(summary, "Özet")
-
-        self.metadata = QPlainTextEdit()
-        self.metadata.setReadOnly(True)
-        self.details.addTab(self.metadata, "Özellikler")
-
-        advanced = QWidget()
-        locator_layout = QVBoxLayout(advanced)
-        self.locators = QListWidget()
-        self.locators.setAccessibleName("Seçici adayları")
-        self.locators.currentRowChanged.connect(self.update_buttons)
-        locator_layout.addWidget(self.locators, 1)
-        inline = QHBoxLayout()
-        self.validate_btn = button("Seçiciyi doğrula", lambda: self.perform("validate"))
-        inline.addWidget(self.validate_btn)
-        inline.addStretch()
-        locator_layout.addLayout(inline)
-        self.details.addTab(advanced, "Seçici")
-        self.options_tab = QWidget()
-        choices = QVBoxLayout(self.options_tab)
-        self.option_filter = QLineEdit()
-        self.option_filter.setPlaceholderText("Seçeneklerde ara")
-        self.option_filter.textChanged.connect(self.filter_options)
-        choices.addWidget(self.option_filter)
-        self.option_list = QListWidget()
-        self.option_list.currentRowChanged.connect(self.sync_option_combo)
-        choices.addWidget(self.option_list, 1)
-        self.options_index = self.details.addTab(self.options_tab, "Seçenekler")
-        self.details.setTabVisible(self.options_index, False)
-
-        self.operation_panel = QWidget()
-        work = QVBoxLayout(self.operation_panel)
-        self.operation = combo()
-        self.operation.setAccessibleName("Nesneye uygulanacak işlem")
-        self.operation.currentIndexChanged.connect(self.operation_changed)
-        form_scroll = QScrollArea()
-        form_scroll.setWidgetResizable(True)
-        form_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        form_content = QWidget()
-        form_top = QVBoxLayout(form_content)
-        form_top.setContentsMargins(0, 0, 8, 0)
-        self.form = QFormLayout()
-        self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.form.addRow("İşlem", self.operation)
-        self.param_form = QFormLayout()
-        self.param_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        form_top.addLayout(self.form)
-        form_top.addLayout(self.param_form)
-        self.parameters = {}
-        self.timeout = QLineEdit("5")
-        self.timeout.setAccessibleName("Zaman aşımı (sn)")
-        self.timeout.setMaximumWidth(70)
-        self.form.addRow("Zaman aşımı (sn)", self.timeout)
-        self.start_page = QCheckBox("Test başında bu sayfayı aç")
-        self.start_page.setChecked(True)
-        self.start_page.hide()
-        form_top.addWidget(self.start_page)
-        form_top.addStretch()
-        form_scroll.setWidget(form_content)
-        work.addWidget(form_scroll, 1)
-        self.context_label = muted("")
-        self.context_label.setWordWrap(True)
-        work.addWidget(self.context_label)
-        self.try_btn = button("Hedefte dene", self.try_operation)
-        self.draft_btn = button("Taslağa ekle", self.add_to_draft)
-        self.add_btn = button("Teste ekle", self.add_to_test)
-        actions = QHBoxLayout()
-        actions.addStretch()
-        actions.addWidget(self.try_btn)
-        actions.addWidget(self.draft_btn)
-        actions.addWidget(self.add_btn)
-        work.addLayout(actions)
-        self.details.addTab(self.operation_panel, "İşlem")
-        self.details.currentChanged.connect(lambda _: self.update_buttons())
-        right.addWidget(self.details, 1)
-        self.output = QPlainTextEdit()
-        self.output.setReadOnly(True)
-        self.output.setMaximumHeight(90)
-        self.output.hide()
-        right.addWidget(self.output)
-        self.divider.addWidget(properties)
+        self.panel = ObjectPanel(self)
+        self.panel.run_requested.connect(self.run_operation)
+        self.panel.refresh_requested.connect(self.request_info)
+        self.panel.reference_requested.connect(self.capture_reference)
+        self.panel.operation_changed.connect(self.update_buttons)
+        self.divider.addWidget(self.panel)
         share = self.studio.settings.value("object_list_share", 29, type=int)
         share = max(22, min(65, share))
         self.divider.setSizes([share * 10, (100 - share) * 10])
         self.divider.setStretchFactor(0, 0)
         self.divider.setStretchFactor(1, 1)
         self.divider.splitterMoved.connect(self.remember_split)
-        layout.addWidget(self.divider, 1)
+        workspace = QWidget()
+        frame = QVBoxLayout(workspace)
+        frame.setContentsMargins(16, 12, 16, 12)
+        frame.addWidget(self.divider)
+        layout.addWidget(workspace, 1)
 
-        footer = QHBoxLayout()
-        self.count_label = muted("0 nesne")
-        footer.addWidget(self.count_label)
-        self.status = muted("Web sayfası seçilmedi")
-        self.status.setWordWrap(True)
-        footer.addWidget(self.status, 1)
-        self.interact_btn = button("İşlem seç", self.show_operation)
-        footer.addWidget(self.interact_btn)
-        self.return_btn = button("Teste dön", self.return_to_tests.emit)
-        footer.addWidget(self.return_btn)
-        layout.addLayout(footer)
         self.engine_choice.currentIndexChanged.connect(self.change_engine)
         self.set_test_context("", False)
         self.rebuild_roles()
@@ -431,14 +292,23 @@ class Inspector(CatalogEditing, QWidget):
         left = round(width * max(22, min(65, share)) / 100)
         self.divider.setSizes([left, width - left])
 
-    def show_operation(self):
-        if self.entry():
-            self.details.setCurrentWidget(self.operation_panel)
-            self.operation.setFocus()
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = self.width() < scaled(1080)
+        if compact != self.compact:
+            self.compact = compact
+            self.rename_btn.setText("Adlandır" if compact else "Yeniden adlandır")
+            self.engine_choice.setItemText(0, "Windows" if compact else "Windows penceresi")
+            self.engine_choice.setItemText(1, "Web" if compact else "Web sayfası")
+            self.divider.setHandleWidth(8 if compact else 12)
+            self.update_buttons()
+
+    def fill_sample(self):
+        self.url.setText(self.demo_url)
+        self.url.setFocus()
 
     def toggle_results_view(self):
         self.table_view = not self.table_view
-        self.view_button.setText("Liste Görünümü" if self.table_view else "Tablo Görünümü")
         self.filter_rows(self.filter.text())
 
     def set_project(self, project, demo_url=""):
@@ -491,16 +361,17 @@ class Inspector(CatalogEditing, QWidget):
         if startup or update_url and not self.connected:
             self.url.setText(startup or self.demo_url)
 
-    def toggle_connection_options(self):
-        self.connection_options.setVisible(self.connection_options.isHidden())
-
     def set_test_context(self, name, empty):
         self.test_name, self.test_empty = name, empty
-        self.context_label.setText(f"Test · {name}" if name else "Etkin test yok")
-        self.context_label.setToolTip(name)
-        self.add_btn.setText("Teste ekle" if name else "Yeni teste ekle")
-        self.start_page.setVisible(self.engine == "web" and self.connected and (empty or not name))
-        self.return_btn.setVisible(bool(name))
+        self.panel.add_btn.setText("Teste ekle" if name else "Yeni teste ekle")
+        self.panel.add_btn.setToolTip(f"Adımı şu teste ekler: {name}" if name else "Yeni bir test oluşturup adımı ekler")
+        self.panel.start_page.setVisible(self.start_page_offered())
+
+    def start_page_offered(self):
+        return self.engine == "web" and self.connected and (self.test_empty or not self.test_name)
+
+    def start_page_wanted(self):
+        return self.start_page_offered() and self.panel.start_page.isChecked()
 
     @property
     def engine(self):
@@ -539,9 +410,12 @@ class Inspector(CatalogEditing, QWidget):
         self.live_after_pick = False
         self.set_mode(mode)
 
+    def busy(self):
+        return self.pending and self.pending_command not in QUIET
+
     def send(self, command, payload=None):
         if self.pending:
-            if self.pending_command == "poll" and command != "poll":
+            if self.pending_command in QUIET and command not in QUIET:
                 self.deferred_request = (command, payload)
             return
         self.pending = True
@@ -565,19 +439,19 @@ class Inspector(CatalogEditing, QWidget):
             try:
                 command, payload = json.loads(raw)
             except (ValueError, TypeError):
-                self.output.appendPlainText(raw.decode("utf-8", errors="replace"))
+                self.status.setText(explain(raw.decode("utf-8", errors="replace")), True)
             else:
                 if not self.shutting_down:
                     self.received(command, payload)
                     if not self.pending and self.deferred_request:
                         request, self.deferred_request = self.deferred_request, None
                         self.send(*request)
+                    self.flush_info()
 
     def read_errors(self):
         diagnostic = bytes(self.worker.readAllStandardError()).decode("utf-8", errors="replace").strip()
         if diagnostic and not self.shutting_down:
-            self.output.appendPlainText(diagnostic)
-            self.output.show()
+            self.studio.console.appendPlainText(diagnostic)
 
     def worker_finished(self, *_):
         if not self.shutting_down:
@@ -606,8 +480,7 @@ class Inspector(CatalogEditing, QWidget):
             self.catalog = self.web_catalog
             self.rebuild_catalog()
         self.sources.setCurrentIndex(self.engine_choice.currentIndex())
-        self.connection_options.hide()
-        self.start_page.setVisible(self.engine == "web" and self.connected and (self.test_empty or not self.test_name))
+        self.panel.start_page.setVisible(self.start_page_offered())
         if was_web and self.connected and self.engine == "windows":
             self.send("mode", {"engine": "web", "mode": "", "window": ""})
         elif self.engine == "windows":
@@ -631,7 +504,7 @@ class Inspector(CatalogEditing, QWidget):
         if self.mode == "record":
             self.status.setText("Yeni tarayıcı açmadan önce kaydı durdurun.")
             return
-        if self.pending:
+        if self.busy():
             return
         url = self.url.text().strip()
         endpoint = self.endpoint.text().strip()
@@ -674,7 +547,7 @@ class Inspector(CatalogEditing, QWidget):
         self.status.setText("Öğeler aranıyor…")
 
     def set_mode(self, mode):
-        if self.pending and self.pending_command != "poll":
+        if self.busy():
             return
         if mode == "live" and self.engine != "web":
             self.clear()
@@ -717,10 +590,7 @@ class Inspector(CatalogEditing, QWidget):
         if entries:
             self.catalog_updated()
 
-    @staticmethod
-    def item_type(entry):
-        role = entry.get("role") or entry.get("tag") or ""
-        return ELEMENT_NAMES.get(role.lower(), role)
+    item_type = staticmethod(type_label)
 
     @staticmethod
     def item_state(entry):
@@ -756,12 +626,12 @@ class Inspector(CatalogEditing, QWidget):
                 self.studio.recording_page.error(value)
                 self.update_buttons()
                 return
-            self.quick_request = ""
-            if requested != "poll":
+            purpose, self.run_purpose = self.run_purpose, ""
+            if requested not in QUIET:
                 self.capture_after_open = ""
-            self.status.setText(str(value).splitlines()[0])
-            self.output.setPlainText(str(value))
-            self.output.show()
+            if requested in {"run", "act"} and self.panel.entry:
+                self.panel.show_result(explain(value), True)
+            self.status.setText(explain(value), True)
             if self.mode:
                 self.timer.stop()
                 self.mode = ""
@@ -778,7 +648,7 @@ class Inspector(CatalogEditing, QWidget):
             elif capture:
                 self.set_mode(capture)
             else:
-                self.status.setText("Tarayıcı hazır. Tara, Canlı Tarama, Tıklayarak Seç veya Kayıt ile başlayın.")
+                self.status.setText("Sayfa açıldı. Tara, Canlı Tarama, Tıklayarak Seç veya Kayıt ile başlayın.")
         elif command == "windows":
             previous = self.window.currentText()
             self.window.blockSignals(True)
@@ -885,20 +755,21 @@ class Inspector(CatalogEditing, QWidget):
         elif command == "switch_tab":
             self.connected_url = value
             self.status.setText("Sekme seçildi.")
+        elif command == "run":
+            self.finished_operation(value)
+            self.status.setText("İşlem tamamlandı.")
+        elif command == "info":
+            if value and self.panel.entry and value["id"] == self.panel.entry["id"]:
+                self.panel.update_info(value["info"])
         elif command == "act":
-            request, self.quick_request = self.quick_request, ""
-            if request == "options" and isinstance(value, list):
-                self.show_options(value)
-            self.output.setPlainText(format_json(value) if isinstance(value, (dict, list)) else
-                                     "Tamamlandı" if value is None else str(value))
-            self.output.setVisible(request != "options")
-            self.status.setText("İşlem hedefte tamamlandı.")
+            if isinstance(value, dict) and "count" in value:
+                self.panel.show_result(f"Seçici sayfada {value['count']} nesneyle eşleşiyor.", value["count"] != 1)
         elif command in {"replay_begin", "replay_step"}:
             self.studio.recording_page.received(command)
         elif command == "bulk_validate":
-            self.output.setPlainText(format_json(value))
-            self.output.show()
-            self.status.setText(f"{len(value)} kayıtlı öğe doğrulandı.")
+            broken = [row["key"] for row in value if not row.get("unique")]
+            self.status.setText(f"{len(value) - len(broken)} / {len(value)} kayıtlı nesne bulundu."
+                                + (f" Bulunamayan: {', '.join(broken[:4])}" if broken else ""), bool(broken))
         self.update_buttons()
 
     def restore_window(self):
@@ -916,8 +787,6 @@ class Inspector(CatalogEditing, QWidget):
         self.catalog = WebCatalog(self.catalog.name)
         self.entries = []
         self.selected_token = None
-        self.output.clear()
-        self.output.hide()
         self.rebuild_catalog()
 
     def filter_rows(self, text):
@@ -948,11 +817,13 @@ class Inspector(CatalogEditing, QWidget):
             return not item.isHidden()
         for index in range(self.navigation.topLevelItemCount()):
             hide_empty(self.navigation.topLevelItem(index))
-        self.count_label.setText(f"{shown} / {len(self.entries)} nesne" if shown != len(self.entries) else f"{shown} nesne")
+        filled = bool(self.entries or self.catalog.groups)
+        self.search_row.setVisible(filled)
+        self.tree_tools.setVisible(filled)
         self.result_pages.setCurrentIndex((2 if self.table_view else 1) if shown or self.catalog.groups and not query else 0)
-        self.empty_title.setText("Eşleşen nesne yok" if self.entries else "Nesne listesi boş")
-        self.empty_list.setText("Aramayı veya tür filtresini değiştirin." if self.entries else
-                                "Canlı Tarama ya da Tıklayarak Seç ile başlayın.")
+        self.empty_title.setText("Eşleşen nesne yok" if filled else "Henüz nesne yok")
+        self.empty_list.setText("Aramayı veya tür filtresini değiştir." if filled else
+                                "Taradığın sayfalar burada site, sayfa ve site içi pencere altında gruplanır.")
         if self.results.currentRow() >= 0 and self.results.isRowHidden(self.results.currentRow()):
             self.results.clearSelection()
 
@@ -961,219 +832,18 @@ class Inspector(CatalogEditing, QWidget):
         return self.entries[row] if (0 <= row < len(self.entries) and self.results.selectedIndexes()
                                      and not self.results.isRowHidden(row)) else None
 
-    def refresh_summary(self, entry):
-        self.breadcrumb.setText(" › ".join(display_name(group) for group in self.catalog.path_of(entry)) if entry else "")
-        self.breadcrumb.setVisible(entry is not None)
-        self.component_line.setText(f"{self.item_type(entry)} · {self.item_state(entry)}" if entry else "")
-        self.component_line.setVisible(entry is not None)
-        self.item_title.setText(display_name(entry)
-                                if entry else "Bir nesne seçin")
-        values = {}
-        if entry:
-            values = {"type": self.item_type(entry), "state": self.item_state(entry),
-                      "html_name": entry.get("attributes", {}).get("name", ""),
-                      "html_id": entry.get("attributes", {}).get("id", ""),
-                      "scope": entry.get("window") or self.replay_url(entry.get("page_url") or self.connected_url),
-                      "bounds": ", ".join(f"{value:g}" for value in entry.get("bounds") or [])}
-            if entry.get("value") is not None and not entry.get("sensitive"):
-                values["value"] = text_value(entry["value"])
-        for key, field in self.summary_values.items():
-            value = values.get(key, "")
-            field.setText(value)
-            self.summary_form.setRowVisible(field, bool(value))
-        metadata = {key: value for key, value in (entry or {}).items()
-                    if key not in {"candidates", "locators", "_identity"}}
-        self.metadata.setPlainText(format_json(metadata) if metadata else "")
-
     def selected(self):
         entry = self.entry()
-        self.refresh_summary(entry)
         with QSignalBlocker(self.navigation):
             if entry:
                 self.navigation.clearSelection()
                 self.navigation.setCurrentItem(self.items_by_id[entry["id"]])
-        if not entry:
-            self.selected_token = None
-            self.quick_value_row.hide()
-            self.details.setTabVisible(self.options_index, False)
-            self.item_hint.setText("Taranan nesnelerin verileri burada görünür.")
-            node = self.node()
-            self.key.setText((node or {}).get("variable") or "")
-            if node:
-                self.item_title.setText(display_name(node))
-                self.item_hint.setText(f"{len(self.catalog.objects_under(node))} nesne")
-            self.locators.clear()
-            self.metadata.clear()
-            self.operation.clear()
-            self.details.setCurrentIndex(0)
-            self.update_buttons()
-            return
-        self.item_hint.setText("Bu nesneyi gösterin, kaydedin veya İşlem sekmesinden test adımı ekleyin."
-                               if entry.get("locators") else "Benzersiz seçici bulunamadı. Seçici sekmesinde adayları inceleyin.")
-        selection_changed = entry["id"] != self.selected_token
-        self.selected_token = entry["id"]
-        self.key.setText(self.aliases[entry["id"]])
-        if not selection_changed:
-            self.update_buttons()
-            return
-        self.quick_value_row.hide()
-        self.details.setTabVisible(self.options_index, False)
-        self.locators.clear()
-        for candidate in entry.get("candidates", []):
-            health = candidate.get("health", {})
-            designator = f'{candidate.get("kind", candidate.get("control_type", ""))} · '
-            value = candidate.get("value") or candidate.get("name") or candidate.get("auto_id", "")
-            count = health.get("count", "—")
-            self.locators.addItem(f"{designator}{value}  [{count if count is not None else '—'} eşleşme]")
-        for index, candidate in enumerate(entry.get("candidates", [])):
-            if candidate.get("health", {}).get("unique"):
-                self.locators.setCurrentRow(index)
-                break
-        self.operation.clear()
-        for operation in operations(self.engine, entry):
-            self.operation.addItem(action_label(f"object.{operation}"), operation)
-        if str(entry.get("role", "")).lower() in {"button", "link", "menuitem", "tab"}:
-            self.operation.setCurrentIndex(self.operation.findData("click"))
+        node = self.node()
+        changed = (node or {}).get("id") != self.panel.shown_id
+        self.panel.show_node(node, entry)
+        if entry and changed:
+            self.request_info()
         self.update_buttons()
-
-    def selection(self):
-        entry = self.entry()
-        row = self.locators.currentRow()
-        if not entry or not 0 <= row < len(entry.get("candidates", [])):
-            return None
-        candidate = entry["candidates"][row]
-        return {key: value for key, value in candidate.items() if key != "health"}
-
-    def primary_operation(self, entry):
-        options = operations(self.engine, entry)
-        for action, label in (("select", "Seç"), ("write", "Değer Ata"),
-                              ("check", "İşaretle"), ("upload", "Dosya Seç"),
-                              ("media_play", "Oynat"), ("click", "Tıkla")):
-            if action in options:
-                return action, label
-        return "", ""
-
-    def use_quick(self, kind):
-        entry = self.entry()
-        if entry is None:
-            return
-        options = operations(self.engine, entry)
-        if kind == "read":
-            self.perform("read_value" if "read_value" in options else "read_text")
-            return
-        if kind == "check":
-            self.perform("checked" if "checked" in options else "visible")
-            return
-        action, _ = self.primary_operation(entry)
-        if action == "select":
-            self.quick_request = "options"
-            self.perform("options")
-        elif action == "write":
-            self.quick_value.setText("" if entry.get("sensitive") else str(entry.get("value") or ""))
-            self.quick_value.setEchoMode(QLineEdit.EchoMode.Password if entry.get("sensitive") else QLineEdit.EchoMode.Normal)
-            self.quick_value.show()
-            self.quick_choices.hide()
-            self.quick_label.setText("Yeni değer")
-            self.quick_apply.setText("Değeri Uygula")
-            self.quick_apply.setEnabled(True)
-            self.quick_value_row.show()
-            self.quick_value.setFocus()
-        elif action == "upload":
-            path, _ = QFileDialog.getOpenFileName(self, "Yüklenecek dosyayı seçin")
-            if path:
-                self.perform("upload", {"value":path})
-        elif action:
-            self.perform("uncheck" if action == "check" and entry.get("checked") else action)
-
-    def show_options(self, options):
-        self.options = [option for option in options if isinstance(option, dict)]
-        self.quick_choices.clear()
-        for option in self.options:
-            self.quick_choices.addItem(option["label"], option)
-            if option.get("selected"):
-                self.quick_choices.setCurrentIndex(self.quick_choices.count() - 1)
-        self.quick_value.hide()
-        self.quick_choices.show()
-        self.quick_label.setText("Seçenek seç")
-        self.quick_apply.setText("Seçimi Uygula")
-        self.quick_apply.setEnabled(bool(self.options))
-        self.quick_value_row.show()
-        self.details.setTabVisible(self.options_index, True)
-        self.details.setCurrentWidget(self.options_tab)
-        self.option_filter.clear()
-        self.filter_options("")
-
-    def filter_options(self, query):
-        self.option_list.clear()
-        for index, option in enumerate(getattr(self, "options", [])):
-            if query.casefold() in option["label"].casefold():
-                self.option_list.addItem(option["label"])
-                self.option_list.item(self.option_list.count() - 1).setData(Qt.ItemDataRole.UserRole, index)
-
-    def sync_option_combo(self, row):
-        if row >= 0:
-            self.quick_choices.setCurrentIndex(self.option_list.item(row).data(Qt.ItemDataRole.UserRole))
-
-    def apply_quick_value(self):
-        if self.quick_choices.isVisible():
-            option = self.quick_choices.currentData()
-            if option and not option.get("disabled"):
-                self.perform("select", {"value":option["label"], "by":"label"})
-        else:
-            self.perform("write", {"value":self.quick_value.text()})
-
-    def operation_changed(self, *_):
-        while self.param_form.rowCount():
-            self.param_form.removeRow(0)
-        self.parameters.clear()
-        operation = self.operation.currentData()
-        if not operation:
-            return
-        for key in ACTIONS[f"object.{operation}"].params:
-            field = combo(["label", "value", "index"]) if key == "by" else QLineEdit()
-            if isinstance(field, QLineEdit):
-                if key == "destination":
-                    field.setPlaceholderText("Kayıtlı web öğesi adı")
-                elif operation in {"upload", "download", "screenshot"}:
-                    field.setPlaceholderText("Projeye göre dosya yolu")
-                elif operation in {"write", "append"} and (self.entry() or {}).get("sensitive"):
-                    field.setEchoMode(QLineEdit.EchoMode.Password)
-            self.param_form.addRow(field_label(key, f"object.{operation}"), field)
-            self.parameters[key] = field
-
-    def values(self):
-        values = {}
-        action = f"object.{self.operation.currentData()}"
-        for key, field in self.parameters.items():
-            text = field.text() if isinstance(field, QLineEdit) else field.currentText()
-            if text or action in {"object.write", "object.append"} and key == "value":
-                values[key] = field_value(action, key, text)
-            elif key in REQUIRED.get(action, ()):
-                field.setFocus()
-                raise ValueError(f"{field_label(key, action)} alanını doldurun.")
-        return values
-
-    def perform(self, operation, params=None):
-        locator = self.selection()
-        if locator:
-            try:
-                timeout = self.timeout_seconds()
-            except ValueError as exc:
-                self.status.setText(str(exc))
-                return
-            self.send("act", {"engine": self.engine, "operation": operation,
-                              "locator": locator, "params": params or {}, "timeout": timeout,
-                              "alternatives":[item for item in self.entry().get("locators", []) if item != locator],
-                              "scope":{key:self.entry().get(key) for key in ("page_id", "page_url")}})
-
-    def timeout_seconds(self):
-        try:
-            timeout = float(self.timeout.text().replace(",", "."))
-        except ValueError:
-            raise ValueError("Zaman aşımını saniye olarak girin.") from None
-        if not 0 < timeout <= 300:
-            raise ValueError("Zaman aşımı 0 ile 300 saniye arasında olmalıdır.")
-        return timeout
 
     def validate_repository(self):
         if self.project is None:
@@ -1184,130 +854,6 @@ class Inspector(CatalogEditing, QWidget):
             return
         records = [(item["key"], item["locator"]) for _, item in self.project.catalog(f"objects/{self.engine}")]
         self.send("bulk_validate", {"engine": self.engine, "objects": records})
-
-    def try_operation(self):
-        operation = self.operation.currentData()
-        if not operation:
-            return
-        try:
-            params = self.values()
-            if operation in {"upload", "download", "screenshot", "drag"} and self.project is None:
-                raise ValueError("Bu işlem projedeki bir dosya veya hedefi kullanır. Önce bir proje açın.")
-            if operation in {"upload", "download", "screenshot"}:
-                path = self.project.path(params["value"])
-                if operation != "upload":
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                params["value"] = str(path)
-            if operation == "drag":
-                _, target = self.project.lookup("objects", params["destination"])
-                if target["engine"] != "web":
-                    raise ValueError("Choose a web object as the drop destination.")
-                params["destination"] = [target["locator"], *target.get("alternatives", [])]
-            self.perform(operation, params)
-        except Exception as exc:
-            self.status.setText(str(exc))
-
-    def _save(self, entry, locator=None, name=None, *, engine=None):
-        engine = engine or self.engine
-        choices = entry.get("locators", [])
-        locator = locator or (choices[0] if choices else None)
-        if locator not in choices:
-            raise ValueError("Tam bir öğeye karşılık gelen bir seçici seçin.")
-        metadata = {key: value for key, value in entry.items()
-                    if key not in {"candidates", "locators", "token", "page_id", "value", "type", "pressed", "selected", "checked"}}
-        if metadata.get("page_url"):
-            metadata["page_url"] = self.replay_url(metadata["page_url"])
-        key = name or self.aliases.get(entry["id"], suggest_key(entry))
-        if name is None:
-            existing = {item["key"].casefold(): (item["locator"], item.get("metadata", {}).get("page_url"))
-                        for _, item in self.project.catalog(f"objects/{engine}")}
-            identity = locator, metadata.get("page_url")
-            base = key
-            counter = 2
-            while key.casefold() in existing and existing[key.casefold()] != identity:
-                key = f"{base}_{counter}"
-                counter += 1
-        relative = self.project.capture_object(engine, key, locator, metadata,
-                                               [other for other in choices if other != locator])
-        stored = read_json(self.project.path(relative))
-        self.project_links[self.project.root, entry["id"]] = stored["id"]
-        if engine == "web":
-            entry["project_id"] = stored["id"]
-            self.catalog_timer.start()
-            self.catalog_changed.emit()
-        return relative
-
-    def add_catalog_target(self, entry):
-        relative = self._save(entry, name=self.web_catalog.aliases()[entry["id"]], engine="web")
-        self.resources_changed.emit()
-        return read_json(self.project.path(relative))
-
-    def save_selected(self):
-        if not self.entry() or not self.studio.ensure_project_for_objects():
-            return
-        selection = [self.results.currentRow()]
-        saved = []
-        for row in selection:
-            entry = self.entries[row]
-            try:
-                relative = (self._save(entry, self.selection(), self.key.text().strip() or None)
-                            if len(selection) == 1 else self._save(entry))
-                saved.append(relative)
-            except Exception as exc:
-                self.status.setText(str(exc))
-                if not saved:
-                    return
-        if saved:
-            self.status.setText(f"{len(saved)} öğe projeye kaydedildi.")
-            self.resources_changed.emit()
-
-    def add_to_test(self):
-        operation, entry = self.operation.currentData(), self.entry()
-        if not operation or not entry or not self.studio.ensure_project_for_objects():
-            return
-        try:
-            params = self.values()
-            timeout = self.timeout_seconds()
-            if entry.get("sensitive") and operation in {"write", "append"} and not str(params.get("value", "")).startswith("${env:"):
-                params["value"] = "${env:RPA_TEST_PASSWORD}"
-            relative = self._save(entry, self.selection(), self.key.text().strip() or None)
-            item = read_json(self.project.path(relative))
-            self.resources_changed.emit()
-            source = None
-            if self.engine == "web" and self.connected_url and self.start_page.isVisible() and self.start_page.isChecked():
-                source = {"browser": self.browser_channel, "url": self.replay_url(entry.get("page_url") or self.connected_url)}
-            self.add_steps.emit([new_step(f"object.{operation}", item["id"], params, timeout=timeout)], source)
-            if self.test_name:
-                self.status.setText(f"Adım eklendi · {self.test_name}. Yeni bir öğe seçebilir veya teste dönebilirsiniz.")
-        except Exception as exc:
-            self.status.setText(str(exc))
-
-    def add_to_draft(self):
-        entry = self.entry()
-        locator = self.selection()
-        operation = self.operation.currentData()
-        if not entry or not locator or not operation or self.engine != "web":
-            return
-        try:
-            params = self.values()
-            timeout = self.timeout_seconds()
-            if entry.get("sensitive") and operation in {"write", "append"} and not str(
-                    params.get("value", "")).startswith("${env:"):
-                params["value"] = "${env:RPA_TEST_PASSWORD}"
-            definition = {"engine":"web", "locator":locator,
-                          "alternatives":[item for item in entry["locators"] if item != locator]}
-            drafts = self.studio.recording_page
-            url = self.replay_url(entry.get("page_url") or self.connected_url)
-            if not drafts.steps:
-                drafts.steps.extend([new_step("web.open", params={"browser":self.browser_channel}),
-                                     new_step("web.navigate", params={"url":url})])
-            drafts.steps.append(new_step(f"object.{operation}", definition, params,
-                                         timeout=timeout, catalog_id=entry["id"],
-                                         object_name=entry.get("name") or "Nesne"))
-            drafts.set_steps(drafts.steps)
-            self.status.setText("İşlem Kayıt sekmesindeki taslağa eklendi.")
-        except (KeyError, ValueError) as exc:
-            self.status.setText(str(exc))
 
     def collect_recording(self, events):
         if self.recording is None:
@@ -1354,42 +900,42 @@ class Inspector(CatalogEditing, QWidget):
             "#" + parts.fragment if parts.fragment else "")
 
     def update_buttons(self, *_):
-        busy = self.pending and self.pending_command != "poll"
+        busy = self.busy()
         draft = getattr(self.studio, "recording_page", None)
         busy = busy or bool(draft and draft.running)
-        self.scan_btn.setEnabled(not busy)
-        self.live_btn.setEnabled(not busy)
-        self.pick_btn.setEnabled(not busy)
         self.record_btn.setEnabled(not busy)
-        self.live_btn.setText("Taramayı Durdur" if self.mode == "live" or self.live_after_pick else "Canlı Tarama")
-        self.pick_btn.setText("Seçimi İptal Et" if self.mode == "pick" and not self.live_after_pick else "Tıklayarak Seç")
+        ready = self.connected if self.engine == "web" else bool(self.window.currentText().strip())
+        for control in (self.scan_btn, self.live_btn):
+            control.setEnabled(ready and not busy)
+        self.pick_btn.setEnabled((ready or self.engine == "windows") and not busy)
+        live = self.mode == "live" or self.live_after_pick
+        name = "Canlı" if self.compact else "Canlı Tarama"
+        self.live_btn.setText(name + ": açık" if live else name)
+        set_flag(self.live_btn, "active", live)
+        picking = self.mode == "pick" and not self.live_after_pick
+        self.pick_btn.setText("İptal" if picking and self.compact else "Seçimi iptal et" if picking else
+                              "Seç" if self.compact else "Tıklayarak Seç")
+        set_flag(self.pick_btn, "active", picking)
         self.record_btn.setText("Kaydı Durdur" if self.mode == "record" else "Kaydı Başlat")
         set_glyph(self.record_btn, "stop" if self.mode == "record" else "record")
-        self.studio.update_guide()
-        self.scan_btn.setVisible(not self.mode)
         self.tab_btn.setEnabled(self.connected and not busy)
         self.open_btn.setEnabled(not busy and self.mode != "record")
         locator = self.selection()
         unique = bool(locator and locator in self.entry().get("locators", []))
-        entry = self.entry()
-        primary, label = self.primary_operation(entry) if entry else ("", "")
-        if label:
-            self.quick_action.setText(label)
-        for control in (self.quick_read, self.quick_action, self.quick_check):
-            control.setVisible(entry is not None)
-            control.setEnabled(unique and not busy)
-        self.quick_read.setEnabled(unique and not busy and not bool(entry and entry.get("sensitive")))
-        self.quick_action.setEnabled(unique and not busy and bool(primary))
-        self.validate_btn.setEnabled(bool(locator))
-        for control in (self.highlight_btn, self.try_btn, self.add_btn):
-            control.setEnabled(unique and not busy)
-        self.draft_btn.setVisible(self.engine == "web")
-        self.draft_btn.setEnabled(unique and not busy)
-        self.interact_btn.setEnabled(self.entry() is not None)
-        named = bool((self.node() or {}).get("variable"))
-        self.key.setEnabled(named)
-        self.copy_btn.setEnabled(named)
-        self.save_btn.setEnabled(named)
+        node = self.node()
+        panel = self.panel
+        for control in (panel.highlight_btn, panel.run_btn, panel.refresh_btn):
+            control.setEnabled((unique or node is not None and self.entry() is None) and not busy)
+        panel.refresh_btn.setVisible(self.entry() is not None)
+        panel.add_btn.setEnabled((unique or node is not None and self.entry() is None) and not busy)
+        panel.draft_btn.setVisible(self.engine == "web" and self.entry() is not None)
+        panel.draft_btn.setEnabled(unique and not busy)
+        panel.validate_btn.setEnabled(bool(locator) and not busy)
+        panel.start_page.setVisible(self.start_page_offered() and self.entry() is not None)
+        for control in (self.up_btn, self.down_btn, self.rename_btn, self.delete_btn):
+            control.setEnabled(node is not None)
+        self.studio.update_guide()
+        panel.show_stage((2 if self.entries else 1) if ready else 0, self.engine == "windows")
 
     def shutdown(self):
         self.timer.stop()

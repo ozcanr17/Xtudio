@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLin
 from app.project import new_step
 from automation.actions import ACTIONS
 from .labels import action_label, field_label
+from automation.operations import REQUIRED
 from .widgets import button, combo, heading, muted, scalar, text_value
 
 FAMILIES = (
@@ -20,22 +21,6 @@ FAMILIES = (
     ("Windows", "windows."), ("Görsel ve video", "vision."), ("Ses", "audio."),
     ("Kütüphane ve akış", ("library.call", "runtime.set", "runtime.wait", "runtime.log", "comment")),
 )
-REQUIRED = {
-    "web.navigate": ("url",), "web.history": ("direction",), "web.viewport": ("width", "height"),
-    "web.storage": ("area",), "web.screenshot": ("path",),
-    "object.write": ("value",), "object.append": ("value",), "object.select": ("value",),
-    "object.press": ("value",), "object.read_attribute": ("value",), "object.read_css": ("value",),
-    "object.drag": ("destination",), "object.drag_by": ("x", "y"),
-    "object.upload": ("value",), "object.download": ("value",), "object.screenshot": ("value",),
-    "object.scroll": ("value",), "object.scroll_element_to": ("point",), "object.cell": ("row", "column"),
-    "runtime.wait": ("seconds",), "runtime.set": ("name", "value"), "runtime.log": ("message",),
-    "assert.equal": ("expected", "actual"), "assert.range": ("minimum", "maximum", "actual"),
-    "assert.text": ("expected",), "assert.text_contains": ("expected",), "assert.value": ("expected",),
-    "assert.css": ("value", "expected"), "assert.attribute": ("value", "expected"),
-    "assert.title": ("expected",), "assert.url": ("expected",), "assert.color": ("expected",),
-    "windows.launch": ("executable",), "windows.window": ("operation",), "windows.keyboard": ("keys",),
-    "vision.video_find": ("source",), "vision.compare": ("reference",),
-}
 TEXT_FIELDS = {
     "url", "browser", "text", "message", "operation", "direction", "policy", "path", "executable",
     "keys", "by", "region", "destination", "lang", "area", "reference", "endpoint", "profile", "name",

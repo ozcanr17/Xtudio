@@ -62,10 +62,10 @@ def operations(engine, entry):
         if entry.get("sensitive"):
             specific = tuple(operation for operation in specific if operation != "read_value")
         if tag in {"audio", "video"}:
-            specific = ("media_play", "media_pause", "media_state", "media_signal")
+            specific = ("media_play", "media_pause", "media_seek", "media_volume", "media_state", "media_signal")
         extra = ("download",) if "download" in entry.get("attributes", {}) else ()
         return tuple(dict.fromkeys((*specific, *extra, "click", "double_click", "right_click", "hover",
-                "focus", "read_text", "read_attribute", "read_css", "scroll_into_view", "drag", "drag_by",
+                "focus", "read_text", "read_attribute", "read_css", "read_color", "scroll_into_view", "drag", "drag_by",
                 "screenshot", "wait_detached", *COMMON)))
     specific = WINDOWS_TYPES.get(role or tag, ())
     if entry.get("sensitive"):
@@ -78,8 +78,8 @@ def object_actions(engine, entry):
     supported = operations(engine, entry)
     assertions = {
         "exists": ("exists", "not_exists"), "visible": ("visible", "hidden"), "enabled": ("enabled", "disabled"),
-        "read_text": ("text", "text_contains"), "read_value": ("value",), "read_attribute": ("attribute",),
-        "read_css": ("css",), "checked": ("checked",), "selected": ("selected",),
+        "read_text": ("text", "text_contains"), "read_value": ("value", "value_contains"), "read_attribute": ("attribute",),
+        "read_css": ("css",), "read_color": ("object_color",), "screenshot": ("object_image",), "checked": ("checked",), "selected": ("selected",),
         "row_count": ("table_rows",), "cell": ("table_cell",), "media_signal": ("web_audio",),
     }
     return [*(f"object.{name}" for name in supported),

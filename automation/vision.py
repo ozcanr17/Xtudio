@@ -72,6 +72,13 @@ class Match:
         return x + round(dx * self.scale), y + round(dy * self.scale)
 
 
+def image_agreement(first, second):
+    import cv2
+    import numpy as np
+    difference = cv2.absdiff(first, second).max(axis=2)
+    return 100 * float(np.count_nonzero(difference <= 16)) / difference.size
+
+
 def read_image(path):
     import cv2
     import numpy as np

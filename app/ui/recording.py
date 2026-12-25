@@ -82,6 +82,12 @@ class RecordingPage(QWidget):
         self.tabs.setCurrentIndex(0)
         self.refresh()
 
+    def append_step(self, step, browser, url):
+        if not self.steps:
+            self.steps.extend([new_step("web.open", params={"browser": browser}), new_step("web.navigate", params={"url": url})])
+        self.steps.append(step)
+        self.set_steps(self.steps)
+
     def update_buttons(self):
         row = self.grid.currentRow()
         have_row = 0 <= row < len(self.steps)
