@@ -8,6 +8,7 @@ from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import QFileDialog, QInputDialog
 
 from app.bootstrap import application_python
+from .browser_preferences import browser_session_options
 from .case_editor import CaseEditor
 from .editors import SuiteEditor
 from .labels import STATUS_NAMES
@@ -72,12 +73,7 @@ class RunControl:
         self.state_label.setText("Başlatılıyor")
         self.task_started = time.monotonic()
         environment = self.worker.processEnvironment()
-        if self.settings.value("web_right_monitor", False, type=bool) or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1":
-            environment.insert("RPA_STUDIO_TEST_RIGHT_MONITOR", "1")
-        else:
-            environment.remove("RPA_STUDIO_TEST_RIGHT_MONITOR")
-        for key, enabled in self.inspector.browser_prompt_options().items():
-            environment.insert("RPA_STUDIO_WEB_" + key.upper(), "1" if enabled else "0")
+        environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps(browser_session_options(self, "test")))
         self.worker.setProcessEnvironment(environment)
         self.worker.start(application_python(), arguments)
         self.update_actions()

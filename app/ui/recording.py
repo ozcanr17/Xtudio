@@ -14,6 +14,7 @@ from app.project import new_step, write_text
 from app.web_recording import python_script
 from automation.messages import explain
 from automation.steps import bounded_wait
+from .browser_preferences import browser_session_options
 from .object_panel import line
 from .step_editor import StepEditor
 from .step_table import Cell, StepTable
@@ -375,8 +376,7 @@ class RecordingPage(QWidget):
                         if step["action"] == "web.open"), None)
         inspector.send("replay_begin", {"project": str(self.studio.project.root) if self.studio.project else "",
                                        "browser": browser or inspector.browser.currentData(),
-                                       "right_monitor": self.studio.settings.value("web_right_monitor", False, type=bool),
-                                       **inspector.browser_prompt_options()})
+                                       "session": browser_session_options(self.studio, "taslak")})
         inspector.update_buttons()
 
     def advance(self):

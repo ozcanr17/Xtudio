@@ -22,7 +22,7 @@ FOLDERS = {
 }
 AUTHORING_FOLDERS = ("test_cases", "test_suites", "objects", "images", "regions",
                      "libraries", "variables", "configuration", "resources")
-INTERNAL_FOLDERS = {".studio", "logs", "reports", "screenshots", "__pycache__", ".git", ".svn"}
+INTERNAL_FOLDERS = {".studio", "downloads", "logs", "reports", "screenshots", "__pycache__", ".git", ".svn"}
 DEFAULTS = {
     "variables/global.json": {}, "configuration/browser.json": {"browser": "chrome"},
     "configuration/execution.json": {"timeout": 10, "screenshot_on_failure": True},

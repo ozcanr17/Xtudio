@@ -289,10 +289,11 @@
             'data-testid','data-test-id','data-automation-id']};
     observer.observe(document, observed);
     const shadowObserved = new WeakSet();
-    function scan(limit, since, includeHidden, details, foregroundOnly) {
+    function scan(limit, since, includeHidden, details, foregroundOnly, viewOnly) {
         if (foregroundOnly && document.visibilityState === 'hidden')
             return {entries:[],total:count,revision:since,unchanged:true};
-        const stamp = [documentId, revision, limit, includeHidden, details].join(':');
+        const stamp = [documentId, revision, limit, includeHidden, details,
+            viewOnly ? [scrollX, scrollY, innerWidth, innerHeight].join() : ''].join(':');
         if (since === stamp) return {entries:[],total:count,revision:stamp,unchanged:true};
         const found = roots(), result = [];
         for (const root of found.slice(1)) {
@@ -311,6 +312,7 @@
             const bounds = node.getBoundingClientRect();
             const visible = rendered(node, bounds);
             if (!visible && !includeHidden) continue;
+            if (viewOnly && visible && (bounds.bottom <= 0 || bounds.right <= 0 || bounds.top >= innerHeight || bounds.left >= innerWidth)) continue;
             if (!details && role === 'link' && node.href && !technicalName(node) && !node.closest(containerSelector)) {
                 const key = JSON.stringify([node.href, controlLabel(node), node.target]);
                 if (seenLinks.has(key)) continue;

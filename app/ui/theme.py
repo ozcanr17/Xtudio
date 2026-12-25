@@ -243,6 +243,8 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
     QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {c['muted']}; border-radius: 3px;
         background: {c['input']}; }}
     QCheckBox::indicator:checked {{ background: {c['focus']}; border-color: {c['focus']}; image: url(ICONS/check-{theme.lower()}.svg); }}
+    QCheckBox:disabled {{ color: {c['muted']}; }}
+    QCheckBox::indicator:disabled {{ background: transparent; border: 1px dashed {c['muted']}; }}
     QCheckBox:focus {{ color: {c['focus']}; }}
     QLabel[heading="true"] {{ font-size: {size + 1}px; font-weight: 600; }}
     QLabel#objectTitle, QLabel[title="true"] {{ font-size: {size + 10}px; font-weight: 700; }}

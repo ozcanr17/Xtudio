@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from app.browser_session import flag, scan_options
 from app.browser_targets import browsers
 from app.project import browser_url, read_json
 from app.bootstrap import ROOT
@@ -21,6 +22,7 @@ from app.web_catalog import WebCatalog
 from app.web_recording import BrowserRecording
 from automation.messages import explain
 from automation.operations import type_label
+from .browser_preferences import browser_session_options
 from .catalog_editing import CatalogEditing
 from .catalog_tree import NODE, CatalogTree
 from .object_actions import ObjectActions
@@ -228,7 +230,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         listing.addWidget(self.result_pages, 1)
         self.hidden_items = QAction("Gizli nesneleri göster", self)
         self.hidden_items.setCheckable(True)
-        self.hidden_items.toggled.connect(lambda: self.filter_rows(self.filter.text()))
+        self.hidden_items.setChecked(flag(self.studio.settings, "web_scan_hidden"))
+        self.hidden_items.toggled.connect(self.show_hidden)
         self.table_view = False
         tools = self.tree_tools = QWidget()
         tools.setProperty("toolrow", True)
@@ -352,8 +355,13 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def refresh_windows(self):
         self.send("windows")
 
+    def show_hidden(self, shown):
+        self.studio.settings.setValue("web_scan_hidden", shown)
+        self.filter_rows(self.filter.text())
+
     def apply_browser_preferences(self, update_url=False):
         settings = self.studio.settings
+        self.hidden_items.setChecked(flag(settings, "web_scan_hidden"))
         index = self.browser.findData(settings.value("web_browser", "chrome"))
         self.browser.setCurrentIndex(max(0, index))
         self.endpoint.setText(settings.value("web_endpoint", ""))
@@ -525,14 +533,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.status.setText("Tarayıcı açılıyor…")
         self.send("web_open", {"url": url if not endpoint else "",
                                "browser": self.browser.currentData(), "endpoint": endpoint or None,
-                               "right_monitor": self.studio.settings.value("web_right_monitor", False, type=bool),
-                               "maximized": self.studio.settings.value("web_maximized", False, type=bool),
-                               **self.browser_prompt_options()})
+                               "session": browser_session_options(self.studio, "tarama")})
         self.update_buttons()
-
-    def browser_prompt_options(self):
-        return {key: self.studio.settings.value("web_" + key, True, type=bool)
-                for key in ("quiet_prompts", "decline_cookie_notices")}
 
     def scan(self, *_):
         if self.engine == "windows" and not self.window.currentText().strip():
@@ -557,8 +559,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                            **self.scan_options()})
 
     def scan_options(self):
-        return {"details": self.studio.settings.value("web_scan_details", False, type=bool),
-                "include_hidden": self.hidden_items.isChecked()}
+        return scan_options(self.studio.settings)
 
     def poll(self):
         if not self.mode or self.pending:

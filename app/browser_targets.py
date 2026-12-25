@@ -26,34 +26,62 @@ def browsers():
     return found
 
 
-def right_monitor_bounds():
+def monitors():
     if sys.platform != "win32":
-        return None
+        return []
+
     class MonitorInfo(ctypes.Structure):
-        _fields_ = [("size", wintypes.DWORD), ("bounds", wintypes.RECT),
-                    ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+        _fields_ = [("size", wintypes.DWORD), ("bounds", wintypes.RECT), ("work", wintypes.RECT),
+                    ("flags", wintypes.DWORD), ("device", wintypes.WCHAR * 32)]
 
     user = ctypes.windll.user32
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
                                       ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
     get_info = user.GetMonitorInfoW
-    get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
-    monitors = []
+    get_info.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    found = []
 
     @callback_type
     def collect(handle, _dc, _rect, _arg):
         info = MonitorInfo()
         info.size = ctypes.sizeof(MonitorInfo)
         if get_info(handle, ctypes.byref(info)):
-            monitors.append((info.flags, info.work.left, info.work.top, info.work.right, info.work.bottom))
+            work = info.work
+            digits = "".join(char for char in info.device if char.isdigit())
+            found.append({"device": info.device, "number": int(digits or len(found) + 1), "primary": bool(info.flags & 1),
+                          "work": [work.left, work.top, work.right - work.left, work.bottom - work.top]})
         return True
 
     user.EnumDisplayMonitors(0, None, collect, 0)
-    primary = next((item for item in monitors if item[0] & 1), None)
+    return sorted(found, key=lambda item: item["number"])
+
+
+def right_monitor():
+    found = monitors()
+    primary = next((item for item in found if item["primary"]), None)
     if primary is None:
         return None
-    options = [item for item in monitors if item[1] >= primary[3] - 2]
-    if not options:
-        return None
-    _, x, y, right, bottom = min(options, key=lambda item: item[1])
-    return [x + 10, y + 10, min(right - x - 20, 1470), min(bottom - y - 20, 960)]
+    edge = primary["work"][0] + primary["work"][2] - 2
+    return min((item for item in found if item["work"][0] >= edge), key=lambda item: item["work"][0], default=None)
+
+
+def right_monitor_bounds():
+    found = right_monitor()
+    return window_bounds(found) if found else None
+
+
+def window_bounds(monitor, width=1470, height=960):
+    x, y, available, tall = monitor["work"]
+    return [x + 10, y + 10, min(available - 20, width), min(tall - 20, height)]
+
+
+def placement(config):
+    testing = os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
+    monitor = right_monitor() if testing else next((item for item in monitors() if item["device"] == config.get("screen")), None)
+    size = config.get("size") or ""
+    maximized = size == "maximized"
+    dimensions = tuple(map(int, size.split("x"))) if size and not maximized else None
+    if monitor is None and dimensions:
+        monitor = next((item for item in monitors() if item["primary"]), None)
+    bounds = window_bounds(monitor, *(dimensions or ())) if monitor else None
+    return {"window_bounds": bounds, "maximized": maximized, "dimensions": dimensions}

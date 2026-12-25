@@ -81,6 +81,8 @@ class WebInspector:
         self.scan_limit = 4500
         self.scan_details = True
         self.scan_hidden = False
+        self.scan_frames = self.scan_dialogs = True
+        self.scan_view = False
 
     def open(self, url, browser="chrome", endpoint=None, **options):
         self.close()
@@ -147,6 +149,12 @@ class WebInspector:
             if child.parent_frame is None:
                 self.frame_scopes[frame] = scope
                 yield frame, scope
+
+    @staticmethod
+    def _frame_shown(page, frame):
+        bounds = frame.frame_element().bounding_box()
+        width, height = page.evaluate("() => [innerWidth, innerHeight]")
+        return bool(bounds) and bounds["x"] < width and bounds["y"] < height and bounds["x"] + bounds["width"] > 0 and bounds["y"] + bounds["height"] > 0
 
     def _prepare(self, frame):
         frame.evaluate(self.script)
@@ -338,13 +346,17 @@ class WebInspector:
                 self.web.page = page
                 details = self._page_details(page)
                 for frame, scope in self._frames(page):
+                    if scope and not self.scan_frames:
+                        continue
                     active_frames.add(frame)
                     try:
+                        if scope and self.scan_view and not self._frame_shown(page, frame):
+                            continue
                         self._prepare(frame)
                         since = self.frame_revisions.get(frame) if only_new else None
                         snapshot = frame.evaluate(
                             "args => globalThis.__studioInspector.scan(...args)",
-                            [limit, since, include_hidden, details_mode, only_new and not self.web.headless])
+                            [limit, since, include_hidden, details_mode, only_new and not self.web.headless, self.scan_view])
                     except PlaywrightError as exc:
                         if frame.is_detached() or page.is_closed() or "Execution context was destroyed" in str(exc):
                             continue
@@ -353,12 +365,17 @@ class WebInspector:
                     seen_total += snapshot["total"]
                     if snapshot.get("unchanged"):
                         continue
+                    if not self.scan_dialogs:
+                        shown = [entry for entry in snapshot["entries"] if entry["role"] not in {"dialog", "alertdialog"}
+                                 and not any(item.get("dialog") for item in entry["scopes"])]
+                        seen_total -= len(snapshot["entries"]) - len(shown)
+                        snapshot["entries"] = shown
                     current_records = {}
                     for entry in snapshot["entries"]:
                         key = (details["page_id"], details["page_url"], entry["token"])
                         current_records[key] = {**details, "token":entry["token"], "present":False}
                     previous_records = self.frame_objects.get(frame, {})
-                    if snapshot["total"] <= limit:
+                    if snapshot["total"] <= limit and not self.scan_view:
                         for key in previous_records.keys() - current_records.keys():
                             self.seen.pop(key, None)
                             if key[1] == details["page_url"]:

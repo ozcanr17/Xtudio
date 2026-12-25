@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.bootstrap import ROOT, application_python
+from app.browser_session import flag
 from app.libraries import create_library, generate_components
 from app.project import FOLDERS, Project, new_id, new_step, read_json, slug
 from app.web_catalog import display_name
@@ -477,7 +478,7 @@ class Studio(RunControl, QMainWindow):
         StudioPreferences(self).exec()
 
     def appearance(self):
-        StudioPreferences(self, section=2).exec()
+        StudioPreferences(self, "Görünüm").exec()
 
     def open_external(self, path):
         return QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).resolve())))
@@ -574,6 +575,8 @@ class Studio(RunControl, QMainWindow):
         self.refresh_project()
         self.update_actions()
         self.message(f"Proje açıldı · {candidate.name}")
+        if flag(self.settings, "web_open_on_project") and self.settings.value("web_startup", "") and not self.inspector.connected:
+            self.inspector.open_browser()
 
     def is_running(self):
         return hasattr(self, "worker") and self.worker.state() != QProcess.ProcessState.NotRunning

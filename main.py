@@ -17,11 +17,14 @@ def main(argv=None):
     options = parser.parse_args(argv)
     prepare()
     from PySide6.QtCore import QSettings, QStandardPaths, QTimer
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
-    from app.identity import FORMER_NAME, NAME, adopt_former
+    from app.identity import FORMER_NAME, ICON, NAME, adopt_former, own_taskbar_button
     from app.ui.studio import Studio
 
+    own_taskbar_button()
     application = QApplication([sys.argv[0]])
+    application.setWindowIcon(QIcon(str(ICON)))
     application.setApplicationName(NAME)
     application.setOrganizationName(NAME)
     adopt_former(QSettings(), QSettings(FORMER_NAME, FORMER_NAME),

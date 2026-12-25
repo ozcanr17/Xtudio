@@ -2,17 +2,23 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import tempfile
 import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
+from app.browser_targets import placement
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 
 LOCATOR_KEYS = {"css", "xpath", "role", "testid", "label", "text", "id", "name", "placeholder"}
 TARGET_MARKER = "data-rpa-studio-target"
+PHONE_WIDTH = 600
+DOWNLOAD_GRACE = 250
+PERMISSION_SETTINGS = {"allow": "granted", "deny": "denied", "ask": "prompt"}
 BROWSER_CHANNELS = {"chrome", "chrome-beta", "chrome-dev", "msedge", "msedge-beta", "msedge-dev", "chromium"}
 COOKIE_NOTICES = Path(__file__).with_name("cookie_notices.js")
 
@@ -111,7 +117,12 @@ class Web:
         self.config = config or {}
         self.checkpoint = checkpoint
         self.driver = self.browser = self.context = self.page = None
-        self.dialog_policy = "dismiss"
+        self.dialog_policy = self.config.get("dialogs", "dismiss")
+        self.attached = False
+        self.expecting_download = False
+        self.saving = 0
+        self._policy = None
+        self._owner = {}
         self.dialog_text = ""
         self.dialog_reply = None
         self.dialogs = []
@@ -127,6 +138,8 @@ class Web:
         channel = browser or self.config.get("browser", "chrome")
         if channel not in BROWSER_CHANNELS:
             raise AutomationError(f"Unknown browser channel: {channel}")
+        if not endpoint and not profile and self.config.get("kept_profile"):
+            profile = Path(self.config["kept_profile"]) / channel
         if endpoint and urlparse(endpoint).hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise AutomationError("Use a local CDP endpoint for an explicitly prepared test profile.")
         self.driver = sync_playwright().start()
@@ -134,7 +147,9 @@ class Web:
             options = {"headless": self.headless, "args": ["--disable-background-networking",
                         "--disable-component-update", "--no-first-run", "--no-default-browser-check",
                         "--disable-sync", "--disable-default-apps"]}
-            window_bounds = window_bounds or self.config.get("window_bounds")
+            place = placement(self.config) if {"screen", "size"} & set(self.config) or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1" else {}
+            window_bounds = window_bounds or self.config.get("window_bounds") or place.get("window_bounds")
+            maximized = maximized or place.get("maximized", False)
             if window_bounds and not self.headless:
                 x, y, width, height = map(int, window_bounds)
                 options["args"].extend((f"--window-position={x},{y}",
@@ -143,20 +158,15 @@ class Web:
                 options["args"].append("--start-maximized")
             quiet = self.config.get("quiet_prompts", False)
             if quiet:
-                options["args"].extend(("--disable-notifications", "--disable-translate"))
-            if quiet and not endpoint and not profile:
+                options["args"].append("--disable-translate")
+            asking = not endpoint and self.asks_downloads()
+            if (quiet or asking) and not endpoint and not profile:
                 self._temporary_profile = tempfile.TemporaryDirectory(prefix="rpa-browser-", ignore_cleanup_errors=True)
                 profile = self._temporary_profile.name
-                default = Path(profile) / "Default"
-                default.mkdir()
-                (default / "Preferences").write_text(json.dumps({
-                    "credentials_enable_service": False,
-                    "credentials_enable_autosignin": False,
-                    "translate": {"enabled": False},
-                    "profile": {"password_manager_enabled": False,
-                                "default_content_setting_values": {"notifications": 2}},
-                }), encoding="utf-8")
-            viewport = {"no_viewport": True} if not self.headless and (window_bounds or maximized) else {}
+            if profile and not endpoint:
+                self.write_preferences(Path(profile) / "Default" / "Preferences", quiet, asking,
+                                       self.config.get("permissions", "deny") == "deny")
+            viewport = self.context_options(place.get("dimensions"), bool(window_bounds or maximized))
             if executable:
                 options["executable_path"] = str(executable)
             elif channel != "chromium":
@@ -169,29 +179,142 @@ class Web:
                 self.context = contexts[0]
             elif profile:
                 self.context = self.driver.chromium.launch_persistent_context(
-                    str(profile), accept_downloads=True, **viewport, **options)
+                    str(profile), **viewport, **options)
                 self.browser = self.context.browser
             else:
                 self.browser = self.driver.chromium.launch(**options)
-                self.context = self.browser.new_context(accept_downloads=True, **viewport)
-            self.context.set_default_timeout(self.timeout * 1000)
+                self.context = self.browser.new_context(**viewport)
+            self.attached = bool(endpoint)
             use_offline = self.config.get("offline", False) if offline is None else offline
             if use_offline:
                 self.context.set_offline(True)
-            self.context.on("page", self._wire)
-            self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
-            for page in self.context.pages:
-                self._wire(page)
-            self.attached = bool(endpoint)
-            self.setup_cookie_notices()
+            self.prepare_context()
             return channel
-        except Exception:
+        except Exception as exc:
             self.driver.stop()
             self.driver = self.browser = self.context = self.page = None
             if self._temporary_profile:
                 self._temporary_profile.cleanup()
                 self._temporary_profile = None
+            if profile and self.config.get("kept_profile") and "existing browser session" in str(exc):
+                raise AutomationError("Saklanan tarayıcı oturumu başka bir pencerede açık. O tarayıcı penceresini kapatıp yeniden dene.") from exc
             raise
+
+    @staticmethod
+    def write_preferences(path, quiet, asking, denied):
+        try:
+            content = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            content = {}
+        content.setdefault("download", {})["prompt_for_download"] = asking
+        if quiet:
+            content.update(credentials_enable_service=False, credentials_enable_autosignin=False)
+            content.setdefault("translate", {})["enabled"] = False
+            profile = content.setdefault("profile", {})
+            profile["password_manager_enabled"] = False
+            if denied:
+                profile.setdefault("default_content_setting_values", {})["notifications"] = 2
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(content), encoding="utf-8")
+
+    def context_options(self, dimensions=None, placed=False):
+        options = {"accept_downloads": self.config.get("downloads") != "block"}
+        phone = dimensions and dimensions[0] < PHONE_WIDTH
+        if dimensions and (phone or self.headless):
+            options["viewport"] = {"width": dimensions[0], "height": dimensions[1]}
+            if phone:
+                options.update(is_mobile=True, has_touch=True)
+        elif placed and not self.headless:
+            options["no_viewport"] = True
+        return options
+
+    def prepare_context(self):
+        self.context.set_default_timeout(self.timeout * 1000)
+        self.context.on("page", self._wire)
+        self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
+        for page in self.context.pages:
+            self._wire(page)
+        self.apply_permissions()
+        self.setup_cookie_notices()
+
+    def apply_permissions(self):
+        policy = self.config.get("permissions")
+        asking = self.asks_downloads()
+        if self.attached or policy not in PERMISSION_SETTINGS and not asking:
+            return
+        session = self._policy = self.context.new_cdp_session(self.page)
+        identity = session.send("Target.getTargetInfo")["targetInfo"].get("browserContextId")
+        self._owner = {"browserContextId": identity} if identity else {}
+        if policy in PERMISSION_SETTINGS:
+            setting = PERMISSION_SETTINGS["deny" if policy == "ask" and self.headless else policy]
+            for name in ("geolocation", "notifications"):
+                session.send("Browser.setPermission", {"permission": {"name": name}, "setting": setting, **self._owner})
+        if asking:
+            session.send("Browser.setDownloadBehavior", {"behavior": "default", **self._owner})
+
+    def asks_downloads(self):
+        return self.config.get("downloads") == "ask" and not self.headless and not self.attached
+
+    def _download(self, download):
+        folder = self.config.get("download_folder")
+        policy = self.config.get("downloads", "project")
+        if not folder or self.expecting_download or self.attached or policy == "block" or self.asks_downloads():
+            return
+        folder, name = Path(folder), Path(download.suggested_filename or "dosya").name
+        target, index = folder / name, 2
+        while target.exists():
+            target, index = folder / f"{Path(name).stem} ({index}){Path(name).suffix}", index + 1
+        self.saving += 1
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            download.save_as(str(target))
+        except Exception as exc:
+            self.dialogs.append({"kind": "download", "message": str(exc)})
+        finally:
+            self.saving -= 1
+
+    def download_to(self, locator, value, timeout):
+        if self.config.get("downloads") == "block" and not self.attached:
+            raise AutomationError("Dosya indirme engelli. Ayarlar > Açılır istemler bölümünden izin ver.")
+        self.expecting_download = True
+        try:
+            if self.asks_downloads():
+                self._collect_download(locator, Path(value), timeout)
+                return
+            with self.active().expect_download(timeout=timeout * 1000) as event:
+                locator.click(timeout=timeout * 1000)
+            event.value.save_as(value)
+        finally:
+            self.expecting_download = False
+
+    def _collect_download(self, locator, target, timeout):
+        states = {}
+        listener = self.context.new_cdp_session(self.active())
+        listener.on("Browser.downloadProgress", lambda event: states.__setitem__(event["guid"], event["state"]))
+        with tempfile.TemporaryDirectory(prefix="xtudio-indirme-", ignore_cleanup_errors=True) as folder:
+            try:
+                listener.send("Browser.setDownloadBehavior", {"behavior": "allowAndName", "downloadPath": folder,
+                                                              "eventsEnabled": True, **self._owner})
+                locator.click(timeout=timeout * 1000)
+                deadline = time.monotonic() + timeout
+                while "completed" not in states.values():
+                    if "canceled" in states.values() or time.monotonic() > deadline:
+                        raise AutomationError("Dosya süresi içinde indirilemedi.")
+                    self.active().wait_for_timeout(50)
+                done = next(key for key, state in states.items() if state == "completed")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(Path(folder) / done, target)
+            finally:
+                listener.detach()
+                self._policy.send("Browser.setDownloadBehavior", {"behavior": "default", **self._owner})
+
+    def finish_downloads(self, limit=10):
+        if self.attached or not self.config.get("download_folder") or not self.page or self.page.is_closed():
+            return
+        self.page.wait_for_timeout(DOWNLOAD_GRACE)
+        deadline = time.monotonic() + limit
+        while self.saving and self.page and not self.page.is_closed() and time.monotonic() < deadline:
+            self.page.wait_for_timeout(50)
 
     def setup_cookie_notices(self):
         if not self.config.get("decline_cookie_notices", False):
@@ -206,10 +329,13 @@ class Web:
         if page not in self._wired:
             self._wired.add(page)
             page.on("dialog", self._dialog)
+            page.on("download", self._download)
             page.on("close", lambda _: self._wired.discard(page))
 
     def _dialog(self, dialog):
         self.dialogs.append({"kind": dialog.type, "message": dialog.message})
+        if self.dialog_policy == "ask" and not self.headless:
+            return
         if self.dialog_policy == "accept":
             dialog.accept(self.dialog_reply)
         else:
@@ -226,6 +352,7 @@ class Web:
         if self.driver is None:
             return
         try:
+            self.finish_downloads()
             if not self.attached and self.browser and self.browser.is_connected():
                 if self.context:
                     self.context.close()
@@ -618,9 +745,7 @@ class Web:
             result = (locator.set_input_files(value, **delay) if operation == "upload"
                       else locator.screenshot(path=value, **delay))
         elif operation == "download":
-            with self.active().expect_download(**delay) as event:
-                locator.click(**delay)
-            event.value.save_as(value)
+            self.download_to(locator, value, remaining)
             result = value
         elif operation == "drag":
             result = locator.drag_to(self._locate(options["destination"], remaining), **delay)

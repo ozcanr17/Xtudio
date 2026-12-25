@@ -82,13 +82,12 @@ class StudioTests(unittest.TestCase):
 
         def set_appearance():
             dialog = QApplication.activeModalWidget()
-            self.assertEqual([dialog.tabs.tabText(i) for i in range(dialog.tabs.count())],
-                             ["Tarayıcı", "Tarama", "Görünüm", "Proje"])
-            dialog.tabs.setCurrentIndex(2)
+            self.assertEqual(list(dialog.sections), ["Tarayıcı", "Açılış sayfası", "Ekran", "Tarama kapsamı",
+                                                     "Açılır istemler", "Görünüm", "Proje", "Gelişmiş"])
             dialog.findChild(QSpinBox, "fontSize").setValue(16)
             scale = dialog.findChild(QComboBox, "interfaceScale")
             scale.setCurrentIndex(scale.findData(125))
-            next(btn for btn in dialog.findChildren(QPushButton) if btn.text() == "Uygula").click()
+            next(btn for btn in dialog.findChildren(QPushButton) if btn.text() == "Ayarları kaydet").click()
 
         QTimer.singleShot(0, set_appearance)
         QTest.mouseClick(studio.caption.settings, Qt.MouseButton.LeftButton)
@@ -99,7 +98,7 @@ class StudioTests(unittest.TestCase):
             dialog = QApplication.activeModalWidget()
             buttons = {btn.text(): btn for btn in dialog.findChildren(QPushButton)}
             buttons["Varsayılana dön"].click()
-            buttons["Uygula"].click()
+            buttons["Ayarları kaydet"].click()
 
         QTimer.singleShot(0, reset_appearance)
         studio.appearance()

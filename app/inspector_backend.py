@@ -8,11 +8,14 @@ import sys
 import tempfile
 import time
 
-from app.browser_targets import right_monitor_bounds
+from app.browser_targets import placement
 from app.project import Project
 from automation.inspection import WebInspector
 from automation.runtime import Runtime
 from automation.web import Web
+
+
+SESSION = {"quiet_prompts": True, "decline_cookie_notices": True}
 
 
 class InspectorWorker:
@@ -53,21 +56,18 @@ class InspectorWorker:
                 project = Project.create(self.replay_storage.name, "Web draft")
             active = self.web.web if self.web else None
             headless = active.headless if active else os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"
-            config = {key: payload.get(key, True) for key in ("quiet_prompts", "decline_cookie_notices")}
-            play = Web(headless=headless, timeout=6, config={"highlight": True, **config})
+            play = Web(headless=headless, timeout=6, config={"highlight": True, **SESSION, **payload.get("session", {})})
             if active and active.browser and active.browser.is_connected():
-                self.replay_context = active.browser.new_context()
+                place = placement(play.config)
+                kept = {"storage_state": active.context.storage_state()} if play.config.get("kept_profile") else {}
+                self.replay_context = active.browser.new_context(**kept, **play.context_options(place["dimensions"], bool(place["window_bounds"])))
                 play.context = self.replay_context
-                play.context.set_default_timeout(6000)
-                play.context.on("page", play._wire)
-                play.page = play.context.new_page()
-                play.setup_cookie_notices()
+                play.prepare_context()
             else:
                 if self.web:
                     self.web.close()
                 self.replay_browser = play
-                right = payload.get("right_monitor") or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
-                play.open(payload.get("browser") or "chrome", window_bounds=right_monitor_bounds() if right else None)
+                play.open(payload.get("browser") or "chrome")
             self.replay_runtime = Runtime(project, web_session=play)
         except Exception:
             self.close_replay()
@@ -131,6 +131,9 @@ class InspectorWorker:
     def configure_scan(self, payload):
         self.web.scan_details = payload.get("details", True)
         self.web.scan_hidden = payload.get("include_hidden", False)
+        self.web.scan_frames = payload.get("frames", True)
+        self.web.scan_dialogs = payload.get("dialogs", True)
+        self.web.scan_view = payload.get("view_only", False)
 
     def process(self, command, payload):
         if command == "shutdown":
@@ -148,12 +151,9 @@ class InspectorWorker:
             self.engine = "web"
             if self.web is None:
                 self.web = WebInspector(Web(timeout=7, headless=os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"))
-            for name in ("quiet_prompts", "decline_cookie_notices"):
-                self.web.web.config[name] = payload.get(name, True)
-            right = payload.get("right_monitor") or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
-            return self.web.open(payload["url"], payload["browser"], payload.get("endpoint"),
-                                 window_bounds=right_monitor_bounds() if right else None,
-                                 maximized=payload.get("maximized", False))
+            self.web.web.config.update({**SESSION, **payload.get("session", {})})
+            self.web.web.dialog_policy = self.web.web.config.get("dialogs", "dismiss")
+            return self.web.open(payload["url"], payload["browser"], payload.get("endpoint"))
         if command == "replay_begin":
             return self.begin_replay(payload)
         if command == "replay_step":

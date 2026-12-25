@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextvars
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -94,13 +95,8 @@ class Runtime:
             config = self.config("browser")
             if not self.headless and os.environ.get("RPA_STUDIO_HIGHLIGHT") == "1":
                 config = {**config, "highlight": True}
-            if not self.headless and os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1":
-                from app.browser_targets import right_monitor_bounds
-                config = {**config, "window_bounds": right_monitor_bounds()}
-            for name in ("quiet_prompts", "decline_cookie_notices"):
-                key = "RPA_STUDIO_WEB_" + name.upper()
-                if key in os.environ:
-                    config[name] = os.environ[key] == "1"
+            if os.environ.get("RPA_STUDIO_WEB_SESSION"):
+                config = {**config, **json.loads(os.environ["RPA_STUDIO_WEB_SESSION"])}
             self._engines["web"] = Web(headless=self.headless, timeout=self.timeout, config=config,
                                        checkpoint=self.checkpoint)
         return self._engines["web"]
