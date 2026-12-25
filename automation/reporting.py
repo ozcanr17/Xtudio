@@ -5,6 +5,7 @@ import html
 import io
 import os
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -14,6 +15,7 @@ from app.project import write_json, write_text
 from .labels import status_label
 
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}
+STEP_ORDER = ("PASS", "FAIL", "ERROR", "BLOCKED", "CANCELLED", "SKIP", "NOT_RUN")
 FORMATS = (".html", ".csv", ".xml")
 STYLE = """
 :root{color-scheme:light dark;--bg:#f5f6fa;--card:#fff;--line:#e2e5ee;--text:#232734;--muted:#646c80;--good:#1f7a55;--good-bg:#dcf3e8;--bad:#b13f28;--bad-bg:#fbe4de;--rest-bg:#e9ecf3}
@@ -55,7 +57,7 @@ def save_report(directory, report):
             ET.SubElement(node, "skipped", message=status)
         if case.get("steps"):
             ET.SubElement(node, "system-out").text = "\n".join(
-                f"{step['status']} {step['description']}" for step in case["steps"])
+                f"{step['status']} {step['description']}" for step in all_steps(case))
     xml.set("tests", str(len(report["cases"])))
     xml.set("time", str(report["duration"]))
     for key, count in counts.items():
@@ -64,6 +66,15 @@ def save_report(directory, report):
     write_text(prefix.with_suffix(".csv"), csv_output.getvalue())
     write_text(prefix.with_suffix(".html"), page(report, directory))
     return prefix.with_suffix(".json")
+
+
+def all_steps(case):
+    return [*case.get("steps", []), *case.get("remaining", [])]
+
+
+def tally(steps):
+    counts = Counter(step["status"] for step in steps)
+    return ", ".join(f"{counts[status]} {status_label(status).lower()}" for status in STEP_ORDER if counts[status])
 
 
 def escape(value):
@@ -102,9 +113,9 @@ def step_row(report, directory, step, embed):
 def page(report, directory, embed=False):
     cases = []
     for case in report["cases"]:
-        rows = "".join(step_row(report, directory, step, embed) for step in case.get("steps", []))
+        rows = "".join(step_row(report, directory, step, embed) for step in all_steps(case))
         message = f'<p class="facts note">{escape(case["message"])}</p>' if case.get("message") and not rows else ""
-        cases.append(f'<section class="card"><div class="head"><h2>{escape(case["name"])}</h2>{badge(case["status"])}</div>{message}<table><thead><tr>'
+        cases.append(f'<section class="card"><div class="head"><div><h2>{escape(case["name"])}</h2><p class="muted">{escape(tally(all_steps(case)))}</p></div>{badge(case["status"])}</div>{message}<table><thead><tr>'
                      + "".join(f"<th>{escape(name)}</th>" for name in (tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre (sn)"), tr("Görüntü")))
                      + f"</tr></thead><tbody>{rows}</tbody></table></section>")
     failed = sum(case["status"] in FAILURES for case in report["cases"])

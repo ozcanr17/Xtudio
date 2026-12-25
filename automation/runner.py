@@ -15,7 +15,7 @@ from pathlib import Path
 
 from app.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
-from .errors import AssertionFailure, AutomationError, Cancelled
+from .errors import AssertionFailure, AutomationError, Cancelled, Finished
 from .labels import action_label
 from .operations import describe_step, is_image
 from .reporting import save_report
@@ -37,7 +37,7 @@ class Control:
         self.emit = emit
         self.condition = threading.Condition()
         self.paused = False
-        self.stopped = False
+        self.stopped = self.finished = self.ending = False
         self.single = False
         self.pause_duration = 0.0
 
@@ -45,6 +45,9 @@ class Control:
         with self.condition:
             if command == "stop":
                 self.stopped = True
+            elif command == "finish" and self.paused:
+                self.finished = self.ending = True
+                self.paused = False
             elif command == "pause":
                 self.paused = True
             elif command in {"continue", "step"}:
@@ -67,6 +70,9 @@ class Control:
                 if self.stopped:
                     raise Cancelled("Execution stopped.")
                 self.emit({"type": "state", "state": "RUNNING"})
+                if self.ending:
+                    self.ending = False
+                    raise Finished("Execution finished.")
 
 
 class DesktopLease:
@@ -276,6 +282,8 @@ class Runner:
         except AssertionFailure as exc:
             result.update(status="FAIL", expected=exc.expected, actual=exc.actual, message=str(exc),
                           screenshot=self._screenshot(ordinal))
+        except Finished:
+            raise
         except Cancelled as exc:
             result.update(status="CANCELLED", message=str(exc))
         except Exception as exc:
@@ -346,6 +354,7 @@ class Runner:
         result = {"id": case["id"], "case_id": case.get("case_id") or case["id"], "name": case["name"],
                   "data_index": row_index if row is not None else None, "started": timestamp(),
                   "status": "SKIP", "steps": self.case_steps}
+        waiting = []
         self._event({"type": "case_start", "id": case["id"], "name": case["name"]})
         try:
             self.checkpoint()
@@ -364,16 +373,22 @@ class Runner:
                     sys.path.remove(root)
             elif mode == "steps":
                 chosen = set(selection or ())
-                for index, definition in enumerate(case.get("steps", [])):
-                    if (chosen and index not in chosen) or (from_step is not None and index < from_step):
-                        continue
+                waiting = [index for index in range(len(case.get("steps", [])))
+                           if not (chosen and index not in chosen or from_step is not None and index < from_step)]
+                for index in waiting.copy():
+                    definition = case["steps"][index]
                     status = self._step(bounded_wait(case["steps"], index), index + 1, debug=self.debug)
+                    waiting.remove(index)
                     failure = definition.get("on_failure", case.get("failure_policy", "stop"))
                     if status == "CANCELLED" or (status in {"FAIL", "ERROR"} and failure != "continue"
                                                 and not definition.get("params", {}).get("soft", False)):
                         break
+                    if definition.get("finish") and not chosen:
+                        break
             else:
                 raise ProjectError(f"Invalid test case mode: {mode}")
+        except Finished:
+            pass
         except Cancelled as exc:
             result.update(status="CANCELLED", message=str(exc))
         except AssertionFailure as exc:
@@ -393,6 +408,8 @@ class Runner:
             if "message" not in result:
                 result["message"] = next((step["message"] for step in self.case_steps
                                           if step.get("message") and step["status"] in {"FAIL", "ERROR"}), "")
+            result["remaining"] = [{"id": case["steps"][index].get("id"), "index": index + 1, "status": "NOT_RUN",
+                                    "description": self._spoken(case["steps"][index])} for index in waiting]
             result.update(ended=timestamp(), duration=elapsed(started))
             runtime.close()
             self.case_started = None
@@ -445,7 +462,7 @@ class Runner:
                             result = self._case(case, variables, row, row_index, selection, from_step)
                             self.report["cases"].append(result)
                             self._event({"type": "case_end", **result})
-                            if result["status"] == "CANCELLED" or (
+                            if self.control.finished or result["status"] == "CANCELLED" or (
                                     suite.get("stop_on_failure") and result["status"] in {"FAIL", "ERROR"}):
                                 halted = True
                                 break

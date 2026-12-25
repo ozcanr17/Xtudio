@@ -44,7 +44,7 @@ def parser():
 def _controls(control):
     for line in incoming():
         command = line.strip()
-        if command in {"stop", "pause", "continue", "step"}:
+        if command in {"stop", "pause", "continue", "step", "finish"}:
             control.command(command)
 
 

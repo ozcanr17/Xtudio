@@ -246,7 +246,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.environment.setAccessibleName(tr("Test ortamı"))
         self.environment.setMaximumWidth(170)
         bar.addWidget(self.environment)
-        for action in (self.pause_action, self.step_action, self.stop_action, self.report_action):
+        for action in (self.pause_action, self.step_action, self.finish_action, self.stop_action, self.report_action):
             control = ToolButton()
             control.setDefaultAction(action)
             control.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -420,6 +420,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.pause_action = self.action(tr("Duraklat"), self.pause, "F8", "pause")
         self.stop_action = self.action(tr("Durdur"), self.stop, "Shift+F5", "stop")
         self.step_action = self.action(tr("Sonraki adım"), self.step_over, "F10")
+        self.finish_action = self.action(tr("Testi burada bitir"), self.finish_here, None, "check")
         self.report_action = self.action(tr("Sonucu aç"), self.open_report)
         file.addActions([new, open_file])
         self.recents = file.addMenu(tr("Son projeler"))
@@ -455,7 +456,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         test.addAction(self.action(tr("Yeni Python testi"), lambda: self.new_case(mode="python"), group=self.project_actions))
         test.addAction(self.action(tr("Yeni test paketi"), self.new_suite, group=self.project_actions))
         test.addSeparator()
-        test.addActions([run, debug, self.pause_action, self.step_action, self.stop_action])
+        test.addActions([run, debug, self.pause_action, self.step_action, self.finish_action, self.stop_action])
         partial = []
         for label, callback in ((tr("Arka planda çalıştır"), lambda: self.run(headless=True)),
                                 (tr("Seçili adımları çalıştır"), lambda: self.run(partial="selection")),
@@ -1052,6 +1053,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.pause_action.setVisible(running)
         self.stop_action.setVisible(running)
         self.step_action.setVisible(running and self.run_state == "PAUSED")
+        self.finish_action.setVisible(running and self.run_state == "PAUSED")
         self.report_action.setVisible(self.last_report is not None)
         self.results_page.set_running(running)
         self.environment.setVisible(enabled)

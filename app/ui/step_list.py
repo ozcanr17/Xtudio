@@ -161,7 +161,10 @@ class StepCommands:
             self.replace_step(row, {**self.steps[row], key: not self.steps[row].get(key, key == "enabled")})
 
     def toggle_stop(self, row):
-        self.toggle("breakpoint", row)
+        if row and self.steps[row - 1].get("finish"):
+            self.toggle("finish", row - 1)
+        else:
+            self.toggle("breakpoint", row)
 
     def fill_add_menu(self, menu):
         chosen = bool(self.grid.rows())
@@ -227,7 +230,9 @@ class StepCommands:
                 (tr("Yukarı taşı"), lambda: self.move(-1), self.up_btn.isEnabled(), "Alt+Up"),
                 (tr("Aşağı taşı"), lambda: self.move(1), self.down_btn.isEnabled(), "Alt+Down"), (None, None, None),
                 (tr("Adımı aç") if step.get("enabled") is False else tr("Adımı kapat"), lambda: self.toggle("enabled", rows[0]), chosen and free),
-                (tr("Durağı kaldır") if step.get("breakpoint") else tr("Üstüne durak koy"), lambda: self.toggle_stop(rows[0]), chosen and free),
+                (tr("Durağı kaldır") if step.get("breakpoint") else tr("Üstüne durak koy"), lambda: self.toggle("breakpoint", rows[0]), chosen and free),
+                (tr("Bitişi kaldır") if step.get("finish") else tr("Testi bu adımdan sonra bitir"), lambda: self.toggle("finish", rows[0]),
+                 chosen and free and (step.get("finish") or rows[0] < len(self.steps) - 1)),
                 (None, None, None), (tr("Sil"), self.delete, chosen and free, "Delete")):
             if label is None:
                 menu.addSeparator()

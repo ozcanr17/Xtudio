@@ -98,8 +98,7 @@ class StepsView(StepCommands, QWidget):
         current = min(current, len(self.steps) - 1)
         self.grid.setColumnHidden(RESULT, not self.results and all(step.get("enabled", True) for step in self.steps))
         self.grid.set_rows([self.row(step, index) for index, step in enumerate(self.steps)], current)
-        self.grid.set_stops((index for index, step in enumerate(self.steps) if step.get("breakpoint")),
-                            next((index for index, step in enumerate(self.steps) if step.get("id") == self.waiting), None))
+        self.grid.set_stops(self.steps, next((index for index, step in enumerate(self.steps) if step.get("id") == self.waiting), None))
         self.pages.setCurrentIndex(1 if self.steps else 0)
         self.update_bar()
 

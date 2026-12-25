@@ -172,7 +172,7 @@ class StepTable(QTableWidget):
         self.setTabKeyNavigation(False)
         self.locked, self.gutter = False, 26
         self.source = self.drop_line = None
-        self.stops, self.stop_hover, self.waiting, self.pressed_stop = set(), None, None, False
+        self.stops, self.ends, self.stop_hover, self.waiting, self.pressed_stop = set(), set(), None, None, False
         self.verticalScrollBar().valueChanged.connect(lambda *_: self.hover_stop(None))
         self.fit()
 
@@ -211,15 +211,17 @@ class StepTable(QTableWidget):
         area.setHeight(self.base_height)
         return found[1] if cell_picture(found[1], area.adjusted(scaled(8), 0, -scaled(6), 0))[1].contains(point) else ""
 
-    def set_stops(self, rows, waiting=None):
-        self.stops, self.waiting = set(rows), waiting
+    def set_stops(self, steps, waiting=None):
+        self.ends = {index + 1 for index, step in enumerate(steps[:-1]) if step.get("finish")}
+        self.stops = {index for index, step in enumerate(steps) if step.get("breakpoint")} - self.ends
+        self.waiting = waiting
         self.viewport().update()
 
     def stop_at(self, point):
         if self.locked or point.x() >= scaled(STOP_ZONE) or self.rowAt(point.y()) < 0:
             return None
         row = self.target_row(point.y())
-        return row if row in self.stops else min(max(1, row), self.rowCount() - 1) or None
+        return row if row in self.stops | self.ends else min(max(1, row), self.rowCount() - 1) or None
 
     def hover_stop(self, row):
         if row != self.stop_hover:
@@ -235,7 +237,8 @@ class StepTable(QTableWidget):
             row, item = self.stop_at(event.pos()), self.itemAt(event.pos())
             text = item.toolTip() if item else ""
             if row is not None:
-                text = tr("Durağı kaldır") if row in self.stops else tr("Durak koy: çalışma {}. adımdan önce durur", row + 1)
+                text = tr("Bitişi kaldır") if row in self.ends else tr("Durağı kaldır") if row in self.stops else tr(
+                    "Durak koy: test {}. adımdan önce bekler. Tamamen bitirmek için {}. adıma sağ tıkla.", row + 1, row)
             show_tip(self.viewport(), event.globalPos(), text)
             return True
         return super().viewportEvent(event)
@@ -256,7 +259,9 @@ class StepTable(QTableWidget):
 
     def paint_stop(self, painter, row, *, faint=False):
         palette = colors()
-        color, y, radius = QColor(palette["error"]), stop_top(self, row), scaled(6)
+        ending = row in self.ends
+        tone, back = ("focus", "selection") if ending else ("error", "error_bg")
+        color, y, radius = QColor(palette[tone]), stop_top(self, row), scaled(6)
         line = QColor(color)
         line.setAlpha(90 if faint else 235)
         painter.setPen(QPen(line, 1.6))
@@ -265,20 +270,23 @@ class StepTable(QTableWidget):
             color.setAlpha(130)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(color)
-        painter.drawEllipse(QPointF(scaled(12), y), radius, radius)
+        if ending:
+            painter.drawRoundedRect(QRectF(scaled(12) - radius, y - radius, 2 * radius, 2 * radius), 2, 2)
+        else:
+            painter.drawEllipse(QPointF(scaled(12), y), radius, radius)
         if row == self.stop_hover:
             painter.setPen(QPen(QColor("#FFFFFF"), 1.6))
             painter.drawLine(QPointF(scaled(12) - 3, y), QPointF(scaled(12) + 3, y))
             if faint:
                 painter.drawLine(QPointF(scaled(12), y - 3), QPointF(scaled(12), y + 3))
-        if row == self.waiting:
-            text = tr("Burada bekliyor")
+        if ending or row == self.waiting:
+            text = tr("Test burada biter") if ending else tr("Burada bekliyor")
             box = QRectF(0, 0, painter.fontMetrics().horizontalAdvance(text) + scaled(16), painter.fontMetrics().height() + scaled(4))
             box.moveCenter(QPointF(self.viewport().width() / 2, max(y, box.height() / 2)))
-            painter.setPen(QPen(QColor(palette["error"]), 1))
-            painter.setBrush(QColor(palette["error_bg"]))
+            painter.setPen(QPen(QColor(palette[tone]), 1))
+            painter.setBrush(QColor(palette[back]))
             painter.drawRoundedRect(box, scaled(4), scaled(4))
-            painter.setPen(QColor(palette["error"]))
+            painter.setPen(QColor(palette[tone]))
             painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def show_picture(self, row=None):
@@ -409,12 +417,12 @@ class StepTable(QTableWidget):
 
     def paintEvent(self, event):
         super().paintEvent(event)
-        if self.stops or self.stop_hover is not None:
+        if self.stops or self.ends or self.stop_hover is not None:
             painter = QPainter(self.viewport())
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            for row in sorted(row for row in self.stops if row < self.rowCount()):
+            for row in sorted(row for row in self.stops | self.ends if row < self.rowCount()):
                 self.paint_stop(painter, row)
-            if self.stop_hover is not None and self.stop_hover not in self.stops:
+            if self.stop_hover is not None and self.stop_hover not in self.stops | self.ends:
                 self.paint_stop(painter, self.stop_hover, faint=True)
             painter.end()
         if self.drop_line is None:

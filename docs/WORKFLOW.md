@@ -20,6 +20,8 @@
 
 Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
 
+Sıra numarasının yanına tıklayınca **durak** eklenir: test o adımdan önce bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Adıma sağ tıklayıp **Testi bu adımdan sonra bitir** seçerseniz sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
+
 **Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok **Hazır adımlar** menüsünü açar. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
 
 ## Sonuçlar

@@ -84,7 +84,7 @@ FIELD_NAMES = {
 
 STATUS_NAMES = {
     "PASS": "Başarılı", "FAIL": "Başarısız", "ERROR": "Hata", "BLOCKED": "Engellendi",
-    "SKIP": "Atlandı", "CANCELLED": "Durduruldu", "DISABLED": "Kapalı",
+    "SKIP": "Atlandı", "NOT_RUN": "Çalışmadı", "CANCELLED": "Durduruldu", "DISABLED": "Kapalı",
     "RUNNING": "Çalışıyor", "PAUSED": "Duraklatıldı",
 }
 

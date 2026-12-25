@@ -8,7 +8,7 @@ from app.language import tr
 from app.project import read_json, slug
 from app.run_history import FAILED, delete_run, export_run, runs
 from automation.messages import explain
-from automation.reporting import moment
+from automation.reporting import all_steps, moment, tally
 from .footer import ElidedLabel
 from .sheet import ask
 from .step_table import Cell, StepTable
@@ -222,12 +222,14 @@ class ResultsPage(QWidget):
         parts = [moment(report["started"]), duration(report["duration"]), tr("Ortam: {}", report["environment"])]
         if record["cases"] > 1:
             parts.append(tr("{} test, {} başarısız", record["cases"], record["failed"]) if record["failed"] else tr("{} test", record["cases"]))
+        if counts := tally([step for case in report["cases"] for step in all_steps(case)]):
+            parts.append(counts)
         self.facts.set_text("  ·  ".join(parts))
         same = [entry for entry in self.records if entry["name"] == record["name"]][:RECENT]
         self.trend.show_records(same[::-1])
         rows = []
         for case in report["cases"]:
-            steps = case.get("steps", [])
+            steps = all_steps(case)
             if len(report["cases"]) > 1 or not steps:
                 message = case.get("message") if not steps else ""
                 rows.append(((Cell(""), Cell(case["name"], "page", "focus", strong=True), result_badge(case["status"]), Cell(duration(case["duration"])), Cell("")),
@@ -243,7 +245,7 @@ class ResultsPage(QWidget):
         if not note and step["status"] == "FAIL":
             note = tr("Beklenen: {}. Bulunan: {}", step.get("expected"), step.get("actual"))
         shot = self.project.path(step["screenshot"]) if step.get("screenshot") else None
-        cells = (Cell(step.get("index") or ""), Cell(step["description"], strong=bool(note)), result_badge(step["status"]), Cell(duration(step.get("duration") or 0)),
+        cells = (Cell(step.get("index") or ""), Cell(step["description"], strong=bool(note)), result_badge(step["status"]), Cell(duration(step["duration"]) if step.get("duration") is not None else ""),
                  Cell("", picture=str(shot)) if shot and shot.is_file() else Cell(""))
         return cells, ((note, "error" if step["status"] in FAILED else "text"),) if note else None
 

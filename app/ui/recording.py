@@ -261,7 +261,7 @@ class RecordingPage(StepCommands, QWidget):
         names = self.step_names()
         self.grid.setColumnHidden(RESULT, not self.results)
         self.grid.set_rows([self.row(step, index, names) for index, step in enumerate(self.steps)], current)
-        self.grid.set_stops((index for index, step in enumerate(self.steps) if step.get("breakpoint")), self.index if self.paused else None)
+        self.grid.set_stops(self.steps, self.index if self.paused else None)
         self.pages.setCurrentIndex(1 if self.steps else 0)
         if editor:
             self.show_editor()
@@ -434,8 +434,9 @@ class RecordingPage(StepCommands, QWidget):
     def advance(self, resumed=False):
         if not self.running or self.paused:
             return
-        if self.index >= len(self.snapshot):
-            self.completed(tr("Taslak başarıyla çalıştı."))
+        ended = 0 < self.index < len(self.snapshot) and self.snapshot[self.index - 1].get("finish")
+        if ended or self.index >= len(self.snapshot):
+            self.completed(tr("Taslak {}. adımda bitti, sonraki adımlar çalışmadı.", self.index) if ended else tr("Taslak başarıyla çalıştı."))
             return
         step = bounded_wait(self.snapshot, self.index)
         if step.get("breakpoint") and not resumed:

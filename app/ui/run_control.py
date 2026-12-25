@@ -119,6 +119,9 @@ class RunControl:
     def step_over(self):
         self.command("step")
 
+    def finish_here(self):
+        self.command("finish")
+
     def stop(self):
         if self.is_running():
             self.command("stop")
@@ -153,8 +156,9 @@ class RunControl:
         if kind == "state":
             self.run_state = event["state"]
             self.state_label.setText(tr("Durakta bekliyor") if event.get("step") else status_label(self.run_state))
-            if self.run_target and getattr(self.run_target, "steps", None):
-                self.run_target.steps.wait_at(event.get("step"))
+            for editor in self.editors():
+                if isinstance(editor, CaseEditor) and editor.steps and editor.data["id"] == self.run_case:
+                    editor.steps.wait_at(event.get("step"))
             if event.get("run_id") and self.project:
                 self.run_log_path = self.project.path(f'logs/{event["run_id"]}.jsonl')
             self.update_actions()

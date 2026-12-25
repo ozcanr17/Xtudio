@@ -106,7 +106,8 @@ class StepDialog(Sheet):
         self.failure.setCurrentIndex(int((self.original or {}).get("on_failure") == "continue"))
         advanced_form.addRow(tr("Hata durumunda"), self.failure)
         for key, label, default in (
-            ("enabled", tr("Adım etkin"), True), ("breakpoint", tr("Bu adımdan önce dur"), False),
+            ("enabled", tr("Adım etkin"), True), ("breakpoint", tr("Bu adımdan önce dur ve bekle"), False),
+            ("finish", tr("Testi bu adımdan sonra bitir"), False),
             ("retry_unsafe", tr("Yan etkili işlemlere yeniden deneme izni ver"), False),
         ):
             field = QCheckBox(label)

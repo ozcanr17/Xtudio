@@ -43,7 +43,8 @@ TOPICS = (
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni altında yazar."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
-        ("pause", tr("Durak"), tr("Sıra numarasının yanına tıkla. Çalışma o adımdan önce durur, sayfaya rahatça bakarsın.")),
+        ("pause", tr("Durak"), tr("Sıra numarasının yanına tıkla. Test o adımdan önce bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat.")),
+        ("stop", tr("Testi burada bitir"), tr("Adıma sağ tıkla ve Testi bu adımdan sonra bitir de. Mavi çizgiden sonraki adımlar hiç çalışmaz.")),
         ("right", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
         ("image", tr("Ekran görüntüsü"), tr("Başarısız adıma sağ tıkla ve ekran görüntüsünü aç. O anda ekranda ne olduğunu görürsün."))),
      tr("Uyarılar ve hatalar sol altta durur. Yanındaki düğme son bildirimleri açar.")),

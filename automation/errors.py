@@ -20,3 +20,7 @@ class AssertionFailure(AssertionError):
         self.expected = expected
         self.actual = actual
         super().__init__(tr("Beklenen: {}. Bulunan: {}.", expected, actual))
+
+
+class Finished(Cancelled):
+    pass

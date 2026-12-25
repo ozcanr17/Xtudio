@@ -14,6 +14,7 @@
 - **Görseller** ekranı arama görsellerini, tıklama noktasını, eşleşme yüzdesini ve arama bölgelerini yönetir.
 - **Sonuçlar** ekranı geçmiş çalıştırmaları adımları ve ekran görüntüleriyle saklar. Sonuç yeniden çalıştırılır, HTML, ZIP, CSV, XML veya JSON olarak dışa aktarılır, istenirse silinir. HTML raporu uygulamanın dilindedir.
 - **Adım ekleme** boş adım veya hazır adımla yapılır. İşlemler tarayıcı, sayfa, kontrol, bekleme gibi gruplara ayrılır ve aranabilir. Tarayıcı kapatma, yenileme, geri dönme, pencere durumu, çerez temizleme, klavye tuşu, sayfada yazı, adres ve başlık kontrolü eklendi.
+- **Durak** testi bekletir ve kaldığı yerden sürdürür. **Testi bu adımdan sonra bitir** ise sonraki adımları hiç çalıştırmaz.
 - **Adım değişiklikleri** Kaydet ile işlenir. Başka adıma veya ekrana geçince kendiliğinden kaydedilir. Geri alınan veya yinelenen iş alt çubukta yazar.
 - **Tarayıcı ayarları** tam ekran, sayfa yakınlaştırması, tercih edilen dil, açık veya koyu görünüm ve sertifika seçeneğini de içerir. **Çalıştırma** bölümü arka planda çalışma, hız, ekran görüntüsü ve saklanacak sonuç sayısını belirler.
 - Sorular, uyarılar ve küçük formlar Windows penceresi yerine uygulamanın içinde açılır. Yalnız dosya ve klasör seçicileri Windows'a aittir.

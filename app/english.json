@@ -1568,5 +1568,14 @@
  "Seçili adımın altına boş bir adım koyar. Sağdaki panelden ne yapılacağını ara veya gruplardan seç. Yanındaki ok hazır adımları açar.": "Puts an empty step below the selected step. In the panel on the right search for what to do or choose from the groups. The arrow next to it opens ready-made steps.",
  "Seçili sonuçtaki testleri bugünkü hâlleriyle yeniden çalıştırır.": "Runs the tests in the selected result again, as they are today.",
  "Soldan bir çalıştırma seç. Adımları, süreleri ve ekran görüntüleri sağda görünür. Görüntüye tıklayınca büyür.": "Choose a run on the left. Its steps, times and screenshots appear on the right. Click a screenshot to enlarge it.",
- "Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. Adımları değiştirmek veya testi çalıştırmak için önce Kod görünümündeki satırı düzelt.": "A line in the Code view needs fixing. The steps stay as they were last valid. Fix that line in the Code view before changing steps or running the test."
+ "Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. Adımları değiştirmek veya testi çalıştırmak için önce Kod görünümündeki satırı düzelt.": "A line in the Code view needs fixing. The steps stay as they were last valid. Fix that line in the Code view before changing steps or running the test.",
+ "Adıma sağ tıkla ve Testi bu adımdan sonra bitir de. Mavi çizgiden sonraki adımlar hiç çalışmaz.": "Right-click a step and choose End the test after this step. Steps below the blue line do not run at all.",
+ "Bitişi kaldır": "Remove the end",
+ "Bu adımdan önce dur ve bekle": "Stop and wait before this step",
+ "Durak koy: test {}. adımdan önce bekler. Tamamen bitirmek için {}. adıma sağ tıkla.": "Add a stop: the test waits before step {}. Right-click step {} to end the test there.",
+ "Sıra numarasının yanına tıkla. Test o adımdan önce bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat.": "Click next to the step number. The test waits before that step so you can look at the page. Continue the test, or use End the test here.",
+ "Taslak {}. adımda bitti, sonraki adımlar çalışmadı.": "The draft ended at step {}, the steps after it did not run.",
+ "Test burada biter": "The test ends here",
+ "Testi bu adımdan sonra bitir": "End the test after this step",
+ "Testi burada bitir": "End the test here"
 }

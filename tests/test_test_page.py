@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -112,6 +113,40 @@ class TestPageTests(unittest.TestCase):
         self.wait_for(lambda: self.studio.last_report and not self.studio.is_running(), self.studio.console.toPlainText)
         self.assertEqual(self.statuses(), ["Geçti"] * 5)
         self.assertIsNone(self.steps.grid.waiting)
+        self.studio.run(cases=(self.relative,))
+        self.wait_for(lambda: self.studio.run_state == "PAUSED")
+        QTest.qWait(300)
+        self.assertEqual((self.statuses(), self.steps.grid.waiting), (["Geçti"] * 2 + ["Çalışmadı"] * 3, 2))
+        self.studio.command("continue")
+        self.wait_for(lambda: self.studio.last_report and not self.studio.is_running())
+
+    def test_paused_run_can_be_finished(self):
+        self.steps.toggle_stop(2)
+        self.assertFalse(self.studio.finish_action.isVisible())
+        self.studio.run()
+        self.wait_for(lambda: self.studio.run_state == "PAUSED", self.studio.console.toPlainText)
+        self.assertTrue(self.studio.finish_action.isVisible())
+        self.studio.grab().save(os.environ["XTUDIO_SHOT"]) if os.environ.get("XTUDIO_SHOT") else None
+        self.studio.finish_action.trigger()
+        self.wait_for(lambda: self.studio.last_report and not self.studio.is_running(), self.studio.console.toPlainText)
+        self.assertEqual(self.statuses(), ["Geçti"] * 2 + ["Çalışmadı"] * 3)
+        self.assertEqual(self.editor.header.badge.text(), "2 adım geçti, 3 çalışmadı")
+        self.assertEqual(read_json(self.studio.last_report)["status"], "PASS")
+        self.studio.open_report()
+        page = self.studio.results_page
+        self.assertEqual([page.steps.item(row, 2).text() for row in range(page.steps.rowCount())], ["Geçti"] * 2 + ["Çalışmadı"] * 3)
+        self.assertIn("2 başarılı, 3 çalışmadı", page.facts.full)
+        self.assertIn("2 başarılı, 3 çalışmadı", self.studio.last_report.with_suffix(".html").read_text(encoding="utf-8"))
+
+    def test_run_ends_after_a_marked_step(self):
+        self.steps.toggle_stop(2)
+        self.steps.toggle("finish", 1)
+        self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), ({2}, set()))
+        self.run_test()
+        self.assertEqual(self.statuses(), ["Geçti"] * 2 + ["Çalışmadı"] * 3)
+        self.assertEqual(self.editor.header.badge.text(), "2 adım geçti, 3 çalışmadı")
+        self.steps.toggle_stop(2)
+        self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), (set(), {2}))
 
     def test_panel_edits_adds_and_keeps_invalid_values_out(self):
         self.steps.grid.selectRow(2)

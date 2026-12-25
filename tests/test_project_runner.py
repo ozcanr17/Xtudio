@@ -9,7 +9,8 @@ import zipfile
 from pathlib import Path
 
 from app.libraries import functions
-from app.project import Project, ProjectError, new_step, read_json, write_text
+from app.project import Project, ProjectError, new_id, new_step, read_json, write_text
+from automation.reporting import all_steps
 from automation.runner import Control, Runner
 
 
@@ -79,6 +80,18 @@ class ProjectRunnerTests(unittest.TestCase):
         self.assertEqual(report["cases"][0]["steps"][1]["actual"], 42)
         for suffix in (".json", ".html", ".xml", ".csv"):
             self.assertTrue(location.with_suffix(suffix).is_file())
+
+    def test_steps_that_did_not_run_are_reported(self):
+        def outcome(*steps, **options):
+            relative, _ = self.case(new_id()[:8], [new_step("runtime.log", params={"message": "x"}, **step) for step in steps])
+            found = Runner(self.project, headless=True).run(cases=[relative], **options)[0]
+            case = found["cases"][0]
+            return found["status"], [step["status"] for step in all_steps(case)], [step["index"] for step in case["remaining"]]
+
+        self.assertEqual(outcome({}, {"finish": True}, {}, {}), ("PASS", ["PASS", "PASS", "NOT_RUN", "NOT_RUN"], [3, 4]))
+        self.assertEqual(outcome({"enabled": False, "finish": True}, {}), ("SKIP", ["SKIP", "NOT_RUN"], [2]))
+        self.assertEqual(outcome({"finish": True}, {}, selection=[0, 1]), ("PASS", ["PASS", "PASS"], []))
+        self.assertEqual(outcome({"finish": True}, {}, {}, from_step=1), ("PASS", ["PASS", "PASS"], []))
 
     def test_assertion_and_secret_redaction(self):
         relative, _ = self.case("Mask", [
