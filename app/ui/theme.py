@@ -200,6 +200,11 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
     QPushButton[chip="true"]:focus {{ padding: 0 10px; }}
     QTreeWidget[framed="true"] {{ border: 1px solid {c['line']}; border-radius: 4px; }}
     QListWidget[inset="true"] {{ padding: 6px; }}
+    QPushButton[stage="true"] {{ min-height: {control - 6}px; padding: 0 12px; }}
+    QPushButton[stage="true"]:checked {{ background: {c['selection']}; border: 1px solid {c['focus']}; color: {c['text']}; }}
+    #completionPopup {{ background: {c['surface']}; border: 1px solid {c['line']}; border-radius: 5px; }}
+    #completionPopup QTreeWidget {{ background: transparent; border: 0; }}
+    #completionPopup QTreeWidget::item {{ min-height: {control - 4}px; padding: 0 12px; }}
     QPlainTextEdit[flat="true"] {{ border: 0; border-radius: 0; }}
     QWidget[badge="muted"] {{ background: {c['surface']}; border-radius: 4px; }}
     QLabel[number="true"] {{ background: {c['surface']}; color: {c['muted']}; border-radius: 4px; font-weight: 600; }}

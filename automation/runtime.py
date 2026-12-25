@@ -55,6 +55,7 @@ class Runtime:
         self._libraries = {}
         self.soft_failures = []
         self.python_step = None
+        self.names = None
         self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
             raise ProjectError("Execution timeout must be positive.")

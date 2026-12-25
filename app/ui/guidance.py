@@ -19,6 +19,9 @@ class WorkState:
     finished: bool = False
     code: bool = False
     suite: bool = False
+    accept: str = ""
+    broken: int = 0
+    done: str = ""
 
 
 @dataclass(slots=True)
@@ -29,6 +32,7 @@ class Guide:
     owner: str = ""
     action: str = ""
     glyph: str = ""
+    done: str = ""
 
 
 PAGE_NAMES = {"objects": "Nesneler", "recording": "Kayıt", "tests": "Testler"}
@@ -68,6 +72,10 @@ def tests_step(state):
         return "Testi durdur", "footer", "stop", "stop"
     if not state.test:
         return "Bir test seç veya oluştur", "", "", ""
+    if state.accept:
+        return state.accept, "footer", "accept", ""
+    if state.broken:
+        return f"Kodda {state.broken}. satırı düzelt", "", "", ""
     if not state.runnable:
         return "Pakete test ekle" if state.suite else "İlk adımı ekle", "", "", ""
     subject = "Paketi" if state.suite else "Testi"
@@ -79,4 +87,4 @@ def guide(state):
     detail = {"objects": state.page_name, "recording": "taslak" if state.draft else "",
               "tests": joined(state.test, "kod" if state.code else "")}
     hint, owner, action, glyph = steps[state.page](state)
-    return Guide(joined(PAGE_NAMES[state.page], detail[state.page]), state.selected or "Yok", hint, owner, action, glyph)
+    return Guide(joined(PAGE_NAMES[state.page], detail[state.page]), state.selected or "Yok", hint, owner, action, glyph, state.done)

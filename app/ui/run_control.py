@@ -18,6 +18,9 @@ class RunControl:
         if not self.project or self.is_running() or not self.save_all():
             return
         editor = self.current_editor() or self.active_case
+        if isinstance(editor, CaseEditor) and not partial == "cases" and not report and not editor.ready():
+            self.message("Kod görünümünde düzeltilmesi gereken bir satır var. Önce onu düzelt.", True)
+            return
         arguments = ["-m", "automation", "run", "--events", "--project", str(self.project.root)]
         if report:
             arguments.extend(["--rerun", str(report)])

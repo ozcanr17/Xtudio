@@ -21,6 +21,7 @@ from app.web_catalog import display_name
 from .browser_preferences import StudioPreferences
 from .case_editor import CaseEditor
 from .editors import DocumentEditor, SuiteEditor
+from .code_editor import NEXT
 from .footer import FooterBar
 from .frame import WindowCaption, native_resize_edge
 from .step_table import StepTable
@@ -267,6 +268,11 @@ class Studio(RunControl, QMainWindow):
             selected = ", ".join(part for part in (f"Adım {row + 1}", editor.steps.names.object(steps[row])) if part)
         if page == "tests" and isinstance(editor, CaseEditor) and editor.steps and editor.panel.fresh and editor.panel.choice:
             selected = f"Yeni adım, {editor.panel.choice.label}"
+        coding = page == "tests" and isinstance(editor, CaseEditor) and editor.code_view
+        source = (editor.script or editor.code.editor) if coding else None
+        if coding:
+            selected = f"Satır {source.textCursor().blockNumber() + 1}"
+        choosing = coding and source.popup.isVisible()
         runnable = isinstance(editor, SuiteEditor) and editor.list.count() > 0 or isinstance(editor, CaseEditor) and (editor.steps is None or bool(steps))
         return WorkState(
             page=page, engine=inspector.engine, connected=inspector.connected, objects=len(inspector.entries),
@@ -274,7 +280,9 @@ class Studio(RunControl, QMainWindow):
             draft=len(draft.steps), replaying=draft.running,
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
             steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
-            code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor))
+            code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor),
+            broken=editor.code.issues[0].line if isinstance(editor, CaseEditor) and editor.broken and editor.code.issues else 0,
+            accept=NEXT[source.found.stage] if choosing else "", done=source.found.done if choosing else "")
 
     def update_guide(self, *_):
         if not hasattr(self, "footer") or not hasattr(self, "worker"):
@@ -286,7 +294,11 @@ class Studio(RunControl, QMainWindow):
 
     def follow_guide(self, action):
         {"show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
-         "transfer": self.recording_page.transfer, "run": lambda: self.run(), "stop": self.stop}[action]()
+         "transfer": self.recording_page.transfer, "run": lambda: self.run(), "stop": self.stop, "accept": self.accept_suggestion}[action]()
+
+    def accept_suggestion(self):
+        editor = self.current_editor()
+        (editor.script or editor.code.editor).popup.accept()
 
     def show_help(self):
         dialog = QDialog(self)
@@ -697,6 +709,7 @@ class Studio(RunControl, QMainWindow):
             if editor.steps:
                 editor.steps.edited.connect(self.update_actions)
                 editor.steps.screenshot_requested.connect(self.open_screenshot)
+                editor.converted.connect(self.open_converted)
                 editor.steps.selection_changed.connect(self.update_guide)
             index = self.tabs.addTab(editor, self.display_title(editor))
             self.tabs.setTabToolTip(index, relative)
@@ -1117,6 +1130,8 @@ class Studio(RunControl, QMainWindow):
             self.new_case()
             editor = self.active_case
         if editor and editor.steps:
+            if not self.editable(editor):
+                return False
             if source and not editor.steps.steps:
                 steps = [
                     new_step("web.open", params={"browser": source["browser"]}),
@@ -1130,6 +1145,20 @@ class Studio(RunControl, QMainWindow):
             return True
         return False
 
+    def editable(self, editor):
+        if not editor.ready():
+            self.message(f"{editor.data['name']}: kod görünümünde düzeltilmesi gereken bir satır var. Önce onu düzelt.", True)
+            return False
+        if editor.steps.locked:
+            self.message(f"{editor.data['name']} çalışıyor. Bitince yeniden dene.", True)
+            return False
+        return True
+
+    def open_converted(self, relative):
+        self.refresh_project()
+        editor = self.open_editor(relative)
+        self.message(f"Python testi oluşturuldu: {editor.data['name']}. Adım testi olduğu gibi duruyor.")
+
     def transfer_steps(self, steps, relative, name):
         if relative is None:
             relative = self.call(lambda: self.project.create_case(name))
@@ -1138,6 +1167,8 @@ class Studio(RunControl, QMainWindow):
             self.refresh_project()
         editor = self.open_editor(relative)
         if not editor or editor.steps is None:
+            return False
+        if not self.editable(editor):
             return False
         editor.steps.append_steps(steps)
         saved = self.save_editor(editor, quiet=True)

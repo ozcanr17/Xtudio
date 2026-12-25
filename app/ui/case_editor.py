@@ -1,14 +1,19 @@
 import json
 import re
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
+from app.code_completion import Completer
+from app.conversion import convert
 from app.libraries import functions
-from app.project import read_json, write_text
+from app.project import new_id, read_json, write_text
 from automation import __all__ as API
 from automation.actions import ACTIONS
 from automation.messages import explain
+from automation.names import CodeNames
+from automation.script import Issue, IssueError, generate, parse, reconcile, render
+from .code_editor import CodeView, ScriptEdit
 from .editors import Editor, make_target_entries
 from .footer import ElidedLabel
 from .object_panel import line
@@ -18,6 +23,11 @@ from .theme import colors, scaled
 from .widgets import CodeEdit, button, format_json, glyph_button, set_flag
 
 NEVER, STALE = "Henüz çalışmadı", "Son değişiklikten sonra çalışmadı"
+BROKEN = ("Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. "
+          "Adımları değiştirmek veya testi çalıştırmak için önce Kod görünümündeki satırı düzelt.")
+
+
+PROTECTED = ("id", "mode", "script", "steps", "code_draft")
 
 
 class StatusBadge(QLabel):
@@ -56,6 +66,8 @@ class CaseHeader(QWidget):
 
 
 class CaseEditor(Editor):
+    converted = Signal(str)
+
     def __init__(self, project, relative, *, inspector=None, commands=()):
         super().__init__(project, relative)
         self.data = read_json(project.path(relative))
@@ -85,13 +97,15 @@ class CaseEditor(Editor):
         content.addWidget(self.pages, 1)
         self.split.addWidget(middle)
         self.group = QButtonGroup(self)
-        self.script = self.preview = None
+        self.script = self.code = self.names = None
         self.inspector = inspector
+        self.locked = self.syncing = self.broken = self.outdated = False
+        self.removed = {}
         if self.data.get("mode", "steps") == "python":
             self.build_script(inspector)
         else:
             self.build_steps(inspector)
-        details = {key: value for key, value in self.data.items() if key not in {"steps", "id", "script", "mode"}}
+        details = {key: value for key, value in self.data.items() if key not in PROTECTED}
         self.details = CodeEdit(format_json(details), "json")
         self.details.setProperty("flat", True)
         self.details.textChanged.connect(self.edit)
@@ -105,8 +119,9 @@ class CaseEditor(Editor):
 
     def build_script(self, inspector):
         script = self.project.path(self.data["script"])
-        self.script = CodeEdit(script.read_text(encoding="utf-8-sig"), completions=self.completions())
-        self.script.setProperty("flat", True)
+        self.script = ScriptEdit(script.read_text(encoding="utf-8-sig"))
+        self.build_names()
+        self.script.completion_changed.connect(self.changed.emit)
         self.script.textChanged.connect(self.changed_content)
         self.pages.addWidget(self.script)
         self.panel = StepPanel(self.project, inspector, add_label="Koda ekle", only_new=True)
@@ -117,10 +132,12 @@ class CaseEditor(Editor):
     def build_steps(self, inspector):
         self.steps = StepsView(self.project, self.data.setdefault("steps", []), inspector)
         self.pages.addWidget(self.steps)
-        self.preview = CodeEdit()
-        self.preview.setProperty("flat", True)
-        self.preview.setReadOnly(True)
-        self.pages.addWidget(self.preview)
+        self.code = CodeView()
+        self.code.synced.connect(self.code_synced)
+        self.code.convert_requested.connect(self.convert)
+        self.code.discard_requested.connect(self.discard_code)
+        self.code.line_changed.connect(self.changed.emit)
+        self.pages.addWidget(self.code)
         self.panel = StepPanel(self.project, inspector)
         self.panel.applied.connect(self.apply_step)
         self.panel.created.connect(self.create_step)
@@ -135,7 +152,13 @@ class CaseEditor(Editor):
         if inspector:
             inspector.catalog_changed.connect(self.refresh_names)
             inspector.resources_changed.connect(self.refresh_names)
-        self.generate()
+        self.outdated = True
+        if draft := self.data.get("code_draft"):
+            self.build_names()
+            self.code.load(draft)
+            self.code.show_issues(parse(draft, self.names)[1])
+            self.outdated = False
+            self.broken = True
         if self.steps.steps:
             self.show_selected()
         else:
@@ -154,9 +177,13 @@ class CaseEditor(Editor):
 
     @property
     def code_view(self):
-        return self.pages.currentWidget() in {self.script, self.preview}
+        return self.pages.currentWidget() in {self.script, self.code}
 
     def show_view(self, page):
+        if self.steps and self.code_view and self.pages.widget(page) is not self.code:
+            self.code.flush()
+            if not self.broken and (row := self.code.step_at_cursor()) is not None:
+                self.steps.grid.selectRow(row)
         self.pages.setCurrentIndex(page)
         if control := self.group.button(page):
             control.setChecked(True)
@@ -165,6 +192,13 @@ class CaseEditor(Editor):
             for control in self.group.buttons():
                 control.setChecked(False)
             self.group.setExclusive(True)
+        if self.steps:
+            if self.code_view and self.outdated:
+                self.generate()
+                self.code.editor.go_to_line(self.code.step_line(self.steps.current()))
+            if self.code_view:
+                self.code.editor.setFocus()
+            self.set_broken(self.broken)
         self.arrange()
         self.changed.emit()
 
@@ -174,6 +208,11 @@ class CaseEditor(Editor):
     def refresh_names(self):
         self.steps.refresh_targets()
         self.steps.refresh()
+        if self.syncing or self.outdated:
+            return
+        self.build_names()
+        if not self.broken and not self.code.pending and self.source() != self.shown_source:
+            self.generate()
 
     def show_selected(self):
         row = self.steps.current()
@@ -194,38 +233,99 @@ class CaseEditor(Editor):
         self.steps.add(step)
 
     def insert_action(self, step):
-        target = step["target"]
-        if isinstance(target, str) and target:
-            match = next((item for _, item in self.project.catalog("objects") if item["id"] == target), None)
-            target = f'{match["engine"]}.{match["key"]}' if match else target
-        arguments = f"{step['action']!r}, {target!r}"
-        if "timeout" in step:
-            arguments += f", timeout={step['timeout']!r}"
-        for name, value in step.get("params", {}).items():
-            arguments += f", {name}={value!r}"
+        self.build_names()
         cursor = self.script.textCursor()
         cursor.movePosition(cursor.MoveOperation.EndOfBlock)
         text = cursor.block().text()
         indent = re.match(r"[ \t]*", text).group()
         if text.rstrip().endswith(":"):
             indent += "    "
-        cursor.insertText(f"\n{indent}action({arguments})")
+        cursor.insertText(f"\n{indent}{render(step, self.names)}")
         self.script.setTextCursor(cursor)
-        self.script.set_completions(self.completions())
+
+    def build_names(self):
+        names = CodeNames(self.project)
+        if self.inspector:
+            names.add_catalog(self.inspector.web_catalog, self.inspector.replay_url)
+        if self.steps:
+            names.add_steps(self.steps.steps)
+        self.names = names
+        completer = Completer(names, self.completions() if self.script else ())
+        if self.script:
+            self.script.completer_source = completer
+        else:
+            self.code.set_names(names, completer)
+
+    def source(self):
+        return generate(self.data["name"], self.steps.steps, self.names)
 
     def generate(self):
-        lines = ["from automation import action, step", ""]
-        for item in self.steps.steps:
-            if not item.get("enabled", True):
-                continue
-            description = item.get("description") or item["action"]
-            if item["action"] == "comment":
-                lines.extend(f"# {text}" for text in description.splitlines())
-                continue
-            lines.append(f"with step({description!r}):")
-            timeout = f", timeout={item['timeout']!r}" if "timeout" in item else ""
-            lines.append(f"    action({item['action']!r}, {item.get('target', '')!r}{timeout}, **{item.get('params', {})!r})")
-        self.preview.setPlainText("\n".join(lines) + "\n")
+        if self.syncing or self.broken:
+            return
+        self.outdated = not self.code_view
+        if self.outdated:
+            return
+        self.build_names()
+        self.shown_source = self.source()
+        self.code.load(self.shown_source)
+
+    def code_synced(self, statements):
+        self.syncing, broken = True, statements is None
+        try:
+            if not broken:
+                self.steps.replace(reconcile(self.steps.steps, statements, self.names, new_id, self.save_target, self.removed))
+        except IssueError as exc:
+            broken = True
+            self.code.show_issues([exc.issue])
+        except (OSError, ValueError) as exc:
+            broken = True
+            self.code.show_issues([Issue(self.code.line, explain(str(exc)))])
+        finally:
+            self.syncing = False
+        changed = broken or self.broken
+        self.set_broken(broken)
+        if not broken:
+            self.build_names()
+            self.shown_source = self.source()
+        if changed:
+            self.edit()
+        self.changed.emit()
+
+    def set_broken(self, broken):
+        self.broken = broken
+        self.apply_lock()
+        self.note.setText(BROKEN if broken else "")
+        self.note.setVisible(broken and not self.code_view)
+
+    def discard_code(self):
+        self.set_broken(False)
+        self.generate()
+        self.edit()
+
+    def save_target(self, entry):
+        return self.inspector.add_catalog_target(entry)
+
+    def convert(self):
+        if self.outdated:
+            self.build_names()
+        source = self.source() if self.outdated else self.code.editor.toPlainText()
+        self.syncing = True
+        try:
+            relative = convert(self.project, self.data, source, self.names, self.save_target)
+        except (OSError, ValueError) as exc:
+            self.note.setText(explain(str(exc)))
+            self.note.show()
+            return
+        finally:
+            self.syncing = False
+        if self.broken:
+            self.discard_code()
+        self.converted.emit(relative)
+
+    def ready(self):
+        if self.steps:
+            self.code.flush()
+        return not self.broken
 
     def changed_content(self):
         self.stale = self.stale or self.outcome is not None
@@ -235,17 +335,27 @@ class CaseEditor(Editor):
         self.edit()
 
     def undo(self):
-        self.script.undo() if self.script else self.steps.undo()
+        self.history("undo")
 
     def redo(self):
-        self.script.redo() if self.script else self.steps.redo()
+        self.history("redo")
+
+    def history(self, name):
+        source = self.script or self.code.editor if self.code_view else self.steps
+        if source is not None:
+            getattr(source, name)()
 
     def set_locked(self, locked):
-        if self.steps:
-            self.steps.set_locked(locked)
-        if self.script:
-            self.script.setReadOnly(locked)
+        self.locked = locked
+        self.apply_lock()
+
+    def apply_lock(self):
+        locked = self.locked
+        (self.script or self.code.editor).setReadOnly(locked)
         self.details.setReadOnly(locked)
+        if self.steps:
+            locked = locked or self.broken
+            self.steps.set_locked(locked)
         self.panel.body.setEnabled(not locked)
         self.panel.new_btn.setEnabled(not locked)
 
@@ -300,6 +410,8 @@ class CaseEditor(Editor):
         self.header.badge.show_status(text, kind)
 
     def apply_colors(self):
+        (self.script or self.code).apply_colors()
+        self.details.highlighter.apply_colors()
         self.show_summary()
 
     def resizeEvent(self, event):
@@ -340,18 +452,25 @@ class CaseEditor(Editor):
             menu.addAction(action) if action else menu.addSeparator()
         menu.addSeparator()
         menu.addAction("Test ayarları", self.show_settings)
+        if self.steps:
+            menu.addAction("Python testine dönüştür", self.convert).setEnabled(bool(self.steps.steps) and not self.locked)
         menu.exec(self.header.menu_btn.mapToGlobal(self.header.menu_btn.rect().bottomLeft()))
 
     def save(self):
+        if self.steps:
+            self.code.flush()
         if self.dirty:
             details = json.loads(self.details.toPlainText())
             if not isinstance(details, dict) or not isinstance(details.get("name"), str):
                 raise ValueError("Test ayarlarında bir ad olmalı.")
-            for protected in ("id", "mode", "script", "steps"):
+            for protected in PROTECTED:
                 details.pop(protected, None)
             preserved = {key: self.data[key] for key in ("id", "mode", "script", "steps") if key in self.data}
             if self.steps:
                 preserved["steps"] = self.steps.steps
+                if self.broken:
+                    preserved["code_draft"] = self.code.editor.toPlainText()
+                self.data.pop("code_draft", None)
             if self.script is not None:
                 write_text(self.project.path(self.data["script"]), self.script.toPlainText())
             self.data.update(details)

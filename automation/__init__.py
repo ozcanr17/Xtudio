@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from app.bootstrap import prepare
 from .errors import AutomationError, AssertionFailure
 from .geometry import Region
+from .objects import Durum, nesne
 from .runtime import current
 from .vision import Pattern, Match
 from .windows import Window
@@ -123,4 +124,4 @@ def step(description: str):
 __all__ = ["Region", "Pattern", "Match", "Window", "open_browser", "navigate", "click", "write",
            "select", "read_text", "read_value", "exists", "wait_visible", "wait_hidden",
            "expect_visible", "expect_text", "expect_equal", "maximize_window", "set_zoom",
-           "find", "var", "log", "step", "action", "library", "AutomationError", "AssertionFailure"]
+           "Durum", "nesne", "find", "var", "log", "step", "action", "library", "AutomationError", "AssertionFailure"]

@@ -49,12 +49,14 @@ class FooterBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(16, 10, 16, 10)
         row.setSpacing(8)
-        self.here, self.selected, self.note = ElidedLabel(), ElidedLabel(), ElidedLabel()
-        for title, value in (("Buradasın", self.here), ("Seçili", self.selected)):
-            row.addWidget(muted(title))
+        self.here, self.selected, self.done, self.note = ElidedLabel(), ElidedLabel(), ElidedLabel(), ElidedLabel()
+        for title, value in (("Buradasın", self.here), ("Seçili", self.selected), ("Tamamlanan", self.done)):
+            caption = muted(title)
+            row.addWidget(caption)
             value.setProperty("strong", True)
             row.addWidget(value)
             row.addSpacing(16)
+        self.done_caption = caption
         self.note.setProperty("muted", True)
         policy = self.note.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
@@ -73,6 +75,9 @@ class FooterBar(QWidget):
         self.guide = guide
         self.here.set_text(guide.here)
         self.selected.set_text(guide.selected)
+        self.done.set_text(guide.done)
+        self.done.setVisible(bool(guide.done))
+        self.done_caption.setVisible(bool(guide.done))
         action = guide.owner == "footer"
         self.next_btn.setVisible(action)
         self.hint.setVisible(not action)

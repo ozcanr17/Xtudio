@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from app.project import ProjectError, new_id
 from automation.inspection import ascii_key
+from automation.names import reserved_names
 
 VERSION = 2
 HISTORY_LIMIT = 60
@@ -96,11 +97,6 @@ def legacy_aliases(name, entries):
         names[item["id"]] = alias
         used.add(alias)
     return names
-
-
-def reserved_names():
-    from automation import __all__ as api
-    return {*api, "action"}
 
 
 def short_key(value, fallback):

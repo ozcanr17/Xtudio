@@ -124,25 +124,33 @@ class CodeHighlighter(QSyntaxHighlighter):
     def __init__(self, document, kind):
         super().__init__(document)
         self.rules = []
-        definitions = [
-            (r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', "#7f9950"),
-            (r"\b(?:True|False|None|true|false|null|\d+(?:\.\d+)?)\b", "#bf8650"),
-        ]
+        self.definitions = [(r"\b(?:True|False|None|true|false|null|\d+(?:\.\d+)?)\b", "focus")]
         if kind == "python":
-            definitions += [
+            self.definitions += [
                 (r"\b(?:from|import|with|as|def|class|return|raise|try|except|for|in|if|else|elif|pass|while|and|or|not|await|async|yield|finally)\b",
-                 "#9a82de"),
-                (r"#.*$", "#79889b"),
-            ]
-        for pattern, color in definitions:
+                 "focus")]
+        self.definitions.append((r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', "string"))
+        if kind == "python":
+            self.definitions.append((r"""^(?:[^"'#]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*?(#.*)$""", "muted"))
+        self.build_rules()
+
+    def build_rules(self):
+        palette = colors()
+        self.rules = []
+        for pattern, color in self.definitions:
             style = QTextCharFormat()
-            style.setForeground(QColor(color))
+            style.setForeground(QColor(palette[color]))
             self.rules.append((re.compile(pattern), style))
+
+    def apply_colors(self):
+        self.build_rules()
+        self.rehighlight()
 
     def highlightBlock(self, line):
         for pattern, style in self.rules:
             for match in pattern.finditer(line):
-                self.setFormat(match.start(), len(match.group()), style)
+                group = match.re.groups
+                self.setFormat(match.start(group), len(match.group(group)), style)
 
 
 class CodeEdit(QPlainTextEdit):
@@ -167,7 +175,7 @@ class CodeEdit(QPlainTextEdit):
         scale = QApplication.instance().property("studio_scale") or 100
         self.setProperty("mono", True)
         font = QFont("Noto Sans Mono")
-        font.setPixelSize(round(13 * scale / 100))
+        font.setPixelSize(round(14 * scale / 100))
         self.setFont(font)
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance("    "))
 

@@ -16,6 +16,7 @@ from app.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
 from .errors import AssertionFailure, AutomationError, Cancelled
 from .reporting import save_report
+from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
 from .steps import bounded_wait
 
@@ -332,7 +333,7 @@ class Runner:
                 sys.path.insert(0, root)
                 try:
                     with self._python_step(script.name):
-                        runpy.run_path(str(script), run_name="__main__")
+                        runpy.run_path(str(script), script_globals(runtime), "__main__")
                 finally:
                     sys.path.remove(root)
             elif mode == "steps":
