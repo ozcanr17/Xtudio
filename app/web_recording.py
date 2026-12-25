@@ -10,6 +10,8 @@ from automation.steps import bounded_wait
 TEXT_EVENTS = {"input", "change"}
 SENSITIVE_VALUE = "${env:RPA_TEST_PASSWORD}"
 CLOCK_GROUP = 1800
+CAUSED_WITHIN = 8000
+CAUSES = {"click", "dblclick", "keydown", "change", "input"}
 
 
 @dataclass
@@ -70,6 +72,7 @@ class BrowserRecording:
             else:
                 groups.append({**entry, "_text":input_value, "_first":when, "_last":when})
 
+        cause = None
         for entry in groups:
             kind = entry["type"]
             index = entry.get("index", self.initial_tab)
@@ -84,6 +87,11 @@ class BrowserRecording:
                     continue
                 operation = "web.recorded_page"
                 params = {"index": tab, "url": entry["url"]}
+                if kind == "navigation" and cause and cause[0] == index and entry["_first"] - cause[1] <= CAUSED_WITHIN:
+                    params["follow"] = True
+                    cause = index, entry["_first"]
+                else:
+                    cause = None
             elif kind == "scroll_page":
                 operation = "web.scroll_to"
                 params = {"point": entry["point"]}
@@ -121,6 +129,8 @@ class BrowserRecording:
                                  "dblclick":"object.double_click"}.get(kind)
                     if not operation:
                         continue
+            if kind in CAUSES:
+                cause = index, entry["_last"]
             delay = round(max(0, entry["_first"] - last) / 1000, 3)
             if delay >= .05:
                 output.append({**new_step("runtime.wait", params={"seconds":delay}), "measured":delay})

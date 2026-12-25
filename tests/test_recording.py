@@ -105,6 +105,29 @@ class BoundedWaitTests(unittest.TestCase):
         self.assertNotIn("until", bounded_wait(steps, 3)["params"])
         self.assertNotIn("until", bounded_wait(self.steps("x", False), 3)["params"])
 
+    def test_page_opened_by_a_click_follows_an_edited_search(self):
+        shop = SHOP.as_uri()
+        moved = {"type": "navigation", "index": 0, "url": shop + "?q=bez"}
+        steps = BrowserRecording("chrome", shop, 1000, events=[click("ara", 1010), {**moved, "time": 1200},
+                                                               {**moved, "time": 60000}]).steps()
+        pages = [step["params"] for step in steps if step["action"] == "web.recorded_page"]
+        self.assertEqual(pages, [{"index": 0, "url": moved["url"], "follow": True}, {"index": 0, "url": moved["url"]}])
+        web = Web(headless=True, timeout=5)
+        self.addCleanup(web.close)
+        web.open("chrome")
+        web.navigate(shop)
+        search, submit = ([{"kind": "testid", "value": key}] for key in ("search", "search-button"))
+        web.perform("write", search, value="defter")
+        web.perform("click", submit)
+        self.assertTrue(web.recorded_page(**pages[0]).endswith("?q=defter"))
+        web.navigate(shop)
+        started = time.monotonic()
+        self.assertTrue(web.recorded_page(**pages[1]).endswith("?q=bez"))
+        self.assertLess(time.monotonic() - started, 2)
+        web.perform("focus", search)
+        web.departure = web.active().url
+        self.assertTrue(web.recorded_page(0, shop.replace("shop", "elements"), follow=True).endswith("elements.html"))
+
     def test_runner_and_python_output_finish_early(self):
         with tempfile.TemporaryDirectory() as folder:
             project = Project.create(folder, "Bekleme")

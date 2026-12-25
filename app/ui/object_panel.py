@@ -171,7 +171,7 @@ class ObjectPanel(QFrame):
         layout.addWidget(self.scroll, 1)
         layout.addWidget(line())
         self.build_technical(layout)
-        self.stacked = None
+        self.shares = None
         self.arrange()
 
     def build_header(self, layout):
@@ -248,8 +248,6 @@ class ObjectPanel(QFrame):
             self.flows[name] = FlowLayout()
             holder.setLayout(self.flows[name])
             layout.addWidget(holder)
-        self.others_btn = button("Diğer işlemler", self.open_others, quiet=True, glyph="expand")
-        layout.addWidget(self.others_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self.card = QFrame()
         self.card.setProperty("card", True)
         card = QVBoxLayout(self.card)
@@ -319,15 +317,15 @@ class ObjectPanel(QFrame):
         layout.addWidget(self.technical_area)
 
     def arrange(self):
-        stacked = self.width() < scaled(640)
-        if stacked == self.stacked:
+        shares = (1, 0) if self.width() < scaled(640) else (34, 66) if self.width() < scaled(880) else (39, 61)
+        if shares == self.shares:
             return
-        self.stacked = stacked
+        self.shares, stacked = shares, shares[1] == 0
         for widget in (self.information, self.work):
             self.columns.removeWidget(widget)
         self.columns.addWidget(self.work, 0, 0 if stacked else 1)
         self.columns.addWidget(self.information, 1 if stacked else 0, 0)
-        for column, share in enumerate((1, 0) if stacked else (39, 61)):
+        for column, share in enumerate(shares):
             self.columns.setColumnStretch(column, share)
         self.columns.setHorizontalSpacing(0 if stacked else 20)
 
@@ -465,12 +463,14 @@ class ObjectPanel(QFrame):
         for name, entries in ((USE, uses), (CHECK, checks)):
             self.captions[name].setVisible(bool(entries))
             for operation in entries:
-                control = button(operation.label, lambda _=False, key=operation.name: self.choose(key))
+                control = button(operation.label, lambda _=False, key=operation.name: self.pick(key))
                 control.setCheckable(True)
                 control.setProperty("operationName", operation.name)
                 self.group.addButton(control)
                 self.flows[name].addWidget(control)
-        self.others_btn.setVisible(bool(self.others))
+        if self.others:
+            self.others_btn = button("Diğer işlemler", self.open_others, quiet=True, glyph="expand")
+            self.flows[CHECK if checks else USE].addWidget(self.others_btn)
         if uses or checks:
             self.choose((uses or checks)[0].name)
         else:
@@ -481,8 +481,12 @@ class ObjectPanel(QFrame):
         for group in (USE, CHECK):
             menu.addSection(group)
             for operation in sorted((item for item in self.others if item.group == group), key=lambda item: item.label):
-                menu.addAction(operation.label, lambda key=operation.name: self.choose(key))
+                menu.addAction(operation.label, lambda key=operation.name: self.pick(key))
         menu.exec(self.others_btn.mapToGlobal(self.others_btn.rect().bottomLeft()))
+
+    def pick(self, name):
+        self.choose(name)
+        QTimer.singleShot(0, self.card, lambda: self.scroll.ensureWidgetVisible(self.card, 0, 12))
 
     def choose(self, name):
         self.operation = self.operations[name]

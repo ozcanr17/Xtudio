@@ -379,6 +379,7 @@ class CodeView(QWidget):
             control.hide()
             bar.addWidget(control)
         layout.addLayout(bar)
+        self.settled = self.editor.toPlainText()
         self.timer = QTimer(self, singleShot=True, interval=DELAY)
         self.timer.timeout.connect(self.settle)
 
@@ -393,14 +394,19 @@ class CodeView(QWidget):
         self.timer.stop()
         self.loading = True
         self.editor.set_source(source)
+        self.settled = self.editor.toPlainText()
         self.loading = self.pending = False
         self.statements, _ = parse(source, self.names)
         self.show_issues([])
 
     def typed(self):
-        if not self.loading:
-            self.pending = True
+        if self.loading:
+            return
+        self.pending = self.editor.toPlainText() != self.settled
+        if self.pending:
             self.timer.start()
+        else:
+            self.timer.stop()
 
     def settle(self):
         self.timer.start() if self.editor.popup.isVisible() else self.flush()
@@ -410,6 +416,7 @@ class CodeView(QWidget):
         if not self.pending:
             return
         self.pending = False
+        self.settled = self.editor.toPlainText()
         statements, issues = parse(self.editor.toPlainText(), self.names)
         if not issues:
             self.statements = statements

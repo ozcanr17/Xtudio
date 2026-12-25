@@ -18,6 +18,7 @@ LOCATOR_KEYS = {"css", "xpath", "role", "testid", "label", "text", "id", "name",
 TARGET_MARKER = "data-rpa-studio-target"
 PHONE_WIDTH = 600
 DOWNLOAD_GRACE = 250
+DEPARTING = {"click", "double_click", "press", "write", "select", "check", "uncheck"}
 PERMISSION_SETTINGS = {"allow": "granted", "deny": "denied", "ask": "prompt"}
 BROWSER_CHANNELS = {"chrome", "chrome-beta", "chrome-dev", "msedge", "msedge-beta", "msedge-dev", "chromium"}
 COOKIE_NOTICES = Path(__file__).with_name("cookie_notices.js")
@@ -121,6 +122,7 @@ class Web:
         self.attached = False
         self.expecting_download = False
         self.saving = 0
+        self.departure = ""
         self._policy = None
         self._owner = {}
         self.dialog_text = ""
@@ -406,7 +408,19 @@ class Web:
         self.page = page
         return page
 
-    def recorded_page(self, index, url=""):
+    def follow_page(self, url, limit=3):
+        page, wanted = self.active(), url.split("#")[0]
+        deadline = time.monotonic() + min(limit, self.timeout)
+        while time.monotonic() < deadline:
+            self.checkpoint()
+            current = page.url.split("#")[0]
+            if current == wanted or current != self.departure and current.split("?")[0] == wanted.split("?")[0]:
+                page.wait_for_load_state("domcontentloaded")
+                return page.url
+            page.wait_for_timeout(40)
+        return ""
+
+    def recorded_page(self, index, url="", follow=False):
         if self.context is None or type(index) is not int or index < 0:
             raise AutomationError("Kayıtlı sekmeye geçmek için tarayıcıyı açın.")
         pages = self.context.pages
@@ -416,6 +430,8 @@ class Web:
             raise MissingTarget(f"Kayıtlı sekme bulunamadı: {index + 1}")
         self.page = pages[index]
         self.page.bring_to_front()
+        if follow and url and (reached := self.follow_page(url)):
+            return reached
         return self.navigate(url) if url and self.page.url != url else self.page.url
 
     def scroll_to(self, point):
@@ -604,6 +620,8 @@ class Web:
         timeout = self.timeout if timeout is None else timeout
         started = time.monotonic()
         deadline = started + timeout
+        if operation in DEPARTING and self.context is not None:
+            self.departure = self.active().url.split("#")[0]
         if operation == "media_signal":
             from .audio import web_signal
             locator = self._locate(specs, timeout)
