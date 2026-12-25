@@ -19,7 +19,7 @@ from automation.windows import Window, Windows
 @unittest.skipUnless(sys.platform == "win32" and os.environ.get("RPA_INTERACTIVE_TESTS") == "1",
                      "Set RPA_INTERACTIVE_TESTS=1 to use an interactive Windows desktop")
 class WindowsIntegrationTests(unittest.TestCase):
-    title = "RPA Studio X Windows Demo"
+    title = "Xtudio Windows Demo"
 
     def setUp(self):
         self.native = Windows()
@@ -113,7 +113,7 @@ class WindowsIntegrationTests(unittest.TestCase):
         self.addCleanup(store.cleanup)
         app = QApplication.instance() or QApplication([])
         app.setApplicationName("Studio Native Test")
-        app.setOrganizationName("RPA Studio X Tests")
+        app.setOrganizationName("Xtudio Tests")
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
         QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, store.name)
         studio = Studio()

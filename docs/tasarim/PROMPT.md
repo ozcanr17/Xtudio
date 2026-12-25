@@ -1,4 +1,4 @@
-# Görev: RPA Studio X arayüzünü yeni tasarıma geçir ve uçtan uca çalışır hâle getir
+# Görev: Xtudio arayüzünü yeni tasarıma geçir ve uçtan uca çalışır hâle getir
 
 Bu depo, web ve Windows uygulamalarındaki nesneleri bulan, düzenleyen ve bunlarla test yazıp çalıştıran bir masaüstü uygulaması (Python 3.13, PySide6, Playwright, UI Automation). Motor büyük ölçüde hazır. Senden iki şey istiyorum:
 

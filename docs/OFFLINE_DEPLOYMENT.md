@@ -13,7 +13,7 @@ The optional OCR engine uses `RPA_TESSERACT` to find a local Tesseract executabl
 Run from the source directory using Windows x64 Python 3.13.
 
 ```bat
-py -3.13 scripts\package_portable.py --output "dist\RPA Studio X Portable"
+py -3.13 scripts\package_portable.py --output "dist\Xtudio Portable"
 ```
 
 For build-time offline use, supply `--embed python-3.13.14-embed-amd64.zip` and `--wheelhouse PATH` with the pinned Windows wheels. To populate the wheelhouse on a connected development machine, run `py -3.13 -m pip download --only-binary=:all: -r requirements-lock.txt -d wheelhouse`.

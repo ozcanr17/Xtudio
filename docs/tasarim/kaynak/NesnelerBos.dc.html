@@ -70,10 +70,10 @@ body{margin:0}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["Xtudio","Kerteriz"],"default":"Xtudio"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
 constructor(p){super(p);this.state={adres:''};}
-renderVals(){return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',adres:this.state.adres,yaz:e=>this.setState({adres:e.target.value}),ornek:()=>this.setState({adres:'https://magaza.example.com'})};}
+renderVals(){return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'Xtudio',adres:this.state.adres,yaz:e=>this.setState({adres:e.target.value}),ornek:()=>this.setState({adres:'https://magaza.example.com'})};}
 }
 </script>
 </body>

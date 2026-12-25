@@ -78,7 +78,7 @@ body{margin:0}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["Xtudio","Kerteriz"],"default":"Xtudio"},"$preview":{"width":1440,"height":900}}'>
 const O={ana_sayfa:{arama_alani:'Metin alanı',ara_dugmesi:'Düğme',sepetim:'Bağlantı',kampanya_gorseli:'Görsel'},arama_sonuclari:{seramik_kupa:'Bağlantı',seramik_kupa_gorseli:'Görsel',sonuc_sayisi:'Metin',siralama:'Açılır liste'},urun_sayfasi:{tanitim_videosu:'Video',sepete_ekle:'Düğme'}};
 const SA={ana_sayfa:'Ana sayfa',arama_sonuclari:'Arama sonuçları',urun_sayfasi:'Ürün sayfası'};
 const Y={durumu_kontrol_et:['Durum','Görünür, etkin, gizli veya devre dışı olduğunu doğrular.',['beklenen=Durum.GORUNUR']],rengi_kontrol_et:['Renk','Yazı veya arka plan rengini doğrular.',['beklenen="#1A1E2A"','kontrol="yazi"']],gorseli_karsilastir:['Görsel','Nesnenin görüntüsünü referans görselle karşılaştırır.',['referans="seramik_kupa.png"','en_az_benzerlik=95']]};
@@ -103,7 +103,7 @@ return {a:1,l:Object.keys(t).filter(x=>x.startsWith(s[2])).map(x=>({kod:x,tur:t[
 renderVals(){
 const S=this.state,c=this.coz(),j=Math.min(S.i,Math.max(0,c.l.length-1)),x=c.l[j]||{ad:'Eşleşme yok',acik:'Yazdığın ada uyan öneri bulunamadı.',ornek:''};
 const al=o=>this.setState({k:o.kabul(),i:0,ac:true}),s=S.k.split('(')[0].split('.');
-return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',kod:S.k,yaz:e=>this.setState({k:e.target.value,i:0,ac:true}),
+return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'Xtudio',kod:S.k,yaz:e=>this.setState({k:e.target.value,i:0,ac:true}),
 tus:e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();this.setState({ac:true,i:Math.max(0,Math.min(c.l.length-1,j+(e.key==='ArrowDown'?1:-1)))});}else if(e.key==='Enter'&&c.l[j]){e.preventDefault();al(c.l[j]);}else if(e.key==='Escape')this.setState({ac:false});},
 acik:S.ac&&!c.bit,oneriler:c.l.map((o,n)=>({...o,cls:n===j?'s':'',sec:()=>al(o)})),bilgi:x,
 asamalar:AD.map((a,n)=>({ad:a,on:n===c.a,cls:n===c.a?'on':'q',git:()=>this.setState({i:0,ac:true,k:n===0?'arama_sonuclari.':n===1?'arama_sonuclari.seramik_kupa.':'arama_sonuclari.seramik_kupa.metni_kontrol_et('})})),

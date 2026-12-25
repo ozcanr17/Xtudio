@@ -94,7 +94,7 @@ body{margin:0}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["Xtudio","Kerteriz"],"default":"Xtudio"},"$preview":{"width":1440,"height":900}}'>
 const K=[['ana','Ana sayfa','Sayfa'],['kabul','Tümünü kabul et','Düğme'],['arama','Arama alanı','Metin alanı'],['ara','Ara','Düğme'],['sayi','Sonuç sayısı','Metin'],['sirala','Sıralama','Açılır liste'],['kupa','Seramik kupa, 350 ml','Bağlantı'],['kupag','Seramik kupa görseli','Görsel'],['video','Tanıtım videosu','Video'],['sepete','Sepete ekle','Düğme']].map(([id,ad,tur])=>({id,ad,tur}));
 const KARS=['Karşılaştırma','İçerir',['İçerir','Eşittir']];
 const P={
@@ -123,7 +123,7 @@ const S=this.state,h=this.hedef()||A(0,'ana','Aç'),kn=id=>K.find(k=>k.id===id),
 const q=S.ara.toLocaleLowerCase('tr'),kat=K.filter(k=>(k.ad+' '+k.tur).toLocaleLowerCase('tr').includes(q));
 const kal=S.a.filter((x,j)=>j<S.bitti&&this.kaldiMi(x)).length,tam=S.oy<0&&n>0&&(S.bitti===n||kal>0);
 const oz=x=>{const f=P[x.i];if(!f.length)return '';if(x.i==='Aç')return x.p['Adres'];if(x.i==='Yaz')return '“'+x.p['Yazılacak değer']+'”';return f.map(g=>x.p[g[0]]).join(' ');};
-return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',
+return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'Xtudio',
 ozet:S.oy>=0?`Çalışıyor, ${S.oy+1} / ${n}`:tam?(kal?`${kal} adım başarısız, ${S.bitti-kal} geçti`:`${n} adımın hepsi geçti`):'Son değişiklikten sonra çalışmadı',ozetCls:tam?(kal?'no':'ok'):'nt',
 adimlar:S.a.map((x,j)=>{const b=j<S.bitti,k=b&&this.kaldiMi(x);return {no:j+1,islem:x.i,nesne:kn(x.n).ad,ozet:oz(x),zaman:x.z,secili:!S.yeni&&x.id===S.s,cls:!S.yeni&&x.id===S.s?'s brk':'',kaldi:k,bek:oz(x),scls:k?'no':b?'ok':'nt',sonuc:k?'Başarısız':b?'Geçti':j===S.oy?'Çalışıyor':tam?'Çalışmadı':'Bekliyor',sd:k?'M6 6l12 12M18 6L6 18':b?'M5 12l5 5 9-10':'M6 12h12',sec:()=>this.setState({s:x.id,yeni:null})};}),
 kurBaslik:S.yeni?'Yeni adım ekle':'Seçili adım: '+(i+1),yeniMi:!!S.yeni,duzenMi:!S.yeni,yeni:()=>this.setState({yeni:A(0,'kupag','Görseli karşılaştır')}),

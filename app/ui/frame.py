@@ -63,7 +63,7 @@ class WindowCaption(QWidget):
         self.symbol = QLabel()
         self.symbol.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.addWidget(self.symbol)
-        title = self.title = QLabel("RPA Studio X")
+        title = self.title = QLabel("Xtudio")
         title.setProperty("brand", True)
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.addWidget(title)

@@ -1,4 +1,4 @@
-# RPA Studio X
+# Xtudio
 
 Windows masaüstü, web ve görüntü testleri için yerel otomasyon IDE’si.
 

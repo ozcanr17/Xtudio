@@ -1,4 +1,4 @@
-# RPA Studio X
+# Xtudio
 
 Keep the desktop UI separate from project storage and the automation runtime.
 Use readable UTF-8 JSON, relative resource paths and stable IDs. Preserve compatibility with existing project documents.

@@ -1,4 +1,4 @@
-"""Open RPA Studio X from source or the portable folder."""
+"""Open Xtudio from source or the portable folder."""
 from __future__ import annotations
 
 import argparse
@@ -16,13 +16,16 @@ def main(argv=None):
     parser.add_argument("--demo", action="store_true", help="Open the offline demo project")
     options = parser.parse_args(argv)
     prepare()
-    from PySide6.QtCore import QTimer
+    from PySide6.QtCore import QSettings, QStandardPaths, QTimer
     from PySide6.QtWidgets import QApplication
+    from app.identity import FORMER_NAME, NAME, adopt_former
     from app.ui.studio import Studio
 
     application = QApplication([sys.argv[0]])
-    application.setApplicationName("RPA Studio X")
-    application.setOrganizationName("RPA Studio X")
+    application.setApplicationName(NAME)
+    application.setOrganizationName(NAME)
+    adopt_former(QSettings(), QSettings(FORMER_NAME, FORMER_NAME),
+                 QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
     application.setStyle("Fusion")
     studio = Studio()
     if options.project:

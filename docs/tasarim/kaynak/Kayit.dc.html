@@ -73,7 +73,7 @@ body{margin:0}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["Xtudio","Kerteriz"],"default":"Xtudio"},"$preview":{"width":1440,"height":900}}'>
 const D={'Sayfa geçişi':'M6 3h8l4 4v14H6zM14 3v4h4','Tıklama':'M6 4l13 7-6 2-2 6z','Yazma':'M3 7h18v10H3zM7 10v4','Bekleme':'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2'};
 const T='Tek tıklama';
 const ILK=[
@@ -95,7 +95,7 @@ kay(y){const a=[...this.state.a],i=a.findIndex(x=>x.id===this.state.s),j=i+y;if(
 renderVals(){
 const S=this.state,i=S.a.findIndex(x=>x.id===S.s),x=S.a[i],oy=S.oy>=0,n=S.a.length;
 const goster=a=>a.tur==='Bekleme'?String(a.deger).replace('.',',')+' saniye':a.tur==='Yazma'?'“'+a.deger+'”':a.deger;
-return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',
+return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'Xtudio',
 serit:S.kayit?'var(--cob)':'transparent',kayitta:S.kayit,kayitYazi:S.kayit?'Kaydı durdur':n?'Kayda devam et':'Kaydı başlat',kayitIkon:S.kayit?'M7 7h10v10H7z':'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10',
 kayitDegis:()=>{clearTimeout(this.t);this.setState({kayit:!S.kayit,oy:-1,bitti:0});},
 durum:S.kayit?'Kaydediliyor':oy?'Taslak oynatılıyor':n?'Kayıt durdu, taslak hazır':'Kayda hazır',

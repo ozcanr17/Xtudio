@@ -80,7 +80,7 @@ class DesktopLease:
         session = ctypes.c_ulong()
         if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
             raise AutomationError("Could not identify the Windows desktop session.")
-        path = Path(tempfile.gettempdir()) / f"rpa_studio_x_desktop_{session.value}.lock"
+        path = Path(tempfile.gettempdir()) / f"xtudio_desktop_{session.value}.lock"
         stream = path.open("a+b")
         try:
             stream.seek(0)

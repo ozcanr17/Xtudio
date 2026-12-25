@@ -65,7 +65,7 @@ class Studio(RunControl, QMainWindow):
         self.project_actions = []
         self.run_actions = []
         self.setObjectName("studio")
-        self.setWindowTitle("RPA Studio X")
+        self.setWindowTitle("Xtudio")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setMinimumSize(820, 520)
         screen = startup_screen().availableGeometry()
@@ -308,7 +308,7 @@ class Studio(RunControl, QMainWindow):
         content = QTextBrowser()
         content.setOpenExternalLinks(True)
         content.setMarkdown(
-            "# RPA Studio X\n\n"
+            "# Xtudio\n\n"
             "1. **Nesneler** ekranında web adresini yaz ve **Aç** düğmesine bas.\n"
             "2. **Tara** ile sayfadaki nesneleri listele. **Canlı Tarama** sen gezindikçe listeyi günceller, "
             "**Tıklayarak Seç** tarayıcıda tıkladığın nesneyi seçer.\n"
@@ -486,7 +486,7 @@ class Studio(RunControl, QMainWindow):
         if error:
             self.console.appendPlainText(str(content))
             self.footer.message(str(content).splitlines()[0], 8000, True)
-            QMessageBox.warning(self, "RPA Studio X", str(content))
+            QMessageBox.warning(self, "Xtudio", str(content))
         else:
             self.footer.message(str(content))
 
@@ -569,7 +569,7 @@ class Studio(RunControl, QMainWindow):
         recent = self.settings.value("recent", [], type=list)
         self.settings.setValue("recent", [str(candidate.root), *(path for path in recent if path != str(candidate.root))][:12])
         self.caption.set_project(candidate.name)
-        self.setWindowTitle(f"{candidate.name}  ·  RPA Studio X")
+        self.setWindowTitle(f"{candidate.name}  ·  Xtudio")
         self.inspector.set_project(candidate, self.demo_url())
         self.refresh_project()
         self.update_actions()
@@ -601,7 +601,7 @@ class Studio(RunControl, QMainWindow):
         self.properties_dock.hide()
         self.inspector.set_project(None)
         self.inspector.set_test_context("", False)
-        self.setWindowTitle("RPA Studio X")
+        self.setWindowTitle("Xtudio")
         self.refresh_project()
         self.update_actions()
         return True
@@ -775,7 +775,7 @@ class Studio(RunControl, QMainWindow):
             if editor.relative == "project.json":
                 self.project.metadata = Project(self.project.root).metadata
                 self.caption.set_project(self.project.name)
-                self.setWindowTitle(f"{self.project.name}  ·  RPA Studio X")
+                self.setWindowTitle(f"{self.project.name}  ·  Xtudio")
             if not quiet:
                 self.message("Kaydedildi: " + self.display_title(editor))
             return True
@@ -856,7 +856,7 @@ class Studio(RunControl, QMainWindow):
             def rename():
                 self.project.rename(name)
                 self.caption.set_project(self.project.name)
-                self.setWindowTitle(f"{self.project.name}  ·  RPA Studio X")
+                self.setWindowTitle(f"{self.project.name}  ·  Xtudio")
             self.call(rename)
 
     def duplicate_project(self):

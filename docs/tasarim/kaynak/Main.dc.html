@@ -111,7 +111,7 @@ details[open] summary svg{transform:rotate(90deg)}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["Xtudio","Kerteriz"],"default":"Xtudio"},"$preview":{"width":1440,"height":900}}'>
 const IK = {
 'Site':'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c4 4 4 14 0 18M12 3c-4 4-4 14 0 18',
 'Sayfa':'M6 3h8l4 4v14H6zM14 3v4h4','Site içi pencere':'M3 4h18v16H3zM8 9h8v7H8z','Grup':'M3 6h6l2 3h10v10H3z',
@@ -208,7 +208,7 @@ const ana=ISLEM[x.tur],kon=KAP.includes(x.tur)?[KONTROL[0]]:x.tur==='Video'?[KON
 const hep=[...ana,...kon],A=hep.find(a=>a[0]===S.islem)||hep[0];
 const yap=l=>l.map(a=>({ad:a[0],on:a===A,cls:a===A?'on':'',sec:()=>this.setState({islem:a[0],deger:null,sonuc:''})}));
 const px=x.w?[x.x*14.4,x.y*9,x.w*14.4,x.h*9].map(Math.round):null;
-return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',satirlar,bos:!satirlar.length,bilgiler:bil.map(b=>({ad:b[0],deger:b[1]})),yenile:()=>this.setState({mesaj:x.ad+' yeniden okundu'}),islemAd:A[0],secimVar:!!A[3],secenekler:A[3]||[],
+return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'Xtudio',satirlar,bos:!satirlar.length,bilgiler:bil.map(b=>({ad:b[0],deger:b[1]})),yenile:()=>this.setState({mesaj:x.ad+' yeniden okundu'}),islemAd:A[0],secimVar:!!A[3],secenekler:A[3]||[],
 ara:S.ara,araYaz:e=>this.setState({ara:e.target.value}),tur:S.tur,turSec:e=>this.setState({tur:e.target.value}),
 o:{ad:x.ad,tur:x.tur,degisken:x.v,durum:'Görünür',sayfa:sy?sy.ad:'tüm site',secici:x.s,konum:px?`x ${px[0]}, y ${px[1]}, ${px[2]} × ${px[3]} px`:'Alt nesnelerine göre belirlenir'},
 gruplar:[{ad:'Kullan ve oku',liste:yap(ana)},{ad:'Kontrol et',liste:yap(kon)}],alanVar:!!A[1]&&!A[3],alanAd:A[1]||'',deger:S.deger??(A[2]||''),degerYaz:e=>this.setState({deger:e.target.value}),

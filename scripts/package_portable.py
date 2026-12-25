@@ -61,7 +61,7 @@ def build(output: Path, *, wheelhouse=None, embed=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "dist/RPA Studio X Portable")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist/Xtudio Portable")
     parser.add_argument("--wheelhouse", type=Path)
     parser.add_argument("--embed", type=Path)
     args = parser.parse_args()

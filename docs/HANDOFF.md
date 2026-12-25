@@ -1,8 +1,8 @@
-# RPA Studio X — Devir notu
+# Xtudio — Devir notu
 
 ## 1. Amaç ve mevcut durum
 
-RPA Studio X, Windows x64 üzerinde çalışan Türkçe bir otomasyon IDE’si. Öncelik web akışı. Kullanıcı bir sayfa açar, nesneleri tarar veya tıklayarak seçer, katalogda düzenler ve bu nesnelerle test yazar ya da kendi hareketlerini kaydeder. Windows UI Automation, görsel eşleştirme, renk ve ses ölçümü de mevcut.
+Xtudio, Windows x64 üzerinde çalışan Türkçe bir otomasyon IDE’si. Öncelik web akışı. Kullanıcı bir sayfa açar, nesneleri tarar veya tıklayarak seçer, katalogda düzenler ve bu nesnelerle test yazar ya da kendi hareketlerini kaydeder. Windows UI Automation, görsel eşleştirme, renk ve ses ölçümü de mevcut.
 
 **Son doğrulanan paket** [`0.4.3 Windows x64 Portable`](../dist/RPA-Studio-X-0.4.3-Windows-x64.zip). ZIP temiz bir klasöre çıkarıldı, `start.bat --demo --smoke` ve demo paketi geçti.
 
@@ -26,7 +26,7 @@ RPA Studio X, Windows x64 üzerinde çalışan Türkçe bir otomasyon IDE’si. 
 
 ## 3. Korunacak kararlar
 
-- **Web öncelikli masaüstü, özgün tasarım.** Özel pencere çerçevesi, Noto Sans ve ayarlanabilir ölçek korunur. Object Studio, yerleşim ve keşfedilebilirlik için referanstır. Son tasarım isteği RPA Studio X’e özgü tema ve bileşen dili öngörür.
+- **Web öncelikli masaüstü, özgün tasarım.** Özel pencere çerçevesi, Noto Sans ve ayarlanabilir ölçek korunur. Object Studio, yerleşim ve keşfedilebilirlik için referanstır. Son tasarım isteği Xtudio’e özgü tema ve bileşen dili öngörür.
 - **UI, proje biçimi ve çalışma motoru ayrıdır.** GUI ve CLI aynı adım sözleşmesini kullanır. Yürütme ve etkileşimli tarama farklı süreçlerdedir. Tasarım değişiklikleri proje ve motor davranışını korumalıdır.
 - **Kimlik ve hedef doğrulaması önceliklidir.** Mevcut proje JSON’larıyla uyum, UTF-8, göreli proje yolları ve kararlı kimlikler korunur. İşlem anında hedef yeniden çözülür. Belirsiz eşleşme durdurulur, konumsal alternatif için kaydedilen DOM bilgileri doğrulanır. Yan etkili adımlarda yeniden deneme açıkça etkinleştirilir.
 - **Tarama kullanıcı komutuyla, yürütme izole oturumla.** Kurulu Chrome veya Edge kullanılır. Başlatıcı ve test çalıştırıcısı bağımlılık yüklemez. CDP bağlantısı yerel uç noktayla sınırlıdır. Tarayıcı istemlerini kapatma geçici Studio profillerine, otomatik çerez reddi tanınan ret kontrollerine uygulanır.

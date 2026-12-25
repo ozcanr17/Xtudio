@@ -43,7 +43,7 @@ def named(control, name):
 def main():
     app = QApplication([])
     window = QMainWindow()
-    window.setWindowTitle("RPA Studio X Windows Demo")
+    window.setWindowTitle("Xtudio Windows Demo")
     window.resize(640, 540)
     body = QWidget()
     window.setCentralWidget(body)

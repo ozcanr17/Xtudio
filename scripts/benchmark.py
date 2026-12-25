@@ -42,8 +42,8 @@ def calculate(with_display=False):
     start = perf_counter()
     from app.ui.studio import Studio
     app = QApplication(["rpa-benchmark"])
-    app.setApplicationName("RPA Studio X Benchmark")
-    app.setOrganizationName("RPA Studio X Tests")
+    app.setApplicationName("Xtudio Benchmark")
+    app.setOrganizationName("Xtudio Tests")
     studio = Studio()
     studio.show()
     app.processEvents()

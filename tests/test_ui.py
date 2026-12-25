@@ -26,7 +26,7 @@ class StudioTests(unittest.TestCase):
         cls.config = tempfile.TemporaryDirectory()
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setApplicationName("Studio Test")
-        cls.app.setOrganizationName("RPA Studio X Tests")
+        cls.app.setOrganizationName("Xtudio Tests")
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
         QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.config.name)
 
@@ -211,7 +211,7 @@ class StudioTests(unittest.TestCase):
             saved = read_json(project.path(path))["steps"][-1]
             self.assertEqual(saved["action"], "object.write")
             self.assertEqual(saved["timeout"], 2.5)
-            self.assertIn(project.lookup("objects", saved["target"])[1]["key"], {"username", "operations_console_rpa_studio_x.username"})
+            self.assertIn(project.lookup("objects", saved["target"])[1]["key"], {"username", "operations_console_xtudio_demo.username"})
             studio.show_tests()
             panel = editor.panel
             captured = next(entry for entry in inspector.entries if entry.get("attributes", {}).get("data-testid") == "password")

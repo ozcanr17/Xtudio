@@ -1,4 +1,4 @@
-/* RPA Studio X: ortak renkler ve bileşenler.
+/* Xtudio: ortak renkler ve bileşenler.
    Sarı dolgu = sıradaki eylem (ekranda bir tane). Mavi + köşe işaretleri = seçili. Mercan = kayıt veya hata. */
 .app{color-scheme:dark;--lg:#F5C04A;--g0:#14161D;--g1:#1A1D26;--p:#222632;--r:#2C3140;--ln:#3D4457;--fld:#171A22;--tx:#EEF0F5;--mu:#AEB5C6;--am:#F5C04A;--ink:#1D1705;--se:#9CBCFF;--sb:#2A385C;--co:#FF8C75;--cs:#FF8C75;--ci:#2A0B05;--ok:#83D9A8;--okb:#1E3B30;--cob:#46272A;
 background:var(--g1);color:var(--tx);font-family:'Noto Sans','Segoe UI',sans-serif;font-size:14px;line-height:1.45;min-height:100vh;display:flex;flex-direction:column;box-sizing:border-box}

@@ -140,7 +140,7 @@ class RecordingPageTests(unittest.TestCase):
         self.app = QApplication.instance() or QApplication([])
         self.config = tempfile.TemporaryDirectory()
         self.addCleanup(self.config.cleanup)
-        self.app.setOrganizationName("RPA Studio X Tests")
+        self.app.setOrganizationName("Xtudio Tests")
         self.app.setApplicationName("Recording " + Path(self.config.name).name)
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
         QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, self.config.name)
