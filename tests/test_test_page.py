@@ -1,8 +1,10 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app.bootstrap import ROOT, prepare
 prepare()
@@ -14,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.browser.browser_targets import browsers
 from app.projects.project import Project, new_step, read_json
+from app.ui.components.widgets import Menu
 
 SHOP = ROOT / "examples/demo_web_app/shop.html"
 
@@ -53,8 +56,77 @@ class TestPageTests(unittest.TestCase):
     def write(self, steps):
         self.project.save(self.relative, {**read_json(self.project.path(self.relative)), "steps": steps})
 
+    def choose(self, name):
+        picker = self.panel.picker
+        if picker.isHidden():
+            QTest.mouseClick(self.panel.current_btn, Qt.MouseButton.LeftButton)
+        QTest.keyClicks(picker.finder, self.panel.operations[name].label)
+        QTest.mouseClick(picker.list.viewport(), Qt.MouseButton.LeftButton, pos=picker.list.visualItemRect(picker.item(name)).center())
+
+    def opened(self, show):
+        shown = []
+        with patch.object(Menu, "exec", lambda menu, *_: shown.extend(action.text() for action in menu.actions())):
+            show()
+        return shown
+
+    def test_step_menus_open_in_tests_and_in_the_draft(self):
+        self.steps.grid.selectRow(1)
+        draft = self.studio.recording_page
+        draft.add_step()
+        for page, steps in (("tests", self.steps), ("recording", draft)):
+            self.studio.go_to(page)
+            menu = self.opened(lambda: steps.grid.customContextMenuRequested.emit(QPoint(200, 20)))
+            for label in ("Altına adım ekle", "Altına bekleme ekle", "Hazır işlem ekle", "Kopyala", "Üstüne durak koy", "Testi bu adımdan sonra bitir", "Sil"):
+                self.assertIn(label, menu)
+            self.assertIn("Hazır işlem ekle", self.opened(steps.more_btn.click))
+        draft.clear()
+
+    def test_end_button_marks_the_selected_step(self):
+        self.steps.grid.selectRow(1)
+        QTest.mouseClick(self.steps.end_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual((self.steps.grid.end, self.steps.steps[1].get("finish")), (2, True))
+        QTest.mouseClick(self.steps.end_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.steps.grid.end, len(self.steps.steps))
+
+    def test_picker_lists_frequent_actions_and_drills_into_sections(self):
+        self.steps.add_step()
+        picker = self.panel.picker
+        self.assertIsNotNone(picker.item("tikla"))
+        QTest.mouseClick(picker.list.viewport(), Qt.MouseButton.LeftButton, pos=picker.list.visualItemRect(picker.item("browser")).center())
+        self.assertIsNotNone(picker.item("tarayiciyi_kapat"))
+        QTest.keyClick(picker.finder, Qt.Key.Key_Escape)
+        QTest.keyClicks(picker.finder, "bekle")
+        QTest.keyClick(picker.finder, Qt.Key.Key_Return)
+        self.assertEqual((self.panel.operation.name, picker.isHidden()), ("bekle", True))
+
+    def test_run_tells_when_another_run_holds_the_desktop(self):
+        from automation.runner import DesktopLease
+        lease = DesktopLease(lambda event: None)
+        lease.acquire()
+        self.addCleanup(lease.close)
+        with patch.dict("os.environ", {"RPA_STUDIO_TEST_HEADLESS": "0"}):
+            self.studio.run()
+            self.wait_for(lambda: self.editor.outcome is not None)
+        self.assertEqual(self.editor.outcome["status"], "ERROR")
+        self.assertIn("başka bir test çalışıyor", self.studio.footer.note.full)
+
+    def test_failure_notice_returns_to_the_failed_step(self):
+        self.write([new_step("web.open", params={"browser": "chrome"}), new_step("runtime.log", params={"message": "a"}),
+                    new_step("assert.equal", params={"expected": "1", "actual": "2"})])
+        self.studio.close_project()
+        self.studio.open_project(self.project.root)
+        self.editor = self.studio.open_editor(self.relative)
+        self.studio.run()
+        self.wait_for(lambda: self.editor.outcome is not None)
+        notice = next(item for item in self.studio.footer.past if item.error)
+        self.studio.go_to("objects")
+        self.studio.footer.follow(notice)
+        self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
+        self.assertEqual(self.editor.steps.grid.rows(), [2])
+
     def wait_for(self, callback, detail=lambda: ""):
-        for _ in range(500):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             if callback():
                 return
             QTest.qWait(20)
@@ -179,7 +251,7 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual(self.steps.steps[2]["timeout"], 7)
         self.assertEqual(self.steps.grid.item(2, 3).text(), "“bardak”")
         identifier = self.steps.steps[2]["id"]
-        QTest.mouseClick(self.panel.chip("durumu_kontrol_et"), Qt.MouseButton.LeftButton)
+        self.choose("durumu_kontrol_et")
         self.assertEqual(self.steps.steps[2]["action"], "object.write")
         self.panel.save()
         self.assertEqual(self.steps.steps[2]["action"], "assert.visible")
@@ -188,7 +260,7 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual((self.panel.title.text(), self.panel.subtitle.full, self.panel.operation), ("4. adım", "Boş adım", None))
         self.studio.run()
         self.assertFalse(self.studio.is_running())
-        QTest.mouseClick(self.panel.chip("bekle"), Qt.MouseButton.LeftButton)
+        self.choose("bekle")
         self.fill("sure", "0,5")
         self.assertEqual(len(self.steps.steps), 6)
         self.assertEqual((self.steps.steps[3]["action"], self.steps.steps[3]["params"]["seconds"]), ("runtime.wait", .5))

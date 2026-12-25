@@ -9,7 +9,7 @@ from automation.inspection import ascii_key
 from automation.operations import IMAGE_NAMES, CHECK, describe, element_type, object_operations, registry
 
 
-IMAGE_PARAMS = ("similarity", "region")
+IMAGE_PARAMS = ("similarity", "region", "any_size")
 
 
 class OperationTests(unittest.TestCase):
@@ -26,7 +26,8 @@ class OperationTests(unittest.TestCase):
                     values[operation.selector] = variant
                 built, params = operation.build(values)
                 self.assertEqual(built, action)
-                self.assertEqual(operation.read(built, params), values, name)
+                unset = {field.name for field in operation.fields if field.to_param(values[field.name]) is None}
+                self.assertEqual(operation.read(built, params), {key: value for key, value in values.items() if key not in unset}, name)
                 self.assertLessEqual(set(params), {*ACTIONS[action].params, *(IMAGE_PARAMS if name in IMAGE_NAMES else ())}, name)
                 reached.add(action)
         self.assertEqual(set(ACTIONS) - reached, set())

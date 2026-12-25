@@ -4,10 +4,10 @@ from __future__ import annotations
 import json
 import re
 
-from PySide6.QtCore import QEvent, QSize, Qt, QStringListModel
-from PySide6.QtGui import QColor, QKeyEvent, QKeySequence, QPainter, QSyntaxHighlighter, QTextCharFormat
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QStringListModel
+from PySide6.QtGui import QAction, QColor, QKeyEvent, QKeySequence, QPainter, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QCompleter, QLabel, QMenu, QPlainTextEdit, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
+    QApplication, QComboBox, QCompleter, QLabel, QMenu, QPlainTextEdit, QSplitter, QSplitterHandle, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
 )
 
 from automation.actions import ACTIONS
@@ -16,6 +16,11 @@ from app.ui.components.buttons import Button
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.components.placement import Tipped, keep_inside
 from app.ui.components.theme import FONT_SIZE, MONO_FAMILIES, colors, icon, scaled, smooth_font
+
+
+def clearable(field):
+    field.setClearButtonEnabled(True)
+    field.findChild(QAction, "_q_qlineeditclearaction").setIcon(icon("close", colors()["muted"]))
 
 
 class Menu(QMenu):
@@ -51,6 +56,54 @@ class Menu(QMenu):
                 painter.drawText(rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                                  action.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
         painter.end()
+
+
+class SplitHandle(QSplitterHandle):
+    def paintEvent(self, event):
+        if not self.underMouse() and not self.held:
+            return
+        across = self.orientation() == Qt.Orientation.Horizontal
+        length = min(48, (self.height() if across else self.width()) - 8)
+        grip = QRectF(0, 0, 3, length) if across else QRectF(0, 0, length, 3)
+        grip.moveCenter(QRectF(self.rect()).center())
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(colors()["focus" if self.held else "ring"]))
+        painter.drawRoundedRect(grip, 1.5, 1.5)
+        painter.end()
+
+    held = False
+
+    def hold(self, held):
+        self.held = held
+        self.update()
+
+    def mousePressEvent(self, event):
+        self.hold(True)
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self.hold(False)
+        super().mouseReleaseEvent(event)
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.update()
+
+
+class Splitter(QSplitter):
+    def __init__(self, orientation=Qt.Orientation.Horizontal):
+        super().__init__(orientation)
+        self.setChildrenCollapsible(False)
+        self.setHandleWidth(12)
+
+    def createHandle(self):
+        return SplitHandle(self.orientation(), self)
 
 
 def set_flag(widget, name, value):

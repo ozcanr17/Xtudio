@@ -11,11 +11,13 @@ from automation.steps import wait_params
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.steps.step_table import Cell, StepTable
 from app.ui.steps.step_view import RESULTS, kind, value_cell
-from app.ui.components.widgets import Menu, button, glyph_button, heading, muted
+from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
 
 HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"))
 WIDTHS = (60, 142, 0, 0, 116)
 RESULT = 4
+PAUSE = tr("Durak: test seçili adımdan önce bekler, sen Devam et deyince sürer")
+END = tr("Bitiş: test seçili adımdan sonra biter, kalan adımlar çalışmaz")
 
 
 def step_cells(step, index, names, project, status="", *, faint=False):
@@ -56,7 +58,9 @@ class StepCommands:
         self.up_btn = glyph_button("up", tr("Yukarı taşı"), lambda: self.move(-1))
         self.down_btn = glyph_button("down", tr("Aşağı taşı"), lambda: self.move(1))
         self.delete_btn = glyph_button("trash", tr("Adımı sil"), self.delete)
-        for control in (self.up_btn, self.down_btn, self.delete_btn):
+        self.pause_btn = glyph_button("pause", PAUSE, self.toggle_pause)
+        self.end_btn = glyph_button("flag", END, self.toggle_end)
+        for control in (self.pause_btn, self.end_btn, self.up_btn, self.down_btn, self.delete_btn):
             row.addWidget(control)
         row.addSpacing(6)
         self.add_btn = button(tr("Adım ekle"), lambda: self.add_step(), outline=True, glyph="add")
@@ -71,6 +75,11 @@ class StepCommands:
         self.up_btn.setEnabled(free and bool(rows) and rows[0] > 0)
         self.down_btn.setEnabled(free and bool(rows) and rows[-1] < len(self.steps) - 1)
         self.delete_btn.setEnabled(free and bool(rows))
+        step = self.steps[rows[0]] if rows and rows[0] < len(self.steps) else {}
+        for control, key, on, off in ((self.pause_btn, "breakpoint", tr("Durağı kaldır"), PAUSE), (self.end_btn, "finish", tr("Bitişi kaldır"), END)):
+            control.setEnabled(self.can_mark(key))
+            control.setToolTip(on if step.get(key) else off)
+            set_flag(control, "active", bool(step.get(key)))
         self.add_btn.setEnabled(free)
         self.more_btn.setEnabled(free)
         self.count.setText(tr("{} adım", len(self.steps)) if self.steps else "")
@@ -78,15 +87,28 @@ class StepCommands:
     def step_form(self):
         return None
 
+    def current_id(self):
+        row = self.grid.currentRow()
+        return self.steps[row]["id"] if 0 <= row < len(self.steps) else ""
+
+    def reveal(self, identifier):
+        row = next((index for index, step in enumerate(self.steps) if step["id"] == identifier), None)
+        if row is None:
+            return False
+        self.grid.selectRow(row)
+        self.grid.scrollToItem(self.grid.item(row, 0))
+        self.grid.setFocus()
+        return True
+
     def settle(self, drop=False):
         form = self.step_form()
         if form is None or not form.dirty:
             return True
-        number = form.number
+        number, step = form.number, form.saved["id"]
         if form.save():
-            self.notify(tr("{}. adımdaki değişiklik kaydedildi. Geri al düğmesiyle eski haline dönebilirsin.", number))
+            self.notify(tr("{}. adımdaki değişiklik kaydedildi. Geri al düğmesiyle eski haline dönebilirsin.", number), step)
             return True
-        self.notify(tr("{}. adımdaki değer eksik veya hatalı, bu yüzden kaydedilmedi.", number))
+        self.notify(tr("{}. adımdaki değer eksik veya hatalı, bu yüzden kaydedilmedi.", number), step)
         if drop:
             form.discard()
         return drop
@@ -160,20 +182,38 @@ class StepCommands:
         if self.editable and 0 <= row < len(self.steps) and self.settle():
             self.replace_step(row, {**self.steps[row], key: not self.steps[row].get(key, key == "enabled")})
 
+    def can_mark(self, key):
+        rows = self.grid.rows()
+        if not rows or not self.editable:
+            return False
+        reach = rows[0] + (key == "finish")
+        return bool(self.steps[rows[0]].get(key)) or reach < self.grid.end
+
+    def toggle_pause(self):
+        self.toggle("breakpoint", self.grid.rows()[0])
+
+    def toggle_end(self):
+        self.toggle("finish", self.grid.rows()[0])
+
     def toggle_stop(self, row):
         if row and self.steps[row - 1].get("finish"):
             self.toggle("finish", row - 1)
         else:
             self.toggle("breakpoint", row)
 
-    def fill_add_menu(self, menu):
+    def fill_add_menu(self, menu, free=True):
         chosen = bool(self.grid.rows())
-        for label, callback, glyph in ((tr("Adım"), self.add_step, "add"), (tr("Bekleme"), self.add_wait, "clock"), (tr("Not"), self.add_note, "text")):
-            for above, text in ((True, tr("Üstüne: {}", label)), (False, tr("Altına: {}", label))):
-                if chosen or not above:
-                    menu.addAction(self.action_icon(glyph), text if chosen else label, lambda callback=callback, above=above: callback(above))
-            menu.addSeparator()
-        self.fill_ready_menu(menu)
+        entries = ((tr("Altına adım ekle") if chosen else tr("Adım ekle"), self.add_step, "add", False),
+                   (tr("Üstüne adım ekle"), self.add_step, "up", True),
+                   (tr("Altına bekleme ekle") if chosen else tr("Bekleme ekle"), self.add_wait, "clock", False),
+                   (tr("Altına not ekle") if chosen else tr("Not ekle"), self.add_note, "text", False))
+        for label, callback, glyph, above in entries:
+            if chosen or not above:
+                menu.addAction(self.action_icon(glyph), label, lambda callback=callback, above=above: callback(above)).setEnabled(free)
+        ready = menu.addMenu(tr("Hazır işlem ekle"))
+        ready.setIcon(self.action_icon("menu"))
+        ready.setEnabled(free)
+        self.fill_ready_menu(ready)
         return menu
 
     def add_operation(self, operation):
@@ -209,6 +249,9 @@ class StepCommands:
     def extra_commands(self):
         return ()
 
+    def run_commands(self):
+        return ()
+
     def step_menu(self, position):
         rows, free = self.grid.rows(), self.editable
         chosen, menu = bool(rows), Menu(parent=self)
@@ -220,20 +263,19 @@ class StepCommands:
             menu.addAction(label, callback).setEnabled(bool(enabled))
         if extra:
             menu.addSeparator()
-        adding = self.fill_add_menu(menu.addMenu(tr("Ekle")))
-        adding.setEnabled(free)
+        self.fill_add_menu(menu, free)
         menu.addSeparator()
         for label, callback, enabled, *keys in (
+                *self.run_commands(), (None, None, None),
                 (tr("Kopyala"), self.copy, chosen, "Ctrl+C"), (tr("Kes"), self.cut, chosen and free, "Ctrl+X"),
                 (tr("Yapıştır"), self.paste, free and can_paste(), "Ctrl+V"), (tr("Çoğalt"), self.duplicate, chosen and free),
                 (None, None, None),
-                (tr("Yukarı taşı"), lambda: self.move(-1), self.up_btn.isEnabled(), "Alt+Up"),
-                (tr("Aşağı taşı"), lambda: self.move(1), self.down_btn.isEnabled(), "Alt+Down"), (None, None, None),
                 (tr("Adımı aç") if step.get("enabled") is False else tr("Adımı kapat"), lambda: self.toggle("enabled", rows[0]), chosen and free),
-                (tr("Durağı kaldır") if step.get("breakpoint") else tr("Üstüne durak koy"), lambda: self.toggle("breakpoint", rows[0]),
-                 chosen and free and (step.get("breakpoint") or rows[0] < self.grid.end)),
-                (tr("Bitişi kaldır") if step.get("finish") else tr("Testi bu adımdan sonra bitir"), lambda: self.toggle("finish", rows[0]),
-                 chosen and free and (step.get("finish") or rows[0] + 1 < self.grid.end)),
+                (tr("Durağı kaldır") if step.get("breakpoint") else tr("Üstüne durak koy"), self.toggle_pause, self.can_mark("breakpoint")),
+                (tr("Bitişi kaldır") if step.get("finish") else tr("Testi bu adımdan sonra bitir"), self.toggle_end, self.can_mark("finish")),
+                (None, None, None),
+                (tr("Yukarı taşı"), lambda: self.move(-1), self.up_btn.isEnabled(), "Alt+Up"),
+                (tr("Aşağı taşı"), lambda: self.move(1), self.down_btn.isEnabled(), "Alt+Down"),
                 (None, None, None), (tr("Sil"), self.delete, chosen and free, "Delete")):
             if label is None:
                 menu.addSeparator()

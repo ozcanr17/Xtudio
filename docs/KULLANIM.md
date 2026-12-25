@@ -20,13 +20,19 @@
 
 Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
 
-Sıra numarasının yanına tıklayınca **durak** eklenir: test o adımdan önce bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Adıma sağ tıklayıp **Testi bu adımdan sonra bitir** seçerseniz sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
+Sıra numarasının yanına tıklayınca **durak** eklenir: test o adımdan önce bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için adımı seçip çubuktaki **bayrak** düğmesine basın veya adıma sağ tıklayıp **Testi bu adımdan sonra bitir** seçin; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
 
-**Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok **Hazır adımlar** menüsünü açar. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
+**Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve hazır işlem ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
 
-## Sonuçlar
+## Görsel ve bölge alma
 
-Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screenshots/<kimlik>/`, olay günlüğü `logs/<kimlik>.jsonl` olarak projede saklanır. **Sonuçlar** ekranı bunları listeler; ada ve sonuca göre süzülür. Seçilen çalıştırmanın adımları, hatanın nedeni ve görüntüsü sağda görünür.
+Sol tuşla sürükleyerek alanı çizin. **Sağ tık** tıklanacak noktayı belirler, seçimin **dışına** sürüklemek yeniden seçer, **Enter** veya **Boşluk** kaydeder, **Esc** vazgeçer. Görselin koddaki adı projeden gelir: `magaza.image_1`. Eski `gorseller.` ile başlayan kod çalışmaya devam eder.
+
+Gösterilen nesne, görsel ve bölgenin çerçeve rengi ve süresi **Ayarlar**’dadır. Birden çok görsel bulunursa en çok benzeyen en koyu görünür.
+
+## Koşum
+
+Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screenshots/<kimlik>/`, olay günlüğü `logs/<kimlik>.jsonl` olarak projede saklanır. **Koşum** ekranı bunları listeler; ada ve sonuca göre süzülür. Seçilen çalıştırmanın adımları, hatanın nedeni ve görüntüsü sağda görünür.
 
 - **Dışa aktar** tek dosyalık HTML raporu, görüntüleriyle ZIP, CSV, JUnit XML veya ham JSON kaydeder.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.

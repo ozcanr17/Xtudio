@@ -13,6 +13,7 @@ from app.projects.project import ProjectError
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .geometry import Region, to_physical
 
+SCALES = (1.0, .9, 1.1, .8, 1.25, 1.5)
 COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
 COARSE_PEAKS, COARSE_FACTOR, COARSE_SLACK = 80, 2, .12
 
@@ -440,6 +441,9 @@ class Vision:
         pattern, similarity = self.pattern(target), options.pop("similarity", None)
         if similarity is not None:
             pattern = pattern.similar(min(1, float(similarity) / 100))
+        any_size = options.pop("any_size", None)
+        if any_size is not None:
+            pattern = replace(pattern, scales=SCALES if any_size else (1.0,))
         if operation == "find_all":
             return self.find_all(pattern, region)
         deadline = time.monotonic() + timeout
@@ -476,7 +480,7 @@ class Vision:
             self.screenshot(value, hit.region)
             return str(value)
         if operation == "highlight":
-            return self.windows().highlight(hit.region)
+            return self.windows().highlight(hit.region, fill=True)
         if operation == "drag":
             destination = self.perform("find", options["destination"], region=region, timeout=timeout)
             return self.windows().drag(hit.point, destination.point)

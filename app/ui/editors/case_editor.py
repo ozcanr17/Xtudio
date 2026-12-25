@@ -2,7 +2,7 @@ import json
 import re
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from app.code_completion import Completer
 from app.projects.conversion import convert
@@ -22,7 +22,7 @@ from app.ui.objects.object_panel import line
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.test_steps import StepsView
 from app.ui.components.theme import colors, scaled
-from app.ui.components.widgets import CodeEdit, Menu, button, format_json, glyph_button, set_flag
+from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, format_json, glyph_button, set_flag
 
 NEVER, STALE = tr("Henüz çalışmadı"), tr("Son değişiklikten sonra çalışmadı")
 BROKEN = (tr("Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. "
@@ -81,9 +81,7 @@ class CaseEditor(Editor):
         self.commands = commands
         self.outcome, self.stale, self.running = None, False, False
         self.layout.setContentsMargins(0, 0, 0, 0)
-        self.split = QSplitter(Qt.Orientation.Horizontal)
-        self.split.setChildrenCollapsible(False)
-        self.split.setHandleWidth(12)
+        self.split = Splitter()
         self.layout.addWidget(self.split)
         middle = QFrame()
         middle.setProperty("panel", True)

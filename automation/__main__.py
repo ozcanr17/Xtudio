@@ -69,9 +69,14 @@ def main(argv=None):
         channel = sys.stdout
         severity = {"debug": 0, "info": 1, "warning": 2, "error": 3}
 
+        writing = threading.Lock()
+
         def emit(event):
             if args.events:
-                print(json.dumps(event, ensure_ascii=True), file=channel, flush=True)
+                line = json.dumps(event, ensure_ascii=True) + "\n"
+                with writing:
+                    channel.write(line)
+                    channel.flush()
             elif event["type"] == "log" and severity.get(event.get("level", "").lower(), 1) >= severity[args.log_level]:
                 print(event["message"], file=sys.stderr)
 

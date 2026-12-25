@@ -207,6 +207,36 @@ class StepEditingTests(unittest.TestCase):
         self.assertEqual(chosen, ["#AA2255", None])
         overlay.close()
 
+    def test_capture_keeps_the_selection_and_moves_the_click_point(self):
+        from app.ui.components.screen_overlay import AreaOverlay
+        screen = max(QApplication.screens(), key=lambda item: item.geometry().x())
+        overlay, chosen = AreaOverlay(screen, "Çerçevele", True), []
+        overlay.picked.connect(chosen.append)
+
+        def drag(first, last):
+            QTest.mousePress(overlay, Qt.MouseButton.LeftButton, pos=first)
+            QApplication.sendEvent(overlay, QMouseEvent(QEvent.Type.MouseMove, QPointF(last), QPointF(overlay.mapToGlobal(last)),
+                                                        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+            QTest.mouseRelease(overlay, Qt.MouseButton.LeftButton, pos=last)
+
+        QTest.keyClick(overlay, Qt.Key.Key_Return)
+        drag(QPoint(40, 50), QPoint(100, 90))
+        first = overlay.chosen
+        drag(QPoint(60, 60), QPoint(90, 85))
+        self.assertEqual(overlay.chosen, first)
+        drag(QPoint(200, 200), QPoint(260, 240))
+        self.assertEqual(overlay.chosen.topLeft(), QPoint(200, 200))
+        center = overlay.aim
+        QTest.mouseClick(overlay, Qt.MouseButton.RightButton, pos=center + QPoint(12, -6))
+        self.assertEqual(chosen, [])
+        QTest.keyClick(overlay, Qt.Key.Key_Return)
+        QTest.keyClick(overlay, Qt.Key.Key_Escape)
+        overlay.close()
+        ratio = overlay.ratio()
+        self.assertEqual(chosen[1], None)
+        self.assertAlmostEqual(chosen[0][2][0], 12 * ratio, delta=2)
+        self.assertAlmostEqual(chosen[0][2][1], -6 * ratio, delta=2)
+
     def test_image_is_taken_from_screen_or_file_while_adding_a_step(self):
         from app.ui.components.screen_overlay import AreaOverlay
         screen = max(QApplication.screens(), key=lambda item: item.geometry().x())
@@ -216,7 +246,10 @@ class StepEditingTests(unittest.TestCase):
         QApplication.sendEvent(overlay, QMouseEvent(QEvent.Type.MouseMove, QPointF(100, 90), QPointF(overlay.mapToGlobal(QPoint(100, 90))),
                                                     Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
         QTest.mouseRelease(overlay, Qt.MouseButton.LeftButton, pos=QPoint(100, 90))
-        QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
+        self.assertEqual(chosen, [])
+        for spot in (QPoint(60, 70), QPoint(10, 10)):
+            QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=spot)
+        QTest.keyClick(overlay, Qt.Key.Key_Space)
         overlay.close()
         self.assertEqual(len(chosen), 1)
         (x, y, width, height), picture = chosen[0]

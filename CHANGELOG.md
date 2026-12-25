@@ -12,8 +12,13 @@
 - **Dil** Ayarlar’dan Türkçe veya İngilizce seçilir ve uygulama yeniden açılınca değişir. Koddaki işlem ve parametre adları iki dilde de aynıdır.
 - **Görünüm** tek koyu temadır. Yumuşak renkler, yuvarlak köşeler ve ortalanmış düğmeler ortak bir tasarım diline bağlıdır (`docs/DESIGN.md`). Açık tema ve ölçek ayarı kaldırıldı. Yazı tipi Ayarlar’dan seçilir; yazı tipleri lisanslarıyla uygulamanın içindedir.
 - **Görseller** ekranı arama görsellerini, tıklama noktasını, eşleşme yüzdesini ve arama bölgelerini yönetir.
-- **Sonuçlar** ekranı geçmiş çalıştırmaları adımları ve ekran görüntüleriyle saklar. Sonuç yeniden çalıştırılır, HTML, ZIP, CSV, XML veya JSON olarak dışa aktarılır, istenirse silinir. HTML raporu uygulamanın dilindedir.
+- **Koşum** ekranı geçmiş çalıştırmaları adımları ve ekran görüntüleriyle saklar. Sonuç yeniden çalıştırılır, HTML, ZIP, CSV, XML veya JSON olarak dışa aktarılır, istenirse silinir. HTML raporu uygulamanın dilindedir.
 - **Adım ekleme** boş adım veya hazır adımla yapılır. İşlemler tarayıcı, sayfa, kontrol, bekleme gibi gruplara ayrılır ve aranabilir. Tarayıcı kapatma, yenileme, geri dönme, pencere durumu, çerez temizleme, klavye tuşu, sayfada yazı, adres ve başlık kontrolü eklendi.
+- Sağ tık menüsü ve **Adım ekle** yanındaki ok yeniden açılır; eksik bir simge ikisini de durduruyordu. Durak ve bitiş adım çubuğunda düğme oldu.
+- **İşlem seçici** arama, sık kullanılanlar ve gruplardan oluşan tek listedir.
+- **Ekrandan alma** seçimi korur: sağ tık tıklama noktasını, dışına sürükleme yeni alanı, Enter veya Boşluk kaydı yapar. Görseller kodda `proje_adi.image_1` olarak görünür, eski adlar çalışır.
+- **Vurgulama** rengi ve süresi Ayarlar’dan seçilir; daha iyi eşleşen görsel daha koyu gösterilir. Farklı boyutlarda arama adımda da seçilebilir.
+- Bildirime tıklamak ilgili adımı, sayfayı veya nesneyi açar. Başka bir test masaüstünü kullanırken başlayan test artık nedenini yazar; önceden sessizce kapanıyordu. Beklenmeyen hatalar alt çubukta görünür ve `logs/errors.log` dosyasına yazılır.
 - **Durak** testi bekletir ve kaldığı yerden sürdürür. **Testi bu adımdan sonra bitir** ise sonraki adımları hiç çalıştırmaz.
 - **Adım değişiklikleri** Kaydet ile işlenir. Başka adıma veya ekrana geçince kendiliğinden kaydedilir. Geri alınan veya yinelenen iş alt çubukta yazar.
 - **Tarayıcı ayarları** tam ekran, sayfa yakınlaştırması, tercih edilen dil, açık veya koyu görünüm ve sertifika seçeneğini de içerir. **Çalıştırma** bölümü arka planda çalışma, hız, ekran görüntüsü ve saklanacak sonuç sayısını belirler.

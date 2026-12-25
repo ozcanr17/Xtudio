@@ -282,18 +282,9 @@ class Windows:
             win32clipboard.CloseClipboard()
 
     @staticmethod
-    def highlight(bounds):
-        import win32api
-        import win32con
-        import win32gui
-        dc = win32gui.GetDC(0)
-        rect = (bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height)
-        try:
-            win32gui.DrawFocusRect(dc, rect)
-            time.sleep(0.35)
-            win32gui.DrawFocusRect(dc, rect)
-        finally:
-            win32gui.ReleaseDC(0, dc)
+    def highlight(bounds, *, fill=False):
+        from .highlight import show
+        show([(bounds, .5)], fill=fill)
         return bounds
 
     def perform(self, operation, specs, *, value=None, timeout=0, **options):

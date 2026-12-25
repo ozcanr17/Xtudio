@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from app.browser.browser_targets import placement
+from . import highlight as marker
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from app.language import tr
 
@@ -26,7 +27,7 @@ PERMISSION_SETTINGS = {"allow": "granted", "deny": "denied", "ask": "prompt"}
 BROWSER_CHANNELS = {"chrome", "chrome-beta", "chrome-dev", "msedge", "msedge-beta", "msedge-dev", "chromium"}
 COOKIE_NOTICES = Path(__file__).with_name("cookie_notices.js")
 
-_OUTLINE = """(el, duration) => {
+_OUTLINE = """(el, [duration, color]) => {
     const property = '__rpaStudioOutline';
     if (!el[property]) {
         el[property] = ['outline', 'outline-offset', 'transition-property'].map(name =>
@@ -34,7 +35,7 @@ _OUTLINE = """(el, duration) => {
     }
     clearTimeout(el[property].timer);
     el.style.setProperty('transition-property', 'none', 'important');
-    el.style.setProperty('outline', '1px solid #ffdb39', 'important');
+    el.style.setProperty('outline', `2px solid ${color}`, 'important');
     el.style.setProperty('outline-offset', '2px', 'important');
     el[property].timer = setTimeout(() => {
         for (const [name, value, priority] of el[property]) {
@@ -660,14 +661,15 @@ class Web:
         timeout = self.timeout if timeout is None else timeout
         deadline = time.monotonic() + timeout
         locator = self._locate([spec, *alternatives], timeout)
-        locator = self._present(locator, deadline, duration=1800)
+        locator = self._present(locator, deadline)
         return locator.bounding_box(timeout=max(1, (deadline - time.monotonic()) * 1000))
 
-    def _outline(self, locator, duration=1300):
-        locator.evaluate(_OUTLINE, duration, timeout=min(1200, self.timeout * 1000))
+    def _outline(self, locator, duration):
+        locator.evaluate(_OUTLINE, [duration, marker.color()], timeout=min(1200, self.timeout * 1000))
 
-    def _present(self, locator, deadline, *, duration=1300):
+    def _present(self, locator, deadline):
         """Use the same DOM element for scrolling, outlining and performing an action."""
+        duration = round(marker.seconds() * 1000)
         token = uuid.uuid4().hex
         remaining = lambda: max(1, round((deadline - time.monotonic()) * 1000))
         locator.wait_for(state="visible", timeout=remaining())

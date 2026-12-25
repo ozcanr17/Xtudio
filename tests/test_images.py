@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -13,6 +14,8 @@ from PySide6.QtWidgets import QApplication, QLabel
 
 from app.projects.image_store import delete_image, save_region, search_screen, usages
 from app.projects.project import Project, ProjectError, new_id, new_step, read_json
+from automation import highlight
+from automation.inspection import ascii_key
 from automation.names import CodeNames
 from automation.script import generate, parse, reconcile
 from automation.vision import Pattern, Vision, read_image
@@ -77,6 +80,32 @@ class ImageStepTests(unittest.TestCase):
         self.assertFalse(self.project.path(self.record["file"]).exists())
 
 
+    def test_images_are_named_after_the_project_and_former_names_still_work(self):
+        key, names = self.record["key"], CodeNames(self.project)
+        self.assertEqual(names.by_target[self.target], f"gorsel.{ascii_key(key)}")
+        statements, issues = parse(f"gorseller.{ascii_key(key)}.gorsele_tikla()\n", names)
+        self.assertEqual((issues, len(statements)), ([], 1))
+        self.assertNotIn("gorseller", names.children())
+        self.project.rename("Yeni Mağaza")
+        self.assertEqual(CodeNames(self.project).by_target[self.target], f"yeni_magaza.{ascii_key(key)}")
+
+    def test_a_step_can_search_other_sizes(self):
+        vision, seen = Vision(self.project, None), []
+        self.addCleanup(vision.close)
+        with patch.object(vision, "find_all", side_effect=lambda pattern, region=None, limit=None: seen.append(pattern.scales) or []):
+            for wanted in (None, True, False):
+                vision.perform("exists", self.target, any_size=wanted)
+        self.assertEqual([len(scales) for scales in seen], [1, 6, 1])
+
+    def test_better_matches_are_shaded_darker(self):
+        low, middle, high = (sum(highlight.shade(strength)) for strength in highlight.strengths([.8, .9, 1]))
+        self.assertTrue(low > middle > high)
+        self.assertEqual(highlight.strengths([.97]), [.5])
+        highlight.configure("red", "2")
+        self.addCleanup(highlight.configure, "yellow", "1")
+        self.assertEqual((highlight.color(), highlight.seconds()), (highlight.COLORS["red"], 2))
+
+
 class ImagesPageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -103,9 +132,9 @@ class ImagesPageTests(unittest.TestCase):
         self.assertEqual(page.pages.currentIndex(), 0)
         with patch("app.ui.pages.captures.choose_pattern", return_value=((0, 0, 60, 30), picture, (20, 3))):
             QTest.mouseClick(page.take_btn, Qt.MouseButton.LeftButton)
-        self.assertEqual((page.list.count(), page.name.text(), page.match.value(), page.timeout.value()), (1, "Görsel 1", 95, 2))
+        self.assertEqual((page.list.count(), page.name.text(), page.match.value(), page.timeout.value()), (1, "image_1", 95, 2))
         self.assertEqual([field.value() for field in page.offsets], [20, 3])
-        self.assertEqual(page.key.text(), "gorseller.gorsel_1")
+        self.assertEqual(page.key.text(), "gorsel.image_1")
         page.name.setText("Sepet simgesi")
         page.name.editingFinished.emit()
         page.match.setValue(88)
@@ -128,7 +157,7 @@ class ImagesPageTests(unittest.TestCase):
         self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
         self.assertEqual(case.steps.grid.item(0, 2).text(), "Sepet simgesi")
         case.show_view(1)
-        self.assertIn("gorseller.gorsel_1.gorseli_kontrol_et(eslesme=88)", case.code.editor.toPlainText())
+        self.assertIn("gorsel.image_1.gorseli_kontrol_et(eslesme=88)", case.code.editor.toPlainText())
         with patch("app.ui.shell.studio.notify") as warned:
             page.delete()
         self.assertEqual((warned.call_count, page.list.count()), (1, 1))
@@ -153,6 +182,26 @@ class ImagesPageTests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertGreater(score, .95)
 
+    def test_marks_cover_the_match_and_leave_no_window_behind(self):
+        import threading
+        import win32gui
+        from automation.geometry import Region
+        screen = max(QApplication.screens(), key=lambda item: item.geometry().x())
+        corner = screen.geometry().topLeft() + QPoint(500, 300)
+        area, seen = Region(corner.x(), corner.y(), 80, 40), []
+        before = screen.grabWindow(0).toImage().pixelColor(540, 320)
+        worker = threading.Thread(target=highlight.show, args=([(area, .5)],), kwargs={"fill": True, "duration": 1})
+        worker.start()
+        time.sleep(.5)
+        image = screen.grabWindow(0).toImage()
+        seen = image.pixelColor(540, 320), image.pixelColor(540, 300 - highlight.MARGIN - 2)
+        worker.join()
+        self.assertNotEqual(seen[0].name(), before.name())
+        self.assertEqual(seen[1].getRgb()[:3], highlight.shade(.5))
+        found = []
+        win32gui.EnumWindows(lambda window, _: found.append(window) if win32gui.GetClassName(window).startswith(highlight.CLASS) else None, None)
+        self.assertEqual(found, [])
+
     def test_help_history_and_messages_stay_inside_the_window(self):
         studio, draft = self.studio, self.studio.recording_page
         studio.pages.setCurrentWidget(draft)
@@ -172,6 +221,21 @@ class ImagesPageTests(unittest.TestCase):
         self.assertIs(studio.pages.currentWidget(), draft)
         studio.footer.message("Bağlantı koptu", error=True)
         self.assertEqual((studio.footer.note.full, studio.footer.level, studio.footer.past_btn.text()), ("Bağlantı koptu", "error", "1 hata"))
+
+    def test_clicking_a_notice_opens_the_image_it_is_about(self):
+        page, studio = self.page, self.studio
+        for name in ("a", "b"):
+            drawing(self.folder / f"{name}.png")
+            page.refresh(self.project.import_image(self.folder / f"{name}.png"))
+        first = page.relative
+        for _ in range(3):
+            studio.footer.message("Görsel bulunamadı", error=True)
+        self.assertEqual([(item.text, item.count) for item in studio.footer.past][0], ("Görsel bulunamadı", 3))
+        page.list.setCurrentRow(0)
+        self.assertNotEqual(page.relative, first)
+        studio.show_tests()
+        studio.footer.follow(studio.footer.past[0])
+        self.assertEqual((studio.pages.currentWidget(), page.relative), (page, first))
 
     def test_long_tips_and_lists_stay_inside_the_window(self):
         from PySide6.QtGui import QFontMetricsF

@@ -1,6 +1,7 @@
+import re
 import unittest
 
-from app.bootstrap import prepare
+from app.bootstrap import ROOT, prepare
 prepare()
 
 from PySide6.QtWidgets import QApplication, QWidget
@@ -18,6 +19,16 @@ def margins(widget):
             if sum(abs(a - b) for a, b in zip(image.pixelColor(x, y).getRgb()[:3], ground.getRgb()[:3])) > 70]
     columns, rows = [x for x, _ in dots], [y for _, y in dots]
     return [value / ratio for value in (min(columns), image.width() - 1 - max(columns), min(rows), image.height() - 1 - max(rows))]
+
+
+class IconTests(unittest.TestCase):
+    def test_every_named_icon_exists(self):
+        from app.ui.steps.operation_picker import GLYPHS
+        from automation.operations import SECTIONS
+        used = {*GLYPHS.values(), *(glyph for _, glyph in SECTIONS.values())}
+        for path in (ROOT / "app/ui").rglob("*.py"):
+            used.update(re.findall(r"""(?:(?<!\[)glyph=|icon\(|icon_pixmap\(|set_glyph\([\w.]+, )"([a-z_]+)\"""", path.read_text(encoding="utf-8")))
+        self.assertEqual(sorted(used - set(ICONS)), [])
 
 
 class ButtonTests(unittest.TestCase):

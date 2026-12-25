@@ -5,17 +5,27 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QLineEdit, QListWidget
 
 from app.projects.project import Project, new_id, slug
+from app.projects.references import rename_in_code
 from automation.messages import explain
+from automation.names import CodeNames
 from app.language import tr
 from app.ui.components.sheet import Sheet
+
+
+def image_names(project):
+    return {key: name for key, name in CodeNames(project).by_target.items() if key.startswith("images.")}
 
 
 class ProjectFiles:
     def rename_project(self):
         name = self.prompt(tr("Projeyi yeniden adlandır"), tr("Proje adı"), self.project.name)
-        if name:
+        if name and self.save_all():
             def rename():
+                former = image_names(self.project)
                 self.project.rename(name)
+                current = image_names(self.project)
+                self.reload_editors(rename_in_code(self.project, [(old, current[key]) for key, old in former.items() if current[key] != old]))
+                self.inspector.resources_changed.emit()
                 self.caption.set_project(self.project.name)
                 self.setWindowTitle(f"{self.project.name}  ·  Xtudio")
             self.call(rename)

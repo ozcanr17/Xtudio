@@ -1,10 +1,10 @@
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.components.theme import colors, icon, scaled
-from app.ui.components.widgets import glyph_button, heading
+from app.ui.components.widgets import Splitter, glyph_button, heading
 
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -17,9 +17,7 @@ class SidePage(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         outer = QHBoxLayout(self)
         outer.setContentsMargins(16, 12, 16, 8)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        split.setChildrenCollapsible(False)
-        split.setHandleWidth(12)
+        split = Splitter()
         outer.addWidget(split)
         side = QFrame()
         side.setProperty("panel", True)

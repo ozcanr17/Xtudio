@@ -98,6 +98,9 @@ def operation_text(step):
             if field.param == "region":
                 shown.append(tr("bölge: {}", Path(str(value)).stem.replace("_", " ")))
                 continue
+            if field.param == "any_size":
+                shown.append(tr("farklı boyutlarda")) if value == "evet" else None
+                continue
             if field.param == "similarity" or field.param == "minimum" and operation.name in SIMILAR:
                 shown.append(tr("en az %{}", decimal(value)))
                 continue

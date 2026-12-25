@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths, QTimer, Qt
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QSplitter, QStackedWidget,
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from app.projects.draft import Draft
@@ -21,7 +21,7 @@ from app.ui.components.sheet import Sheet
 from app.ui.steps.step_list import RESULT, StepCommands, step_cells
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.step_view import StepNames, default_timeout
-from app.ui.components.widgets import Menu, button, combo, glyph_button, heading, muted, set_flag
+from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, heading, muted, set_flag
 
 STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
 
@@ -95,9 +95,7 @@ class RecordingPage(StepCommands, QWidget):
         workspace = QWidget()
         frame = QVBoxLayout(workspace)
         frame.setContentsMargins(16, 12, 16, 12)
-        self.divider = QSplitter(Qt.Orientation.Horizontal)
-        self.divider.setChildrenCollapsible(False)
-        self.divider.setHandleWidth(12)
+        self.divider = Splitter()
         frame.addWidget(self.divider)
         layout.addWidget(workspace, 1)
         self.build_list()
@@ -139,8 +137,8 @@ class RecordingPage(StepCommands, QWidget):
     def paste_project(self):
         return None
 
-    def notify(self, text):
-        self.studio.message(text)
+    def notify(self, text, step=""):
+        self.studio.footer.message(text, place=self.studio.step_place("", step) if step else None)
 
     def build_strip(self, layout):
         self.strip = QWidget()

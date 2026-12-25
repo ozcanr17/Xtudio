@@ -319,7 +319,8 @@ def main():
     try:
         while (line := lines.get()) is not None:
             try:
-                command, payload = json.loads(line)
+                command, payload, *marking = json.loads(line)
+                os.environ.update(*marking)
                 if command == "shutdown":
                     return
                 if command != "poll":

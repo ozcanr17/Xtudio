@@ -119,7 +119,7 @@ class TimedRecordingTests(unittest.TestCase):
         web.perform("click", target, highlight=True)
         scroll, color, top = page.evaluate("window.observed")
         self.assertGreater(scroll, 1200)
-        self.assertEqual(color, "rgb(255, 219, 57)")
+        self.assertEqual(color, "rgb(255, 201, 40)")
         self.assertLess(top, page.evaluate("innerHeight"))
         second = next(row for row in inspector.scan() if row["name"] == "İkinci")
         positional = next(spec for spec in second["locators"] if spec.get("fragile"))
@@ -279,7 +279,7 @@ class TimedRecordingTests(unittest.TestCase):
         self.assertTrue(field["frames"])
         web.highlight(note["locators"][0])
         self.assertEqual(page.get_by_test_id("operator-note").evaluate("el => getComputedStyle(el).outlineColor"),
-                         "rgb(255, 219, 57)")
+                         "rgb(255, 201, 40)")
         web.perform("write", note["locators"], value="draft", highlight=True)
         self.assertEqual(web.perform("read_value", note["locators"]), "draft")
         dropdown = [{"kind":"id","value":"custom-trigger"}]

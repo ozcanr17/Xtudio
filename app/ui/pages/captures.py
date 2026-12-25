@@ -38,9 +38,9 @@ class Captures:
         if not chosen:
             return ""
         with tempfile.TemporaryDirectory() as directory:
-            path = str(Path(directory) / "gorsel.png")
+            path = str(Path(directory) / "image.png")
             chosen[1].save(path)
-            return self.stored_image(path, self.free_name("images", tr("Görsel {}")), chosen[2])
+            return self.stored_image(path, self.free_name("images", "image_{}"), chosen[2])
 
     def retake(self, relative, record):
         if record.get("type"):
@@ -80,7 +80,7 @@ class Captures:
         chosen = self.ensure_project_for_objects() and choose_area(self, REGION)
         if not chosen:
             return None
-        name = self.free_name("regions", tr("Bölge {}"))
+        name = self.free_name("regions", "region_{}")
         relative = self.call(lambda: save_region(self.project, name, chosen[0]))
         if relative:
             self.refresh_project()

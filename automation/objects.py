@@ -58,7 +58,7 @@ class Nesne:
         known = names(current())
         if name == PAGE_OPEN.name and owner not in known.objects:
             return execute(f"{PAGE_OPEN.label}: {owner}", build(PAGE_OPEN, args, kwargs), "")
-        operation, found = registry().get(name), known.objects.get(owner)
+        operation, found = registry().get(name), known.find(owner)
         if found is None:
             raise AutomationError(tr("“{}” projede kayıtlı bir nesne değil.", owner))
         if operation is None or operation.target_kind != "object":
@@ -85,5 +85,7 @@ def empty_step(**_):
 def script_globals(runtime):
     result = {operation.name: free_call(operation) for operation in (*free_operations(), NOTE)}
     result.update({"Durum": Durum, "nesne": nesne, EMPTY: empty_step})
-    result.update((root, Nesne(root)) for root in names(runtime).children())
+    known = names(runtime)
+    result.update((path.split(".")[0], Nesne(path.split(".")[0])) for path in known.former)
+    result.update((root, Nesne(root)) for root in known.children())
     return result

@@ -31,6 +31,16 @@ class CatalogEditing:
         item = self.navigation.currentItem()
         return self.catalog.node(item.data(0, NODE)) if item and item.isSelected() else self.entry()
 
+    def reveal(self, identifier):
+        item = self.navigation.nodes.get(identifier)
+        if item is None:
+            return False
+        self.filter.clear()
+        self.navigation.clearSelection()
+        self.navigation.setCurrentItem(item)
+        self.navigation.scrollToItem(item)
+        return True
+
     def catalog_updated(self):
         if self.engine == "web" and self.project:
             self.catalog_timer.start()

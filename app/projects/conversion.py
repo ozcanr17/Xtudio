@@ -11,7 +11,7 @@ HEADER = "from automation import *\n\n\n"
 
 def used_names(tree, names):
     paths = {dotted(node) for node in ast.walk(tree) if isinstance(node, (ast.Attribute, ast.Name))}
-    return [name for name in names.objects if name in paths]
+    return [name for name in (*names.objects, *names.former) if name in paths]
 
 
 def python_source(source, project, names, save):
@@ -23,7 +23,7 @@ def python_source(source, project, names, save):
         raise ValueError(tr("{}. satır hatalı yazılmış. Önce onu düzelt.", exc.lineno)) from exc
     identifiers = {}
     for name in used_names(tree, names):
-        found = names.objects[name]
+        found = names.find(name)
         if isinstance(found.target, dict):
             relative = project.capture_object(found.engine, name, found.target["locator"], {"name": found.label},
                                               found.target.get("alternatives", ()))
@@ -32,6 +32,7 @@ def python_source(source, project, names, save):
             identifiers[name] = save(found.source)["id"]
     known = CodeNames(project)
     changes = [(name, known.by_target[key]) for name, key in identifiers.items() if known.by_target[key] != name]
+    changes += [(name, names.former[name].name) for name in used_names(tree, names) if name in names.former]
     source = replace_in_code(source, changes) if changes else source
     roots = set(known.children())
     calls = {path.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Attribute) and (path := dotted(node))}

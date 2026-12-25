@@ -1,9 +1,11 @@
 """Single-window test automation workspace."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import sys
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,12 +15,12 @@ from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDockWidget, QFileDialog, QFormLayout, QHBoxLayout,
     QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QPushButton,
-    QScrollArea, QSplitter, QStackedWidget, QTableWidget, QTabWidget, QTreeWidget,
+    QScrollArea, QStackedWidget, QTableWidget, QTabWidget, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from app.bootstrap import ROOT, application_python
-from app.browser.browser_session import flag
+from app.browser.browser_session import apply_highlight, flag
 from app.projects.libraries import create_library, generate_components
 from app.projects.project import FOLDERS, Project, new_step, read_json, slug
 
@@ -46,7 +48,7 @@ from app.ui.pages.recording import RecordingPage
 from app.ui.pages.results_page import ResultsPage
 from app.ui.shell.run_control import RunControl
 from app.ui.components.theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
-from app.ui.components.widgets import CodeEdit, Menu, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
+from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
 from app.ui.shell.workspace import TestList, TestSplit, Workspace
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -123,6 +125,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.worker.readyReadStandardError.connect(self.read_console)
         self.worker.errorOccurred.connect(self.process_error)
         self.worker.finished.connect(self.process_finished)
+        apply_highlight(self.settings)
         self.stop_timer = QTimer(self, interval=6500, singleShot=True)
         self.stop_timer.timeout.connect(self.force_stop)
         self.apply_theme()
@@ -177,7 +180,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.output.addTab(self.execution_log, tr("İşlem geçmişi"))
         self.output.addTab(self.console, tr("Konsol"))
         self.output.addTab(self.problems, tr("Sorunlar"))
-        self.output.addTab(self.results, tr("Sonuçlar"))
+        self.output.addTab(self.results, tr("Koşum"))
 
     def setup_shell(self):
         shell = QWidget()
@@ -188,8 +191,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         content.addWidget(self.caption)
         self.pages = QStackedWidget()
         self.recording_page = RecordingPage(self)
-        self.tests_page = QSplitter(Qt.Orientation.Vertical)
-        self.tests_page.setChildrenCollapsible(False)
+        self.tests_page = Splitter(Qt.Orientation.Vertical)
         self.tests_split = TestSplit()
         self.tests_split.setContentsMargins(16, 12, 16, 4)
         self.tests_split.addWidget(self.test_list)
@@ -209,6 +211,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         content.addWidget(self.pages, 1)
         self.footer = FooterBar(self)
         self.footer.triggered.connect(self.follow_guide)
+        self.footer.locate = self.place
         content.addWidget(self.footer)
         self.setCentralWidget(shell)
         self.caption.navigated.connect(self.pages.setCurrentIndex)
@@ -364,6 +367,54 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def go_to(self, page):
         self.pages.setCurrentIndex(PAGES.index(page) if page else self.origin)
 
+    def place(self):
+        page = PAGES[self.pages.currentIndex()]
+        if page == "objects":
+            node = self.inspector.node()
+            return (lambda: self.show_object(node["id"])) if node else None
+        if page == "images" and self.images_page.relative:
+            relative = self.images_page.relative
+            return lambda: self.show_resource(relative) if self.project and self.project.path(relative).is_file() else False
+        if page == "recording":
+            return self.step_place("", self.recording_page.current_id())
+        editor = self.current_editor()
+        if page == "tests" and editor:
+            return self.step_place(editor.relative, editor.steps.current_id() if editor.steps else "")
+        if page == "results" and self.results_page.record:
+            identifier = self.results_page.record["id"]
+            return lambda: (self.results_page.show_run(identifier), self.go_to("results"))
+        return None
+
+    def step_place(self, relative, step):
+        def show():
+            if not relative:
+                self.go_to("recording")
+                return self.recording_page.reveal(step)
+            if not self.project or not self.project.path(relative).is_file():
+                return False
+            editor = self.open_editor(relative)
+            if editor and editor.steps and step:
+                editor.show_view(0)
+                return editor.steps.reveal(step)
+            return editor is not None
+        return show
+
+    def show_object(self, identifier):
+        self.go_to("objects")
+        return self.inspector.reveal(identifier)
+
+    def unexpected(self, kind, value, trace):
+        lines = "".join(traceback.format_exception(kind, value, trace))
+        self.console.appendPlainText(lines)
+        try:
+            folder = ROOT / "logs"
+            folder.mkdir(exist_ok=True)
+            with (folder / "errors.log").open("a", encoding="utf-8") as stream:
+                stream.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}\n{lines}\n")
+        except OSError:
+            pass
+        self.footer.message(tr("Beklenmeyen bir sorun oldu, son işlem tamamlanmadı. Ayrıntı: {}", f"{kind.__name__}: {value}"), 9000, True)
+
     def nativeEvent(self, event_type, message):
         answer = native_frame(self, event_type, message)
         if answer is not None:
@@ -483,7 +534,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             view.addAction(dock.toggleViewAction())
         help.addAction(self.action(tr("Xtudio nasıl kullanılır?"), self.show_help, "F1", "help"))
         help.addAction(self.action(tr("Tanılama"), self.diagnostics))
-        self.caption = WindowCaption(self, file, self.open_settings, (tr("Nesneler"), tr("Görseller"), tr("Kayıt"), tr("Testler"), tr("Sonuçlar")))
+        self.caption = WindowCaption(self, file, self.open_settings, (tr("Nesneler"), tr("Görseller"), tr("Kayıt"), tr("Testler"), tr("Koşum")))
 
     def apply_theme(self, font=None):
         application = QApplication.instance()
@@ -753,7 +804,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             if editor.steps:
                 editor.steps.edited.connect(self.update_actions)
                 editor.steps.screenshot_requested.connect(self.open_screenshot)
-                editor.steps.noticed.connect(self.message)
+                editor.steps.noticed.connect(lambda text, step: self.footer.message(text, place=self.step_place(relative, step) if step else None))
+                editor.steps.run_requested.connect(lambda partial: self.run(partial=partial))
                 editor.image_requested.connect(self.show_image)
                 editor.converted.connect(self.open_converted)
                 editor.steps.selection_changed.connect(self.update_guide)
@@ -821,7 +873,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 self.message(tr("Kaydedildi: ") + self.display_title(editor))
             return True
         except INVALID_ERRORS as exc:
-            self.footer.message(f"{editor.relative}: {exc}", 5000, True)
+            self.footer.message(f"{editor.relative}: {exc}", 5000, True, self.step_place(editor.relative, ""))
             if not quiet:
                 self.message(exc, True)
             return False

@@ -3,13 +3,14 @@ import threading
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, QSize, QSizeF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
+                               QListWidgetItem, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
-from app.projects.image_store import (SCALES, checked_name, delete_image, picture_path, records, region_text, search_screen, show_region, usages)
+from app.projects.image_store import (checked_name, delete_image, picture_path, records, region_text, search_screen, show_region, usages)
 from app.language import tr
 from app.browser.object_info import seconds
 from app.projects.project import new_step, read_json
 from automation.messages import explain
+from automation.vision import SCALES
 from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.shell.footer import ElidedLabel
@@ -19,7 +20,7 @@ from app.ui.components.preview import framed, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
 from app.ui.components.sheet import ask
 from app.ui.components.theme import colors, scaled
-from app.ui.components.widgets import Menu, button, combo, glyph_button, heading, muted, set_flag
+from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, heading, muted, set_flag
 
 ROLE = Qt.ItemDataRole.UserRole
 IMAGES, REGIONS = "images", "regions"
@@ -138,9 +139,7 @@ class ImagesPage(QWidget):
         self.found.connect(self.search_finished)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 12, 16, 8)
-        self.split = QSplitter(Qt.Orientation.Horizontal)
-        self.split.setChildrenCollapsible(False)
-        self.split.setHandleWidth(12)
+        self.split = Splitter()
         outer.addWidget(self.split)
         self.split.addWidget(self.build_list())
         panel = QFrame()
@@ -317,7 +316,7 @@ class ImagesPage(QWidget):
             control.activated.connect(lambda *_, control=control, key=key: self.store(**{key: control.currentData()}))
         self.scales = QCheckBox(tr("Farklı boyutlarda da ara"))
         self.scales.setToolTip(tr("Ekran ölçeği değişirse görsel yine bulunur. Arama biraz yavaşlar."))
-        self.scales.clicked.connect(lambda on: self.store(scales=SCALES if on else [1.0]))
+        self.scales.clicked.connect(lambda on: self.store(scales=list(SCALES) if on else [1.0]))
         self.rows(grid, ((tr("Görünen ad"), self.name), (tr("Koddaki adı"), self.key), (tr("En az eşleşme"), self.match),
                          (tr("Aranacak yer"), self.region), (tr("Birden çok bulunursa"), self.ambiguity), (tr("Karşılaştırma"), self.strategy)))
         grid.addWidget(self.scales, 6, 1)

@@ -1,0 +1,202 @@
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWidgetItem, QStyle, QVBoxLayout, QWidget
+
+from app.language import tr
+from app.ui.components.delegates import SelectionDelegate, paint_selection
+from app.ui.components.theme import RADIUS, colors, icon_pixmap, scaled
+from app.ui.components.widgets import clearable
+from automation.operations import SECTIONS, section_of
+
+ROLE = Qt.ItemDataRole.UserRole
+CAPTION, OPERATION, SECTION, BACK, EMPTY = range(5)
+HEIGHTS = {CAPTION: 30, BACK: 42}
+GLYPHS = {
+    "tikla": "pick", "gorsele_tikla": "pick", "yaz": "textbox", "gorsele_yaz": "textbox", "temizle": "close", "sec": "combobox",
+    "sayfaya_git": "arrow", "yeni_sekme_ac": "tabs", "sekmeye_gec": "tabs", "sekmeyi_kapat": "tabs", "yeni_sekmede_ac": "tabs",
+    "tusa_bas": "keyboard", "tus_gonder": "keyboard", "sayfayi_yenile": "redo", "onceki_sayfaya_don": "undo",
+    "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text",
+    "adresi_oku": "link", "dosya_yukle": "up", "dosya_indir": "down", "isaretle": "check", "oynat": "run", "duraklat": "pause",
+}
+
+
+class Row:
+    __slots__ = ("kind", "key", "text", "glyph", "side")
+
+    def __init__(self, kind, key="", text="", glyph="", side=""):
+        self.kind, self.key, self.text, self.glyph, self.side = kind, key, text, glyph, side
+
+
+def operation_row(operation, side=""):
+    return Row(OPERATION, operation.name, operation.label, GLYPHS.get(operation.name) or SECTIONS[section_of(operation)][1], side)
+
+
+class RowDelegate(SelectionDelegate):
+    def paint(self, painter, option, index):
+        row, palette, rect = index.data(ROLE), colors(), QRect(option.rect)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        font = QFont(option.widget.font())
+        pad, size = scaled(10), scaled(17)
+        if row.kind in {CAPTION, EMPTY}:
+            font.setPixelSize(font.pixelSize() - 1)
+            painter.setFont(font)
+            painter.setPen(QColor(palette["muted"]))
+            painter.drawText(rect.adjusted(2, 0, 0, -4 if row.kind == CAPTION else 0),
+                             Qt.AlignmentFlag.AlignLeft | (Qt.AlignmentFlag.AlignBottom if row.kind == CAPTION else Qt.AlignmentFlag.AlignVCenter), row.text)
+            painter.restore()
+            return
+        if option.state & QStyle.StateFlag.State_Selected:
+            paint_selection(painter, rect, option.widget)
+        elif row.kind == BACK:
+            painter.setPen(QPen(QColor(palette["ring"]), 1))
+            painter.setBrush(QColor(palette["selection"]))
+            painter.drawRoundedRect(QRectF(rect).adjusted(.5, .5, -.5, -5.5), RADIUS, RADIUS)
+        elif option.state & QStyle.StateFlag.State_MouseOver:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(palette["surface"]))
+            painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
+        inner = rect.adjusted(pad, 0, -pad, -5 if row.kind == BACK else 0)
+        for glyph, tone in ((("left", "text"),) if row.kind == BACK else ()) + ((row.glyph, "focus"),):
+            painter.drawPixmap(inner.left(), inner.center().y() - size // 2, icon_pixmap(glyph, palette[tone], size))
+            inner.setLeft(inner.left() + size + scaled(11))
+        if row.kind == SECTION:
+            arrow = scaled(12)
+            painter.drawPixmap(inner.right() - arrow, inner.center().y() - arrow // 2, icon_pixmap("right", palette["faint"], arrow))
+            inner.setRight(inner.right() - arrow - scaled(8))
+        if row.side:
+            painter.setPen(QColor(palette["faint"]))
+            width = min(painter.fontMetrics().horizontalAdvance(row.side), inner.width() // 2)
+            painter.drawText(inner, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                             painter.fontMetrics().elidedText(row.side, Qt.TextElideMode.ElideRight, width))
+            inner.setRight(inner.right() - width - scaled(8))
+        font.setWeight(QFont.Weight.Bold if row.kind == BACK else QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(QColor(palette["text"]))
+        painter.drawText(inner, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(row.text, Qt.TextElideMode.ElideRight, inner.width()))
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        return QSize(0, scaled(HEIGHTS.get(index.data(ROLE).kind, 36)))
+
+
+class OperationPicker(QWidget):
+    chosen = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.groups, self.sections, self.opened, self.current = [], [], "", ""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        self.finder = QLineEdit()
+        self.finder.setPlaceholderText(tr("İşlem ara: tıkla, yaz, bekle, kontrol…"))
+        self.finder.setAccessibleName(tr("İşlem ara"))
+        clearable(self.finder)
+        self.finder.textChanged.connect(lambda *_: self.fill())
+        self.finder.installEventFilter(self)
+        layout.addWidget(self.finder)
+        self.list = QListWidget()
+        self.list.setAccessibleName(tr("İşlemler"))
+        self.list.setMouseTracking(True)
+        self.list.setItemDelegate(RowDelegate(self.list))
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.itemClicked.connect(self.activate)
+        self.list.installEventFilter(self)
+        layout.addWidget(self.list)
+
+    def show_operations(self, groups, sections):
+        self.groups, self.sections, self.opened, self.current = groups, sections, "", ""
+        self.finder.blockSignals(True)
+        self.finder.clear()
+        self.finder.blockSignals(False)
+        self.fill()
+
+    def mark(self, name):
+        self.current = name
+        shown = {item.name for _, items in self.groups for item in items}
+        self.opened = "" if name in shown else next((key for key, _, _, items in self.sections if name in {item.name for item in items}), "")
+        self.fill()
+
+    def entries(self):
+        words = self.finder.text().casefold().split()
+        if words:
+            places = {item.name: title for _, title, _, items in self.sections for item in items}
+            known = {item.name: item for group in (*(items for _, items in self.groups), *(items for *_, items in self.sections)) for item in group}
+            found = [item for item in known.values() if all(word in f"{places.get(item.name, '')} {item.label} {item.description}".casefold() for word in words)]
+            found.sort(key=lambda item: not item.label.casefold().startswith(words[0]))
+            return [operation_row(item, places.get(item.name, "")) for item in found] or [Row(EMPTY, text=tr("Böyle bir işlem yok"))]
+        if self.opened:
+            title, glyph, items = next((title, glyph, items) for key, title, glyph, items in self.sections if key == self.opened)
+            return [Row(BACK, text=title, glyph=glyph, side=tr("Tüm işlemler")), *(operation_row(item) for item in items)]
+        rows = []
+        for title, items in self.groups:
+            if items:
+                rows += [Row(CAPTION, text=title), *(operation_row(item) for item in items)]
+        if self.sections:
+            rows.append(Row(CAPTION, text=tr("Tüm işlemler") if len(self.groups) == 1 else tr("Diğer işlemler")))
+            rows += [Row(SECTION, key, title, glyph, str(len(items))) for key, title, glyph, items in self.sections]
+        return rows
+
+    def fill(self):
+        hints = {item.name: item.description for group in (*(items for _, items in self.groups), *(items for *_, items in self.sections)) for item in group}
+        labels = {key: ", ".join(item.label for item in items) for key, _, _, items in self.sections}
+        self.list.clear()
+        chosen, height = None, 0
+        for row in self.entries():
+            item = QListWidgetItem()
+            item.setData(ROLE, row)
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, row.text)
+            item.setToolTip(hints.get(row.key) or labels.get(row.key, "") if row.kind in {OPERATION, SECTION} else "")
+            if row.kind in {CAPTION, EMPTY}:
+                item.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.list.addItem(item)
+            height += scaled(HEIGHTS.get(row.kind, 36))
+            if row.kind == OPERATION and row.key == self.current:
+                chosen = item
+        if chosen is None and self.finder.text().strip():
+            chosen = self.list.item(0) if self.list.item(0).flags() else None
+        if chosen:
+            self.list.setCurrentItem(chosen)
+        self.list.setFixedHeight(height + 4)
+
+    def item(self, key):
+        return next((self.list.item(index) for index in range(self.list.count())
+                     if self.list.item(index).data(ROLE).kind in {OPERATION, SECTION} and self.list.item(index).data(ROLE).key == key), None)
+
+    def activate(self, item):
+        row = item.data(ROLE) if item else None
+        if row is None or row.kind in {CAPTION, EMPTY}:
+            return
+        if row.kind == OPERATION:
+            self.chosen.emit(row.key)
+            return
+        self.opened = row.key if row.kind == SECTION else ""
+        self.fill()
+
+    def step(self, direction):
+        index = self.list.currentRow() + direction
+        while 0 <= index < self.list.count():
+            if self.list.item(index).flags():
+                self.list.setCurrentRow(index)
+                return
+            index += direction
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.KeyPress:
+            key = event.key()
+            if key in {Qt.Key.Key_Down, Qt.Key.Key_Up}:
+                self.step(1 if key == Qt.Key.Key_Down else -1)
+                return True
+            if key in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
+                self.activate(self.list.currentItem())
+                return True
+            if key == Qt.Key.Key_Escape and (self.finder.text() or self.opened):
+                self.opened = ""
+                self.finder.clear()
+                self.fill()
+                return True
+        return super().eventFilter(watched, event)

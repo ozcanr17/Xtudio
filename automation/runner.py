@@ -440,6 +440,7 @@ class Runner:
         # Desktop engines acquire the same lease even during headless web runs.
         runtime.acquire_desktop = self.lease.acquire
         self.runtime = runtime
+        problem = ""
         repetitions = int(suite.get("repeat", 1)) * int(repeat)
         if not 1 <= repetitions <= 1000:
             raise ProjectError("Repeat count must be between 1 and 1000.")
@@ -476,14 +477,15 @@ class Runner:
         except Cancelled:
             self.control.stopped = True
         except (Exception, SystemExit) as exc:
+            problem = runtime.redact(f"{type(exc).__name__}: {exc}")
             self.report["cases"].append({"id": "", "case_id": "", "name": suite.get("name") or "Execution",
-                                         "status": "ERROR", "duration": 0,
-                                         "message": runtime.redact(f"{type(exc).__name__}: {exc}"), "steps": []})
+                                         "status": "ERROR", "duration": 0, "message": problem, "steps": []})
         finally:
             self.lease.close()
         status = "CANCELLED" if self.control.stopped else _status(self.report["cases"])
         self.report.update(status=status, duration=elapsed(started), ended=timestamp())
         location = save_report(self.output, self.report)
         self._event({"type": "finished", "status": status, "report": str(location),
-                     "cases": len(self.report["cases"]), "duration": self.report["duration"]})
+                     "cases": len(self.report["cases"]), "duration": self.report["duration"],
+                     **({"message": problem} if problem else {})})
         return self.report, location

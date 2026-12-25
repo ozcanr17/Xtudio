@@ -14,7 +14,22 @@ SIGNS = {"muted": ("check", "faint"), "success": ("check", "success"), "running"
          "warning": ("warning", "next"), "error": ("warning", "error")}
 
 
+class Notice:
+    __slots__ = ("moment", "text", "error", "place", "count")
+
+    def __init__(self, text, error, place, count=1):
+        self.moment, self.text, self.error, self.place, self.count = time.strftime("%H:%M"), text, error, place, count
+
+
 class ElidedLabel(Tipped, QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.cursor().shape() == Qt.CursorShape.PointingHandCursor:
+            self.clicked.emit()
+        else:
+            super().mousePressEvent(event)
+
     def __init__(self, text=""):
         super().__init__()
         self.full = ""
@@ -55,6 +70,7 @@ class FooterBar(QWidget):
         self.setObjectName("studioFooter")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.guide, self.past, self.level = None, deque(maxlen=12), "muted"
+        self.shown, self.locate = None, lambda: None
         row = QHBoxLayout(self)
         row.setContentsMargins(16, 10, 16, 10)
         row.setSpacing(8)
@@ -62,6 +78,7 @@ class FooterBar(QWidget):
         row.addWidget(self.sign)
         self.note = ElidedLabel()
         self.note.setAccessibleName(tr("Durum"))
+        self.note.clicked.connect(lambda: self.follow(self.shown))
         row.addWidget(self.note, 1)
         self.past_btn = button("", self.open_past, quiet=True, glyph="clock")
         self.past_btn.setToolTip(tr("Son bildirimler ve hatalar"))
@@ -100,9 +117,13 @@ class FooterBar(QWidget):
         if self.guide:
             self.show_note(self.guide.status, self.guide.level)
 
-    def show_note(self, text, level):
-        self.level = level
+    def show_note(self, text, level, notice=None):
+        self.level, self.shown = level, notice
         self.note.set_text(text)
+        linked = bool(notice and notice.place)
+        self.note.setCursor(Qt.CursorShape.PointingHandCursor if linked else Qt.CursorShape.ArrowCursor)
+        if linked:
+            self.note.setToolTip(tr("{} Yerine gitmek için tıkla.", text))
         self.apply_colors()
 
     def apply_colors(self):
@@ -114,28 +135,39 @@ class FooterBar(QWidget):
         if self.guide:
             set_glyph(self.next_btn, self.guide.glyph or "arrow")
 
-    def message(self, text, duration=4800, error=False):
+    def message(self, text, duration=4800, error=False, place=None):
         if not text:
             return
-        self.past.appendleft((time.strftime("%H:%M"), text, error))
-        failures = sum(item[2] for item in self.past)
+        former = next((item for item in self.past if (item.text, item.error) == (text, error)), None)
+        if former:
+            self.past.remove(former)
+        notice = Notice(text, error, place or self.locate(), former.count + 1 if former else 1)
+        self.past.appendleft(notice)
+        failures = sum(item.error for item in self.past)
         self.past_btn.setText(tr("{} hata", failures) if failures else "")
         self.past_btn.setAccessibleName(tr("Son bildirimler ve hatalar"))
         set_glyph(self.past_btn, "warning" if failures else "clock")
         self.past_btn.show()
-        self.show_note(text, "error" if error else "info")
+        self.show_note(text, "error" if error else "info", notice)
         self.clear_timer.start(duration)
 
     def open_past(self):
         menu, palette = Menu(parent=self), colors()
-        for moment, text, error in self.past:
-            shown = self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, scaled(420))
-            menu.addAction(icon("warning" if error else "check", palette["error" if error else "muted"]), f"{moment}   {shown}",
-                           lambda text=text: notify(self.window(), tr("Bildirim"), text))
+        menu.setToolTipsVisible(True)
+        for notice in self.past:
+            shown = self.fontMetrics().elidedText(notice.text, Qt.TextElideMode.ElideRight, scaled(560))
+            times = f"   ×{notice.count}" if notice.count > 1 else ""
+            action = menu.addAction(icon("warning" if notice.error else "check", palette["error" if notice.error else "muted"]),
+                                    f"{notice.moment}   {shown}{times}", lambda notice=notice: self.follow(notice))
+            action.setToolTip(tr("{} Yerine gitmek için tıkla.", notice.text) if notice.place else notice.text)
         menu.addSeparator()
         menu.addAction(tr("Listeyi temizle"), self.clear_past)
         corner = self.past_btn.mapToGlobal(self.past_btn.rect().topLeft())
         menu.exec(corner - QPoint(0, menu.sizeHint().height() + 6))
+
+    def follow(self, notice):
+        if notice and (not notice.place or notice.place() is False):
+            notify(self.window(), tr("Bildirim"), notice.text)
 
     def clear_past(self):
         self.past.clear()

@@ -1,5 +1,5 @@
 from PySide6.QtCore import QStandardPaths, QUrl
-from PySide6.QtGui import QFontInfo
+from PySide6.QtGui import QColor, QFontInfo
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
 from app.browser import browser_session
@@ -7,6 +7,8 @@ from app.browser.browser_targets import browsers
 from app.language import language, tr
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.components.side_page import SidePage
+from app.ui.steps.operation_form import swatch_icon
+from automation.highlight import COLORS as HIGHLIGHT
 from app.ui.components.sheet import ask
 from app.ui.components.theme import font_choices, scaled
 from app.ui.components.widgets import button, combo, heading, muted, set_flag
@@ -175,7 +177,13 @@ class StudioPreferences(SidePage):
         self.flag(column, "run_background", tr("Testleri tarayıcıyı göstermeden çalıştır"),
                   tr("Test arka planda çalışır, ekranı ve fareyi meşgul etmez. Görsel adımları için ekran gerekir."))
         self.choice(column, "run_pace", tr("Çalışma hızı")).setToolTip(tr("Ne yapıldığını gözle izlemek için yavaşlat."))
-        self.part(column, tr("Sonuçlar"))
+        self.part(column, tr("Vurgulama"))
+        self.choice(column, "highlight_color", tr("Çerçeve rengi")).setToolTip(
+            tr("Nesne, görsel veya bölge gösterilirken kullanılır. Birden çok görsel bulunursa en çok benzeyen en koyu görünür."))
+        self.choice(column, "highlight_seconds", tr("Ne kadar görünsün"))
+        for index, key in enumerate(HIGHLIGHT):
+            self.choices["highlight_color"].setItemIcon(index, swatch_icon(QColor(HIGHLIGHT[key])))
+        self.part(column, tr("Koşum kayıtları"))
         self.choice(column, "run_shots", tr("Ekran görüntüsü al"))
         self.choice(column, "run_keep", tr("Saklanacak sonuçlar")).setToolTip(tr("Sınırı aşan en eski sonuçlar, görüntüleriyle birlikte silinir."))
 
@@ -257,6 +265,7 @@ class StudioPreferences(SidePage):
         values = {**self.values(), "web_startup": url.toString()}
         for key, value in values.items():
             self.settings.setValue(key, value)
+        browser_session.apply_highlight(self.settings)
         self.studio.apply_theme()
         relaunch = values["language"] != language() and self.ask_relaunch()
         inspector = self.studio.inspector

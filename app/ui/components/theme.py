@@ -96,7 +96,7 @@ ICONS = {
     "trash": "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5", "warning": "M12 4l9 16H3zM12 10v5M12 17.500h.1",
     "help": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.400-1.100.9-1.100 1.800M12 16.700h.1",
     "clock": "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2",
-    "collapse": "M5 15l7-7 7 7", "right": "M9 5l7 7-7 7", "expand": "M5 9l7 7 7-7",
+    "collapse": "M5 15l7-7 7 7", "right": "M9 5l7 7-7 7", "left": "M15 5l-7 7 7 7", "expand": "M5 9l7 7 7-7",
     "settings": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M10 3h4l.6 2.6 2 1.2 2.6-.8 2 3.4-2 1.9v2.4l2 1.9-2 3.4-2.6-.8"
                 "-2 1.2L14 21h-4l-.6-2.6-2-1.2-2.6.8-2-3.4 2-1.9v-2.4l-2-1.9 2-3.4 2.6.8 2-1.2z",
     "site": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c4 4 4 14 0 18M12 3c-4 4-4 14 0 18",
@@ -106,6 +106,8 @@ ICONS = {
     "image": "M3 5h18v14H3zM3 17l6-6 4 4 3-3 5 5", "video": "M3 5h18v14H3zM10 9l5 3-5 3z", "text": "M5 6h14M12 6v13",
     "project": "M3 6h6l2 3h10v10H3z", "open": "M3 6h6l2 3h10v10H3zM3 13h18", "save": "M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6",
     "capture": "M3 7h4l2-3h6l2 3h4v12H3zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
+    "windows": "M4 6l7-1v6.500H4zM13 4.700L20 4v7.500h-7zM4 13.500h7V20l-7-1zM13 13.500h7V21l-7-.8z", "flag": "M6 21V4h12l-3 4.500 3 4.500H6",
+    "keyboard": "M3 6h18v12H3zM7 10h.1M11 10h.1M15 10h.1M17.500 10h.1M8 14h8",
     "debug": "M8 8h8v7l-4 4-4-4zM9 8V5h6v3M4 9l4 2M20 9l-4 2M4 18l4-3M20 18l-4-3",
 }
 ICONS["inspect"] = ICONS["pick"]
@@ -167,8 +169,6 @@ def stylesheet(chosen=""):
     QToolTip {{ background: {c['panel']}; color: {c['text']}; border: 1px solid {c['line']}; padding: 5px 7px; }}
     QDockWidget::title {{ background: {c['bg']}; color: {c['muted']}; padding: 8px; border: 1px solid {c['line']}; }}
     QMainWindow::separator {{ background: {c['line']}; width: 3px; height: 3px; }}
-    QSplitter::handle {{ background: transparent; }}
-    QSplitter::handle:hover {{ background: {c['focus']}; }}
     QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {c['input']}; border: 1px solid {c['line']};
         border-radius: {RADIUS}px; padding: 0 10px; min-height: {control}px; selection-background-color: {c['selection']};
         selection-color: {c['text']}; }}
@@ -253,6 +253,7 @@ def stylesheet(chosen=""):
     QPushButton[outline="true"] {{ background: {c['selection']}; color: {c['focus']}; }}
     QPushButton[quiet="true"] {{ background: transparent; border-color: transparent; color: {c['muted']}; }}
     QPushButton[quiet="true"]:hover {{ background: {c['surface']}; color: {c['text']}; }}
+    QPushButton[quiet="true"][active="true"] {{ background: {c['selection']}; border-color: {c['ring']}; }}
     QPushButton[primary="true"] {{ background: {c['next']}; border-color: {c['next']}; color: {c['next_text']};
         font-weight: 600; }}
     QPushButton[record="true"] {{ background: {c['record']}; border-color: {c['record']}; color: {c['record_text']};
@@ -278,10 +279,12 @@ def stylesheet(chosen=""):
     QLabel[error="true"] {{ color: {c['error']}; }}
     QLabel[muted="true"] {{ color: {c['muted']}; font-size: {small}px; }}
     QScrollArea, QScrollArea > QWidget > QWidget[scrollBody="true"] {{ background: transparent; border: 0; }}
-    QScrollBar:vertical {{ width: 10px; background: {c['input']}; border-radius: 5px; }}
-    QScrollBar:horizontal {{ height: 10px; background: {c['input']}; border-radius: 5px; }}
-    QScrollBar::handle {{ background: {c['ring']}; min-height: 28px; min-width: 28px; border-radius: 3px; margin: 2px; }}
-    QScrollBar::handle:hover {{ background: {c['muted']}; }}
+    QScrollBar:vertical {{ width: 14px; background: transparent; border: 0; margin: 4px 0; }}
+    QScrollBar:horizontal {{ height: 14px; background: transparent; border: 0; margin: 0 4px; }}
+    QScrollBar::handle {{ background: {c['hover']}; border-radius: 3px; }}
+    QScrollBar::handle:vertical {{ min-height: 36px; margin: 0 4px; }}
+    QScrollBar::handle:horizontal {{ min-width: 36px; margin: 4px 0; }}
+    QScrollBar::handle:hover, QScrollBar::handle:pressed {{ background: {c['ring']}; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     """

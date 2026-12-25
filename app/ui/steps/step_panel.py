@@ -1,8 +1,8 @@
 import copy
 
-from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from app.projects.project import new_step, read_json
@@ -16,7 +16,8 @@ from app.language import tr
 from app.ui.components.delegates import RowTree, TreeDelegate
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
-from app.ui.steps.operation_form import FlowLayout, OperationForm, read_timeout
+from app.ui.steps.operation_form import OperationForm, read_timeout
+from app.ui.steps.operation_picker import OperationPicker
 from app.ui.objects.object_actions import SECRET
 from app.ui.steps.step_clipboard import embedded
 from app.ui.steps.step_dialog import target_options
@@ -24,18 +25,14 @@ from app.ui.components.placement import keep_inside
 from app.ui.components.preview import ImagePreview
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
 from app.ui.components.theme import colors, icon_pixmap, scaled
-from app.ui.components.widgets import Menu, button, combo, glyph_button, heading, muted, set_flag, set_glyph
+from app.ui.components.widgets import button, combo, glyph_button, heading, muted, set_flag, set_glyph
 
 ROLE = Qt.ItemDataRole.UserRole
-FREE = ("tikla", "yaz", "bekle", "sayfaya_git", "tarayici_ac", "tarayiciyi_kapat",
-        "durumu_kontrol_et", "metni_kontrol_et", "gorseli_kontrol_et", "sayfada_yaziyi_kontrol_et")
+FREE = ("tikla", "yaz", "sayfaya_git", "bekle", "sayfada_yaziyi_kontrol_et", "durumu_kontrol_et", "tarayici_ac")
 IMAGE_TWINS = {"tikla": "gorsele_tikla", "yaz": "gorsele_yaz", "uzerine_gel": "gorselin_uzerine_gel", "durumu_kontrol_et": "gorseli_kontrol_et",
                "gorunmesini_bekle": "gorseli_bekle"}
 OBJECT_TWINS = {image: plain for plain, image in IMAGE_TWINS.items()}
-RARE = {"uzerine_gel", "odaklan", "tus_gonder"}
 TARGETS = {"pattern": tr("Görsel"), "function": tr("Kütüphane işlevi"), "window": tr("Pencere")}
-FAMILIES = ((tr("Kontrol et"), ("assert.",)), (tr("Nesne"), ("object.",)), (tr("Tarayıcı"), ("web.",)), (tr("Windows"), ("windows.",)),
-            (tr("Görsel ve video"), ("vision.",)), (tr("Ses"), ("audio.",)), (tr("Akış ve değişken"), ("runtime.", "library.")))
 NEW, NUMBERED = tr("Yeni adım ekle"), tr("{}. adım")
 
 
@@ -250,22 +247,13 @@ class StepPanel(QFrame):
         self.show_target()
 
     def build_operations(self, layout):
-        box, content, _ = section(tr("İşlem"))
-        self.current_btn = button("", lambda: self.unfold(self.chips.isHidden()), glyph="expand")
+        box, content, _ = section(tr("Ne yapılacak?"))
+        self.current_btn = button("", lambda: self.unfold(self.picker.isHidden()), glyph="expand")
         self.current_btn.setToolTip(tr("Bu adımda yapılacak işlemi değiştir"))
         content.addWidget(self.current_btn)
-        self.finder = QLineEdit()
-        self.finder.setPlaceholderText(tr("İşlem ara: tarayıcı, bekle, kontrol…"))
-        self.finder.setAccessibleName(tr("İşlem ara"))
-        self.finder.setClearButtonEnabled(True)
-        self.finder.textChanged.connect(lambda *_: self.fill_chips())
-        content.addWidget(self.finder)
-        self.opened = ""
-        holder = self.chips = QWidget()
-        self.flow = FlowLayout(9, 2)
-        holder.setLayout(self.flow)
-        content.addWidget(holder)
-        self.group = QButtonGroup(self)
+        self.picker = OperationPicker()
+        self.picker.chosen.connect(self.choose)
+        content.addWidget(self.picker)
         layout.addWidget(box)
         layout.addWidget(line())
 
@@ -571,108 +559,41 @@ class StepPanel(QFrame):
             plain = [item for item in names.values() if item.target_kind == "object" and item.topic != tr("Diğer") and item.name not in IMAGE_NAMES]
             return uses, [item for item in (*free_operations(), *plain) if item not in uses]
         uses, checks, others = object_operations(choice.engine, choice.entry)
-        if choice.engine == "vision":
-            return uses + checks, others
         if element_type(choice.entry) == "nesne":
             known = {item.name for item in (*uses, *checks, *others)}
             others = others + [item for item in registry().values() if item.target_kind == "object" and item.name not in known]
-        rare = [item for item in uses if item.topic == tr("Oku") or item.name in RARE]
-        frequent = [item for item in uses + checks if item not in rare] or uses
-        return frequent, others + [item for item in rare if item not in frequent]
+        return uses + checks, others
 
     def show_choice(self, operation=None, values=None):
         self.mark_choice()
-        frequent, self.others = self.available()
-        self.operations = {item.name: item for item in (*frequent, *self.others)}
-        self.frequent = list(frequent)
+        frequent, others = self.available()
+        self.operations = {item.name: item for item in (*frequent, *others)}
         if operation:
             self.operations.setdefault(operation.name, operation)
-            if operation not in self.frequent:
-                self.frequent.append(operation)
-        self.opened = ""
-        with QSignalBlocker(self.finder):
-            self.finder.clear()
-        self.fill_chips()
+        groups = [(tr("Sık kullanılanlar"), frequent)] if self.browsing else [
+            (title, [item for item in frequent if item.group == group])
+            for title, group in ((tr("Bir işlem yap"), USE), (tr("Sonucu kontrol et"), CHECK))]
+        self.picker.show_operations(groups, sections(self.operations.values()) if self.browsing else sections(others))
         self.show_operation(operation, values)
-        self.unfold(self.fresh)
+        self.unfold(False)
 
     @property
     def browsing(self):
         return self.choice is not None and self.choice.entry is None
 
-    def fill_chips(self):
-        chosen, query = self.operation, self.finder.text().casefold().split() if self.browsing else []
-        shown = self.frequent
-        if query:
-            shown = [item for key, title, _, items in sections(self.operations.values()) for item in items
-                     if all(word in f"{title} {item.label} {item.description}".casefold() for word in query)]
-        for control in self.group.buttons():
-            self.group.removeButton(control)
-        self.flow.clear()
-        groups = [[item for item in shown if item.group == group] for group in (USE, CHECK)]
-        for title, items in zip((tr("Bir işlem yap"), tr("Sonucu kontrol et")), groups):
-            if items and all(groups):
-                caption = muted(title)
-                caption.setProperty("fullRow", True)
-                self.flow.addWidget(caption)
-            for item in items:
-                self.add_chip(item)
-        if self.browsing:
-            if query and not shown:
-                empty = muted(tr("Böyle bir işlem yok"))
-                empty.setProperty("fullRow", True)
-                self.flow.addWidget(empty)
-            for key, title, glyph, items in () if query else sections(self.others):
-                self.add_section(key, title, items)
-        elif self.others:
-            self.others_btn = button(tr("Tüm işlemler…"), self.open_others, quiet=True)
-            self.others_btn.setProperty("chip", True)
-            self.others_btn.setProperty("fullRow", True)
-            self.others_btn.setAccessibleName(tr("Diğer işlemler"))
-            self.flow.addWidget(self.others_btn)
-        if chosen and (control := self.chip(chosen.name)):
-            control.setChecked(True)
-
-    def add_section(self, key, title, items):
-        control = button(title, lambda: self.open_section(key), quiet=True, glyph="collapse" if self.opened == key else "expand")
-        control.setProperty("chip", True)
-        control.setProperty("fullRow", True)
-        control.setProperty("sectionName", key)
-        self.flow.addWidget(control)
-        if self.opened == key:
-            for item in items:
-                self.add_chip(item).setToolTip(item.description)
-
-    def open_section(self, key):
-        self.opened = "" if self.opened == key else key
-        QTimer.singleShot(0, self, self.fill_chips)
-
     def unfold(self, shown):
-        self.chips.setVisible(shown or self.operation is None)
-        self.finder.setVisible(not self.chips.isHidden() and self.browsing)
+        self.picker.setVisible(shown or self.operation is None)
         self.current_btn.setVisible(self.operation is not None)
         if self.operation:
             self.current_btn.setText(self.operation.label)
             set_glyph(self.current_btn, "collapse" if shown else "expand")
-
-    def add_chip(self, operation):
-        control = button(operation.label, lambda _=False, name=operation.name: self.choose(name))
-        control.setCheckable(True)
-        control.setProperty("chip", True)
-        control.setProperty("operationName", operation.name)
-        self.group.addButton(control)
-        self.flow.addWidget(control)
-        return control
-
-    def chip(self, name):
-        return next((control for control in self.group.buttons() if control.property("operationName") == name), None)
+            self.picker.mark(self.operation.name)
 
     def show_operation(self, operation, values=None):
         self.operation = operation
         self.show_error("")
         entry = self.choice.entry or {}
         if operation:
-            (self.chip(operation.name) or self.add_chip(operation)).setChecked(True)
             if values is None and operation.name in {"sayfaya_git", "yeni_sekme_ac"} and self.choice.url:
                 values = {"sayfa_adresi": self.choice.url}
             elif values is None and operation.name == "bekle":
@@ -750,27 +671,18 @@ class StepPanel(QFrame):
             if keep is not self.operation or choice.url or (choice.entry or {}).get("sensitive"):
                 values = None
         self.show_choice(keep or ((frequent or others)[0] if choice.key else None), values)
+        self.unfold(keep is None)
         self.commit()
         self.choice_changed.emit()
 
     def choose(self, name):
         if self.operation is None or self.operation.name != name:
             self.show_operation(self.operations[name])
-            self.unfold(self.fresh)
+            self.unfold(False)
             self.commit()
             self.choice_changed.emit()
         else:
-            self.unfold(self.fresh)
-
-    def open_others(self):
-        menu = Menu(parent=self)
-        for title, prefixes in FAMILIES:
-            items = sorted((item for item in self.others if next(iter(item.actions.values())).startswith(prefixes)), key=lambda item: item.label)
-            if items:
-                branch = menu.addMenu(title) if len(self.others) > 8 else menu
-                for operation in items:
-                    branch.addAction(operation.label, lambda key=operation.name: self.choose(key))
-        menu.exec(self.others_btn.mapToGlobal(self.others_btn.rect().bottomLeft()))
+            self.unfold(False)
 
     def fit_footer(self):
         self.footer.setVisible(self.fresh or self.dirty or bool(self.note.text() or self.error.text()))

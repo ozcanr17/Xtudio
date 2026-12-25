@@ -214,5 +214,5 @@ class Completer:
             return (operation if operation and operation.target_kind != "object" else None), None
         if name == PAGE_OPEN.name and self.names.is_group(owner):
             return PAGE_OPEN, None
-        found, operation = self.names.objects.get(owner), registry().get(name)
+        found, operation = self.names.find(owner), registry().get(name)
         return (operation if found and operation and operation.target_kind == "object" else None), found

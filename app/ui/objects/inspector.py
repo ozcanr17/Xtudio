@@ -11,10 +11,10 @@ from urllib.request import url2pathname
 from PySide6.QtCore import QProcess, QSignalBlocker, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from app.browser.browser_session import flag, scan_options
+from app.browser.browser_session import apply_highlight, flag, scan_options
 from app.browser.browser_targets import browsers
 from app.projects.project import browser_url, read_json
 from app.bootstrap import ROOT
@@ -31,7 +31,7 @@ from app.ui.objects.object_actions import ObjectActions
 from app.ui.objects.object_panel import ObjectPanel
 from app.ui.components.theme import scaled
 from app.ui.components.live_strip import LiveStrip
-from app.ui.components.widgets import Menu, button, combo, glyph_button, muted, set_flag, set_glyph, table
+from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, muted, set_flag, set_glyph, table
 
 
 QUIET = {"poll", "info"}
@@ -180,9 +180,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.live_btn.setToolTip(tr("Hedefte değişen nesneleri canlı izler · Ctrl+2"))
         self.pick_btn.setToolTip(tr("Hedefte tıkladığınız nesneyi seçer · Ctrl+1"))
 
-        self.divider = QSplitter(Qt.Orientation.Horizontal)
-        self.divider.setChildrenCollapsible(False)
-        self.divider.setHandleWidth(12)
+        self.divider = Splitter()
         listing_panel = QFrame()
         listing_panel.setProperty("panel", True)
         listing = QVBoxLayout(listing_panel)
@@ -474,7 +472,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def write_request(self, command, payload):
         if self.worker.state() == QProcess.ProcessState.NotRunning:
             self.start_worker()
-        self.worker.write(json.dumps([command, payload], ensure_ascii=True).encode("ascii") + b"\n")
+        self.worker.write(json.dumps([command, payload, apply_highlight(self.studio.settings)], ensure_ascii=True).encode("ascii") + b"\n")
 
     def read_responses(self):
         self.buffer += bytes(self.worker.readAllStandardOutput())

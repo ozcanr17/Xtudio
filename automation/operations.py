@@ -99,8 +99,10 @@ class Operation:
             raise ValueError(tr("{} için şunlardan birini kullanın: {}", self.field(self.selector).label, choices))
         params = dict(self.fixed)
         for field in self.fields:
-            if field.param and field.name in values and values[field.name] is not None:
-                params[field.param] = field.to_param(values[field.name])
+            if field.param and values.get(field.name) is not None:
+                value = field.to_param(values[field.name])
+                if value is not None:
+                    params[field.param] = value
         for field in self.fields:
             if field.required and field.param not in params:
                 raise ValueError(tr("{} alanını doldurun.", field.label))
@@ -269,7 +271,9 @@ SPECIFIC = (
         description=tr("Nesnenin seçili olup olmadığını doğrular.")),
 )
 MATCHING = (Field("eslesme", tr("En az eşleşme (%)"), "similarity", "number", IMAGE_MATCH),
-            Field("bolge", tr("Aranacak bölge"), "region", hint=tr("Boş: ekranın tamamı")))
+            Field("bolge", tr("Aranacak bölge"), "region", hint=tr("Boş: ekranın tamamı")),
+            Field("farkli_boyutlar", tr("Farklı boyutlarda da ara"), "any_size", "choice", "gorsel", choices=(
+                ("gorsel", tr("Görselin ayarındaki gibi"), None), ("evet", tr("Evet"), True), ("hayir", tr("Hayır"), False))))
 IMAGE_OPERATIONS = (
     Operation("gorsele_tikla", tr("Görsele tıkla"), USE, {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click"}, (
         Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=(
@@ -295,7 +299,7 @@ IMAGE_OPERATIONS = (
 SECTIONS = {
     "browser": (tr("Tarayıcı"), "site"), "page": (tr("Sayfa ve sekme"), "page"), "object": (tr("Nesne"), "target"), "check": (tr("Kontrol"), "check"),
     "wait": (tr("Bekleme"), "clock"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
-    "sound": (tr("Ses"), "live"), "flow": (tr("Değişken, günlük ve kütüphane"), "group"),
+    "sound": (tr("Ses"), "live"), "flow": (tr("Değişken ve kütüphane"), "group"),
 }
 FAMILIES = {"page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "flow": ("runtime.", "library.")}
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",
@@ -421,7 +425,7 @@ def section_of(operation):
         return "check"
     if operation.name in BROWSER:
         return "browser"
-    return next(key for key, prefixes in FAMILIES.items() if action.startswith(prefixes))
+    return next((key for key, prefixes in FAMILIES.items() if action.startswith(prefixes)), "flow")
 
 
 def sections(operations):

@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
 from app.language import tr
 from app.projects.project import read_json, slug
@@ -14,7 +14,7 @@ from app.ui.components.sheet import ask
 from app.ui.steps.step_table import Cell, StepTable
 from app.ui.steps.step_view import RESULTS
 from app.ui.components.theme import colors, scaled
-from app.ui.components.widgets import Menu, button, combo, glyph_button, heading, muted
+from app.ui.components.widgets import Menu, Splitter, button, clearable, combo, glyph_button, heading, muted
 
 FILTERS = ((tr("Hepsi"), "all"), (tr("Başarılı"), "passed"), (tr("Başarısız"), "failed"))
 FILES = ((tr("Tek dosya rapor (HTML)"), ".html"), (tr("Rapor ve görüntüler (ZIP)"), ".zip"), (tr("Tablo (CSV)"), ".csv"),
@@ -65,9 +65,7 @@ class ResultsPage(QWidget):
         self.studio, self.records, self.shown, self.record, self.report = studio, [], [], None, None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 12, 16, 8)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        split.setChildrenCollapsible(False)
-        split.setHandleWidth(12)
+        split = Splitter()
         outer.addWidget(split)
         split.addWidget(self.build_list())
         split.addWidget(self.build_detail())
@@ -94,7 +92,7 @@ class ResultsPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Test adına göre ara"))
         self.search.setAccessibleName(tr("Sonuç ara"))
-        self.search.setClearButtonEnabled(True)
+        clearable(self.search)
         self.search.textChanged.connect(lambda *_: self.fill())
         self.kind = combo()
         self.kind.setAccessibleName(tr("Sonuca göre süz"))

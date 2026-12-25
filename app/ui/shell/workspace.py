@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from app.projects.project import ProjectError, read_json
 from app.language import tr
@@ -9,7 +9,7 @@ from app.ui.components.delegates import SelectionDelegate
 from app.ui.objects.object_panel import line
 from app.ui.steps.operation_form import FlowLayout
 from app.ui.components.theme import scaled
-from app.ui.components.widgets import Menu, button, glyph_button, heading, muted
+from app.ui.components.widgets import Menu, Splitter, button, glyph_button, heading, muted
 
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -102,13 +102,11 @@ class TestList(QFrame):
         menu.exec(self.list.viewport().mapToGlobal(position))
 
 
-class TestSplit(QSplitter):
+class TestSplit(Splitter):
     __test__ = False
 
     def __init__(self):
-        super().__init__(Qt.Orientation.Horizontal)
-        self.setChildrenCollapsible(False)
-        self.setHandleWidth(12)
+        super().__init__()
         self.narrow = None
 
     def resizeEvent(self, event):

@@ -38,6 +38,7 @@ def main(argv=None):
     if translator.load(f"qtbase_{language()}", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         application.installTranslator(translator)
     studio = Studio()
+    sys.excepthook = studio.unexpected
     if options.project:
         studio.open_project(options.project)
     if options.demo:

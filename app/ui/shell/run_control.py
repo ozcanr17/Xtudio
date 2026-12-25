@@ -8,7 +8,7 @@ from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import QFileDialog
 
 from app.bootstrap import application_python
-from app.browser.browser_session import choice, flag, run_options
+from app.browser.browser_session import apply_highlight, choice, flag, run_options
 from app.language import tr
 from app.projects.run_history import prune
 from app.ui.pages.browser_preferences import browser_session_options
@@ -16,6 +16,7 @@ from app.ui.editors.case_editor import CaseEditor
 from app.ui.editors.editors import SuiteEditor
 from app.ui.components.labels import status_label
 from app.ui.components.sheet import prompt_number
+from automation.messages import explain
 
 
 class RunControl:
@@ -31,7 +32,8 @@ class RunControl:
             self.show_tests()
             editor.show_view(0)
             editor.steps.grid.selectRow(empty[0])
-            self.footer.message(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra çalıştır.", empty[0] + 1), 8000, True)
+            self.footer.message(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra çalıştır.", empty[0] + 1), 8000, True,
+                                self.step_place(editor.relative, editor.steps.steps[empty[0]]["id"]))
             return
         arguments = ["-m", "automation", "run", "--events", "--project", str(self.project.root)]
         if report:
@@ -76,7 +78,7 @@ class RunControl:
         self.execution_log.clear()
         self.console.clear()
         self.results.clear()
-        self.last_report = None
+        self.last_report, self.run_problem = None, ""
         self.run_cases, self.run_failures, self.run_case = {}, {}, ""
         self.run_target = None if report or cases or partial == "cases" else editor
         if self.run_target:
@@ -88,6 +90,8 @@ class RunControl:
         self.task_started = time.monotonic()
         environment = self.worker.processEnvironment()
         environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps(browser_session_options(self, "test")))
+        for name, value in apply_highlight(self.settings).items():
+            environment.insert(name, value)
         environment.insert("RPA_STUDIO_RUN_OPTIONS", json.dumps(run_options(self.settings)))
         self.worker.setProcessEnvironment(environment)
         self.worker.start(application_python(), arguments)
@@ -183,6 +187,7 @@ class RunControl:
             self.results.addItem(tr("{}   {}   ·   {} sn", status, event['name'], event['duration']))
         elif kind == "finished":
             self.last_report = Path(event["report"])
+            self.run_problem = event.get("message", "")
             status = status_label(event["status"])
             self.results.addItem(tr("{}   {} test   ·   {} sn", status, event['cases'], event['duration']))
             self.state_label.setText(status)
@@ -209,6 +214,7 @@ class RunControl:
             if not previous or previous["status"] == "PASS":
                 self.run_outcomes[event["id"]] = {key: event.get(key) for key in ("status", "message")}
             self.run_cases[event["id"]] = True
+            self.announce_failure(event)
         else:
             results = self.run_results.setdefault(self.run_case, {})
             if kind == "step_end":
@@ -233,15 +239,25 @@ class RunControl:
                     editor.running = True
                     editor.mark(event)
 
+    def announce_failure(self, event):
+        failed = next((step for step in self.run_results.get(event["id"], {}).values() if step.get("status") in {"FAIL", "ERROR"}), None)
+        if failed is None or event["status"] not in {"FAIL", "ERROR"}:
+            return
+        relative = next((path for path, item in self.project.catalog("test_cases") if item.get("id") == event["id"]), "")
+        self.footer.message(tr("{}: “{}” adımı başarısız. {}", event["name"], failed.get("description", ""), failed.get("message") or ""),
+                            8000, True, self.step_place(relative, failed["id"]) if relative else None)
+
     @staticmethod
     def suite_cases(editor):
         return [editor.list.item(row).data(Qt.ItemDataRole.UserRole) for row in range(editor.list.count())]
 
     def finish_results(self, code):
-        failed = self.last_report is None and self.run_state != "Stopping"
-        lines = self.console.toPlainText().strip().splitlines()
+        failed = bool(self.run_problem) or self.last_report is None and self.run_state != "Stopping"
+        lines = [explain(self.run_problem)] if self.run_problem else self.console.toPlainText().strip().splitlines()
         outcome = {"status": "ERROR", "message": lines[-1] if lines else tr("Test başlatılamadı. Çıkış kodu {}.", code)} if failed else {
             "status": "CANCELLED", "message": ""}
+        if self.run_problem:
+            self.footer.message(outcome["message"], 8000, True)
         if isinstance(self.run_target, SuiteEditor) and failed and self.tabs.indexOf(self.run_target) >= 0:
             self.run_target.show_problem(outcome["message"])
         for editor in self.editors():

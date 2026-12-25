@@ -15,7 +15,8 @@ class StepsView(StepCommands, QWidget):
     selection_changed = Signal()
     edited = Signal()
     screenshot_requested = Signal(str)
-    noticed = Signal(str)
+    noticed = Signal(str, str)
+    run_requested = Signal(str)
 
     def __init__(self, project, steps, inspector=None):
         super().__init__()
@@ -69,8 +70,8 @@ class StepsView(StepCommands, QWidget):
 
     paste_project = step_project
 
-    def notify(self, text):
-        self.noticed.emit(text)
+    def notify(self, text, step=""):
+        self.noticed.emit(text, step)
 
     def refresh_targets(self):
         try:
@@ -194,6 +195,11 @@ class StepsView(StepCommands, QWidget):
     def open_screenshot(self, row):
         if path := self.screenshot(row):
             self.screenshot_requested.emit(path)
+
+    def run_commands(self):
+        ready = bool(self.selected()) and self.editable
+        return ((tr("Buradan başlat"), lambda: self.run_requested.emit("from"), ready),
+                (tr("Yalnız seçili adımları çalıştır"), lambda: self.run_requested.emit("selection"), ready))
 
     def extra_commands(self):
         row = self.current()

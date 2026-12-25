@@ -2,7 +2,7 @@ import json
 
 from .inspection import ascii_key
 
-IMAGES = "gorseller"
+FORMER_IMAGES = "gorseller"
 SPECIAL = {"Durum", "nesne", "not_ekle", "bos_adim", "gizli_deger", "action", "self"}
 PRIVATE_WORDS = ("password", "secret", "token", "parola", "şifre")
 
@@ -37,10 +37,15 @@ def code_name(key, reserved, fallback="nesne"):
     return ".".join(parts)
 
 
+def image_folder(project_name):
+    return ascii_key(str(project_name).replace(".", "_"), "proje")
+
+
 class CodeNames:
     def __init__(self, project):
         self.reserved = reserved_names()
         self.objects, self.by_target, self.by_catalog, self.pages, self.page_by_url = {}, {}, {}, {}, {}
+        self.former = {}
         aliases = []
         for _, item in project.catalog("objects"):
             entry = item.get("metadata") or {}
@@ -50,12 +55,17 @@ class CodeNames:
             aliases += [(alias, name, item["engine"]) for alias in item.get("aliases", [])]
             if entry.get("page_url") and "." in name:
                 self.add_page(name.split(".")[0], entry["page_url"])
+        folder = image_folder(project.name)
         for _, item in project.catalog("images"):
             key = f'images.{item["key"]}'
-            self.by_target[key] = self.add(f'{IMAGES}.{item["key"]}', key, "vision", {}, item.get("name") or item["key"])
+            name = self.by_target[key] = self.add(f'{folder}.{item["key"]}', key, "vision", {}, item.get("name") or item["key"])
+            self.former[f'{FORMER_IMAGES}.{code_name(item["key"], ())}'] = self.objects[name]
         for alias, name, engine in aliases:
             self.by_target.setdefault(f"{engine}.{alias}", name)
             self.objects.setdefault(code_name(alias, self.reserved), self.objects[name])
+
+    def find(self, name):
+        return self.objects.get(name) or self.former.get(name)
 
     def add(self, key, target, engine, entry, label, **details):
         base = name = code_name(key, self.reserved)

@@ -213,7 +213,7 @@ def constant(node):
 
 
 def find_object(path, names):
-    found = names.objects.get(path)
+    found = names.find(path)
     if found is None:
         raise ScriptError(tr("“{}” nesne kataloğunda yok. Ctrl+Boşluk ile önerilere bak.", path))
     return found
@@ -243,8 +243,8 @@ def interpret(node, names):
     kwargs, args = {}, []
     for index, item in enumerate(call.args):
         name = dotted(item)
-        if path == "action" and index == 1 and name and name in names.objects:
-            args.append(names.objects[name])
+        if path == "action" and index == 1 and name and names.find(name):
+            args.append(names.find(name))
         else:
             args.append(constant(item))
     for item in call.keywords:

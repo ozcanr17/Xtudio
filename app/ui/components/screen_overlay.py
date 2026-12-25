@@ -10,6 +10,8 @@ from app.language import tr
 from app.ui.components.theme import colors
 
 HIDDEN, SHOWN, SETTLE, SMALLEST = 0x11, 0, 90, 5
+CHOSEN_HINT = tr("Enter veya Boşluk: kaydet · Dışına sürükle: yeniden seç · Esc: vazgeç")
+AIMED_HINT = tr("Sağ tık: tıklanacak nokta · Enter veya Boşluk: kaydet · Dışına sürükle: yeniden seç · Esc: vazgeç")
 
 
 def exclude_from_capture(active):
@@ -71,15 +73,22 @@ class Overlay(QWidget):
 
 
 class AreaOverlay(Overlay):
-    def __init__(self, screen, hint):
+    begun = Signal()
+
+    def __init__(self, screen, hint, aimed=False):
         super().__init__(screen, tr("Alan seçilecek ekran"))
-        self.hint, self.start = hint, None
+        self.hint, self.aimed, self.start = hint, aimed, None
+        self.chosen, self.aim = QRect(), None
         self.origin = screen.geometry().topLeft()
 
     def selection(self):
         if self.start is None or self.point is None:
             return QRect()
         return QRect(self.start, self.point).normalized().intersected(self.rect())
+
+    def drawn(self):
+        chosen = self.selection()
+        return chosen if min(chosen.width(), chosen.height()) >= SMALLEST else QRect()
 
     def pill(self, painter, text, center, top):
         metrics = painter.fontMetrics()
@@ -94,13 +103,14 @@ class AreaOverlay(Overlay):
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def paint_over(self, painter):
-        chosen, shade = self.selection(), QPainterPath()
+        drawing = self.drawn()
+        area, shade = self.chosen if drawing.isEmpty() else drawing, QPainterPath()
         shade.addRect(QRectF(self.rect()))
-        if not chosen.isEmpty():
-            shade.addRect(QRectF(chosen))
+        if not area.isEmpty():
+            shade.addRect(QRectF(area))
         painter.fillPath(shade, QColor(8, 11, 18, 105))
         focus = QColor(colors()["focus"])
-        if chosen.isEmpty():
+        if area.isEmpty():
             if self.point:
                 painter.setPen(QPen(QColor(focus.red(), focus.green(), focus.blue(), 130), 1))
                 painter.drawLine(0, self.point.y(), self.width(), self.point.y())
@@ -109,88 +119,77 @@ class AreaOverlay(Overlay):
             return
         painter.setPen(QPen(focus, 2))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(chosen)
-        size = self.area(chosen).size()
-        below = chosen.bottom() + 10 if chosen.bottom() + 50 < self.height() else chosen.top() + 10
-        self.pill(painter, f"{size.width()} × {size.height()}", chosen.center(), below)
-
-    def area(self, chosen):
-        first, last = self.pixel(chosen.topLeft()), self.pixel(chosen.bottomRight())
-        return QRect(first, last)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.start = self.point = event.position().toPoint()
-        else:
-            self.picked.emit(None)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() != Qt.MouseButton.LeftButton or self.start is None:
+        painter.drawRect(area)
+        size = self.area(area).size()
+        below = area.bottom() + 10 if area.bottom() + 50 < self.height() else area.top() + 10
+        self.pill(painter, f"{size.width()} × {size.height()}", area.center(), below)
+        if not drawing.isEmpty():
             return
-        self.point = event.position().toPoint()
-        area = self.area(self.selection())
-        self.start = None
-        if min(area.width(), area.height()) < SMALLEST:
-            self.update()
-            return
-        self.picked.emit(((self.origin.x() + area.x(), self.origin.y() + area.y(), area.width(), area.height()), self.image.copy(area)))
+        if self.aimed:
+            self.paint_aim(painter)
+        self.pill(painter, AIMED_HINT if self.aimed else CHOSEN_HINT, self.rect().center(), 26 if area.top() > 80 else self.height() - 70)
 
-
-class PatternOverlay(AreaOverlay):
-    def __init__(self, screen, hint):
-        super().__init__(screen, hint)
-        self.chosen, self.aim = QRect(), None
-
-    def paint_over(self, painter):
-        if self.chosen.isEmpty():
-            super().paint_over(painter)
-            return
-        shade = QPainterPath()
-        shade.addRect(QRectF(self.rect()))
-        shade.addRect(QRectF(self.chosen))
-        painter.fillPath(shade, QColor(8, 11, 18, 105))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(colors()["focus"]), 2))
-        painter.drawRect(self.chosen)
+    def paint_aim(self, painter):
         for color, width in ((colors()["chrome"], 5), (colors()["next"], 2)):
             painter.setPen(QPen(QColor(color), width))
             painter.drawEllipse(self.aim, 7, 7)
             painter.drawLine(self.aim - QPoint(13, 0), self.aim + QPoint(13, 0))
             painter.drawLine(self.aim - QPoint(0, 13), self.aim + QPoint(0, 13))
-        self.pill(painter, tr("Tıklanacak noktayı değiştirmek için tıkla. Kaydetmek için Enter veya çift tıkla."), self.rect().center(), 26)
+
+    def area(self, chosen):
+        first, last = self.pixel(chosen.topLeft()), self.pixel(chosen.bottomRight())
+        return QRect(first, last)
+
+    def forget(self):
+        self.chosen, self.aim = QRect(), None
+        self.update()
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        inside = self.start is None and self.chosen.contains(self.point)
+        self.setCursor(Qt.CursorShape.ArrowCursor if inside else Qt.CursorShape.CrossCursor)
 
     def mousePressEvent(self, event):
-        if self.chosen.isEmpty() or event.button() != Qt.MouseButton.LeftButton:
-            super().mousePressEvent(event)
-            return
-        self.aim = event.position().toPoint()
+        point = event.position().toPoint()
+        self.activateWindow()
+        self.setFocus()
+        if event.button() == Qt.MouseButton.RightButton:
+            if self.aimed and not self.chosen.isEmpty():
+                self.aim = point
+        elif event.button() == Qt.MouseButton.LeftButton and not self.chosen.contains(point):
+            self.start = self.point = point
         self.update()
 
     def mouseReleaseEvent(self, event):
-        if not self.chosen.isEmpty() or event.button() != Qt.MouseButton.LeftButton or self.start is None:
+        if event.button() != Qt.MouseButton.LeftButton or self.start is None:
             return
         self.point = event.position().toPoint()
-        chosen = self.selection()
-        area = self.area(chosen)
+        drawing = self.drawn()
         self.start = None
-        if min(area.width(), area.height()) >= SMALLEST:
-            self.chosen, self.aim = chosen, chosen.center()
+        if not drawing.isEmpty():
+            self.chosen, self.aim = drawing, drawing.center()
+            self.begun.emit()
         self.update()
 
     def mouseDoubleClickEvent(self, event):
-        if not self.chosen.isEmpty() and event.button() == Qt.MouseButton.LeftButton:
-            self.finish()
-
-    def keyPressEvent(self, event):
-        if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter} and not self.chosen.isEmpty():
+        if event.button() == Qt.MouseButton.LeftButton and self.chosen.contains(event.position().toPoint()):
             self.finish()
         else:
+            self.mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() not in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space}:
             super().keyPressEvent(event)
+        elif not self.chosen.isEmpty():
+            self.finish()
 
     def finish(self):
-        area, aim, center = self.area(self.chosen), self.pixel(self.aim), self.pixel(self.chosen.center())
-        rect = self.origin.x() + area.x(), self.origin.y() + area.y(), area.width(), area.height()
-        self.picked.emit((rect, self.image.copy(area), (aim.x() - center.x(), aim.y() - center.y())))
+        area = self.area(self.chosen)
+        result = (self.origin.x() + area.x(), self.origin.y() + area.y(), area.width(), area.height()), self.image.copy(area)
+        if self.aimed:
+            aim, center = self.pixel(self.aim), self.pixel(self.chosen.center())
+            result = *result, (aim.x() - center.x(), aim.y() - center.y())
+        self.picked.emit(result)
 
 
 def pause(milliseconds):
@@ -215,6 +214,9 @@ def choose_on_screen(window, create):
         overlays = [create(screen) for screen in target_screens()]
         for overlay in overlays:
             overlay.picked.connect(finish)
+            for other in overlays:
+                if other is not overlay and isinstance(other, AreaOverlay):
+                    overlay.begun.connect(other.forget)
             overlay.show()
         overlays[-1].activateWindow()
         overlays[-1].setFocus()
@@ -235,4 +237,4 @@ def choose_area(window, hint):
 
 
 def choose_pattern(window, hint):
-    return choose_on_screen(window, lambda screen: PatternOverlay(screen, hint))
+    return choose_on_screen(window, lambda screen: AreaOverlay(screen, hint, True))

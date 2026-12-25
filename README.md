@@ -24,7 +24,7 @@ Seçilen nesnenin güncel bilgileri ve türüne uygun işlemler sağdadır. **Ş
 
 ## Testler
 
-Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni altında yazar. Geçmiş çalıştırmalar, ekran görüntüleri ve dışa aktarma **Sonuçlar** ekranındadır.
+Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni altında yazar. Geçmiş çalıştırmalar, ekran görüntüleri ve dışa aktarma **Koşum** ekranındadır.
 
 Ekranların ayrıntısı [kullanım kılavuzunda](docs/KULLANIM.md), kod yazımı [API belgesindedir](docs/AUTOMATION_API.md).
 

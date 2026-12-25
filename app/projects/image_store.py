@@ -2,8 +2,8 @@ from pathlib import Path
 
 from app.language import tr
 from app.projects.project import ProjectError, new_id
+from automation.highlight import show_matches
 
-SCALES = [1.0, .9, 1.1, .8, 1.25, 1.5]
 
 
 def records(project, folder):
@@ -60,7 +60,7 @@ def search_screen(project, record, timeout, checkpoint=lambda: None):
         while True:
             hits = vision.find_all(pattern, limit=5)
             if hits:
-                Windows.highlight(hits[0].region)
+                show_matches(hits)
             if hits or time.monotonic() - started >= timeout:
                 near = hits or vision.find_all(pattern.similar(min(.4, pattern.similarity)), limit=1)
                 return len(hits), near[0].confidence if near else 0, time.monotonic() - started
@@ -75,8 +75,7 @@ def show_region(project, relative):
     vision = Vision(project, Windows)
     try:
         bounds = vision.region(relative)
-        for _ in range(2):
-            Windows.highlight(bounds)
+        Windows.highlight(bounds)
     finally:
         vision.close()
 
