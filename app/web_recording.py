@@ -5,6 +5,7 @@ import copy
 from dataclasses import dataclass, field
 
 from app.project import new_step
+from automation.steps import bounded_wait
 
 TEXT_EVENTS = {"input", "change"}
 SENSITIVE_VALUE = "${env:RPA_TEST_PASSWORD}"
@@ -18,6 +19,12 @@ class BrowserRecording:
     started: int = 0
     initial_tab: int = 0
     events: list = field(default_factory=list)
+    continued: bool = False
+    tabs: dict | None = None
+    tab: int = 0
+    last_url: str = ""
+    final_tabs: dict | None = None
+    final_tab: int = 0
 
     def append(self, events):
         self.events.extend(events)
@@ -25,13 +32,21 @@ class BrowserRecording:
     def steps(self):
         if not self.url:
             return []
-        output = [
+        output = [] if self.continued else [
             new_step("web.open", params={"browser": self.browser}),
             new_step("web.navigate", params={"url": self.url}),
         ]
-        tab_map = {self.initial_tab: 0}
-        active = 0
-        known_tabs = 1
+        tab_map = dict(self.tabs or {self.initial_tab: self.tab})
+        known_tabs = max(tab_map.values()) + 1
+        if self.initial_tab not in tab_map:
+            tab_map[self.initial_tab] = known_tabs
+            known_tabs += 1
+        active = tab_map[self.initial_tab]
+        if self.continued and self.events:
+            if active != self.tab:
+                output.append(new_step("web.recorded_page", params={"index": active, "url": self.url}))
+            elif self.url != self.last_url:
+                output.append(new_step("web.navigate", params={"url": self.url}))
         last = self.started
         groups = []
         for entry in sorted(self.events, key=lambda item: item.get("time") or self.started):
@@ -108,7 +123,7 @@ class BrowserRecording:
                         continue
             delay = round(max(0, entry["_first"] - last) / 1000, 3)
             if delay >= .05:
-                output.append(new_step("runtime.wait", params={"seconds":delay}))
+                output.append({**new_step("runtime.wait", params={"seconds":delay}), "measured":delay})
             last = max(last, entry["_last"])
             if operation != "web.recorded_page" and tab != active:
                 output.append(new_step("web.recorded_page", params={"index":tab, "url":entry.get("page_url") or ""}))
@@ -123,6 +138,7 @@ class BrowserRecording:
             elif target and entry.get("name"):
                 step["object_name"] = entry["name"]
             output.append(step)
+        self.final_tabs, self.final_tab = tab_map, active
         return output
 
 
@@ -132,31 +148,44 @@ def python_script(steps, catalog):
     variables = {}
     lines = ["from automation import action", ""]
     commands = []
-    for step in steps:
+
+    def variable(key, source, name):
+        if key not in variables:
+            from automation.inspection import ascii_key
+            alias = aliases.get(key) or ascii_key(name, "nesne")
+            if key not in aliases:
+                base, count = alias, 2
+                while alias in reserved:
+                    alias = f"{base}_{count}"
+                    count += 1
+                reserved.add(alias)
+            variables[key] = alias
+            lines.append(f"{alias} = {source!r}")
+        return variables[key]
+
+    for index, step in enumerate(steps):
         if not step.get("enabled", True):
             continue
-        operation, params = step["action"], step.get("params", {})
+        step = bounded_wait(steps, index)
+        operation, params = step["action"], dict(step.get("params", {}))
         target = step.get("target") or ""
         if operation == "comment":
             commands.extend(f"# {line}" for line in step.get("description", "Not").splitlines())
             continue
         if isinstance(target, dict):
-            key = step.get("catalog_id") or step["id"]
-            if key not in variables:
-                from automation.inspection import ascii_key
-                alias = aliases.get(key) or ascii_key(step.get("object_name"), "nesne")
-                if key not in aliases:
-                    base, count = alias, 2
-                    while alias in reserved:
-                        alias = f"{base}_{count}"
-                        count += 1
-                    reserved.add(alias)
-                variables[key] = alias
-                lines.append(f"{alias} = {target!r}")
-            argument = ", " + variables[key]
+            argument = ", " + variable(step.get("catalog_id") or step["id"], target, step.get("object_name"))
         else:
             argument = f", {target!r}" if target else ""
         if step.get("timeout") is not None:
             argument += f", timeout={step['timeout']!r}"
+        if operation == "runtime.wait":
+            until = params.pop("until", None)
+            params.pop("until_next", None)
+            if isinstance(until, dict):
+                owner = next(item for item in steps[index + 1:] if item.get("target") == until)
+                until = variable(owner.get("catalog_id") or owner["id"], until, owner.get("object_name"))
+            elif until:
+                until = repr(until)
+            argument += f", until={until}" if until else ""
         commands.append(f"action({operation!r}{argument}" + (f", **{params!r}" if params else "") + ")")
     return "\n".join([*lines, "", *commands]) + "\n"

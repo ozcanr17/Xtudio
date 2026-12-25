@@ -161,6 +161,8 @@ class InspectorWorker:
                 raise ValueError("Önce taslağı başlatın.")
             return self.replay_runtime.action(payload["action"], payload.get("target", ""),
                                               payload.get("params", {}), payload.get("timeout"))
+        if command == "replay_visible":
+            return bool(self.replay_runtime and self.replay_runtime.visible_now(payload["target"]))
         if command == "web_close":
             if self.web:
                 self.web.close()

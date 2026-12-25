@@ -165,7 +165,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             hidden.hide()
         self.endpoint.textChanged.connect(lambda text: self.open_btn.setText("Bağlan" if text.strip() else "Aç"))
 
-        self.record_btn = button("Kaydı Başlat", lambda: self.studio.capture_objects("record"))
+        self.record_btn = button("Kaydı başlat", lambda: self.studio.capture_objects("record"))
         self.record_btn.setToolTip("Web işlemlerini ve aralarındaki beklemeleri kaydet · Ctrl+Shift+R")
         self.live_btn.setToolTip("Hedefte değişen nesneleri canlı izler · Ctrl+2")
         self.pick_btn.setToolTip("Hedefte tıkladığınız nesneyi seçer · Ctrl+1")
@@ -379,7 +379,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
 
     def request_capture(self, mode):
         if self.mode == "record" and mode != "record":
-            self.status.setText("Önce Kayıt ekranındaki Kaydı Durdur düğmesini kullanın.")
+            self.status.setText("Önce Kayıt ekranındaki Kaydı durdur düğmesine bas.")
             return
         if self.mode == mode or (mode == "live" and self.live_after_pick):
             self.live_after_pick = False
@@ -395,7 +395,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             if self.url.text().strip() or self.endpoint.text().strip():
                 self.open_browser()
             else:
-                self.status.setText("Web adresini yazıp Aç’a tıklayın.")
+                self.studio.pages.setCurrentWidget(self)
+                self.url.setFocus()
+                self.status.setText("Önce sayfanın adresini yaz ve Aç düğmesine bas.")
                 self.url.setFocus()
             return
         if self.engine == "windows" and mode == "live" and not self.window.currentText().strip():
@@ -675,7 +677,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             if self.mode:
                 if self.mode == "record" and self.engine == "web":
                     self.recording = BrowserRecording(self.browser_channel, self.replay_url(value["url"]),
-                                                      value.get("time", 0), value.get("index", 0))
+                                                      value.get("time", 0), value.get("index", 0),
+                                                      **self.studio.recording_page.continuation())
+                    self.studio.recording_page.begin_recording()
                 self.native_pick_deadline = time.monotonic() + 20
                 interval = 50 if self.engine == "windows" and self.mode in {"record", "pick"} else (
                     1100 if self.engine == "windows" else 650 if self.mode == "live" else 225)
@@ -764,8 +768,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         elif command == "act":
             if isinstance(value, dict) and "count" in value:
                 self.panel.show_result(f"Seçici sayfada {value['count']} nesneyle eşleşiyor.", value["count"] != 1)
-        elif command in {"replay_begin", "replay_step"}:
-            self.studio.recording_page.received(command)
+        elif command in {"replay_begin", "replay_step", "replay_visible"}:
+            self.studio.recording_page.received(command, value)
         elif command == "bulk_validate":
             broken = [row["key"] for row in value if not row.get("unique")]
             self.status.setText(f"{len(value) - len(broken)} / {len(value)} kayıtlı nesne bulundu."
@@ -869,21 +873,18 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 if event.get(key):
                     event[key] = self.replay_url(event[key])
         self.recording.append(events)
+        if events:
+            self.studio.recording_page.live(self.recording.steps() if self.recording.events else [])
 
     def finish_recording(self, events, *, closed=False):
         self.collect_recording(events)
         steps = self.recording.steps() if self.recording.events else []
-        self.recording = None
+        recording, self.recording = self.recording, None
         self.rebuild_catalog()
         self.catalog_updated()
         page = self.studio.recording_page
-        if steps:
-            page.set_steps(steps)
-        message = f"{len(steps)} taslak adımı hazır." if steps else "Yeni işlem kaydedilmedi."
-        if closed:
-            message = "Tarayıcı kapandı. " + message
-        page.feedback.setText(message)
-        self.status.setText(message)
+        page.finish_recording(steps, recording.final_tabs, recording.final_tab, closed)
+        self.status.setText(f"Taslakta {len(page.steps)} adım var." if page.steps else "Yeni işlem kaydedilmedi.")
         self.studio.pages.setCurrentWidget(page)
 
     def replay_url(self, url):
@@ -916,7 +917,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.pick_btn.setText("İptal" if picking and self.compact else "Seçimi iptal et" if picking else
                               "Seç" if self.compact else "Tıklayarak Seç")
         set_flag(self.pick_btn, "active", picking)
-        self.record_btn.setText("Kaydı Durdur" if self.mode == "record" else "Kaydı Başlat")
+        self.record_btn.setText("Kaydı durdur" if self.mode == "record" else
+                                "Kayda devam et" if draft and draft.steps else "Kaydı başlat")
         set_glyph(self.record_btn, "stop" if self.mode == "record" else "record")
         self.tab_btn.setEnabled(self.connected and not busy)
         self.open_btn.setEnabled(not busy and self.mode != "record")

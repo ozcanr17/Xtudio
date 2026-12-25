@@ -162,6 +162,11 @@ SPECIFIC = (
     Operation("hucreyi_oku", "Hücreyi oku", USE, "object.cell", (
         Field("satir", "Satır (0’dan başlar)", "row", "number", 0, required=True),
         Field("sutun", "Sütun (0’dan başlar)", "column", "number", 0, required=True)), topic="Oku", description="Tablodan bir hücre okur."),
+    Operation("bekle", "Bekle", USE, "runtime.wait", (
+        Field("sure", "Bekleme süresi (saniye)", "seconds", "number", 1, required=True),
+        Field("sonraki_nesneyi_bekle", "Sonraki nesne görünürse beklemeyi bitir", "until_next", "choice", choices=YES_NO),
+        Field("nesne", "Görünmesi beklenen nesne", "until", "advanced")), topic="Bekle",
+        description="Verilen süre kadar bekler. İstersen sonraki nesne görününce beklemeyi erken bitirir."),
     Operation("gorunmesini_bekle", "Görünmesini bekle", USE, "object.wait_visible", topic="Bekle",
               description="Nesne görünene kadar bekler."),
     Operation("durumu_kontrol_et", "Durumu kontrol et", CHECK, {

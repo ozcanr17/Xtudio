@@ -47,7 +47,7 @@ ACTIONS = {
     "library.call": Action("Call library function", "function", ("args", "kwargs"), False),
     "runtime.set": Action("Set runtime variable", params=("name", "value")),
     "runtime.log": Action("Write log message", params=("message",)),
-    "runtime.wait": Action("Wait", params=("seconds",)),
+    "runtime.wait": Action("Wait", params=("seconds", "until_next", "until")),
     "assert.equal": Action("Assert equal", params=("expected", "actual", "soft")),
     "assert.range": Action("Assert numeric range", params=("minimum", "maximum", "actual", "soft")),
     "assert.url": Action("Assert URL", params=("expected", "soft")),

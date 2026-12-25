@@ -422,12 +422,33 @@ class Runtime:
             raise ProjectError(f"Library function not found: {target}")
         return action(*args, **(kwargs or {}))
 
-    def wait(self, seconds):
+    def visible_now(self, target):
+        definition = self.resolve(target)
+        engine, locators = definition["engine"], [definition["locator"], *definition.get("alternatives", [])]
+        try:
+            if engine == "vision":
+                return bool(self.vision.perform("exists", definition["locator"], timeout=0, region=definition.get("region")))
+            if engine == "windows":
+                return bool(self.windows.perform("visible", locators, timeout=0))
+            if self.web.context is None:
+                return False
+            url = definition.get("metadata", {}).get("page_url")
+            if url and browser_url(self.project, url) != self.web.active().url:
+                return False
+            return bool(self.web.perform("visible", locators, timeout=.2, highlight=False))
+        except (Cancelled, KeyboardInterrupt):
+            raise
+        except Exception:
+            return False
+
+    def wait(self, seconds, until_next=False, until=None):
         if seconds < 0:
             raise AutomationError("Wait duration cannot be negative.")
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             self.checkpoint()
+            if until and self.visible_now(until):
+                return
             time.sleep(min(0.05, max(0, deadline - time.monotonic())))
 
     def action(self, action, target="", params=None, timeout=None):

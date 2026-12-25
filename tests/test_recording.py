@@ -1,0 +1,253 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from app.bootstrap import ROOT, prepare
+prepare()
+
+from PySide6.QtCore import QSettings, QTimer, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from app.browser_targets import browsers
+from app.draft import Draft
+from app.project import Project, new_step, read_json
+from app.web_catalog import WebCatalog
+from app.web_recording import BrowserRecording, python_script
+from automation.runner import Runner
+from automation.runtime import Runtime
+from automation.steps import bounded_wait
+from automation.web import Web
+
+SHOP = ROOT / "examples/demo_web_app/shop.html"
+LATE = """<title>Geç</title><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend',
+    '<a id=late href=#ok>Geldi</a>'), 300)" id="start">Başlat</button>"""
+
+
+def click(key, at, **values):
+    return {"type": "click", "time": at, "token": key, "name": key, "index": 0, "page_url": "https://a.test/",
+            "locators": [{"kind": "id", "value": key}], **values}
+
+
+def target(key):
+    return {"engine": "web", "locator": {"kind": "id", "value": key}, "alternatives": []}
+
+
+class DraftTests(unittest.TestCase):
+    def record(self, draft, events, **values):
+        recording = BrowserRecording(**{"browser": "chrome", "url": "https://a.test/", "started": 1000, **values}, **draft.continuation())
+        draft.begin()
+        for count in range(1, len(events) + 1):
+            recording.events = events[:count]
+            draft.record(recording.steps())
+        return draft.finish(recording.final_tabs, recording.final_tab)
+
+    def test_continuing_appends_without_reopening_the_browser(self):
+        draft = Draft()
+        self.assertTrue(self.record(draft, [click("one", 1020), click("two", 2520)]))
+        self.assertEqual([step["action"] for step in draft.steps],
+                         ["web.open", "web.navigate", "object.click", "runtime.wait", "object.click"])
+        self.assertEqual(draft.steps[3]["measured"], 1.5)
+        before = [step["id"] for step in draft.steps]
+        self.assertTrue(self.record(draft, [click("three", 1010)]))
+        self.assertEqual([step["id"] for step in draft.steps[:5]], before)
+        self.assertEqual([step["action"] for step in draft.steps[5:]], ["object.click"])
+        self.record(draft, [click("four", 1010)], url="https://a.test/other")
+        self.assertEqual([step["action"] for step in draft.steps[6:]], ["web.navigate", "object.click"])
+        self.record(draft, [click("five", 1010, index=1)], initial_tab=1)
+        self.assertEqual(draft.steps[8]["action"], "web.recorded_page")
+        self.assertEqual(draft.steps[8]["params"]["index"], 1)
+        self.assertEqual(sum(step["action"] == "web.open" for step in draft.steps), 1)
+        self.assertFalse(self.record(draft, []))
+        size = len(draft.steps)
+        self.assertTrue(draft.undo())
+        self.assertLess(len(draft.steps), size)
+
+    def test_edits_undo_and_storage(self):
+        draft = Draft([new_step("object.click", target(name)) for name in "abc"])
+        names = lambda: [step["target"]["locator"]["value"] for step in draft.steps]
+        self.assertTrue(draft.move(0, 2))
+        self.assertFalse(draft.move(0, 3))
+        self.assertEqual(names(), ["b", "c", "a"])
+        for value in ("1", "12", "123"):
+            draft.update(0, {**draft.steps[0], "timeout": int(value)})
+        draft.undo()
+        self.assertNotIn("timeout", draft.steps[0])
+        draft.redo()
+        self.assertEqual(draft.steps[0]["timeout"], 123)
+        draft.clear()
+        self.assertEqual(draft.steps, [])
+        draft.undo()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sub/draft.json"
+            draft.save(path)
+            self.assertEqual(Draft.load(path).steps, draft.steps)
+            Draft().save(path)
+            self.assertFalse(path.exists())
+            path.write_text('{"version": 1, "steps": [{"id": 1}]}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                Draft.load(path)
+
+
+class BoundedWaitTests(unittest.TestCase):
+    def steps(self, url, until=True, key="late"):
+        wait = {"seconds": 4 if until else .6, **({"until_next": True} if until else {})}
+        return [new_step("web.open", params={"browser": "chrome"}), new_step("web.navigate", params={"url": url}),
+                new_step("object.click", target("start")), new_step("runtime.wait", params=wait),
+                {**new_step("comment"), "description": "Not"}, new_step("object.click", target(key))]
+
+    def test_wait_needs_an_object_in_the_next_step(self):
+        steps = self.steps("x")
+        self.assertEqual(bounded_wait(steps, 3)["params"]["until"], target("late"))
+        self.assertNotIn("until", steps[3]["params"])
+        steps.insert(4, new_step("web.recorded_page", params={"index": 0, "url": "y"}))
+        self.assertNotIn("until", bounded_wait(steps, 3)["params"])
+        self.assertNotIn("until", bounded_wait(self.steps("x", False), 3)["params"])
+
+    def test_runner_and_python_output_finish_early(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Project.create(folder, "Bekleme")
+            project.path("resources/late.html").write_text(LATE, encoding="utf-8")
+            url = "project:resources/late.html"
+            relative = project.create_case("Erken")
+            project.save(relative, {**read_json(project.path(relative)), "steps": self.steps(url)})
+            events = []
+            Runner(project, emit=events.append, headless=True).run(cases=[relative])
+            waits = [event for event in events if event["type"] == "step_end" and event["action"] == "runtime.wait"]
+            self.assertEqual([event["status"] for event in events if event["type"] == "step_end"],
+                             ["PASS", "PASS", "PASS", "PASS", "SKIP", "PASS"])
+            self.assertGreater(waits[0]["duration"], .15)
+            self.assertLess(waits[0]["duration"], 3)
+            code = python_script(self.steps(url), WebCatalog())
+            self.assertIn("until=", code)
+            runtime = Runtime(project, headless=True, web_session=Web(headless=True, timeout=5))
+            started = time.monotonic()
+            with runtime.activate():
+                exec(compile(code, "<taslak>", "exec"), {})
+                self.assertIn("#ok", runtime.web.active().url)
+                self.assertLess(time.monotonic() - started, 10)
+                started = time.monotonic()
+                runtime.action("runtime.wait", params={"seconds": .4, "until": target("missing")})
+                self.assertGreaterEqual(time.monotonic() - started, .4)
+                runtime.action("runtime.wait", params={"seconds": .3, "until_next": True})
+
+
+@unittest.skipUnless(any(channel == "chrome" for channel, _ in browsers()), "Installed Chrome is unavailable")
+class RecordingPageTests(unittest.TestCase):
+    def setUp(self):
+        from app.ui.studio import Studio
+        self.app = QApplication.instance() or QApplication([])
+        self.config = tempfile.TemporaryDirectory()
+        self.addCleanup(self.config.cleanup)
+        self.app.setOrganizationName("RPA Studio X Tests")
+        self.app.setApplicationName("Recording " + Path(self.config.name).name)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, self.config.name)
+        self.open_studio = lambda: Studio()
+        self.studio = self.open_studio()
+        self.addCleanup(lambda: self.studio.close())
+        self.studio.resize(1280, 720)
+        self.studio.show()
+        self.page, self.inspector = self.studio.recording_page, self.studio.inspector
+
+    def wait_for(self, callback, detail=lambda: ""):
+        for _ in range(400):
+            if callback():
+                return
+            QTest.qWait(25)
+        self.fail(detail() or self.inspector.status.text())
+
+    def fill(self, name, value):
+        editor = self.page.editor.form.fields[name].editor
+        editor.selectAll()
+        QTest.keyClicks(editor, value)
+
+    def test_inline_editor_order_undo_and_restore(self):
+        page = self.page
+        page.append_step(new_step("object.write", target("q"), {"value": "eski"}), "chrome", "https://a.test/")
+        self.studio.pages.setCurrentWidget(page)
+        self.assertEqual(self.inspector.record_btn.text(), "Kayda devam et")
+        self.fill("deger", "seramik kupa")
+        self.assertEqual(page.steps[2]["params"]["value"], "seramik kupa")
+        self.assertEqual(page.grid.item(2, 3).text(), "“seramik kupa”")
+        QTest.mouseClick(page.wait_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(page.steps[3]["action"], "runtime.wait")
+        self.fill("sure", "2,4")
+        self.assertEqual(page.steps[3]["params"]["seconds"], 2.4)
+        self.fill("sure", "uzun")
+        self.assertEqual(page.steps[3]["params"]["seconds"], 2.4)
+        self.assertIn("sayı", page.editor.form.fields["sure"].error.text())
+        self.fill("sure", "2,4")
+        QTest.mouseClick(page.editor.up_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(page.steps[2]["action"], "runtime.wait")
+        flag = page.editor.form.fields["sonraki_nesneyi_bekle"].editor
+        flag.click()
+        self.assertTrue(page.steps[2]["params"]["until_next"])
+        self.assertEqual(page.grid.item(2, 3).text(), "En çok 2,4 saniye")
+        page.grid.drop(2, 4)
+        self.assertEqual(page.steps[3]["action"], "runtime.wait")
+        page.remove()
+        self.assertEqual(len(page.steps), 3)
+        QTest.mouseClick(page.undo_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(len(page.steps), 4)
+        page.clear()
+        self.assertEqual(page.steps, [])
+        page.undo()
+        kept = [step["id"] for step in page.steps]
+        self.studio.close()
+        self.studio = self.open_studio()
+        self.assertEqual([step["id"] for step in self.studio.recording_page.steps], kept)
+        self.studio.recording_page.clear()
+
+    def test_record_continue_play_and_transfer(self):
+        page, inspector = self.page, self.inspector
+        self.inspector.url.setText(SHOP.as_uri())
+        with tempfile.TemporaryDirectory() as folder:
+            project = Project.create(folder, "Kayıt")
+            self.studio.open_project(project.root)
+            self.inspector.url.setText(SHOP.as_uri())
+            self.studio.record()
+            self.wait_for(lambda: page.recording)
+            self.assertIs(self.studio.pages.currentWidget(), page)
+            self.assertEqual(page.title.text(), "Kaydediliyor")
+            self.assertFalse(page.play_btn.isEnabled())
+            base = {"index": 0, "page_url": SHOP.as_uri()}
+            started = inspector.recording.started
+            inspector.collect_recording([click("search", started + 10, **base, locators=[{"kind": "testid", "value": "search"}])])
+            self.assertEqual(len(page.steps), 3)
+            QTest.mouseClick(inspector.record_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: not page.recording and not inspector.mode)
+            self.assertEqual(page.title.text(), "Kayıt durdu, taslak hazır")
+            before = [step["id"] for step in page.steps]
+            QTest.mouseClick(inspector.record_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: page.recording)
+            inspector.collect_recording([click("none", inspector.recording.started + 10, **base,
+                                               locators=[{"kind": "testid", "value": "not-there"}])])
+            QTest.mouseClick(inspector.record_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: not page.recording and not inspector.mode)
+            self.assertEqual([step["id"] for step in page.steps[:3]], before)
+            self.assertEqual([step["action"] for step in page.steps[3:]], ["object.click"])
+            page.steps[3]["timeout"] = .4
+            page.play()
+            self.wait_for(lambda: not page.running, page.feedback.text)
+            self.assertEqual(page.results[page.steps[2]["id"]], "passed")
+            self.assertEqual(page.results[page.steps[3]["id"]], "error")
+            self.assertIn("bulunamadı", page.notes[page.steps[3]["id"]])
+            self.assertGreater(page.grid.rowHeight(3), page.grid.rowHeight(2))
+            page.grid.selectRow(3)
+            page.remove()
+            page.play()
+            self.wait_for(lambda: not page.running, page.feedback.text)
+            self.assertEqual(page.feedback.text(), "Taslak başarıyla çalıştı.")
+            QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept_btn.click())
+            page.transfer()
+            self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
+            editor = self.studio.current_editor()
+            self.assertEqual(editor.data["name"], "Yeni senaryo")
+            stored = read_json(project.path(editor.relative))["steps"]
+            self.assertEqual([step["action"] for step in stored], ["web.open", "web.navigate", "object.click"])
+            self.assertEqual(page.title.text(), "Taslak teste aktarıldı")
+            self.assertTrue(self.studio.transfer_steps(page.draft.copies(), editor.relative, ""))
+            self.assertEqual(len(read_json(project.path(editor.relative))["steps"]), 6)
+            self.studio.close_project()

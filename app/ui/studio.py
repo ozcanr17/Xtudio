@@ -27,6 +27,8 @@ from .browser_preferences import StudioPreferences
 from .editors import CaseEditor, DocumentEditor, SuiteEditor
 from .footer import FooterBar
 from .frame import WindowCaption, native_resize_edge
+from .step_table import StepTable
+from .step_view import kind as step_kind
 from .guidance import WorkState, guide
 from .inspector import Inspector
 from .recording import RecordingPage
@@ -261,7 +263,8 @@ class Studio(QMainWindow):
         if entry:
             selected = display_name(entry)
         elif page == "recording" and 0 <= draft.grid.currentRow() < len(draft.steps):
-            selected = f"Adım {draft.grid.currentRow() + 1}"
+            row = draft.grid.currentRow()
+            selected = f"Adım {row + 1}, {step_kind(draft.steps[row])[0].lower()}"
         elif page == "tests" and steps and editor.steps.current() is not None:
             selected = f"Adım {editor.steps.current() + 1}"
         runnable = isinstance(editor, SuiteEditor) or isinstance(editor, CaseEditor) and (editor.steps is None or bool(steps))
@@ -436,7 +439,7 @@ class Studio(QMainWindow):
         apply_palette(application, name)
         application.setStyleSheet(stylesheet(name, scale, size))
         for table in self.findChildren(QTableWidget):
-            fit_table_rows(table)
+            table.fit() if isinstance(table, StepTable) else fit_table_rows(table)
         for editor in self.findChildren(CodeEdit):
             editor.apply_scale()
         self.settings.setValue("theme", name)
@@ -927,6 +930,8 @@ class Studio(QMainWindow):
             focus.undo()
         elif self.pages.currentWidget() is self.inspector:
             self.inspector.undo_catalog()
+        elif self.pages.currentWidget() is self.recording_page:
+            self.recording_page.undo()
         elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
             self.current_editor().steps.undo()
 
@@ -936,6 +941,8 @@ class Studio(QMainWindow):
             focus.redo()
         elif self.pages.currentWidget() is self.inspector:
             self.inspector.redo_catalog()
+        elif self.pages.currentWidget() is self.recording_page:
+            self.recording_page.redo()
         elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
             self.current_editor().steps.redo()
 
@@ -1245,7 +1252,10 @@ class Studio(QMainWindow):
         self.pages.setCurrentWidget(self.inspector)
 
     def capture_objects(self, mode):
-        self.show_inspector()
+        if mode == "record":
+            self.pages.setCurrentWidget(self.recording_page)
+        else:
+            self.show_inspector()
         self.inspector.request_capture(mode)
 
     def record(self):
@@ -1287,6 +1297,21 @@ class Studio(QMainWindow):
             self.message(f"{len(steps)} adım teste eklendi")
             return True
         return False
+
+    def transfer_steps(self, steps, relative, name):
+        if relative is None:
+            relative = self.call(lambda: self.project.create_case(name))
+            if not relative:
+                return False
+            self.refresh_project()
+        editor = self.open_editor(relative)
+        if not editor or editor.steps is None:
+            return False
+        editor.steps.append_steps(steps)
+        saved = self.save_editor(editor, quiet=True)
+        self.pages.setCurrentWidget(self.tests_page)
+        self.message(f"{len(steps)} adım aktarıldı: {editor.data['name']}")
+        return saved is not False
 
     def validate_objects(self):
         if not self.save_all():
@@ -1444,6 +1469,7 @@ class Studio(QMainWindow):
             if not self.demo_desktop.waitForFinished(1200):
                 self.demo_desktop.kill()
                 self.demo_desktop.waitForFinished(1200)
+        self.recording_page.save()
         self.settings.setValue("object_dock_state", self.saveState())
         self.settings.setValue("window_geometry", self.saveGeometry())
         event.accept()

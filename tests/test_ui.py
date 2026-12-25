@@ -364,7 +364,7 @@ class StudioTests(unittest.TestCase):
         studio.pages.setCurrentWidget(draft)
         QTest.mouseClick(scan.record_btn, Qt.MouseButton.LeftButton)
         self.wait_for(lambda: scan.recording is not None and scan.timer.isActive(), scan.status.text)
-        self.assertEqual(scan.record_btn.text(), "Kaydı Durdur")
+        self.assertEqual(scan.record_btn.text(), "Kaydı durdur")
         QTest.mouseClick(scan.record_btn, Qt.MouseButton.LeftButton)
         self.wait_for(lambda: scan.recording is None and not scan.mode, scan.status.text)
         self.assertEqual(draft.steps[-1]["params"]["value"], "draft")

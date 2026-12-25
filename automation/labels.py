@@ -64,6 +64,7 @@ FIELD_NAMES = {
     "actual": "Karşılaştırılan değer", "browser": "Tarayıcı", "endpoint": "CDP adresi",
     "profile": "Tarayıcı profili", "offline": "Çevrimdışı", "operation": "İşlem",
     "text": "Metin", "by": "Seçim ölçütü", "destination": "Bırakma hedefi",
+    "until_next": "Sonraki nesne görünürse beklemeyi bitir", "until": "Görünmesi beklenen nesne",
     "row": "Satır", "column": "Sütun", "seconds": "Süre (sn)", "threshold": "Sinyal eşiği",
     "process": "Süreç adı veya PID", "minimum": "En az", "maximum": "En çok",
     "region": "Ekran bölgesi", "source": "Video yolu veya kamera numarası",

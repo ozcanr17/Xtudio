@@ -23,3 +23,12 @@ with step("Inspect camera frame"):
 - Object checks share the same names in steps, Python and the CLI: `action("assert.value_contains", target, expected="kupa")`; `action("assert.object_color", target, expected="#1A1E2A", value="background-color", tolerance=8)`, where `value` is `color` (default) or `background-color`, expected accepts hex or `rgb()/rgba()`, and a transparent background resolves to the first painted ancestor; `action("assert.object_image", target, reference="images/cup.png", minimum=95)`, which compares the object's own capture and reports different sizes explicitly. `minimum` is the percentage of pixels whose color channels differ by at most 16.
 - Media objects support `action("object.media_seek", target, seconds=10)` and `action("object.media_volume", target, percent=50)`. Volume does not change the muted state. `action("object.read_color", target, value="color")` returns a hex color.
 - Type-driven Inspector actions and structured steps are defined in `automation/actions.py`. Run setup or teardown via a step list or a `library.function` reference.
+
+## Erken biten bekleme
+
+`runtime.wait` adımında `until_next` açıksa `seconds` üst sınırdır. Sonraki etkin adım bir nesne kullanıyorsa bekleme, o nesne
+görünür görünmez biter. Sonraki adımın nesnesi yoksa sürenin tamamı beklenir. Python kodunda nesne doğrudan verilir:
+
+```python
+action("runtime.wait", seconds=5, until="web.ana_sayfa.sepet")
+```

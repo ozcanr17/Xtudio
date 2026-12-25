@@ -182,7 +182,7 @@ class CatalogEditing:
 
     def refresh_recording_aliases(self):
         if page := getattr(self.studio, "recording_page", None):
-            page.refresh()
+            page.refresh(editor=False)
 
     def export_catalog(self):
         path, _ = QFileDialog.getSaveFileName(self, "Kataloğu dışa aktar", self.catalog.name + ".json", "JSON (*.json)")

@@ -54,7 +54,7 @@ def objects_step(state):
 
 def recording_step(state):
     if state.mode == "record":
-        return "İşlemleri tarayıcıda yap, sonra kaydı durdur", "", "", ""
+        return "Senaryoyu bitirince kaydı durdur", "", "", ""
     if state.replaying:
         return "Taslağın bitmesini bekle", "", "", ""
     if state.draft:

@@ -17,6 +17,7 @@ from .actions import ACTIONS
 from .errors import AssertionFailure, AutomationError, Cancelled
 from .reporting import save_report
 from .runtime import Runtime, _SECRET_WORDS, string_values
+from .steps import bounded_wait
 
 
 def timestamp():
@@ -292,8 +293,8 @@ class Runner:
         if isinstance(reference, str):
             self.runtime.library(reference)
         elif isinstance(reference, list):
-            for definition in reference:
-                status = self._step(definition, len(self.case_steps) + 1)
+            for index in range(len(reference)):
+                status = self._step(bounded_wait(reference, index), len(self.case_steps) + 1)
                 if status == "CANCELLED":
                     raise Cancelled("Execution stopped.")
                 if status in {"FAIL", "ERROR"}:
@@ -339,7 +340,7 @@ class Runner:
                 for index, definition in enumerate(case.get("steps", [])):
                     if (chosen and index not in chosen) or (from_step is not None and index < from_step):
                         continue
-                    status = self._step(definition, index + 1, debug=self.debug)
+                    status = self._step(bounded_wait(case["steps"], index), index + 1, debug=self.debug)
                     failure = definition.get("on_failure", case.get("failure_policy", "stop"))
                     if status == "CANCELLED" or (status in {"FAIL", "ERROR"} and failure != "continue"
                                                 and not definition.get("params", {}).get("soft", False)):

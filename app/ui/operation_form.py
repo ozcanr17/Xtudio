@@ -174,6 +174,8 @@ class FieldEditor(QWidget):
             if number < 0 and field.param not in {"x", "y", "minimum", "maximum"}:
                 raise ValueError(f"{field.label} sıfırdan küçük olamaz.")
             return int(number) if number.is_integer() else number
+        if field.kind == "options" and text.startswith("["):
+            return scalar(text)
         if field.kind == "color":
             return hex_color(text)
         if field.kind == "auto" and self.operation.name not in TEXT_OPERATIONS:
@@ -235,7 +237,7 @@ class OperationForm(QWidget):
             self.body.addWidget(editor)
         self.extra = {key: value for key, value in supplied.items() if key not in self.fields}
 
-    def values(self):
+    def values(self, *, focus=True):
         result, failure = dict(self.extra), None
         for name, editor in self.fields.items():
             try:
@@ -248,7 +250,8 @@ class OperationForm(QWidget):
             if value is not None:
                 result[name] = value
         if failure:
-            failure[1].editor.setFocus()
+            if focus:
+                failure[1].editor.setFocus()
             raise failure[0]
         return result
 

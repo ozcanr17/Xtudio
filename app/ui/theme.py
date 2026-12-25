@@ -11,11 +11,11 @@ from PySide6.QtWidgets import QApplication
 SHARED = {"next": "#F5C04A", "next_text": "#1D1705", "record": "#FF8C75", "record_text": "#2A0B05"}
 PALETTES = {
     "Dark": {**SHARED, "chrome": "#14161D", "bg": "#1A1D26", "panel": "#222632", "surface": "#2C3140",
-             "input": "#171A22", "line": "#3D4457", "text": "#EEF0F5", "muted": "#AEB5C6",
+             "input": "#171A22", "line": "#3D4457", "text": "#EEF0F5", "muted": "#AEB5C6", "faint": "#767E92",
              "focus": "#9CBCFF", "selection": "#2A385C", "error": "#FF8C75", "error_bg": "#46272A",
              "success": "#83D9A8", "success_bg": "#1E3B30", "logo": "#F5C04A", "string": "#F5C04A"},
     "Light": {**SHARED, "chrome": "#DFE3EC", "bg": "#ECEFF5", "panel": "#FFFFFF", "surface": "#F0F2F7",
-              "input": "#FFFFFF", "line": "#C3CAD8", "text": "#1A1E2A", "muted": "#525A6C",
+              "input": "#FFFFFF", "line": "#C3CAD8", "text": "#1A1E2A", "muted": "#525A6C", "faint": "#8C94A5",
               "focus": "#1D51BC", "selection": "#DDE7FD", "error": "#AE2F1B", "error_bg": "#FBE2DD",
               "success": "#19683F", "success_bg": "#DBF1E4", "logo": "#8A5A00", "string": "#7A5200"},
 }
@@ -196,6 +196,9 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
     QLabel[lead="true"] {{ color: {c['muted']}; font-size: {size + 1}px; }}
     QLineEdit[mono="true"], QListWidget[mono="true"] {{ font-family: "Noto Sans Mono", "Consolas"; }}
     QPushButton[disclosure="true"] {{ text-align: left; min-height: 44px; border-radius: 0; color: {c['text']}; }}
+    QTableWidget[steps="true"]::item {{ padding: 0; }}
+    QWidget[recording="true"] {{ background: {c['error_bg']}; }}
+    QPushButton[danger="true"] {{ color: {c['error']}; }}
     QTableWidget::item {{ padding: 4px 8px; border-bottom: 1px solid {c['line']}; }}
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: 0;
         border-bottom: 1px solid {c['line']}; padding: 6px 8px; font-size: {small}px; }}
@@ -215,7 +218,7 @@ def stylesheet(theme, scale=100, size=DEFAULT_FONT_SIZE):
         font-weight: 600; }}
     QPushButton[primary="true"]:hover, QPushButton[record="true"]:hover {{ border-color: {c['text']}; }}
     QPushButton:disabled {{ color: {c['muted']}; background: transparent; border: 1px dashed {c['line']}; }}
-    QPushButton[quiet="true"]:disabled {{ border-color: transparent; }}
+    QPushButton[quiet="true"]:disabled {{ border-color: transparent; color: {c['faint']}; }}
     QPushButton:focus {{ border: 2px solid {c['focus']}; padding: 0 12px; }}
     QPushButton[glyph="true"] {{ min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; padding: 0; }}
     QCheckBox {{ spacing: 10px; min-height: 32px; }}
