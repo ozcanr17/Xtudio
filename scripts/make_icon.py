@@ -11,7 +11,7 @@ def tile(size):
     from PySide6.QtCore import QBuffer, QByteArray, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
 
-    from app.ui.theme import COLORS, icon_pixmap
+    from app.ui.components.theme import COLORS, icon_pixmap
 
     image = QImage(size, size, QImage.Format.Format_ARGB32)
     image.fill(Qt.GlobalColor.transparent)

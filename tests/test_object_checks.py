@@ -4,7 +4,7 @@ import unittest
 from app.bootstrap import ROOT, prepare
 prepare()
 
-from app.project import Project
+from app.projects.project import Project
 from automation.actions import ACTIONS
 from automation.colors import color_distance, hex_color, parse_color
 from automation.errors import AssertionFailure, AutomationError

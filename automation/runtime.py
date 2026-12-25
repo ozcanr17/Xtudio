@@ -13,7 +13,7 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from urllib.request import urlopen
 
-from app.project import ProjectError, browser_url, read_json
+from app.projects.project import ProjectError, browser_url, read_json
 from .actions import ACTIONS
 from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget

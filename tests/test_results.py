@@ -12,9 +12,9 @@ from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.browser_targets import browsers
-from app.project import Project, new_step, read_json
-from app.run_history import delete_run, export_run, prune, runs
+from app.browser.browser_targets import browsers
+from app.projects.project import Project, new_step, read_json
+from app.projects.run_history import delete_run, export_run, prune, runs
 from automation.operations import SECTIONS, free_operations, registry, section_of, sections
 from automation.runner import Runner
 
@@ -84,7 +84,7 @@ class ResultsPageTests(HistoryTests):
     test_runs_are_listed_exported_pruned_and_deleted = test_browser_steps_checks_and_pictures = None
 
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         super().setUp()
         self.app = QApplication.instance() or QApplication([])
         self.app.setOrganizationName("Xtudio Tests")
@@ -118,12 +118,12 @@ class ResultsPageTests(HistoryTests):
         self.assertEqual(len(page.records), 3)
         studio.open_report()
         self.assertEqual((studio.pages.currentWidget(), page.record["id"]), (page, studio.last_report.stem))
-        with patch("app.ui.results_page.ask", return_value=True):
+        with patch("app.ui.pages.results_page.ask", return_value=True):
             page.remove()
         self.assertEqual(len(page.records), 2)
 
     def test_questions_open_inside_the_window(self):
-        from app.ui.sheet import ask
+        from app.ui.components.sheet import ask
         seen = []
 
         def look():

@@ -10,14 +10,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.project import Project
+from app.projects.project import Project
 
 
 @unittest.skipUnless((Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Google/Chrome/Application/chrome.exe").is_file(),
                      "Installed Chrome is unavailable")
 class ObjectPanelTests(unittest.TestCase):
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         self.app = QApplication.instance() or QApplication([])
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)

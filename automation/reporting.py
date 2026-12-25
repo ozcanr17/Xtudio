@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from app.language import language, tr
-from app.project import write_json, write_text
+from app.projects.project import write_json, write_text
 from .labels import status_label
 
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}

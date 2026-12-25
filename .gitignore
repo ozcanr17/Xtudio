@@ -1,11 +1,12 @@
-.dev/
-dist/
-runtime/
+/.dev/
+/dist/
+/runtime/
+/dependencies/
+/projects/
+/logs/
 __pycache__/
 *.py[cod]
 .studio/
 reports/
 screenshots/
-logs/
-projects/
 downloads/

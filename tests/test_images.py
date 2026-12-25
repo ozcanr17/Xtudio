@@ -11,8 +11,8 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
-from app.image_store import delete_image, save_region, search_screen, usages
-from app.project import Project, ProjectError, new_id, new_step, read_json
+from app.projects.image_store import delete_image, save_region, search_screen, usages
+from app.projects.project import Project, ProjectError, new_id, new_step, read_json
 from automation.names import CodeNames
 from automation.script import generate, parse, reconcile
 from automation.vision import Pattern, Vision, read_image
@@ -83,7 +83,7 @@ class ImagesPageTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         settings = tempfile.TemporaryDirectory()
         self.addCleanup(settings.cleanup)
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
@@ -101,7 +101,7 @@ class ImagesPageTests(unittest.TestCase):
     def test_capture_edit_and_use_an_image(self):
         page, picture = self.page, drawing(self.folder / "a.png")
         self.assertEqual(page.pages.currentIndex(), 0)
-        with patch("app.ui.captures.choose_pattern", return_value=((0, 0, 60, 30), picture, (20, 3))):
+        with patch("app.ui.pages.captures.choose_pattern", return_value=((0, 0, 60, 30), picture, (20, 3))):
             QTest.mouseClick(page.take_btn, Qt.MouseButton.LeftButton)
         self.assertEqual((page.list.count(), page.name.text(), page.match.value(), page.timeout.value()), (1, "Görsel 1", 95, 2))
         self.assertEqual([field.value() for field in page.offsets], [20, 3])
@@ -129,7 +129,7 @@ class ImagesPageTests(unittest.TestCase):
         self.assertEqual(case.steps.grid.item(0, 2).text(), "Sepet simgesi")
         case.show_view(1)
         self.assertIn("gorseller.gorsel_1.gorseli_kontrol_et(eslesme=88)", case.code.editor.toPlainText())
-        with patch("app.ui.studio.notify") as warned:
+        with patch("app.ui.shell.studio.notify") as warned:
             page.delete()
         self.assertEqual((warned.call_count, page.list.count()), (1, 1))
         self.studio.recording_page.clear()
@@ -161,7 +161,7 @@ class ImagesPageTests(unittest.TestCase):
         self.assertTrue(studio.caption.undo.isEnabled())
         QTest.mouseClick(studio.caption.undo, Qt.MouseButton.LeftButton)
         self.assertEqual((draft.steps, studio.caption.undo.isEnabled(), studio.caption.redo.isEnabled()), ([], False, True))
-        with patch("app.ui.studio.QDesktopServices.openUrl") as outside:
+        with patch("app.ui.shell.studio.QDesktopServices.openUrl") as outside:
             studio.show_help()
         self.assertEqual((outside.call_count, studio.pages.currentWidget()), (0, studio.help_page))
         studio.help_page.search.setText("görsel")
@@ -175,8 +175,8 @@ class ImagesPageTests(unittest.TestCase):
 
     def test_long_tips_and_lists_stay_inside_the_window(self):
         from PySide6.QtGui import QFontMetricsF
-        from app.ui.placement import TIP_WIDTH, broken_lines, show_tip
-        from app.ui.widgets import combo
+        from app.ui.components.placement import TIP_WIDTH, broken_lines, show_tip
+        from app.ui.components.widgets import combo
         metrics = QFontMetricsF(self.app.font())
         lines = broken_lines("https://a.test/" + "x" * 900 + " son", metrics)
         self.assertLessEqual(len(lines), 6)

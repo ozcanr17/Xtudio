@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 
 from app.bootstrap import ROOT
-from app.inspector_backend import InspectorWorker
-from app.project import Project, read_json
-from app.web_catalog import WebCatalog, display_name
-from app.web_recording import BrowserRecording, python_script
+from app.browser.inspector_backend import InspectorWorker
+from app.projects.project import Project, read_json
+from app.browser.web_catalog import WebCatalog, display_name
+from app.browser.web_recording import BrowserRecording, python_script
 from automation.inspection import WebInspector, ascii_key
 from automation.errors import MissingTarget
 from automation.runtime import Runtime

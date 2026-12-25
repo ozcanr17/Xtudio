@@ -6,15 +6,15 @@ from unittest.mock import patch
 from app.bootstrap import prepare
 prepare()
 
-from PySide6.QtCore import QPoint, QSettings, QTimer, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, QTimer, Qt
+from PySide6.QtGui import QColor, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from app.draft import Draft
-from app.project import Project, new_step, read_json
-from app.ui.path_field import into_project, suggestions
-from app.web_recording import BrowserRecording
+from app.projects.draft import Draft
+from app.projects.project import Project, new_step, read_json
+from app.ui.components.path_field import into_project, suggestions
+from app.browser.web_recording import BrowserRecording
 
 
 def raw(name, key, role="button", tag="button", **values):
@@ -68,7 +68,7 @@ class PathTests(unittest.TestCase):
 
 class StepEditingTests(unittest.TestCase):
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         self.app = QApplication.instance() or QApplication([])
         self.config = tempfile.TemporaryDirectory()
         self.addCleanup(self.config.cleanup)
@@ -167,15 +167,15 @@ class StepEditingTests(unittest.TestCase):
         self.assertEqual(self.page.steps[-1]["object_name"], "Ara")
 
     def test_color_is_taken_from_the_screen_and_images_are_shown(self):
-        from app.ui.color_picker import ColorOverlay
-        from app.ui.step_table import CELL, Cell
+        from app.ui.components.color_picker import ColorOverlay
+        from app.ui.steps.step_table import CELL, Cell
         image = QImage(80, 40, QImage.Format.Format_RGB32)
         image.fill(QColor("#2F6FD1"))
         image.save(str(self.project.path("images/ara.png")))
         self.steps.grid.selectRow(0)
         self.panel.choose("rengi_kontrol_et")
         form = self.panel.form.fields
-        with patch("app.ui.operation_form.pick_screen_color", return_value="#2F6FD1"):
+        with patch("app.ui.steps.operation_form.pick_screen_color", return_value="#2F6FD1"):
             form["beklenen"].drop_btn.click()
         self.assertTrue(self.panel.save())
         step = self.steps.steps[0]
@@ -208,12 +208,13 @@ class StepEditingTests(unittest.TestCase):
         overlay.close()
 
     def test_image_is_taken_from_screen_or_file_while_adding_a_step(self):
-        from app.ui.screen_overlay import AreaOverlay
+        from app.ui.components.screen_overlay import AreaOverlay
         screen = max(QApplication.screens(), key=lambda item: item.geometry().x())
         overlay, chosen = AreaOverlay(screen, "Çerçevele"), []
         overlay.picked.connect(chosen.append)
         QTest.mousePress(overlay, Qt.MouseButton.LeftButton, pos=QPoint(40, 50))
-        QTest.mouseMove(overlay, QPoint(100, 90))
+        QApplication.sendEvent(overlay, QMouseEvent(QEvent.Type.MouseMove, QPointF(100, 90), QPointF(overlay.mapToGlobal(QPoint(100, 90))),
+                                                    Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
         QTest.mouseRelease(overlay, Qt.MouseButton.LeftButton, pos=QPoint(100, 90))
         QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
         overlay.close()
@@ -225,12 +226,12 @@ class StepEditingTests(unittest.TestCase):
         self.page.add_step()
         adder = self.page.editor
         self.assertIsNone(adder.operation)
-        with patch("app.ui.captures.choose_pattern", return_value=(*chosen[0], (12, -4))):
+        with patch("app.ui.pages.captures.choose_pattern", return_value=(*chosen[0], (12, -4))):
             adder.capture_row.findChildren(QPushButton)[0].click()
         self.assertEqual((adder.choice.engine, adder.picture.isHidden()), ("vision", False))
         path = self.project.path("images/disaridan.png")
         picture.save(str(path))
-        with patch("app.ui.captures.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+        with patch("app.ui.pages.captures.QFileDialog.getOpenFileName", return_value=(str(path), "")):
             adder.capture_row.findChildren(QPushButton)[1].click()
         self.assertIn("disaridan", adder.choice.target)
         self.assertEqual(self.page.steps[-1]["action"], "")

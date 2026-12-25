@@ -1569,7 +1569,7 @@
  "Seçili sonuçtaki testleri bugünkü hâlleriyle yeniden çalıştırır.": "Runs the tests in the selected result again, as they are today.",
  "Soldan bir çalıştırma seç. Adımları, süreleri ve ekran görüntüleri sağda görünür. Görüntüye tıklayınca büyür.": "Choose a run on the left. Its steps, times and screenshots appear on the right. Click a screenshot to enlarge it.",
  "Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. Adımları değiştirmek veya testi çalıştırmak için önce Kod görünümündeki satırı düzelt.": "A line in the Code view needs fixing. The steps stay as they were last valid. Fix that line in the Code view before changing steps or running the test.",
- "Adıma sağ tıkla ve Testi bu adımdan sonra bitir de. Mavi çizgiden sonraki adımlar hiç çalışmaz.": "Right-click a step and choose End the test after this step. Steps below the blue line do not run at all.",
+ "Adıma sağ tıkla ve Testi bu adımdan sonra bitir de. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.": "Right-click a step and choose End the test after this step. Steps below the red line do not run at all.",
  "Bitişi kaldır": "Remove the end",
  "Bu adımdan önce dur ve bekle": "Stop and wait before this step",
  "Durak koy: test {}. adımdan önce bekler. Tamamen bitirmek için {}. adıma sağ tıkla.": "Add a stop: the test waits before step {}. Right-click step {} to end the test there.",
@@ -1577,5 +1577,6 @@
  "Taslak {}. adımda bitti, sonraki adımlar çalışmadı.": "The draft ended at step {}, the steps after it did not run.",
  "Test burada biter": "The test ends here",
  "Testi bu adımdan sonra bitir": "End the test after this step",
- "Testi burada bitir": "End the test here"
+ "Testi burada bitir": "End the test here",
+ "Test buraya ulaşmadan bitiyor. Kaldırmak için tıkla.": "The test ends before it gets here. Click to remove."
 }

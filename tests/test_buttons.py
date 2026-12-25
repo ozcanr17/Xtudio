@@ -5,9 +5,9 @@ prepare()
 
 from PySide6.QtWidgets import QApplication, QWidget
 
-from app.ui.buttons import ToolButton
-from app.ui.theme import ICONS, load_typography, stylesheet
-from app.ui.widgets import button, glyph_button
+from app.ui.components.buttons import ToolButton
+from app.ui.components.theme import ICONS, load_typography, stylesheet
+from app.ui.components.widgets import button, glyph_button
 
 
 def margins(widget):
@@ -59,6 +59,6 @@ class ButtonTests(unittest.TestCase):
         self.assertGreaterEqual(min(margins(narrow)[:2]), 7)
 
     def test_every_glyph_can_be_measured(self):
-        from app.ui.buttons import ink
+        from app.ui.components.buttons import ink
         for name in ICONS:
             self.assertGreater(ink(name)[2], 0, name)

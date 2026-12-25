@@ -9,11 +9,12 @@ import tempfile
 from pathlib import Path
 
 from app.bootstrap import ROOT
-from app.project import Project
+from app.identity import VERSION
+from app.projects.project import Project
 
 
 def diagnose(project=None, interactive=False):
-    info = {"python": platform.python_version(), "architecture": platform.machine(),
+    info = {"version": VERSION, "python": platform.python_version(), "architecture": platform.machine(),
             "platform": platform.platform(), "runtime": sys.executable,
             "dependencies": {}, "browser": {}, "display": {}, "audio": {}, "checks": {}}
     errors = []
@@ -33,7 +34,7 @@ def diagnose(project=None, interactive=False):
         Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe",
     ]
     info["browser"]["installed"] = [str(path) for path in candidates if path.is_file()]
-    info["browser"]["compatibility"] = "Run doctor.bat --interactive to test a local browser launch."
+    info["browser"]["compatibility"] = "Run scripts\\doctor.bat --interactive to test a local browser launch."
     info["checks"]["ocr"] = bool(os.environ.get("RPA_TESSERACT"))
     if sys.platform == "win32":
         user = ctypes.windll.user32

@@ -8,7 +8,7 @@ import threading
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from app.project import Project, ProjectError, read_json
+from app.projects.project import Project, ProjectError, read_json
 from .channel import incoming
 from .runner import Control, Runner
 

@@ -5,8 +5,8 @@ Windows masaüstü, web ve görüntü testleri için yerel otomasyon IDE’si.
 ## Başlatma
 
 - Hazır portable klasörde `start.bat` dosyasına çift tıklayın. Web testleri için Chrome veya Edge kullanılabilir.
-- Kaynak geliştirme ortamında Python 3.13 x64 ile bir kez `setup_dev.bat` çalıştırın. Ardından `start.bat` ile IDE’yi açın.
-- `doctor.bat --interactive` yerel tarayıcıyı, çalışma ortamını ve ekran yakalamayı kontrol eder.
+- Kaynak geliştirme ortamında Python 3.13 x64 ile bir kez `scripts\setup_dev.bat` çalıştırın. Ardından `start.bat` ile IDE’yi açın.
+- `scripts\doctor.bat --interactive` yerel tarayıcıyı, çalışma ortamını ve ekran yakalamayı kontrol eder.
 
 - `py -3.13 scripts\desktop_shortcut.py` masaüstüne logolu bir kısayol koyar. Klasörü taşırsanız yeniden çalıştırın.
 
@@ -24,9 +24,22 @@ Seçilen nesnenin güncel bilgileri ve türüne uygun işlemler sağdadır. **Ş
 
 ## Testler
 
-Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni altında yazar. Ayrıntılar ve HTML raporu **Çalıştırma ayrıntıları** bölümündedir.
+Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni altında yazar. Geçmiş çalıştırmalar, ekran görüntüleri ve dışa aktarma **Sonuçlar** ekranındadır.
 
-Ekranların ayrıntısı [kullanım kılavuzunda](docs/WORKFLOW.md), kod yazımı [API belgesindedir](docs/AUTOMATION_API.md).
+Ekranların ayrıntısı [kullanım kılavuzunda](docs/KULLANIM.md), kod yazımı [API belgesindedir](docs/AUTOMATION_API.md).
+
+## Klasörler
+
+| Klasör | İçeriği |
+| --- | --- |
+| `app/ui` | Ekranlar: `shell` ana pencere, `components` ortak parçalar, `objects`, `steps`, `editors`, `pages` |
+| `app/projects`, `app/browser` | Proje dosyaları ve sonuçlar; tarayıcı oturumu, katalog ve kayıt |
+| `automation` | Çalıştırma motoru, Python API'si ve komut satırı |
+| `examples` | Çevrimdışı örnek site ve örnek Windows uygulaması |
+| `scripts` | Kurulum, tanılama, kısayol ve paketleme |
+| `docs`, `tests` | Belgeler ve testler |
+
+`.dev`, `dist`, `projects` ve `logs` yerelde oluşur, depoya girmez.
 
 ## CLI
 
@@ -35,4 +48,4 @@ runtime\python\python.exe -m automation run --project "projects\Studio Demo" --s
 runtime\python\python.exe -m automation validate --project "projects\Studio Demo"
 ```
 
-Kaynak dizininde aynı komutların başında `py -3.13` kullanın. Çıkış kodları PASS `0`, FAIL `1`, ERROR `2`, SKIP `3`, CANCELLED `130`. Ayrıntılar [API](docs/AUTOMATION_API.md), [dağıtım](docs/OFFLINE_DEPLOYMENT.md), [test raporu](docs/TEST_REPORT.md) ve [bilinen sınırlar](docs/KNOWN_ISSUES.md) içinde yer alır.
+Kaynak dizininde aynı komutların başında `py -3.13` kullanın. Çıkış kodları PASS `0`, FAIL `1`, ERROR `2`, SKIP `3`, CANCELLED `130`. Ayrıntılar [API](docs/AUTOMATION_API.md), [dağıtım](docs/DEPLOYMENT.md) ve [bilinen sınırlar](docs/KNOWN_ISSUES.md) içinde yer alır.

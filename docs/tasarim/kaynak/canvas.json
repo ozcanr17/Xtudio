@@ -1,9 +1,0 @@
-{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-25T15:45:00Z"},"title":"Xtudio arayüz tasarımı","launch":{"view":"canvas"},"pages":[],"boards":{
-"NesnelerBos.dc.html":{"x":0,"y":0,"w":1440,"h":900,"title":"1 · Nesneler, ilk kullanım","expand":"fill","is_interactive":true},
-"Main.dc.html":{"x":1520,"y":0,"w":1440,"h":900,"title":"2 · Nesneler","expand":"fill","is_interactive":true},
-"Kayit.dc.html":{"x":3040,"y":0,"w":1440,"h":900,"title":"3 · Kayıt","expand":"fill","is_interactive":true},
-"Testler.dc.html":{"x":0,"y":1020,"w":1440,"h":900,"title":"4 · Testler, adımlar","expand":"fill","is_interactive":true},
-"TestlerKod.dc.html":{"x":1520,"y":1020,"w":1440,"h":900,"title":"5 · Testler, kod ve otomatik tamamlama","expand":"fill","is_interactive":true},
-"Ayarlar.dc.html":{"x":3040,"y":1020,"w":960,"h":900,"title":"Ayarlar penceresi","expand":"fill","is_interactive":true},
-"AgacTasima.dc.html":{"x":4080,"y":1020,"w":440,"h":640,"title":"Ağaçta taşıma anı"}
-},"order":["Main.dc.html","NesnelerBos.dc.html","Kayit.dc.html","Testler.dc.html","TestlerKod.dc.html","Ayarlar.dc.html","AgacTasima.dc.html"],"notes":{},"designSystems":[]}

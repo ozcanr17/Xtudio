@@ -12,7 +12,7 @@ RAISED = re.compile(r'raise ProjectError\(f?"([^"]+)"')
 
 class MessageTests(unittest.TestCase):
     def test_storage_and_runner_errors_are_turkish(self):
-        shown = [text for name in ("app/project.py", "automation/runner.py", "automation/runtime.py")
+        shown = [text for name in ("app/projects/project.py", "automation/runner.py", "automation/runtime.py")
                  for text in RAISED.findall((ROOT / name).read_text(encoding="utf-8")) if ENGLISH.search(text)]
         self.assertGreater(len(shown), 25)
         internal = re.compile(r"case mode|window operation|Configuration|must be a JSON object|Setup and teardown|partial run")

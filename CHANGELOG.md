@@ -1,6 +1,6 @@
 # Changelog
 
-## Yayımlanmadı
+## 0.5.0
 
 - Uygulamanın ve projenin adı Xtudio oldu. Eski adla kayıtlı ayarlar ve taslak ilk açılışta bir kez taşınır, eski kopya silinmez. Pencere, görev çubuğu ve masaüstü kısayolu uygulamanın logosunu kullanır (`scripts/desktop_shortcut.py`).
 - **Nesneler** tek panelde sayfadan okunan bilgileri, türüne göre işlemleri ve teknik özellikleri gösterir. Gruplar kalıcıdır; ağaçta taşıma, silme ve geri alma vardır. Değişken adları kalıcıdır ve elle değiştirilebilir.
@@ -19,6 +19,7 @@
 - **Tarayıcı ayarları** tam ekran, sayfa yakınlaştırması, tercih edilen dil, açık veya koyu görünüm ve sertifika seçeneğini de içerir. **Çalıştırma** bölümü arka planda çalışma, hız, ekran görüntüsü ve saklanacak sonuç sayısını belirler.
 - Sorular, uyarılar ve küçük formlar Windows penceresi yerine uygulamanın içinde açılır. Yalnız dosya ve klasör seçicileri Windows'a aittir.
 - Nesne ağacında seçili nesnenin bağlı olduğu site, sayfa ve grup renkle belirir.
+- Proje klasörü sadeleşti: arayüz, proje ve tarayıcı kodu ayrı klasörlerdedir, yardımcı komutlar `scripts/` içindedir. Sürüm numarası `app/identity.py` dosyasındadır.
 - Pencere kenarlarından ve köşelerinden boyutlandırılır. Proje menüsü sekmelerin yanındadır.
 - Adımlar testte ve taslakta araya eklenebilir, silinebilir, testler ile taslaklar arasında kopyalanabilir. Kayıt, seçili adımdan sonrasına yapılabilir.
 - **Tıklayarak seç** yeni adımın nesnesini ve işlemini tarayıcıda tıklanan öğeden alır. Dosya, klasör ve program alanlarında gezgin ve yol tamamlama vardır.

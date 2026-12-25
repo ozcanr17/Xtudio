@@ -14,8 +14,8 @@ try:
 except ImportError:
     QApplication = None
 
-from app.demo import create_demo
-from app.project import read_json
+from app.projects.demo import create_demo
+from app.projects.project import read_json
 
 
 @unittest.skipUnless(QApplication, "PySide6 is not available")
@@ -42,8 +42,8 @@ class StudioTests(unittest.TestCase):
         self.fail(detail())
 
     def test_frameless_window_opens_on_objects(self):
-        from app.ui.frame import resize_hit
-        from app.ui.studio import Studio
+        from app.ui.shell.frame import resize_hit
+        from app.ui.shell.studio import Studio
 
         studio = Studio()
         self.addCleanup(studio.close)
@@ -71,8 +71,8 @@ class StudioTests(unittest.TestCase):
 
     def test_new_project_and_object_studio_appearance(self):
         from pathlib import Path
-        from app.project import Project
-        from app.ui.studio import Studio
+        from app.projects.project import Project
+        from app.ui.shell.studio import Studio
 
         studio = Studio()
         self.addCleanup(studio.close)
@@ -118,7 +118,7 @@ class StudioTests(unittest.TestCase):
             studio.close()
 
     def test_case_editor_add_reorder_remove_and_run(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         with tempfile.TemporaryDirectory() as folder:
             project = create_demo(folder)
             studio = Studio()
@@ -151,7 +151,7 @@ class StudioTests(unittest.TestCase):
             studio.close()
 
     def test_inspector_action_adds_and_persists_step(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         from pathlib import Path
         import os
         if not (Path(os.environ.get("ProgramFiles", "C:/Program Files")) /
@@ -227,7 +227,7 @@ class StudioTests(unittest.TestCase):
             studio.close()
 
     def test_start_to_first_web_test_in_narrow_window(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         from pathlib import Path
         import os
         if not (Path(os.environ.get("ProgramFiles", "C:/Program Files")) /
@@ -243,7 +243,7 @@ class StudioTests(unittest.TestCase):
             self.assertTrue(all(dock.isHidden() for dock in
                                 (studio.explorer_dock, studio.properties_dock)))
             studio.show_tests()
-            with patch("app.ui.studio.QFileDialog.getExistingDirectory", return_value=folder):
+            with patch("app.ui.shell.studio.QFileDialog.getExistingDirectory", return_value=folder):
                 QTest.mouseClick(studio.blank.open_project, Qt.MouseButton.LeftButton)
             self.assertEqual(studio.project.root, project.root)
 
@@ -301,7 +301,7 @@ class StudioTests(unittest.TestCase):
         from pathlib import Path
         import os
         from app.bootstrap import ROOT
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
 
         if not (Path(os.environ.get("ProgramFiles", "C:/Program Files")) /
                 "Google/Chrome/Application/chrome.exe").is_file():

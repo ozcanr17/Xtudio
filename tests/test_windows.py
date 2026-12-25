@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.bootstrap import ROOT
-from app.project import Project, new_step, read_json
+from app.projects.project import Project, new_step, read_json
 from automation.audio import measure
 from automation.errors import MissingTarget
 from automation.runner import Runner
@@ -107,7 +107,7 @@ class WindowsIntegrationTests(unittest.TestCase):
         from PySide6.QtCore import QSettings, Qt
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
 
         store = tempfile.TemporaryDirectory()
         self.addCleanup(store.cleanup)

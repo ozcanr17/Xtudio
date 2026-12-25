@@ -15,10 +15,11 @@ os.environ.setdefault("RPA_STUDIO_TEST_RIGHT_MONITOR", "1")
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
-from app import browser_session, browser_targets
-from app.demo import create_demo
-from app.inspector_backend import InspectorWorker
-from app.project import Project, new_step, read_json
+from app.browser import browser_session
+from app.browser import browser_targets
+from app.projects.demo import create_demo
+from app.browser.inspector_backend import InspectorWorker
+from app.projects.project import Project, new_step, read_json
 from automation.errors import AutomationError
 from automation.inspection import WebInspector
 from automation.runner import Runner
@@ -163,7 +164,7 @@ class PreferenceTests(unittest.TestCase):
         cls.config.cleanup()
 
     def studio(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
 
         QSettings().clear()
         studio = Studio()

@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.project import ProjectError, new_id, read_json, write_text
+from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
 from .errors import AssertionFailure, AutomationError, Cancelled, Finished
 from .labels import action_label

@@ -29,9 +29,9 @@ import tempfile
 from app.bootstrap import prepare
 prepare()
 from PySide6.QtWidgets import QApplication, QWidget
-from app.project import Project
-from app.ui.browser_preferences import StudioPreferences
-from app.ui.studio import Studio
+from app.projects.project import Project
+from app.ui.pages.browser_preferences import StudioPreferences
+from app.ui.shell.studio import Studio
 application = QApplication([])
 with tempfile.TemporaryDirectory() as folder:
     project = Project.create(folder, "Shop")
@@ -87,18 +87,18 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual([text for text in shown if set(text) & set("çğıöşüÇĞİÖŞÜ") and text != "Türkçe"], [])
 
     def test_changing_the_language_offers_to_reopen(self):
-        from app.ui.browser_preferences import StudioPreferences
-        from app.ui.studio import Studio
+        from app.ui.pages.browser_preferences import StudioPreferences
+        from app.ui.shell.studio import Studio
         application = QApplication.instance() or QApplication([])
         studio = Studio()
         self.addCleanup(studio.close)
         for wanted, answer, reopened in (("tr", True, 0), ("en", False, 0), ("en", True, 1)):
             dialog = StudioPreferences(studio)
             dialog.language.setCurrentIndex(dialog.language.findData(wanted))
-            with patch("app.ui.browser_preferences.ask", return_value=answer) as asked, patch.object(studio, "relaunch") as relaunch:
+            with patch("app.ui.pages.browser_preferences.ask", return_value=answer) as asked, patch.object(studio, "relaunch") as relaunch:
                 dialog.save()
             self.assertEqual((asked.called, relaunch.call_count), (wanted == "en", reopened))
-        with patch("app.ui.studio.QProcess.startDetached") as started:
+        with patch("app.ui.shell.studio.QProcess.startDetached") as started:
             studio.relaunch()
         self.assertEqual(started.call_args.args[1], [str(ROOT / "main.py")])
         self.assertFalse(studio.isVisible())

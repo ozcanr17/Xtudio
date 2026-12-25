@@ -8,8 +8,8 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from app.libraries import functions
-from app.project import Project, ProjectError, new_id, new_step, read_json, write_text
+from app.projects.libraries import functions
+from app.projects.project import Project, ProjectError, new_id, new_step, read_json, write_text
 from automation.reporting import all_steps
 from automation.runner import Control, Runner
 

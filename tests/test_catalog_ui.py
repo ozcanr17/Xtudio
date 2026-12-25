@@ -12,9 +12,9 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.project import Project, new_step, read_json
-from app.references import affected_tests, code_references, replace_in_code
-from app.web_catalog import display_name
+from app.projects.project import Project, new_step, read_json
+from app.projects.references import affected_tests, code_references, replace_in_code
+from app.browser.web_catalog import display_name
 from tests.test_catalog_model import raw
 
 
@@ -32,7 +32,7 @@ class CodeReferenceTests(unittest.TestCase):
 
 class CatalogTreeTests(unittest.TestCase):
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         self.app = QApplication.instance() or QApplication([])
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)

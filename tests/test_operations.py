@@ -3,7 +3,7 @@ import unittest
 from app.bootstrap import prepare
 prepare()
 
-from app.object_info import rows
+from app.browser.object_info import rows
 from automation.actions import ACTIONS
 from automation.inspection import ascii_key
 from automation.operations import IMAGE_NAMES, CHECK, describe, element_type, object_operations, registry

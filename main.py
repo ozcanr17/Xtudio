@@ -32,7 +32,7 @@ def main(argv=None):
                  QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
     application.setStyle("Fusion")
     os.environ[VARIABLE] = str(QSettings().value("language", "tr"))
-    from app.ui.studio import Studio
+    from app.ui.shell.studio import Studio
 
     translator = QTranslator(application)
     if translator.load(f"qtbase_{language()}", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):

@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from app.browser_targets import placement
+from app.browser.browser_targets import placement
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from app.language import tr
 

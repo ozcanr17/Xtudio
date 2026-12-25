@@ -5,8 +5,8 @@ import unittest
 from app.bootstrap import prepare
 prepare()
 
-from app.project import ProjectError
-from app.web_catalog import WebCatalog, display_name, legacy_path
+from app.projects.project import ProjectError
+from app.browser.web_catalog import WebCatalog, display_name, legacy_path
 
 HOME = "https://magaza.test/"
 

@@ -1,0 +1,597 @@
+"""Editable browser inventory with stable IDs, stored groups and stored variable names."""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from functools import lru_cache
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+from app.projects.project import ProjectError, new_id
+from automation.inspection import ascii_key, brief
+from automation.names import reserved_names
+from app.language import tr
+
+VERSION = 2
+SEARCHED = {"q", "k", "query", "search", "s", "ara", "arama", "keyword", "field-keywords"}
+HISTORY_LIMIT = 60
+CONTAINERS = {"site": "site", "page": "page", "frame": "frame", "scope": "dialog", "desktop": "window"}
+TRANSIENT = {"token", "page_id", "time", "index", "type", "pressed", "selectedValues", "value"}
+LAYOUT = ("parent", "order", "custom_name")
+OPTIONAL_VARIABLE = {"site", "group", "frame"}
+SEPARATOR = re.compile(r"\s+[|·–—-]\s+|\s*[|:]\s+")
+
+
+def fingerprint(entry):
+    primary = next(iter(entry.get("locators") or ()), None)
+    scope = tuple((item.get("key"), item.get("name")) for item in entry.get("scopes", ()))
+    return (entry.get("page_url", ""), json.dumps(primary, ensure_ascii=False, sort_keys=True),
+            json.dumps(entry.get("frames", []), ensure_ascii=False), scope,
+            "" if primary else (entry.get("token") or entry.get("name") or entry.get("tag")))
+
+
+def token_key(entry):
+    return entry.get("page_id"), entry.get("page_url"), entry.get("token")
+
+
+def map_key(key, convert):
+    return "page:" + convert(key[5:]) if key.startswith("page:") else key
+
+
+def map_routes(record, convert):
+    for field in ("page_url", "site_url", "url"):
+        if record.get(field):
+            record[field] = convert(record[field])
+    if record.get("source"):
+        record["source"] = [map_key(key, convert) for key in record["source"]]
+    return record
+
+
+short_text = lru_cache(maxsize=4096)(brief)
+
+
+def display_name(record):
+    return record.get("custom_name") or short_text(record.get("name") or record.get("label") or record.get("technical_name")
+                                                   or record.get("tag") or tr("Nesne"))
+
+
+def site_word(url):
+    host = urlsplit(url or "").hostname or ""
+    parts = [part for part in host.split(".") if part != "www"]
+    return ascii_key(parts[0], "").replace("_", "") if len(parts) > 1 and len(parts[0]) > 1 and not parts[0].isdigit() else ""
+
+
+def is_home(url):
+    parts = urlsplit(url or "")
+    return parts.scheme in {"http", "https"} and (parts.path in {"", "/"} or parts.path.startswith("/ref="))
+
+
+def page_name(title, url):
+    if is_home(url):
+        return tr("Ana sayfa")
+    word, parts = site_word(url), SEPARATOR.split(title)
+    kept = [part for part in parts if part and not (word and ascii_key(part, "x").replace("_", "").startswith(word)
+                                                    and len(part) <= len(urlsplit(url).hostname or "") + 4)]
+    if len(kept) == len([part for part in parts if part]):
+        return title
+    if not kept or urlsplit(url).path in {"", "/"}:
+        return tr("Ana sayfa") if urlsplit(url).path in {"", "/"} else route_name(url) or title
+    return " · ".join(kept)
+
+
+def route_name(url):
+    parts = urlsplit(url)
+    tail = unquote(parts.path.rstrip("/").rsplit("/", 1)[-1]).rsplit(".", 1)[0]
+    query = unquote(parts.query.replace("+", " ")).split("&")[0]
+    return " ".join(part for part in (tail, query) if part)[:40]
+
+
+def page_label(url):
+    if is_home(url):
+        return tr("Ana sayfa")
+    parts = urlsplit(url or "")
+    if parts.scheme in {"file", "project", "about"}:
+        return route_name(url) or url
+    searched = next((value for key, value in parse_qsl(parts.query) if key in SEARCHED and value), "")
+    if searched:
+        return tr("“{}” araması", short_text(searched))
+    words = [unquote(part).replace("-", " ").replace("_", " ") for part in parts.path.split("/") if part and "=" not in part]
+    named = [word for word in words if len(word) > 3 and sum(letter.isdigit() for letter in word) * 3 < len(word)]
+    if not named:
+        return parts.hostname or url
+    chosen = max(named, key=len).rsplit(".", 1)[0]
+    return short_text(chosen[:1].upper() + chosen[1:])
+
+
+def group_path(entry):
+    url = entry.get("page_url")
+    if not url:
+        return [("desktop:" + (entry.get("window") or ""), entry.get("window") or tr("Hedef"))]
+    site = entry.get("site_key")
+    result = [("site:" + site, tr("Yerel sayfalar") if site == "local" else site)] if site else []
+    result.append(("page:" + url, page_name(entry.get("page_title") or url, url)))
+    result.extend(("frame:" + frame, tr("Çerçeve · ") + frame) for frame in entry.get("frames", ()))
+    result.extend(("scope:" + item["key"], item["name"]) for item in entry.get("scopes", ()))
+    return result
+
+
+def legacy_path(entry):
+    if entry.get("placement"):
+        return [tuple(part) for part in entry["placement"]]
+    natural = group_path(entry)
+    url, root = entry.get("page_url"), entry.get("site_url")
+    if not (entry.get("site_key") and root) or url == root:
+        return natural
+    parts = urlsplit(url).path.strip("/").split("/")
+    middle = [("page:" + root, entry.get("site_title") or tr("Ana sayfa"))]
+    middle += [("path:" + "/".join(parts[:index]), part) for index, part in enumerate(parts[:-1], start=1)]
+    return [natural[0], *middle, *natural[1:]]
+
+
+def sources(path):
+    prefix = []
+    for key, name in path:
+        kind = key.partition(":")[0]
+        if kind in {"site", "page", "desktop", "path"}:
+            prefix = []
+        prefix = [*prefix, key]
+        yield CONTAINERS.get(kind, "group"), prefix, name
+
+
+def legacy_aliases(name, entries):
+    names, used = {}, set()
+    for item in sorted(entries, key=lambda entry: entry["id"]):
+        scope = legacy_path({key: value for key, value in item.items() if key not in {"placement", "site_key"}})
+        url = item.get("page_url") or ""
+        route = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1] if url else ""
+        page = ascii_key(route.rsplit(".", 1)[0] or (scope[0][1] if scope else ""), "sayfa")
+        groups = [ascii_key(label)[:24] for _, label in scope[1:]]
+        role = ascii_key(item.get("role") or item.get("tag"), "nesne")
+        base = "_".join([ascii_key(name, "katalog"), page, *groups, role, item["stem"]])
+        alias, index = base, 2
+        while alias in used:
+            alias, index = f"{base}_{index}", index + 1
+        names[item["id"]] = alias
+        used.add(alias)
+    return names
+
+
+def short_key(value, fallback):
+    key = ascii_key(value, fallback)
+    return key if len(key) <= 32 else key[:33].rpartition("_")[0] or key[:32]
+
+
+@lru_cache(maxsize=4096)
+def plain_name(name):
+    return ascii_key(name, "x")
+
+
+def same_name(first, second):
+    return plain_name(first) == plain_name(second)
+
+
+class WebCatalog:
+    def __init__(self, name=tr("Web Kataloğu")):
+        self.name = name
+        self.items = []
+        self.groups = {}
+        self.deleted = set()
+        self._known = {}
+        self._tokens = {}
+        self._past = []
+        self._future = []
+
+    def ingest(self, raw, *, explicit=False):
+        entry = copy.deepcopy(raw)
+        token = token_key(entry)
+        tracked = self._tokens.get(token) if token[2] else None
+        if entry.get("present") is False:
+            if tracked:
+                tracked.update(seen_visible=bool(tracked.get("visible") or tracked.get("seen_visible")),
+                               visible=False, present=False)
+            return None
+        key = fingerprint(entry)
+        if key in self.deleted and not explicit:
+            return None
+        self.deleted.discard(key)
+        previous = tracked or self._known.get(key)
+        if previous:
+            old_key, old_token = fingerprint(previous), token_key(previous)
+            if old_key != key:
+                self._known.pop(old_key, None)
+            if old_token != token:
+                self._tokens.pop(old_token, None)
+            frozen = {field: previous[field] for field in ("id", "variable", "project_id", *LAYOUT) if field in previous}
+            entry["seen_visible"] = bool(entry.get("visible") or previous.get("visible") or previous.get("seen_visible"))
+            previous.update(entry)
+            previous.update(frozen)
+            entry = previous
+        else:
+            parent = self._place(entry, group_path(entry))
+            entry.update(id=new_id(), parent=parent, order=self._next_order(parent))
+            entry["variable"] = self._variable(parent, entry)
+            self.items.append(entry)
+        self._known[key] = entry
+        if token[2]:
+            self._tokens[token] = entry
+        return entry
+
+    def _place(self, entry, path):
+        parent = None
+        regions = {"scope:" + item["key"] for item in entry.get("scopes", ()) if item.get("dialog") is False}
+        for kind, source, name in sources(path):
+            if source[-1] in regions:
+                kind = "group"
+            group = next((group for group in self.groups.values() if group.get("source") == source), None)
+            if group is None and kind == "group" and parent and same_name(name, display_name(self.groups[parent])):
+                continue
+            if group is None:
+                if kind == "page":
+                    name = self._page_label(parent, name, entry.get("page_url"))
+                group = {"id": new_id(), "kind": kind, "name": name, "parent": parent, "order": self._next_order(parent),
+                         "source": source}
+                if kind in {"page", "site"}:
+                    group["url"] = entry.get("page_url" if kind == "page" else "site_url") or ""
+                if kind in {"page", "dialog", "window"}:
+                    group["variable"] = self._variable(parent, group)
+                self.groups[group["id"]] = group
+            parent = group["id"]
+        return parent
+
+    def _page_label(self, parent, name, url):
+        above = [display_name(self.groups[parent])] if parent in self.groups else []
+        used = [display_name(group) for group in self.groups.values() if group.get("parent") == parent] + above
+        route = route_name(url or "")
+        return f"{name} · {route}" if route and any(same_name(name, other) for other in used) else name
+
+    def shown_name(self, node):
+        name = display_name(node)
+        if node.get("custom_name") or not self.is_group(node):
+            return name
+        parent = self.groups.get(node.get("parent"))
+        if node.get("kind") == "page":
+            name = page_name(name, node.get("url"))
+            twins = [group for group in self.groups.values() if group is not node and group.get("parent") == node.get("parent")
+                     and group.get("kind") == "page" and same_name(display_name(group), display_name(node))]
+            route = route_name(node.get("url") or "")
+            if route and (twins or parent and same_name(name, display_name(parent))) and not name.endswith(route):
+                name = f"{name} · {route}"
+        elif parent and same_name(name, display_name(parent)):
+            name += tr(" bölümü")
+        return name
+
+    def _next_order(self, parent):
+        return max((node["order"] for node in self._nodes() if node.get("parent") == parent), default=-1) + 1
+
+    def _nodes(self):
+        yield from self.groups.values()
+        yield from self.items
+
+    def _variable(self, parent, record):
+        prefix = self._prefix(parent)
+        name = short_key(display_name(record), "sayfa" if record.get("kind") == "page" else "nesne")
+        if not prefix and name in reserved_names():
+            name = "sayfa_" + name
+        used = {node.get("variable") for node in self._nodes()}
+        base, index = prefix + name, 2
+        candidate = base
+        while candidate in used:
+            candidate, index = f"{base}_{index}", index + 1
+        return candidate
+
+    def find_live(self, entry):
+        return self._tokens.get(token_key(entry))
+
+    def node(self, identifier):
+        return self.groups.get(identifier) or next((item for item in self.items if item["id"] == identifier), None)
+
+    def is_group(self, node):
+        return node["id"] in self.groups
+
+    def children(self, parent=None):
+        return sorted((node for node in self._nodes() if node.get("parent") == parent), key=lambda node: node["order"])
+
+    def tree(self):
+        branches = {}
+        for node in self._nodes():
+            branches.setdefault(node.get("parent"), []).append(node)
+        for nodes in branches.values():
+            nodes.sort(key=lambda node: node["order"])
+        return branches
+
+    def ancestors(self, identifier):
+        chain = []
+        while identifier in self.groups:
+            group = self.groups[identifier]
+            chain.insert(0, group)
+            identifier = group.get("parent")
+        return chain
+
+    def path_of(self, node):
+        return self.ancestors(node.get("parent"))
+
+    def descendants(self, node):
+        branches, stack, found = self.tree(), [node["id"]], []
+        while stack:
+            for child in branches.get(stack.pop(), ()):
+                found.append(child)
+                stack.append(child["id"])
+        return found
+
+    def objects_under(self, node):
+        return [item for item in (node, *self.descendants(node)) if item["id"] not in self.groups]
+
+    def rename(self, name):
+        name = name.strip()
+        if not name:
+            raise ProjectError(tr("Katalog adı boş olamaz."))
+        self.name = name
+
+    def aliases(self):
+        return {item["id"]: item["variable"] for item in self.items}
+
+    def rename_item(self, node, name):
+        name = name.strip()
+        if not name:
+            raise ProjectError(tr("Ad boş olamaz."))
+        if name != display_name(node):
+            self._remember()
+            node["custom_name"] = name
+
+    def create_group(self, name=tr("Yeni grup"), target=None):
+        parent, order = None, None
+        if target:
+            inside = self.is_group(target)
+            parent = target["id"] if inside else target.get("parent")
+            order = None if inside else target["order"] + 1
+        self._remember()
+        group = {"id": new_id(), "kind": "group", "name": name.strip() or tr("Yeni grup"), "parent": parent,
+                 "order": self._next_order(parent)}
+        self.groups[group["id"]] = group
+        if order is not None:
+            self._insert(group, parent, order)
+        return group
+
+    def remove(self, node):
+        self._remember()
+        doomed = [node, *self.descendants(node)]
+        for item in doomed:
+            if self.groups.pop(item["id"], None) is None:
+                self.deleted.add(fingerprint(item))
+                self._known.pop(fingerprint(item), None)
+                self._tokens.pop(token_key(item), None)
+        gone = {item["id"] for item in doomed}
+        self.items = [item for item in self.items if item["id"] not in gone]
+        return doomed
+
+    def can_move(self, node, target, where):
+        if target is None:
+            return where == "into"
+        if node is target or where == "into" and not self.is_group(target):
+            return False
+        destination = target["id"] if where == "into" else target.get("parent")
+        return all(group["id"] != node["id"] for group in self.ancestors(destination))
+
+    def move(self, node, target, where="after"):
+        if not self.can_move(node, target, where):
+            return False
+        parent = target and target["id"] if where == "into" else target.get("parent")
+        siblings = [item for item in self.children(parent) if item is not node]
+        index = len(siblings) if where == "into" else siblings.index(target) + (where == "after")
+        updated = [*siblings[:index], node, *siblings[index:]]
+        if node.get("parent") == parent and updated == self.children(parent):
+            return False
+        self._remember()
+        self._arrange(updated, parent)
+        return True
+
+    def shift(self, node, direction):
+        siblings = self.children(node.get("parent"))
+        index = siblings.index(node) + direction
+        return 0 <= index < len(siblings) and self.move(node, siblings[index], "after" if direction > 0 else "before")
+
+    def indent(self, node):
+        siblings = self.children(node.get("parent"))
+        previous = next((item for item in reversed(siblings[:siblings.index(node)]) if self.is_group(item)), None)
+        return previous is not None and self.move(node, previous, "into")
+
+    def outdent(self, node):
+        parent = self.groups.get(node.get("parent"))
+        return parent is not None and self.move(node, parent, "after")
+
+    def _insert(self, node, parent, order):
+        siblings = [item for item in self.children(parent) if item is not node]
+        index = sum(item["order"] < order for item in siblings)
+        self._arrange([*siblings[:index], node, *siblings[index:]], parent)
+
+    @staticmethod
+    def _arrange(nodes, parent):
+        for order, node in enumerate(nodes):
+            node.update(parent=parent, order=order)
+
+    def _snapshot(self):
+        return {"groups": {key: dict(group) for key, group in self.groups.items()}, "items": list(self.items),
+                "layout": {item["id"]: {field: item[field] for field in LAYOUT if field in item} for item in self.items},
+                "deleted": set(self.deleted)}
+
+    def _remember(self):
+        self._past = [*self._past[1 - HISTORY_LIMIT:], self._snapshot()]
+        self._future.clear()
+
+    def _restore(self, state):
+        known = {item["id"] for item in state["items"]}
+        scanned = [item for item in self.items if item["id"] not in known and fingerprint(item) not in state["deleted"]]
+        variables = {node["id"]: node.get("variable") or "" for node in self.groups.values()}
+        current = self.groups
+        self.groups = {key: dict(group) for key, group in state["groups"].items()}
+        for key, group in self.groups.items():
+            if key in variables:
+                self.apply_variables([(group, "", variables[key])])
+        for item in scanned:
+            parent = item.get("parent")
+            while parent and parent not in self.groups and parent in current:
+                self.groups[parent] = current[parent]
+                parent = current[parent].get("parent")
+        for item in state["items"]:
+            for field in LAYOUT:
+                item.pop(field, None)
+            item.update(state["layout"][item["id"]])
+        self.items = [*state["items"], *scanned]
+        self.deleted = set(state["deleted"])
+        self._known = {fingerprint(item): item for item in self.items}
+        self._tokens = {token_key(item): item for item in self.items if item.get("token")}
+
+    def undo(self):
+        return self._travel(self._past, self._future)
+
+    def redo(self):
+        return self._travel(self._future, self._past)
+
+    def _travel(self, origin, other):
+        if not origin:
+            return False
+        other.append(self._snapshot())
+        self._restore(origin.pop())
+        return True
+
+    @property
+    def can_undo(self):
+        return bool(self._past)
+
+    @property
+    def can_redo(self):
+        return bool(self._future)
+
+    def variable_changes(self, node, name):
+        if not name.strip() and node.get("kind") in OPTIONAL_VARIABLE:
+            return self._without_variable(node)
+        parts = name.strip().split(".")
+        if any(not part or ascii_key(part, "x") != part for part in parts):
+            raise ProjectError(tr("Değişken adında küçük harf, rakam ve alt çizgi kullanın. Ad bir harfle başlamalıdır."))
+        if len(parts) == 1 and name.strip() in reserved_names():
+            raise ProjectError(tr("{} adı Studio işlevlerine ayrılmış. Başka bir ad yazın.", name.strip()))
+        name, old = ".".join(parts), node.get("variable") or ""
+        changes = [(node, old, name)]
+        if self.is_group(node) and not old:
+            base = self._prefix(node.get("parent"))
+            changes += [(child, child["variable"], f'{name}.{child["variable"].removeprefix(base)}')
+                        for child in self.descendants(node) if child.get("variable")]
+        elif self.is_group(node):
+            changes += [(child, child["variable"], name + child["variable"][len(old):]) for child in self._nodes()
+                        if (child.get("variable") or "").startswith(old + ".")]
+        moving = {change[0]["id"] for change in changes}
+        used = {item.get("variable") for item in self._nodes() if item["id"] not in moving}
+        if clash := next((new for _, _, new in changes if new in used), None):
+            raise ProjectError(tr("Bu değişken adı zaten kullanılıyor: {}", clash))
+        return [change for change in changes if change[1] != change[2]]
+
+    def _prefix(self, parent):
+        return next((group["variable"] + "." for group in reversed(self.ancestors(parent)) if group.get("variable")), "")
+
+    def _without_variable(self, node):
+        old = node.get("variable")
+        if not old:
+            return []
+        base = self._prefix(node.get("parent"))
+        inner = [(child, child["variable"], base + child["variable"][len(old) + 1:]) for child in self._nodes()
+                 if (child.get("variable") or "").startswith(old + ".")]
+        moving, names = {child["id"] for child, _, _ in inner} | {node["id"]}, [name for _, _, name in inner]
+        used = {item.get("variable") for item in self._nodes() if item["id"] not in moving}
+        if clash := next((name for name in names if name in used or names.count(name) > 1), None):
+            raise ProjectError(tr("Bu değişken adı zaten kullanılıyor: {}", clash))
+        return [(node, old, ""), *inner]
+
+    def follows_name(self, node):
+        return self.is_group(node) and (bool(node.get("variable")) or node.get("kind") == "site")
+
+    def variable_from_name(self, node):
+        base = self._prefix(node.get("parent"))
+        name = short_key(display_name(node), "sayfa")
+        if not base and name in reserved_names():
+            name = "sayfa_" + name
+        family = {node["id"], *(child["id"] for child in self.descendants(node))}
+        used = {item.get("variable") for item in self._nodes() if item["id"] not in family}
+        candidate, index = base + name, 2
+        while candidate in used:
+            candidate, index = f"{base}{name}_{index}", index + 1
+        return candidate
+
+    @staticmethod
+    def apply_variables(changes):
+        for node, _, name in changes:
+            if name:
+                node["variable"] = name
+            else:
+                node.pop("variable", None)
+
+    def document(self, convert_url=lambda url: url):
+        def clean(record):
+            return map_routes({key: copy.copy(value) for key, value in record.items() if key not in TRANSIENT}, convert_url)
+        return {"version": VERSION, "name": self.name, "groups": [clean(group) for group in self.groups.values()],
+                "entries": [clean(entry) for entry in self.items],
+                "deleted": sorted(([convert_url(key[0]), *key[1:]] for key in self.deleted), key=str)}
+
+    @classmethod
+    def from_document(cls, data, convert_url=lambda url: url):
+        if not isinstance(data, dict) or data.get("version") not in {1, VERSION} or not isinstance(data.get("entries"), list):
+            raise ProjectError(tr("Geçerli bir Web Kataloğu dosyası seçin."))
+        catalog = cls()
+        catalog.rename(str(data.get("name", "")))
+        ids = set()
+        for entry in data["entries"]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or entry["id"] in ids:
+                raise ProjectError(tr("Katalogda geçersiz veya yinelenen nesne kimliği var."))
+            if not isinstance(entry.get("locators"), list):
+                raise ProjectError(tr("Katalog nesnesinin seçici listesi geçersiz."))
+            ids.add(entry["id"])
+        entries = copy.deepcopy(data["entries"])
+        if data["version"] == 1:
+            catalog._convert(entries, convert_url)
+        else:
+            catalog._load(entries, copy.deepcopy(data), convert_url, ids)
+        catalog._known = {fingerprint(item): item for item in catalog.items}
+        return catalog
+
+    def _convert(self, entries, convert_url):
+        from automation.inspection import suggest_key
+        for entry in entries:
+            entry["stem"] = ascii_key(entry.get("stem") or suggest_key(entry))
+            map_routes(entry, convert_url)
+            if entry.get("placement"):
+                entry["placement"] = [(map_key(key, convert_url), label) for key, label in entry["placement"]]
+        variables = legacy_aliases(self.name, entries)
+        for entry in entries:
+            parent = self._place(entry, legacy_path(entry))
+            for field in ("placement", "stem"):
+                entry.pop(field, None)
+            entry.update(parent=parent, order=self._next_order(parent), variable=variables[entry["id"]])
+            self.items.append(entry)
+
+    def _load(self, entries, data, convert_url, ids):
+        groups = data.get("groups")
+        if not isinstance(groups, list):
+            raise ProjectError(tr("Katalogdaki grup listesi geçersiz."))
+        for group in groups:
+            if (not isinstance(group, dict) or not isinstance(group.get("id"), str) or group["id"] in ids
+                    or not isinstance(group.get("name"), str)):
+                raise ProjectError(tr("Katalogda geçersiz veya yinelenen grup kimliği var."))
+            ids.add(group["id"])
+            self.groups[group["id"]] = map_routes(group, convert_url)
+        for group in self.groups.values():
+            seen, parent = {group["id"]}, group.get("parent")
+            while parent in self.groups and parent not in seen:
+                seen.add(parent)
+                parent = self.groups[parent].get("parent")
+            if parent is not None:
+                group["parent"] = None
+        self.items = [map_routes(entry, convert_url) for entry in entries]
+        for index, node in enumerate(self._nodes()):
+            if node.get("parent") not in self.groups:
+                node["parent"] = None
+            if type(node.get("order")) is not int:
+                node["order"] = index
+        for item in self.items:
+            if not item.get("variable"):
+                item["variable"] = self._variable(item["parent"], item)
+        self.deleted = {(convert_url(key[0]), key[1], key[2], tuple(tuple(part) for part in key[3]), key[4])
+                        for key in data.get("deleted", ()) if isinstance(key, list) and len(key) == 5}

@@ -10,11 +10,11 @@ from PySide6.QtCore import QPoint, QSettings, QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.browser_targets import browsers
-from app.draft import Draft
-from app.project import Project, new_step, read_json
-from app.web_catalog import WebCatalog
-from app.web_recording import BrowserRecording, python_script
+from app.browser.browser_targets import browsers
+from app.projects.draft import Draft
+from app.projects.project import Project, new_step, read_json
+from app.browser.web_catalog import WebCatalog
+from app.browser.web_recording import BrowserRecording, python_script
 from automation.runner import Runner
 from automation.runtime import Runtime
 from automation.steps import bounded_wait
@@ -159,7 +159,7 @@ class BoundedWaitTests(unittest.TestCase):
 @unittest.skipUnless(any(channel == "chrome" for channel, _ in browsers()), "Installed Chrome is unavailable")
 class RecordingPageTests(unittest.TestCase):
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         self.app = QApplication.instance() or QApplication([])
         self.config = tempfile.TemporaryDirectory()
         self.addCleanup(self.config.cleanup)

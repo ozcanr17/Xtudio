@@ -7,12 +7,13 @@ from pathlib import Path
 from app.bootstrap import ROOT, prepare
 prepare()
 
-from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.browser_targets import browsers
-from app.project import Project, new_step, read_json
+from app.browser.browser_targets import browsers
+from app.projects.project import Project, new_step, read_json
 
 SHOP = ROOT / "examples/demo_web_app/shop.html"
 
@@ -25,7 +26,7 @@ def saved(project, key, role, tag, name):
 @unittest.skipUnless(any(channel == "chrome" for channel, _ in browsers()), "Installed Chrome is unavailable")
 class TestPageTests(unittest.TestCase):
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         self.app = QApplication.instance() or QApplication([])
         self.config = tempfile.TemporaryDirectory()
         self.addCleanup(self.config.cleanup)
@@ -70,6 +71,11 @@ class TestPageTests(unittest.TestCase):
         QTest.keyClicks(editor, value)
         self.assertTrue(self.panel.save())
 
+    def point(self, position):
+        viewport, none = self.steps.grid.viewport(), Qt.MouseButton.NoButton
+        QApplication.sendEvent(viewport, QMouseEvent(QEvent.Type.MouseMove, QPointF(position), QPointF(viewport.mapToGlobal(position)),
+                                                     none, none, Qt.KeyboardModifier.NoModifier))
+
     def statuses(self):
         return [self.steps.grid.item(row, 4).text() for row in range(self.steps.grid.rowCount())]
 
@@ -87,7 +93,7 @@ class TestPageTests(unittest.TestCase):
         self.run_test()
         self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Geçti", "Başarısız", "Çalışmadı"])
         self.assertEqual(self.editor.header.badge.text(), "1 adım başarısız, 3 geçti")
-        from app.ui.step_table import NOTE
+        from app.ui.steps.step_table import NOTE
         note = "".join(text for text, _ in self.steps.grid.item(3, 0).data(NOTE))
         self.assertIn("Beklenen: Eşittir tabak. Sayfada: kupa", note)
         opened = []
@@ -142,9 +148,19 @@ class TestPageTests(unittest.TestCase):
         self.steps.toggle_stop(2)
         self.steps.toggle("finish", 1)
         self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), ({2}, set()))
+        grid = self.steps.grid
+        self.assertEqual([grid.stop_at(QPoint(10, grid.rowViewportPosition(row) + 4)) for row in (1, 2, 3)], [1, 2, None])
         self.run_test()
         self.assertEqual(self.statuses(), ["Geçti"] * 2 + ["Çalışmadı"] * 3)
         self.assertEqual(self.editor.header.badge.text(), "2 adım geçti, 3 çalışmadı")
+        center = QPoint(grid.viewport().width() // 2 - 30, grid.rowViewportPosition(2))
+        self.point(QPoint(300, grid.rowViewportPosition(4) + 12))
+        solid = grid.viewport().grab().toImage().pixelColor(center + QPoint(0, 5))
+        self.point(QPoint(300, grid.rowViewportPosition(2) + 12))
+        self.assertEqual(grid.pointed, 2)
+        self.assertNotEqual(grid.viewport().grab().toImage().pixelColor(center + QPoint(0, 5)), solid)
+        if os.environ.get("XTUDIO_SHOT"):
+            self.studio.grab().save(os.environ["XTUDIO_SHOT"])
         self.steps.toggle_stop(2)
         self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), (set(), {2}))
 

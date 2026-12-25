@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from app.project import ProjectError
+from app.projects.project import ProjectError
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .geometry import Region, to_physical
 

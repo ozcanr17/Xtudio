@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 from app.bootstrap import ROOT
-from app.demo import create_demo
-from app.project import new_step, read_json
+from app.projects.demo import create_demo
+from app.projects.project import new_step, read_json
 from automation.errors import AmbiguousTarget, AutomationError, MissingTarget
 from automation.geometry import Region, to_physical
 from automation.inspection import WebInspector
@@ -50,7 +50,7 @@ class VisionTests(unittest.TestCase):
 
     def test_temporal_video_matching_with_movement_and_compression(self):
         with tempfile.TemporaryDirectory() as folder:
-            from app.project import Project
+            from app.projects.project import Project
             project = Project.create(folder, "Visual")
             template = self.sample()
             write_image(project.path("images/template.png"), template)

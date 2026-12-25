@@ -3,7 +3,7 @@ import unittest
 from app.bootstrap import prepare
 prepare()
 
-from app.ui.guidance import WorkState, guide
+from app.ui.shell.guidance import WorkState, guide
 
 
 class GuidanceTests(unittest.TestCase):

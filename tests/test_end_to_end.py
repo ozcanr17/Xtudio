@@ -10,8 +10,8 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app.browser_targets import browsers
-from app.project import Project, read_json
+from app.browser.browser_targets import browsers
+from app.projects.project import Project, read_json
 
 SHOP = ROOT / "examples/demo_web_app/shop.html"
 
@@ -19,7 +19,7 @@ SHOP = ROOT / "examples/demo_web_app/shop.html"
 @unittest.skipUnless(any(channel == "chrome" for channel, _ in browsers()), "Installed Chrome is unavailable")
 class EndToEndTests(unittest.TestCase):
     def setUp(self):
-        from app.ui.studio import Studio
+        from app.ui.shell.studio import Studio
         self.app = QApplication.instance() or QApplication([])
         self.config = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.config.cleanup)

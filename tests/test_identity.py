@@ -8,8 +8,8 @@ prepare()
 from PySide6.QtCore import QSettings
 
 from app.identity import FORMER_NAME, NAME, adopt_former
-from app.libraries import generate_components
-from app.project import Project
+from app.projects.libraries import generate_components
+from app.projects.project import Project
 
 
 class IdentityTests(unittest.TestCase):

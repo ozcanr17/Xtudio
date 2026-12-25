@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT))
 from app.bootstrap import prepare
 prepare()
 
-from app.demo import create_demo
-from app.project import Project, new_step, read_json
+from app.projects.demo import create_demo
+from app.projects.project import Project, new_step, read_json
 from automation.inspection import WebInspector
 from automation.runner import Runner
 from automation.vision import Pattern, Vision, locate_all
@@ -40,7 +40,7 @@ def calculate(with_display=False):
 
     process = psutil.Process()
     start = perf_counter()
-    from app.ui.studio import Studio
+    from app.ui.shell.studio import Studio
     app = QApplication(["rpa-benchmark"])
     app.setApplicationName("Xtudio Benchmark")
     app.setOrganizationName("Xtudio Tests")

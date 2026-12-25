@@ -1,4 +1,4 @@
-from app import inspector_backend
+from app.browser import inspector_backend
 
 
 class DrivenInspector(inspector_backend.InspectorWorker):

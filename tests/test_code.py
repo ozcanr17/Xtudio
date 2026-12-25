@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from app.code_completion import Completer
-from app.project import Project, new_id, new_step, read_json
+from app.projects.project import Project, new_id, new_step, read_json
 from automation.names import CodeNames
 from automation.script import IssueError, generate, parse, reconcile, render
 
@@ -203,7 +203,7 @@ class PythonLayerTests(unittest.TestCase):
         self.assertIn("ana_sayfa.olmayan", case["message"])
 
     def test_conversion_registers_recorded_objects(self):
-        from app.conversion import convert
+        from app.projects.conversion import convert
         steps = [new_step("object.click", self.button), {**new_step("object.click", {
             "engine": "web", "locator": {"kind": "css", "value": "#x"}, "alternatives": []}), "object_name": "Seramik kupa"}]
         names = CodeNames(self.project)

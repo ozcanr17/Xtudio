@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 NAME = "Xtudio"
+VERSION = "0.5.0"
 APP_ID = "Xtudio.Desktop"
 ICON = Path(__file__).with_name("assets") / "icons" / "xtudio.ico"
 MAIN = Path(__file__).resolve().parents[1] / "main.py"

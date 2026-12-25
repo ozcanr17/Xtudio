@@ -1,0 +1,553 @@
+"""A scratch recording can be edited, played and exported without a project."""
+from __future__ import annotations
+
+import copy
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, QStandardPaths, QTimer, Qt
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QSplitter, QStackedWidget,
+                               QVBoxLayout, QWidget)
+
+from app.projects.draft import Draft
+from app.projects.project import write_text
+from app.browser.web_recording import python_script
+from automation.messages import explain
+from automation.steps import bounded_wait, following_target
+from app.language import tr
+from app.ui.pages.browser_preferences import browser_session_options
+from app.ui.objects.object_panel import line
+from app.ui.components.sheet import Sheet
+from app.ui.steps.step_list import RESULT, StepCommands, step_cells
+from app.ui.steps.step_panel import StepPanel
+from app.ui.steps.step_view import StepNames, default_timeout
+from app.ui.components.widgets import Menu, button, combo, glyph_button, heading, muted, set_flag
+
+STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
+
+
+def draft_path(settings):
+    if settings.format() == QSettings.Format.IniFormat:
+        return Path(settings.fileName()).parent / "draft.json"
+    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)) / "draft.json"
+
+
+class TransferDialog(Sheet):
+    def __init__(self, parent, cases):
+        super().__init__(parent, tr("Taslağı hangi teste aktaralım?"))
+        layout = self.body
+        layout.addWidget(muted(tr("Hedef test")))
+        self.target = combo()
+        self.target.setAccessibleName(tr("Hedef test"))
+        self.target.addItem(tr("Yeni test"), None)
+        for relative, name in cases:
+            self.target.addItem(name, relative)
+        layout.addWidget(self.target)
+        self.name_label = muted(tr("Test adı"))
+        layout.addWidget(self.name_label)
+        self.name = QLineEdit(tr("Yeni senaryo"))
+        self.name.setAccessibleName(tr("Test adı"))
+        self.name.selectAll()
+        layout.addWidget(self.name)
+        self.note = muted("")
+        self.note.setWordWrap(True)
+        layout.addWidget(self.note)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(button(tr("Vazgeç"), self.reject))
+        self.accept_btn = button(tr("Aktar"), self.accept, primary=True)
+        self.accept_btn.setDefault(True)
+        row.addWidget(self.accept_btn)
+        layout.addLayout(row)
+        self.target.currentIndexChanged.connect(self.refresh)
+        self.name.textChanged.connect(self.refresh)
+        self.refresh()
+        self.name.setFocus()
+
+    def refresh(self, *_):
+        new = self.target.currentData() is None
+        self.name.setVisible(new)
+        self.name_label.setVisible(new)
+        self.note.setText("" if new else tr("Adımlar seçtiğin testin sonuna eklenir."))
+        self.accept_btn.setEnabled(not new or bool(self.name.text().strip()))
+
+
+class RecordingPage(StepCommands, QWidget):
+    def __init__(self, studio):
+        super().__init__(studio)
+        self.studio = studio
+        self.draft = Draft()
+        self.results, self.notes = {}, {}
+        self.running = self.queued = self.paused = False
+        self.snapshot = []
+        self.index = 0
+        self.wait_end = None
+        self.wait_target = None
+        self.notice = ""
+        self.timer = QTimer(self, singleShot=True)
+        self.timer.timeout.connect(self.tick)
+        self.save_timer = QTimer(self, singleShot=True, interval=400)
+        self.save_timer.timeout.connect(self.save)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self.build_strip(layout)
+        workspace = QWidget()
+        frame = QVBoxLayout(workspace)
+        frame.setContentsMargins(16, 12, 16, 12)
+        self.divider = QSplitter(Qt.Orientation.Horizontal)
+        self.divider.setChildrenCollapsible(False)
+        self.divider.setHandleWidth(12)
+        frame.addWidget(self.divider)
+        layout.addWidget(workspace, 1)
+        self.build_list()
+        self.editor = StepPanel(studio.project, studio.inspector, embed=True)
+        self.editor.applied.connect(self.edited)
+        self.editor.edited.connect(studio.update_guide)
+        self.editor.add_requested.connect(self.add_step)
+        self.editor.settings_requested.connect(studio.show_image)
+        self.divider.addWidget(self.editor)
+        self.record_at = None
+        self.divider.setStretchFactor(0, 5)
+        self.divider.setStretchFactor(1, 2)
+        self.divider.setSizes([1000, 400])
+        self.restore()
+
+    @property
+    def steps(self):
+        return self.draft.steps
+
+    @property
+    def recording(self):
+        return self.draft.base is not None
+
+    @property
+    def editable(self):
+        return not self.running and not self.recording
+
+    def step_names(self):
+        names = StepNames(self.studio.inspector)
+        names.default_timeout = default_timeout(self.studio.project)
+        return names
+
+    def step_form(self):
+        return self.editor
+
+    def step_project(self):
+        return self.studio.project
+
+    def paste_project(self):
+        return None
+
+    def notify(self, text):
+        self.studio.message(text)
+
+    def build_strip(self, layout):
+        self.strip = QWidget()
+        self.strip.setProperty("bar", True)
+        self.strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        row = QHBoxLayout(self.strip)
+        row.setContentsMargins(16, 13, 16, 13)
+        row.setSpacing(14)
+        self.record_btn = self.studio.inspector.record_btn
+        self.record_btn.setProperty("record", True)
+        self.record_btn.setMinimumWidth(150)
+        row.addWidget(self.record_btn)
+        texts = QVBoxLayout()
+        texts.setSpacing(1)
+        self.title = QLabel()
+        self.title.setProperty("heading", True)
+        self.feedback = muted("")
+        self.feedback.setWordWrap(True)
+        texts.addWidget(self.title)
+        texts.addWidget(self.feedback)
+        row.addLayout(texts, 1)
+        self.play_btn = button(tr("Taslağı oynat"), self.play, glyph="run")
+        self.stop_btn = button(tr("Durdur"), self.stop, glyph="stop")
+        self.clear_btn = button(tr("Taslağı sil"), self.clear, quiet=True)
+        self.menu_btn = glyph_button("more", tr("Taslak seçenekleri"), self.open_menu)
+        for control in (self.play_btn, self.stop_btn, self.clear_btn, self.menu_btn):
+            row.addWidget(control)
+        layout.addWidget(self.strip)
+
+    def build_list(self):
+        panel = QFrame()
+        panel.setProperty("panel", True)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(1, 0, 1, 1)
+        layout.setSpacing(0)
+        layout.addWidget(self.build_bar(tr("Kaydedilen adımlar")))
+        layout.addWidget(line())
+        self.pages = QStackedWidget()
+        empty = QWidget()
+        box = QVBoxLayout(empty)
+        box.setContentsMargins(24, 24, 24, 24)
+        box.addStretch()
+        title = QLabel(tr("Henüz adım yok"))
+        title.setProperty("title", True)
+        note = muted(tr("Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar, sayfa geçişleri ve beklemeler buraya düşer."))
+        note.setWordWrap(True)
+        box.addWidget(title)
+        box.addWidget(note)
+        box.addStretch(2)
+        self.pages.addWidget(empty)
+        self.pages.addWidget(self.build_grid(tr("Taslak adımları")))
+        self.grid.itemSelectionChanged.connect(self.selected)
+        layout.addWidget(self.pages, 1)
+        self.divider.addWidget(panel)
+
+    def restore(self):
+        try:
+            path = draft_path(self.studio.settings)
+            if path.is_file():
+                self.draft = Draft.load(path)
+        except (OSError, ValueError, TypeError) as exc:
+            self.notice = tr("Önceki taslak açılamadı: {}", exc)
+        self.refresh(0 if self.steps else -1)
+
+    def save(self):
+        self.save_timer.stop()
+        try:
+            self.draft.save(draft_path(self.studio.settings))
+        except OSError as exc:
+            self.show_notice(tr("Taslak saklanamadı: {}", exc))
+
+    def show_notice(self, text=""):
+        self.notice = text
+        self.update_strip()
+
+    def update_strip(self):
+        step = self.index if self.running else 0
+        if self.recording:
+            title, note = tr("Kaydediliyor"), tr("Tarayıcıdaki tıklama, yazma, sayfa geçişi ve beklemeler listeye eklenir.")
+        elif self.paused:
+            title, note = tr("Durakta bekliyor"), tr("{}. adımdan önce durdu. Tarayıcı açık. Devam et veya durdur.", self.index + 1)
+        elif self.running:
+            title, note = tr("Taslak oynatılıyor"), tr("{} / {}. adım çalışıyor.", step, len(self.snapshot)) if step else tr("Tarayıcı hazırlanıyor…")
+        elif not self.steps:
+            title, note = tr("Senaryonu kaydet"), tr("Kaydı başlatınca tarayıcıda yaptıkların adıma dönüşür.")
+        elif "error" in self.results.values():
+            title, note = tr("Taslak {}. adımda durdu", self.index), tr("Adımı düzeltip taslağı yeniden oynat.")
+        elif self.draft.transferred:
+            title, note = tr("Taslak teste aktarıldı"), tr("Değiştirip yeniden aktarabilir veya kayda devam edebilirsin.")
+        else:
+            title, note = tr("Kayıt durdu, taslak hazır"), tr("Taslak henüz teste aktarılmadı. Oynatmak için kaydetmen gerekmez.")
+        self.title.setText(title)
+        self.feedback.setText(self.notice or note)
+        set_flag(self.strip, "recording", self.recording)
+
+    def update_buttons(self):
+        idle, filled = not self.running and not self.recording, bool(self.steps)
+        self.clear_btn.setEnabled(idle and filled)
+        self.play_btn.setEnabled(filled and (not self.running or self.paused) and not self.queued)
+        self.play_btn.setText(tr("Devam et") if self.paused else tr("Taslağı oynat"))
+        self.update_bar()
+        self.editor.body.setEnabled(idle)
+        self.editor.new_btn.setEnabled(idle)
+        self.play_btn.setVisible(not self.running or self.paused)
+        self.stop_btn.setVisible(self.running)
+        self.grid.locked = not idle
+        self.update_strip()
+        self.studio.inspector.update_buttons()
+
+    def row(self, step, index, names):
+        note = self.notes.get(step["id"])
+        return step_cells(step, index, names, self.studio.project, STATUS.get(self.results.get(step["id"]))), ((note, "error"),) if note else None
+
+    def refresh(self, current=None, *, editor=True):
+        if current is None:
+            current = self.grid.currentRow()
+        current = min(current, len(self.steps) - 1)
+        names = self.step_names()
+        self.grid.setColumnHidden(RESULT, not self.results)
+        self.grid.set_rows([self.row(step, index, names) for index, step in enumerate(self.steps)], current)
+        self.grid.set_stops(self.steps, self.index if self.paused else None)
+        self.pages.setCurrentIndex(1 if self.steps else 0)
+        if editor:
+            self.show_editor()
+        self.update_buttons()
+
+    def show_editor(self):
+        self.editor.set_project(self.studio.project)
+        row = self.grid.currentRow()
+        if not 0 <= row < len(self.steps):
+            self.editor.show_step(None)
+        elif not self.editor.shows(self.steps[row], row + 1):
+            step = self.steps[row]
+            self.editor.show_step(step, row + 1, bool((step.get("params") or {}).get("until_next")) and not following_target(self.steps, row))
+
+    def selected(self):
+        if self.guarded():
+            return
+        self.show_editor()
+        self.update_bar()
+        self.studio.update_guide()
+
+    def mutate(self, current, *, editor=True):
+        self.results.clear()
+        self.notes.clear()
+        self.notice = ""
+        self.refresh(current, editor=editor)
+        self.save_timer.start()
+
+    def set_steps(self, steps):
+        self.draft.remember()
+        self.draft.steps = steps
+        self.mutate(0)
+
+    def append_step(self, step, browser, url):
+        if not self.settle():
+            return
+        self.draft.append(step, browser, url)
+        self.mutate(len(self.steps) - 1)
+
+    def edited(self, step):
+        index = next((row for row, item in enumerate(self.steps) if item["id"] == step["id"]), None)
+        if index is not None and self.editable:
+            self.draft.update(index, step)
+            self.mutate(self.grid.currentRow(), editor=False)
+
+    def replace_step(self, row, step):
+        self.draft.update(row, step)
+        self.mutate(self.grid.currentRow())
+
+    def insert_steps(self, steps, index=None):
+        inspector = self.studio.inspector
+        if not steps or not self.editable or not self.settle():
+            return
+        if not self.steps and inspector.engine == "web" and inspector.connected and steps[0]["action"] != "web.open":
+            self.append_step(steps[0], inspector.browser_channel or inspector.browser.currentData(), inspector.replay_url(inspector.connected_url))
+            return
+        index = self.insertion_row() if index is None else index
+        self.draft.insert_all(index, steps)
+        self.mutate(index)
+        self.grid.select_rows(index, index + len(steps) - 1)
+        self.show_editor()
+        self.update_bar()
+
+    def delete(self):
+        rows = self.grid.rows()
+        if self.editable and rows and self.drop_edits(rows):
+            self.draft.remove(*rows)
+            self.mutate(min(rows[0], len(self.steps) - 1))
+            self.show_notice(tr("{} adım silindi. Yukarıdaki Geri al düğmesiyle geri getirebilirsin.", len(rows)) if len(rows) > 1 else
+                             tr("Adım silindi. Yukarıdaki Geri al düğmesiyle geri getirebilirsin."))
+
+    def record_here(self):
+        self.record_at = self.insertion_row()
+        self.studio.record()
+
+    def extra_commands(self):
+        return ((tr("Buradan sonrasına kaydet"), self.record_here, self.editable and self.grid.rows()),)
+
+    def drag(self, source, target):
+        if self.editable and self.settle() and self.draft.move(source, target):
+            self.mutate(target)
+
+    def clear(self):
+        if self.steps and self.editable:
+            self.editor.discard()
+            self.draft.clear()
+            self.mutate(-1)
+            self.show_notice(tr("Taslak silindi. Yukarıdaki Geri al düğmesiyle geri getirebilirsin."))
+
+    def undo(self):
+        if self.editable and self.settle() and self.draft.undo():
+            self.show_notice()
+            self.mutate(max(0, self.grid.currentRow()))
+
+    def redo(self):
+        if self.editable and self.settle() and self.draft.redo():
+            self.show_notice()
+            self.mutate(max(0, self.grid.currentRow()))
+
+    def continuation(self):
+        return self.draft.continuation(self.record_at)
+
+    def begin_recording(self):
+        if not self.editor.save():
+            self.editor.discard()
+        self.results.clear()
+        self.notes.clear()
+        self.notice = ""
+        self.draft.begin(self.record_at)
+        self.record_at = None
+        self.refresh()
+
+    def live(self, steps):
+        if self.recording:
+            self.draft.record(steps)
+            self.refresh(self.draft.end - 1)
+
+    def finish_recording(self, steps, tabs, tab, closed):
+        if self.recording:
+            self.draft.record(steps)
+            last = self.draft.end - 1
+            changed = self.draft.finish(None if closed else tabs, tab)
+            self.refresh(last)
+            self.save()
+            message = "" if changed else tr("Yeni işlem kaydedilmedi.")
+            self.show_notice((tr("Tarayıcı kapandı. ") + (message or tr("Kaydedilen adımlar taslakta."))) if closed else message)
+
+    def play(self):
+        inspector = self.studio.inspector
+        if self.paused:
+            self.paused = False
+            self.advance(resumed=True)
+            return
+        if not self.steps or self.running or not self.settle():
+            return
+        if self.recording or inspector.mode or inspector.busy():
+            self.queued = True
+            self.show_notice(tr("Taslak, süren işlem durunca kendiliğinden oynatılacak."))
+            if inspector.mode and not inspector.busy():
+                inspector.set_mode("") if self.recording else inspector.halt()
+            return
+        if empty := self.empty_steps():
+            self.queued = False
+            self.grid.selectRow(empty[0])
+            self.selected()
+            self.show_notice(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra oynat.", empty[0] + 1))
+            return
+        self.queued = False
+        self.snapshot = copy.deepcopy(self.steps)
+        self.running = True
+        self.index = 0
+        self.wait_end = None
+        self.results.clear()
+        self.notes.clear()
+        self.notice = ""
+        self.refresh()
+        browser = next((step.get("params", {}).get("browser") for step in self.snapshot
+                        if step["action"] == "web.open"), None)
+        inspector.send("replay_begin", {"project": str(self.studio.project.root) if self.studio.project else "",
+                                       "browser": browser or inspector.browser.currentData(),
+                                       "session": browser_session_options(self.studio, "taslak")})
+        inspector.update_buttons()
+
+    def idle(self):
+        inspector = self.studio.inspector
+        if self.queued and not inspector.pending and not inspector.deferred_request and not inspector.capture_after_open:
+            self.queued = False
+            self.play()
+
+    def advance(self, resumed=False):
+        if not self.running or self.paused:
+            return
+        ended = 0 < self.index < len(self.snapshot) and self.snapshot[self.index - 1].get("finish")
+        if ended or self.index >= len(self.snapshot):
+            self.completed(tr("Taslak {}. adımda bitti, sonraki adımlar çalışmadı.", self.index) if ended else tr("Taslak başarıyla çalıştı."))
+            return
+        step = bounded_wait(self.snapshot, self.index)
+        if step.get("breakpoint") and not resumed:
+            self.paused = True
+            self.refresh(self.index)
+            return
+        self.index += 1
+        action = step["action"]
+        if action in {"web.open", "comment"} or not step.get("enabled", True):
+            self.results[step["id"]] = "passed" if action == "web.open" else "skipped"
+            self.timer.start(0)
+            return
+        self.results[step["id"]] = "running"
+        self.refresh(self.index - 1)
+        if action == "runtime.wait":
+            self.wait_end = time.monotonic() + float(step["params"]["seconds"])
+            self.wait_target = step["params"].get("until")
+            self.tick()
+            return
+        self.studio.inspector.send("replay_step", step)
+
+    def tick(self):
+        if self.wait_end is None:
+            self.advance()
+            return
+        remaining = self.wait_end - time.monotonic()
+        if remaining <= 0:
+            self.finish_step()
+        elif self.wait_target:
+            self.studio.inspector.send("replay_visible", {"target": self.wait_target})
+        else:
+            self.timer.start(max(1, round(remaining * 1000)))
+
+    def finish_step(self):
+        if not self.running:
+            return
+        self.wait_end = self.wait_target = None
+        self.results[self.snapshot[self.index - 1]["id"]] = "passed"
+        self.refresh(self.index - 1)
+        self.timer.start(0)
+
+    def received(self, command, value=None):
+        if not self.running:
+            return
+        if command == "replay_begin":
+            self.advance()
+        elif command == "replay_visible" and not value:
+            self.timer.start(max(1, min(80, round((self.wait_end - time.monotonic()) * 1000))))
+        else:
+            self.finish_step()
+
+    def error(self, message):
+        if not self.running:
+            return
+        reason = explain(message)
+        if self.index and not self.paused:
+            step = self.snapshot[self.index - 1]
+            self.results[step["id"]], self.notes[step["id"]] = "error", reason
+            self.completed(reason)
+        else:
+            self.completed(reason)
+
+    def stop(self):
+        if self.running:
+            if self.index and not self.paused:
+                self.results.pop(self.snapshot[self.index - 1]["id"], None)
+            self.completed(tr("Taslak durduruldu."))
+
+    def completed(self, message):
+        self.timer.stop()
+        self.wait_end = self.wait_target = None
+        self.running = self.paused = False
+        self.notice = message
+        self.refresh(self.index - 1 if self.index else None)
+
+    def transfer(self):
+        if not self.steps or not self.editable or not self.settle() or not self.studio.ensure_project_for_objects():
+            return
+        cases = [(relative, data["name"]) for relative, data in self.studio.project.catalog("test_cases")
+                 if data.get("mode", "steps") == "steps"]
+        dialog = TransferDialog(self, cases)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if self.studio.transfer_steps(self.draft.copies(), dialog.target.currentData(), dialog.name.text().strip()):
+            self.draft.transferred = True
+            self.notice = ""
+            self.save()
+            self.update_buttons()
+
+    def open_menu(self):
+        menu = Menu(parent=self)
+        idle = not self.running and not self.recording
+        for label, callback, enabled in (
+                (tr("Teste aktar…"), self.transfer, idle and self.steps), (None, None, None),
+                (tr("Python dosyası olarak kaydet…"), self.export, self.steps),
+                (tr("Python kodunu kopyala"), self.copy_code, self.steps)):
+            if label is None:
+                menu.addSeparator()
+            else:
+                menu.addAction(label, callback).setEnabled(bool(enabled))
+        menu.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
+
+    def script(self):
+        return python_script(self.steps, self.studio.inspector.web_catalog)
+
+    def copy_code(self):
+        QApplication.clipboard().setText(self.script())
+        self.show_notice(tr("Python kodu panoya kopyalandı."))
+
+    def export(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr("Python dosyası oluştur"), "web_kaydi.py", "Python (*.py)")
+        if path:
+            self.studio.call(lambda: write_text(Path(path), self.script()))
+            self.show_notice(tr("Python dosyası kaydedildi: {}", Path(path).name))
