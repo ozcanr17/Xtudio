@@ -1,8 +1,8 @@
 """Single-window test automation workspace."""
 from __future__ import annotations
 
+import json
 import os
-import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QProcess, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, QUrl
@@ -17,9 +17,11 @@ from PySide6.QtWidgets import (
 from app.bootstrap import ROOT, application_python
 from app.browser_session import flag
 from app.libraries import create_library, generate_components
-from app.project import FOLDERS, Project, new_id, new_step, read_json, slug
+from app.project import FOLDERS, Project, new_step, read_json, slug
 from app.web_catalog import display_name
+from automation.messages import explain
 from .browser_preferences import StudioPreferences
+from .captures import Captures
 from .case_editor import CaseEditor
 from .editors import DocumentEditor, SuiteEditor
 from .code_editor import NEXT
@@ -29,10 +31,11 @@ from .step_table import StepTable
 from .step_view import kind as step_kind
 from .guidance import WorkState, guide
 from .inspector import Inspector
+from .project_files import ProjectFiles
 from .recording import RecordingPage
 from .run_control import RunControl
 from .theme import DEFAULT_FONT_SIZE, DEFAULT_WINDOW, PALETTES, SCALES, apply_palette, icon, load_typography, stylesheet
-from .widgets import CodeEdit, button, choose_screenshot, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
+from .widgets import CodeEdit, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
 from .workspace import TestList, TestSplit, Workspace
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -48,7 +51,7 @@ def startup_screen():
     return min(right, key=lambda screen: screen.geometry().left(), default=primary)
 
 
-class Studio(RunControl, QMainWindow):
+class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = QSettings()
@@ -486,6 +489,7 @@ class Studio(RunControl, QMainWindow):
     def message(self, content, error=False):
         if error:
             self.console.appendPlainText(str(content))
+            content = explain(content) if isinstance(content, Exception) else content
             self.footer.message(str(content).splitlines()[0], 8000, True)
             QMessageBox.warning(self, "Xtudio", str(content))
         else:
@@ -585,10 +589,10 @@ class Studio(RunControl, QMainWindow):
         if not self.project:
             return True
         if self.is_running():
-            self.message("Stop the active run before closing the project.", True)
+            self.message("Test çalışıyor. Projeyi kapatmadan önce testi durdur.", True)
             return False
         if not self.save_all():
-            answer = QMessageBox.question(self, "Discard unsaved edits", "Some files could not be saved. Discard unsaved edits?")
+            answer = QMessageBox.question(self, "Kaydedilemeyen değişiklikler", "Bazı dosyalar kaydedilemedi. Değişiklikler silinsin mi?")
             if answer != QMessageBox.StandardButton.Yes:
                 return False
         while self.tabs.count() > 1:
@@ -835,10 +839,10 @@ class Studio(RunControl, QMainWindow):
         self._resource("Test adı", lambda value: self.project.create_case(value, mode, folder))
 
     def new_suite(self):
-        self._resource("Suite name", self.project.create_suite)
+        self._resource("Paket adı", self.project.create_suite)
 
     def new_library(self):
-        self._resource("Library name", lambda name: create_library(self.project, name))
+        self._resource("Kütüphane adı", lambda name: create_library(self.project, name))
 
     def generate_library(self):
         relative = self.call(lambda: generate_components(self.project))
@@ -851,108 +855,7 @@ class Studio(RunControl, QMainWindow):
             relative = self.project.allocate("variables/environments", name)
             self.project.save(relative, {})
             return relative
-        self._resource("Environment name", create)
-
-    def rename_project(self):
-        name = self.prompt("Projeyi yeniden adlandır", "Project name", self.project.name)
-        if name:
-            def rename():
-                self.project.rename(name)
-                self.caption.set_project(self.project.name)
-                self.setWindowTitle(f"{self.project.name}  ·  Xtudio")
-            self.call(rename)
-
-    def duplicate_project(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select parent for duplicated project")
-        if not folder:
-            return
-        name = self.prompt("Projeyi çoğalt", "New name", f"{self.project.name} Copy")
-        if name and self.save_all():
-            from app.project import slug
-            def duplicate():
-                with tempfile.TemporaryDirectory() as directory:
-                    path = Path(directory) / "project.zip"
-                    self.project.export(path)
-                    copy = Project.import_zip(path, Path(folder) / slug(name))
-                    copy.save("project.json", {**copy.metadata, "id": new_id(), "name": name})
-                    self.open_project(copy.root)
-            self.call(duplicate)
-
-    def import_zip(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import automation project", filter="Projects (*.zip)")
-        if path:
-            folder = QFileDialog.getExistingDirectory(self, "Select parent folder for extracted project")
-            if folder:
-                target = Path(folder) / Path(path).stem
-                result = self.call(lambda: Project.import_zip(path, target))
-                if result:
-                    self.open_project(result.root)
-
-    def export_zip(self, include_outputs=False):
-        if not self.save_all():
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Export automation project",
-                                            str(self.project.root.parent / (self.project.root.name + ".zip")),
-                                            "Projects (*.zip)")
-        if path:
-            self.call(lambda: (self.project.export(path, include_outputs), self.message(f"Exported {path}")))
-
-    def validate_project(self):
-        if self.save_all():
-            issues = self.call(self.project.validate)
-            if issues is not None:
-                self.show_problems(issues or ["No project validation issues found."])
-
-    def show_problems(self, entries):
-        self.problems.clear()
-        self.problems.addItems(entries)
-        self.show_history(self.problems)
-
-    def open_problem(self, text):
-        relative, _, _ = text.partition(":")
-        if self.project and self.call(lambda: self.project.path(relative).is_file()):
-            self.open_editor(relative)
-
-    def find(self):
-        needle = self.prompt("Projede ara", "Search text")
-        if needle:
-            self.search(needle)
-
-    def search(self, needle, usages=False):
-        results = self.call(lambda: [f"{path}:{line}: {text}" for path, line, text
-                                     in self.project.search(needle, references=usages)])
-        if results is not None:
-            self.show_problems(results or ["No matching references found."])
-
-    def palette(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Komut ara")
-        dialog.resize(450, 350)
-        layout = QVBoxLayout(dialog)
-        field = QLineEdit()
-        field.setPlaceholderText("Search commands")
-        listing = QListWidget()
-        layout.addWidget(field)
-        layout.addWidget(listing)
-        available = {action.text(): action for action, _, _ in self.actions if action.isEnabled()}
-
-        def populate(text):
-            listing.clear()
-            listing.addItems([name for name in available if text.casefold() in name.casefold()])
-            if listing.count():
-                listing.setCurrentRow(0)
-
-        def activate(*_):
-            item = listing.currentItem()
-            if item:
-                dialog.accept()
-                QTimer.singleShot(0, available[item.text()].trigger)
-
-        field.textChanged.connect(populate)
-        field.returnPressed.connect(activate)
-        listing.itemActivated.connect(activate)
-        populate("")
-        dialog.exec()
+        self._resource("Ortam adı", create)
 
     def undo(self):
         focus = QApplication.focusWidget()
@@ -989,12 +892,12 @@ class Studio(RunControl, QMainWindow):
             if relative == "images":
                 menu.addAction("Görsel içe aktar", self.import_image)
             if relative == "libraries":
-                menu.addAction("New library", self.new_library)
+                menu.addAction("Yeni kütüphane", self.new_library)
             if relative == "test_suites":
                 menu.addAction("Yeni test paketi", self.new_suite)
             menu.addAction("Klasörü aç", lambda: self.open_external(path))
         elif path.is_file():
-            menu.addAction("Open", lambda: self.open_editor(relative))
+            menu.addAction("Aç", lambda: self.open_editor(relative))
             menu.addAction("Kullanıldığı yerleri bul", lambda: self.search(relative, True))
             menu.addAction("Çoğalt", lambda: self.mutate_resource("duplicate", relative))
             menu.addAction("Yeniden adlandır veya taşı", lambda: self.mutate_resource("move", relative))
@@ -1193,122 +1096,6 @@ class Studio(RunControl, QMainWindow):
             return
         self.hide()
         QTimer.singleShot(260, lambda: self.finish_capture(for_region))
-
-    def finish_capture(self, for_region):
-        from automation.vision import Vision, write_image
-
-        def capture():
-            vision = Vision(self.project)
-            try:
-                bounds = vision.monitors()[0]
-                pixels = vision.screenshot(region=bounds)
-            finally:
-                vision.close()
-            return bounds, pixels
-
-        try:
-            result = self.call(capture)
-        finally:
-            self.show()
-            self.activateWindow()
-        if not result:
-            return
-        bounds, pixels = result
-        chosen = choose_screenshot(self, pixels, bounds, for_region)
-        if not chosen:
-            return
-        name = self.prompt("Save capture", "Region name" if for_region else "Image name")
-        if not name:
-            return
-        x, y, width, height = chosen
-        if for_region:
-            def persist():
-                relative = self.project.allocate("regions", name)
-                self.project.save(relative, {"id": new_id(), "key": Path(relative).stem, "name": name,
-                                             "type": "screen", "rect": chosen})
-                return relative
-        else:
-            def persist():
-                with tempfile.TemporaryDirectory() as directory:
-                    path = Path(directory) / "capture.png"
-                    left, top = x - bounds.x, y - bounds.y
-                    write_image(path, pixels[top:top + height, left:left + width])
-                    return self.project.import_image(path, name)
-        relative = self.call(persist)
-        if relative:
-            self.refresh_project()
-            self.open_editor(relative)
-
-    def import_image(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import pattern image", filter="Images (*.png *.jpg *.jpeg *.bmp *.webp)")
-        if path:
-            relative = self.call(lambda: self.project.import_image(path))
-            if relative:
-                self.refresh_project()
-                self.open_editor(relative)
-
-    def open_pattern_image(self, relative):
-        data = self.call(lambda: read_json(self.project.path(relative)))
-        if data:
-            self.open_editor(data["file"])
-
-    def test_image(self, relative):
-        if not self.save_all():
-            return
-        from automation.vision import Pattern, Vision
-        from automation.windows import Windows
-        self.hide()
-
-        def check():
-            def check_match():
-                data = read_json(self.project.path(relative))
-                vision = Vision(self.project, Windows)
-                try:
-                    return vision.find_all(Pattern.from_record(data))
-                finally:
-                    vision.close()
-            result = self.call(check_match)
-            self.show()
-            self.activateWindow()
-            if result is not None:
-                details = [f"{match.confidence:.3f} · {match.region.width}×{match.region.height} · "
-                           f"({match.region.x}, {match.region.y}) · {match.scale:g}×" for match in result]
-                self.message(f"{len(result)} matches")
-                self.show_problems(details or ["No matches above the pattern threshold."])
-        QTimer.singleShot(240, check)
-
-    def new_region(self):
-        from automation.windows import Windows
-        available = self.call(Windows.list_windows)
-        if not available:
-            return
-        title, accepted = QInputDialog.getItem(self, "Dynamic region", "Target window",
-                                               [entry["title"] for entry in available], editable=False)
-        if not accepted:
-            return
-        kind, accepted = QInputDialog.getItem(self, "Dynamic region", "Bounds", ["client", "window"], editable=False)
-        if not accepted:
-            return
-
-        def save(name):
-            path = self.project.allocate("regions", name)
-            self.project.save(path, {"id": new_id(), "key": Path(path).stem, "name": name,
-                                     "type": kind, "window": title})
-            return path
-
-        self._resource("Region name", save)
-
-    def highlight_region(self, relative):
-        from automation.vision import Vision
-        from automation.windows import Windows
-        if self.save_all():
-            def show():
-                vision = Vision(self.project, Windows)
-                try:
-                    Windows.highlight(vision.region(relative))
-                finally:
-                    vision.close()
-            self.call(show)
 
     def diagnostics(self):
         from app.doctor import diagnose

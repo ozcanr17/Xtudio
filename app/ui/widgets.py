@@ -265,25 +265,25 @@ class ScreenshotSelector(QWidget):
 
 def choose_screenshot(parent, pixels, bounds, for_region):
     dialog = QDialog(parent)
-    dialog.setWindowTitle("Select screen region" if for_region else "Capture image")
+    dialog.setWindowTitle("Ekran bölgesi seç" if for_region else "Görsel seç")
     dialog.resize(980, 625)
     layout = QVBoxLayout(dialog)
     selector = ScreenshotSelector(pixels, (bounds.x, bounds.y))
     layout.addWidget(selector, 1)
     actions = QHBoxLayout()
-    prompt = muted("Drag over the captured desktop to select an area.")
+    prompt = muted("Alanı seçmek için ekran görüntüsünün üzerinde sürükle.")
     actions.addWidget(prompt, 1)
     chosen = []
-    accept = button("Save region" if for_region else "Save image", dialog.accept, primary=True)
+    accept = button("Bölgeyi kaydet" if for_region else "Görseli kaydet", dialog.accept, primary=True)
     accept.setEnabled(False)
 
     def selected(rect):
         chosen[:] = rect
-        prompt.setText(f"{rect[2]} × {rect[3]} px at {rect[0]}, {rect[1]}")
+        prompt.setText(f"{rect[2]} × {rect[3]} piksel · konum {rect[0]}, {rect[1]}")
         accept.setEnabled(rect[2] >= 2 and rect[3] >= 2)
 
     selector.changed.connect(selected)
-    actions.addWidget(button("Cancel", dialog.reject))
+    actions.addWidget(button("Vazgeç", dialog.reject))
     actions.addWidget(accept)
     layout.addLayout(actions)
     return chosen if dialog.exec() == QDialog.DialogCode.Accepted else None

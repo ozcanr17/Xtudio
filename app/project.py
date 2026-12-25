@@ -342,7 +342,7 @@ class Project:
                 if key in data:
                     data[key] = Path(target).stem
             if "name" in data:
-                data["name"] += " (copy)"
+                data["name"] += " (kopya)"
             for step in data.get("steps", []):
                 step["id"] = new_id()
             if data.get("mode") == "python" and data.get("script"):

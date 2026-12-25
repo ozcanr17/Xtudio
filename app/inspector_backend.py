@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from app.browser_targets import placement
 from app.project import Project
