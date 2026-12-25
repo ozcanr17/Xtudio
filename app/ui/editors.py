@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from app.libraries import functions
 from app.project import new_id, new_step, read_json, write_text
+from app.web_catalog import display_name
 from automation import __all__ as API
 from automation.actions import ACTIONS
 from automation.capabilities import object_actions
@@ -359,7 +360,7 @@ class CatalogActions(QWidget):
             self.target.addItem(entry.get("metadata", {}).get("name") or entry["key"], entry)
             self.target.setItemData(self.target.count() - 1, f'{entry["engine"]}.{entry["key"]}', Qt.ItemDataRole.ToolTipRole)
         for entry in entries:
-            label = entry.get("name") or entry.get("technical_name") or entry["stem"]
+            label = display_name(entry)
             if entry.get("page_title"):
                 label += f' · {entry["page_title"]}'
             self.target.addItem(label, entry)

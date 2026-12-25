@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eleman sayfası</title><link rel="stylesheet" href="style.css"><script src="elements.js" defer></script></head>
+<body>
+<header><strong>Eleman sayfası</strong><nav aria-label="Ana menü"><a href="shop.html">Mağaza</a><a href="index.html#dashboard">Console</a><a href="activity.html" target="_blank" data-testid="new-tab">Yeni sekmede aç</a></nav></header>
+<main>
+<section><h1>Form alanları</h1><form id="form"><div class="fields">
+<label>E-posta <input type="email" data-testid="email"></label><label>Telefon <input type="tel" data-testid="phone"></label>
+<label>Web adresi <input type="url" data-testid="url"></label><label>Sayı <input type="number" min="0" max="50" step="5" value="10" data-testid="number"></label>
+<label>Tarih ve saat <input type="datetime-local" data-testid="datetime"></label><label>Ay <input type="month" data-testid="month"></label>
+<label>Hafta <input type="week" data-testid="week"></label><label>Şehir <input list="cities" data-testid="city"></label>
+<datalist id="cities"><option value="Ankara"><option value="İstanbul"><option value="İzmir"></datalist>
+<label>Salt okunur <input readonly value="Değişmez" data-testid="readonly"></label>
+<label>Kargo <select data-testid="shipping"><optgroup label="Hızlı"><option value="1">Aynı gün</option></optgroup><optgroup label="Standart"><option value="2" selected>İki gün</option><option value="3" disabled>Bir hafta</option></optgroup></select></label>
+</div><label><input type="checkbox" id="mixed" data-testid="mixed"> Kısmen seçili</label>
+<fieldset disabled><legend>Kapalı bölüm</legend><label>Kapalı alan <input data-testid="disabled-field"></label></fieldset>
+<div class="actions"><button type="submit" data-testid="submit">Gönder</button><button type="reset" data-testid="reset">Sıfırla</button><input type="button" value="Girdi düğmesi" data-testid="input-button"></div>
+<p id="form-status" role="status" data-testid="form-status">Bekliyor</p></form>
+<div contenteditable="true" role="textbox" aria-label="Zengin metin" data-testid="rich-text">Düzenlenebilir metin</div></section>
+<section><h2>Durum ve gezinme</h2>
+<label>İlerleme <progress max="100" value="40" data-testid="progress"></progress></label><label>Doluluk <meter min="0" max="10" value="7" data-testid="meter"></meter></label>
+<div role="tablist" aria-label="Ürün bilgisi" class="actions"><button role="tab" aria-selected="true" aria-controls="panel-a" data-testid="tab-a">Açıklama</button><button role="tab" aria-selected="false" aria-controls="panel-b" data-testid="tab-b">Yorumlar</button></div>
+<div id="panel-a" role="tabpanel">Açıklama metni</div><div id="panel-b" role="tabpanel" hidden>Yorum metni</div>
+<details data-testid="details"><summary>Sık sorulan soru</summary><p>Yanıt metni</p></details>
+<nav aria-label="Sayfalar" class="actions"><button data-testid="previous" disabled>Önceki</button><span id="page" data-testid="page-number">1</span><button data-testid="next">Sonraki</button></nav>
+<div class="actions"><button data-testid="tooltip" id="tooltip" aria-describedby="tip">Üzerine gel</button><span id="tip" role="tooltip" hidden>İpucu metni</span>
+<button id="alert">Uyarı aç</button><button id="prompt">Soru sor</button><span id="answer" data-testid="answer"></span></div>
+<button id="late" data-testid="late">Geç gelen nesneyi yükle</button><div id="late-mount"></div>
+<button data-testid="color-button" id="color" style="background:rgb(47, 111, 209);color:#ffffff">Renkli düğme</button></section>
+<section><h2>Pencere ve çerçeve</h2><button id="modal-open" data-testid="modal-open">Pencere aç</button>
+<dialog id="modal" aria-label="Onay penceresi"><p>İşlem onaylansın mı?</p><button data-testid="modal-confirm">Onayla</button></dialog>
+<iframe title="Dış çerçeve" data-testid="outer-frame" srcdoc="&lt;p&gt;Dış&lt;/p&gt;&lt;iframe title='İç çerçeve' srcdoc='&amp;lt;button data-testid=&amp;quot;inner&amp;quot; onclick=&amp;quot;this.textContent=1&amp;quot;&amp;gt;İç düğme&amp;lt;/button&amp;gt;'&gt;&lt;/iframe&gt;"></iframe></section>
+<section><h2>Medya</h2><div class="visual"><audio controls data-testid="audio" aria-label="Ses kaydı"></audio>
+<video controls muted width="240" height="135" data-testid="video" aria-label="Tanıtım videosu"></video></div></section>
+<section><h2>Uzun liste</h2><ul id="feed" class="feed" aria-label="Akış" tabindex="0"></ul></section>
+</main></body></html>

@@ -200,7 +200,7 @@ class StudioTests(unittest.TestCase):
             saved = read_json(project.path(path))["steps"][-1]
             self.assertEqual(saved["action"], "object.write")
             self.assertEqual(saved["timeout"], 2.5)
-            self.assertIn(project.lookup("objects", saved["target"])[1]["key"], {"username", "web_katalogu_index_textbox_username"})
+            self.assertIn(project.lookup("objects", saved["target"])[1]["key"], {"username", "operations_console_rpa_studio_x.username"})
             studio.show_tests()
             panel = editor.catalog_actions
             captured = next(entry for entry in inspector.entries if entry.get("attributes", {}).get("data-testid") == "password")

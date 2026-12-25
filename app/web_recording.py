@@ -127,7 +127,7 @@ class BrowserRecording:
 
 
 def python_script(steps, catalog):
-    aliases = catalog.aliases()
+    aliases = {key: name.replace(".", "_") for key, name in catalog.aliases().items()}
     reserved = set(aliases.values()) | {"action"}
     variables = {}
     lines = ["from automation import action", ""]

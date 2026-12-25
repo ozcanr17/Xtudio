@@ -5,7 +5,7 @@ from pathlib import Path
 from app.bootstrap import ROOT
 from app.inspector_backend import InspectorWorker
 from app.project import Project, read_json
-from app.web_catalog import WebCatalog, group_path
+from app.web_catalog import WebCatalog, display_name
 from app.web_recording import BrowserRecording, python_script
 from automation.inspection import WebInspector, ascii_key
 from automation.errors import MissingTarget
@@ -22,14 +22,15 @@ class CatalogTests(unittest.TestCase):
         first = object_named("Şık ürün seç", "first")
         second = object_named("Ayrıntılar", "second", [{"key":"dialog", "name":"Açılır pencere"}])
         self.assertEqual(ascii_key("İŞ ığüşöç"), "is_igusoc")
-        self.assertIn("calisma_alani_", catalog.aliases()[first["id"]])
+        before = catalog.aliases()
+        self.assertEqual(before[first["id"]], "baslangic.sik_urun_sec")
         catalog.rename("Yeni Ürün")
-        self.assertTrue(all(alias.startswith("yeni_urun_") and alias.isascii() and alias.isidentifier()
+        self.assertTrue(all(alias.isascii() and all(part.isidentifier() for part in alias.split("."))
                             for alias in catalog.aliases().values()))
-        catalog.move(first, second, after=True)
-        self.assertEqual(catalog.items, [second, first])
-        self.assertEqual(first["placement"], [("page:https://example.test/","Başlangıç"),
-                                              ("scope:dialog","Açılır pencere")])
+        self.assertTrue(catalog.move(first, second, "after"))
+        self.assertEqual(catalog.children(second["parent"]), [second, first])
+        self.assertEqual([display_name(group) for group in catalog.path_of(first)], ["Başlangıç", "Açılır pencere"])
+        self.assertEqual(catalog.aliases(), before)
         reopened = WebCatalog.from_document(catalog.document())
         self.assertEqual(reopened.aliases(), catalog.aliases())
         catalog.remove(first)
@@ -246,8 +247,8 @@ class TimedRecordingTests(unittest.TestCase):
                 catalog.ingest(row)
             self.assertEqual([entry["name"] for entry in catalog.items], ["Start", "Settings"])
             self.assertTrue(original["visible"])
-            self.assertEqual(group_path(catalog.items[1])[:2], group_path(original)[:2])
-            self.assertGreater(len(group_path(catalog.items[1])), len(group_path(original)))
+            paths = [[display_name(group) for group in catalog.path_of(entry)] for entry in catalog.items]
+            self.assertEqual(paths, [["Yerel sayfalar", "Start"], ["Yerel sayfalar", "Settings"]])
             web.tab("open")
             web.context.pages[0].close()
             value = worker.process("act", {"engine":"web", "operation":"write", "locator":original["locators"][0],

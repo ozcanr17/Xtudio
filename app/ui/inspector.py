@@ -20,12 +20,13 @@ from PySide6.QtWidgets import (
 from app.browser_targets import browsers
 from app.project import browser_url, new_step, read_json, write_json
 from app.bootstrap import ROOT
-from app.web_catalog import WebCatalog, group_path
+from app.web_catalog import WebCatalog, display_name
 from app.web_recording import BrowserRecording
 from automation.actions import ACTIONS
 from automation.capabilities import operations
 from automation.inspection import suggest_key
-from .catalog_tree import CatalogTree
+from .catalog_editing import CatalogEditing
+from .catalog_tree import NODE, CatalogTree
 from .labels import action_label, field_label
 from .step_dialog import REQUIRED, field_value
 from .widgets import button, combo, format_json, glyph_button, heading, muted, set_glyph, table, table_cell, text_value
@@ -41,7 +42,7 @@ ELEMENT_NAMES = {
 }
 
 
-class Inspector(QWidget):
+class Inspector(CatalogEditing, QWidget):
     resources_changed = Signal()
     catalog_changed = Signal()
     add_steps = Signal(object, object)
@@ -56,6 +57,7 @@ class Inspector(QWidget):
         self.catalog_writable = True
         self.entries = []
         self.items_by_id = {}
+        self.shown_catalog = None
         self.aliases = {}
         self.project_links = {}
         self.recording = None
@@ -209,10 +211,9 @@ class Inspector(QWidget):
         self.navigation.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.navigation.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.navigation.header().setStretchLastSection(False)
-        self.navigation.itemDoubleClicked.connect(lambda *_: self.show_operation())
         self.navigation.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.navigation.customContextMenuRequested.connect(self.catalog_menu)
-        self.navigation.moved.connect(self.move_object)
+        self.bind_tree()
         self.navigation.setAccessibleName("Taranan nesneler")
         self.navigation.itemSelectionChanged.connect(self.select_from_list)
         self.result_pages.addWidget(self.navigation)
@@ -457,8 +458,11 @@ class Inspector(QWidget):
             path = project.path("configuration/web_catalog.json")
             if path.is_file():
                 try:
-                    self.web_catalog = WebCatalog.from_document(read_json(path), lambda url: browser_url(project, url))
-                except ValueError as exc:
+                    document = read_json(path)
+                    self.web_catalog = WebCatalog.from_document(document, lambda url: browser_url(project, url))
+                    if document["version"] == 1:
+                        project.save(".studio/web_catalog_v1.json", document)
+                except (OSError, ValueError) as exc:
                     self.catalog_writable = False
                     self.status.setText(str(exc))
             for item in self.web_catalog.items:
@@ -486,108 +490,6 @@ class Inspector(QWidget):
         startup = settings.value("web_startup", "")
         if startup or update_url and not self.connected:
             self.url.setText(startup or self.demo_url)
-
-    def catalog_updated(self):
-        if self.engine == "web" and self.project:
-            self.catalog_timer.start()
-        self.catalog_changed.emit()
-
-    def persist_catalog(self):
-        if self.project and self.catalog_writable:
-            try:
-                self.project.save("configuration/web_catalog.json", self.web_catalog.document(self.replay_url))
-            except (OSError, ValueError) as exc:
-                self.status.setText(f"Katalog kaydedilemedi · {exc}")
-
-    def flush_catalog(self):
-        if self.catalog_timer.isActive():
-            self.catalog_timer.stop()
-            self.persist_catalog()
-
-    def catalog_menu(self, point):
-        item = self.navigation.itemAt(point)
-        if item and item.data(0, Qt.ItemDataRole.UserRole):
-            self.navigation.setCurrentItem(item)
-        self.build_catalog_menu().exec(self.navigation.viewport().mapToGlobal(point))
-
-    def open_catalog_menu(self):
-        self.build_catalog_menu().exec(self.extra_controls.mapToGlobal(self.extra_controls.rect().bottomLeft()))
-
-    def build_catalog_menu(self):
-        menu = QMenu(self)
-        menu.addAction("Katalog adını değiştir…", self.rename_catalog)
-        menu.addAction("Katalog aç…", self.load_catalog)
-        menu.addAction("Kataloğu dışa aktar…", self.export_catalog)
-        menu.addSeparator()
-        menu.addAction("Nesneyi listeden sil", self.remove_object).setEnabled(self.entry() is not None)
-        menu.addAction("Nesneyi projeye kaydet", self.save_selected).setEnabled(self.selection() is not None)
-        return menu
-
-    def rename_catalog(self):
-        name, accepted = QInputDialog.getText(self, "Katalog adı", "Yeni ad", text=self.catalog.name)
-        if accepted and name.strip():
-            self.catalog.rename(name)
-            self.rebuild_catalog()
-            self.update_project_aliases()
-            self.refresh_recording_aliases()
-            self.catalog_updated()
-
-    def rename_object(self):
-        entry = self.entry()
-        if entry:
-            self.catalog.rename_item(entry, self.key.text())
-            self.rebuild_catalog()
-            self.update_project_aliases()
-            self.refresh_recording_aliases()
-            self.catalog_updated()
-
-    def copy_alias(self):
-        if self.entry():
-            QApplication.clipboard().setText(self.aliases[self.entry()["id"]])
-
-    def remove_object(self):
-        if entry := self.entry():
-            self.catalog.remove(entry)
-            self.rebuild_catalog()
-            self.refresh_recording_aliases()
-            self.catalog_updated()
-
-    def move_object(self, source, target, after):
-        entries = {item["id"]: item for item in self.entries}
-        if source in entries and target in entries:
-            self.catalog.move(entries[source], entries[target], after=after)
-            self.rebuild_catalog(source)
-            self.catalog_updated()
-
-    def refresh_recording_aliases(self):
-        if page := getattr(self.studio, "recording_page", None):
-            page.refresh()
-
-    def update_project_aliases(self):
-        if not self.project:
-            return
-        for item in self.entries:
-            identifier = self.project_links.get((self.project.root, item["id"]))
-            if identifier:
-                self.studio.call(lambda: self.project.rename_object_key(identifier, self.aliases[item["id"]]))
-        self.resources_changed.emit()
-
-    def export_catalog(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Kataloğu dışa aktar", self.catalog.name + ".json", "JSON (*.json)")
-        if path:
-            self.studio.call(lambda: write_json(Path(path), self.catalog.document()))
-
-    def load_catalog(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Katalog aç", "", "JSON (*.json)")
-        if path:
-            catalog = self.studio.call(lambda: WebCatalog.from_document(read_json(Path(path))))
-            if catalog:
-                self.catalog = catalog
-                if self.engine == "web":
-                    self.web_catalog = catalog
-                self.rebuild_catalog()
-                self.refresh_recording_aliases()
-                self.catalog_updated()
 
     def toggle_connection_options(self):
         self.connection_options.setVisible(self.connection_options.isHidden())
@@ -815,63 +717,6 @@ class Inspector(QWidget):
         if entries:
             self.catalog_updated()
 
-    def rebuild_catalog(self, selected_id=None):
-        previous = self.entry()
-        selected_id = selected_id or (previous["id"] if previous else None)
-        scrollbar = self.navigation.verticalScrollBar()
-        scroll = scrollbar.value()
-        expanded = set()
-        iterator = QTreeWidgetItemIterator(self.navigation)
-        while iterator.value():
-            item = iterator.value()
-            if item.isExpanded():
-                expanded.add(item.data(0, Qt.ItemDataRole.UserRole + 1))
-            iterator += 1
-        previous_groups = self.group_paths if hasattr(self, "group_paths") else set()
-        self.group_paths = set()
-        self.entries = self.catalog.items[:]
-        self.aliases = self.catalog.aliases()
-        self.items_by_id.clear()
-        with QSignalBlocker(self.navigation), QSignalBlocker(self.results):
-            self.navigation.clear()
-            self.results.clearContents()
-            self.results.setRowCount(len(self.entries))
-            root = QTreeWidgetItem(self.navigation, [self.catalog.name, "Katalog"])
-            root.setData(0, Qt.ItemDataRole.UserRole + 1, ())
-            root.setFlags(root.flags() & ~Qt.ItemFlag.ItemIsDragEnabled)
-            root.setExpanded(() in expanded or () not in previous_groups)
-            self.group_paths.add(())
-            groups = {(): root}
-            for row, entry in enumerate(self.entries):
-                parent, chain = root, ()
-                path = group_path(entry)
-                for key, label in path:
-                    chain = (*chain, key)
-                    if chain not in groups:
-                        category = {"site":"Site", "page":"Sayfa", "frame":"Çerçeve"}.get(key.partition(":")[0], "Grup")
-                        branch = QTreeWidgetItem(parent, [label, category])
-                        branch.setData(0, Qt.ItemDataRole.UserRole + 1, chain)
-                        branch.setFlags(branch.flags() & ~Qt.ItemFlag.ItemIsDragEnabled)
-                        branch.setExpanded(chain in expanded or chain not in previous_groups)
-                        groups[chain] = branch
-                        self.group_paths.add(chain)
-                    parent = groups[chain]
-                name = entry.get("name") or entry.get("label") or entry.get("tag") or "Nesne"
-                role, state = self.item_type(entry), self.item_state(entry)
-                item = QTreeWidgetItem(parent, [name, role])
-                item.setData(0, Qt.ItemDataRole.UserRole, entry["id"])
-                item.setData(0, Qt.ItemDataRole.UserRole + 2, row)
-                item.setToolTip(0, self.aliases[entry["id"]])
-                self.items_by_id[entry["id"]] = item
-                for column, value in enumerate((name, role, state, " › ".join(label for _, label in path))):
-                    self.results.setItem(row, column, table_cell(value))
-                if entry["id"] == selected_id:
-                    self.results.selectRow(row)
-        self.rebuild_roles()
-        self.filter_rows(self.filter.text())
-        self.selected()
-        scrollbar.setValue(scroll)
-
     @staticmethod
     def item_type(entry):
         role = entry.get("role") or entry.get("tag") or ""
@@ -894,11 +739,13 @@ class Inspector(QWidget):
 
     def select_from_list(self):
         item = self.navigation.currentItem()
-        row = item.data(0, Qt.ItemDataRole.UserRole + 2) if item and item.isSelected() else None
+        row = item.data(0, NODE + 2) if item and item.isSelected() else None
         if row is not None:
             self.results.selectRow(row)
         elif self.results.selectedIndexes():
             self.results.clearSelection()
+        else:
+            self.selected()
 
     def received(self, command, value):
         requested = self.pending_command
@@ -1096,11 +943,13 @@ class Inspector(QWidget):
             if item.childCount():
                 visible = [hide_empty(item.child(index)) for index in range(item.childCount())]
                 item.setHidden(not any(visible))
+            elif item.data(1, NODE):
+                item.setHidden(bool(query or chosen_type))
             return not item.isHidden()
         for index in range(self.navigation.topLevelItemCount()):
             hide_empty(self.navigation.topLevelItem(index))
         self.count_label.setText(f"{shown} / {len(self.entries)} nesne" if shown != len(self.entries) else f"{shown} nesne")
-        self.result_pages.setCurrentIndex((2 if self.table_view else 1) if shown else 0)
+        self.result_pages.setCurrentIndex((2 if self.table_view else 1) if shown or self.catalog.groups and not query else 0)
         self.empty_title.setText("Eşleşen nesne yok" if self.entries else "Nesne listesi boş")
         self.empty_list.setText("Aramayı veya tür filtresini değiştirin." if self.entries else
                                 "Canlı Tarama ya da Tıklayarak Seç ile başlayın.")
@@ -1113,11 +962,11 @@ class Inspector(QWidget):
                                      and not self.results.isRowHidden(row)) else None
 
     def refresh_summary(self, entry):
-        self.breadcrumb.setText(" › ".join(label for _, label in group_path(entry)) if entry else "")
+        self.breadcrumb.setText(" › ".join(display_name(group) for group in self.catalog.path_of(entry)) if entry else "")
         self.breadcrumb.setVisible(entry is not None)
         self.component_line.setText(f"{self.item_type(entry)} · {self.item_state(entry)}" if entry else "")
         self.component_line.setVisible(entry is not None)
-        self.item_title.setText((entry.get("name") or entry.get("label") or entry.get("tag") or "Nesne")
+        self.item_title.setText(display_name(entry)
                                 if entry else "Bir nesne seçin")
         values = {}
         if entry:
@@ -1140,15 +989,19 @@ class Inspector(QWidget):
         entry = self.entry()
         self.refresh_summary(entry)
         with QSignalBlocker(self.navigation):
-            self.navigation.clearSelection()
             if entry:
+                self.navigation.clearSelection()
                 self.navigation.setCurrentItem(self.items_by_id[entry["id"]])
         if not entry:
             self.selected_token = None
             self.quick_value_row.hide()
             self.details.setTabVisible(self.options_index, False)
             self.item_hint.setText("Taranan nesnelerin verileri burada görünür.")
-            self.key.clear()
+            node = self.node()
+            self.key.setText((node or {}).get("variable") or "")
+            if node:
+                self.item_title.setText(display_name(node))
+                self.item_hint.setText(f"{len(self.catalog.objects_under(node))} nesne")
             self.locators.clear()
             self.metadata.clear()
             self.operation.clear()
@@ -1527,15 +1380,16 @@ class Inspector(QWidget):
             control.setEnabled(unique and not busy)
         self.quick_read.setEnabled(unique and not busy and not bool(entry and entry.get("sensitive")))
         self.quick_action.setEnabled(unique and not busy and bool(primary))
-        self.copy_btn.setEnabled(entry is not None)
         self.validate_btn.setEnabled(bool(locator))
         for control in (self.highlight_btn, self.try_btn, self.add_btn):
             control.setEnabled(unique and not busy)
         self.draft_btn.setVisible(self.engine == "web")
         self.draft_btn.setEnabled(unique and not busy)
         self.interact_btn.setEnabled(self.entry() is not None)
-        self.key.setEnabled(self.entry() is not None)
-        self.save_btn.setEnabled(unique and not busy)
+        named = bool((self.node() or {}).get("variable"))
+        self.key.setEnabled(named)
+        self.copy_btn.setEnabled(named)
+        self.save_btn.setEnabled(named)
 
     def shutdown(self):
         self.timer.stop()

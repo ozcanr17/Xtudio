@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Örnek Mağaza</title><link rel="stylesheet" href="style.css"><script src="shop.js" defer></script></head>
+<body>
+<header><strong>Örnek Mağaza</strong><nav aria-label="Ana menü"><a href="shop.html">Ana sayfa</a><a href="elements.html">Eleman sayfası</a><a href="index.html">Console</a></nav></header>
+<main>
+<form id="search" role="search" aria-label="Ürün arama">
+<label>Ürün ara <input type="search" name="q" data-testid="search" placeholder="Ürün adı yaz" autocomplete="off"></label>
+<button data-testid="search-button">Ara</button>
+</form>
+<section><h1 id="title">Öne çıkan ürünler</h1>
+<label>Sırala <select data-testid="sort"><option value="name">Ada göre</option><option value="low">Ucuzdan pahalıya</option><option value="high">Pahalıdan ucuza</option></select></label>
+<p id="count" role="status" data-testid="result-count"></p><ul id="products" class="cards" aria-label="Ürünler"></ul></section>
+</main>
+<dialog id="cookies" aria-label="Çerez tercihleri"><h2>Çerez tercihleri</h2><p>Bu örnek sayfa yalnızca tercihini saklar.</p>
+<div class="actions"><button data-testid="cookie-accept">Tümünü kabul et</button><button data-testid="cookie-reject">Reddet</button></div></dialog>
+</body></html>

@@ -766,6 +766,16 @@ class Studio(QMainWindow):
     def save_all(self):
         return all([self.save_editor(self.tabs.widget(index)) for index in range(1, self.tabs.count())])
 
+    def reload_editors(self, files):
+        for index in range(1, self.tabs.count()):
+            editor = self.tabs.widget(index)
+            script = getattr(editor, "script", None)
+            source = getattr(editor, "data", {}).get("script") if script is not None else editor.relative
+            view = script if script is not None else getattr(editor, "text", None)
+            if source in files and view is not None:
+                view.setPlainText(self.project.path(source).read_text(encoding="utf-8-sig"))
+                editor.saved()
+
     def close_editor(self, index):
         if index <= 0:
             return
@@ -915,6 +925,8 @@ class Studio(QMainWindow):
         focus = QApplication.focusWidget()
         if isinstance(focus, (QLineEdit, QPlainTextEdit)):
             focus.undo()
+        elif self.pages.currentWidget() is self.inspector:
+            self.inspector.undo_catalog()
         elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
             self.current_editor().steps.undo()
 
@@ -922,6 +934,8 @@ class Studio(QMainWindow):
         focus = QApplication.focusWidget()
         if isinstance(focus, (QLineEdit, QPlainTextEdit)):
             focus.redo()
+        elif self.pages.currentWidget() is self.inspector:
+            self.inspector.redo_catalog()
         elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
             self.current_editor().steps.redo()
 

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ürün · Örnek Mağaza</title><link rel="stylesheet" href="style.css"><script src="shop.js" defer></script></head>
+<body>
+<header><strong>Örnek Mağaza</strong><nav aria-label="Ana menü"><a href="shop.html">Ana sayfa</a></nav></header>
+<main><section id="product"><img id="photo" width="160" height="120" alt="" data-testid="product-image">
+<h1 id="name" data-testid="product-name"></h1><p>Fiyat <output id="price" data-testid="product-price"></output></p>
+<p id="stock" class="badge" data-testid="stock-badge">Stokta</p>
+<label>Adet <input id="amount" type="number" min="1" max="9" value="1" data-testid="amount"></label>
+<div class="actions"><button id="add" data-testid="add-to-cart">Sepete ekle</button><a href="shop.html" data-testid="back">Alışverişe dön</a></div>
+<p id="cart" role="status" data-testid="cart-status">Sepet boş</p></section></main>
+</body></html>
