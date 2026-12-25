@@ -9,24 +9,26 @@ from app.projects.project import new_id, new_step
 from automation.operations import free_operations, sections
 from automation.steps import wait_params
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
-from app.ui.steps.step_table import Cell, StepTable
+from app.ui.steps.step_table import Cell, StepTable, badge_width, with_notes
 from app.ui.steps.step_view import RESULTS, kind, value_cell
 from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
 
 HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"))
-WIDTHS = (60, 142, 0, 0, 116)
+WIDTHS = (70, 142, 0, 0, badge_width({look[0] for look in RESULTS.values()}))
 RESULT = 4
-PAUSE = tr("Durak: test seçili adımdan önce bekler, sen Devam et deyince sürer")
-END = tr("Bitiş: test seçili adımdan sonra biter, kalan adımlar çalışmaz")
+MARKS = {
+    "breakpoint": (tr("Durak: test seçili adımdan sonra bekler, sen Devam et deyince sürer"), tr("Altına durak koy"), tr("Alttaki durağı kaldır")),
+    "finish": (tr("Bitiş: test seçili adımdan sonra biter, kalan adımlar çalışmaz"), tr("Testi bu adımdan sonra bitir"), tr("Bitişi kaldır")),
+}
 
 
-def step_cells(step, index, names, project, status="", *, faint=False):
+def step_cells(step, index, names, project, status=""):
     label, glyph = kind(step)
     empty = not step.get("action")
-    color = "faint" if empty or faint else "text"
-    return (Cell(index + 1, color="muted"), Cell(label, glyph, "faint" if faint else "muted"),
-            Cell(names.object(step), color=color, strong=not empty), value_cell(step, names.value(step), project, color=color),
-            Cell(*RESULTS[status]) if status is not None else Cell(""))
+    color, dim = "faint" if empty else "text", not step.get("enabled", True)
+    return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim),
+            Cell(names.object(step), color=color, strong=not empty, dim=dim), value_cell(step, names.value(step), project, color=color, dim=dim),
+            Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""))
 
 
 class StepCommands:
@@ -40,16 +42,16 @@ class StepCommands:
         self.grid.copied.connect(self.copy)
         self.grid.cut.connect(self.cut)
         self.grid.pasted.connect(self.paste)
-        self.grid.stop_toggled.connect(self.toggle_stop)
+        self.grid.mark_toggled.connect(self.toggle_mark)
         self.grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self.step_menu)
-        return self.grid
+        return with_notes(self.grid)
 
     def build_bar(self, title):
         bar = QWidget()
         row = QHBoxLayout(bar)
         row.setContentsMargins(15, 8, 10, 8)
-        row.setSpacing(4)
+        row.setSpacing(5)
         row.addWidget(heading(title))
         row.addSpacing(6)
         self.count = muted("")
@@ -58,10 +60,13 @@ class StepCommands:
         self.up_btn = glyph_button("up", tr("Yukarı taşı"), lambda: self.move(-1))
         self.down_btn = glyph_button("down", tr("Aşağı taşı"), lambda: self.move(1))
         self.delete_btn = glyph_button("trash", tr("Adımı sil"), self.delete)
-        self.pause_btn = glyph_button("pause", PAUSE, self.toggle_pause)
-        self.end_btn = glyph_button("flag", END, self.toggle_end)
+        self.pause_btn, self.end_btn = (glyph_button(glyph, MARKS[key][0], lambda _=False, key=key: self.toggle_mark(key, self.mark_row()))
+                                        for glyph, key in (("pause", "breakpoint"), ("flag", "finish")))
         for control in (self.pause_btn, self.end_btn, self.up_btn, self.down_btn, self.delete_btn):
+            control.setProperty("tool", True)
             row.addWidget(control)
+            if control is self.end_btn:
+                row.addSpacing(8)
         row.addSpacing(6)
         self.add_btn = button(tr("Adım ekle"), lambda: self.add_step(), outline=True, glyph="add")
         self.add_btn.setToolTip(tr("Seçili adımın altına boş bir adım ekler. Ne yapacağını sağdaki panelden seçersin."))
@@ -75,11 +80,11 @@ class StepCommands:
         self.up_btn.setEnabled(free and bool(rows) and rows[0] > 0)
         self.down_btn.setEnabled(free and bool(rows) and rows[-1] < len(self.steps) - 1)
         self.delete_btn.setEnabled(free and bool(rows))
-        step = self.steps[rows[0]] if rows and rows[0] < len(self.steps) else {}
-        for control, key, on, off in ((self.pause_btn, "breakpoint", tr("Durağı kaldır"), PAUSE), (self.end_btn, "finish", tr("Bitişi kaldır"), END)):
+        for control, key in ((self.pause_btn, "breakpoint"), (self.end_btn, "finish")):
+            marked = self.marked(key)
             control.setEnabled(self.can_mark(key))
-            control.setToolTip(on if step.get(key) else off)
-            set_flag(control, "active", bool(step.get(key)))
+            control.setToolTip(MARKS[key][2 if marked else 0])
+            set_flag(control, "active", marked)
         self.add_btn.setEnabled(free)
         self.more_btn.setEnabled(free)
         self.count.setText(tr("{} adım", len(self.steps)) if self.steps else "")
@@ -182,24 +187,21 @@ class StepCommands:
         if self.editable and 0 <= row < len(self.steps) and self.settle():
             self.replace_step(row, {**self.steps[row], key: not self.steps[row].get(key, key == "enabled")})
 
-    def can_mark(self, key):
+    def show_results_column(self):
+        self.grid.setColumnHidden(RESULT, not self.results and all(step.get("enabled", True) for step in self.steps))
+
+    def mark_row(self):
         rows = self.grid.rows()
-        if not rows or not self.editable:
-            return False
-        reach = rows[0] + (key == "finish")
-        return bool(self.steps[rows[0]].get(key)) or reach < self.grid.end
+        return rows[-1] + 1 if rows else 0
 
-    def toggle_pause(self):
-        self.toggle("breakpoint", self.grid.rows()[0])
+    def marked(self, key):
+        return self.mark_row() in self.grid.marks(key)
 
-    def toggle_end(self):
-        self.toggle("finish", self.grid.rows()[0])
+    def can_mark(self, key):
+        return self.editable and self.grid.markable(self.mark_row(), key)
 
-    def toggle_stop(self, row):
-        if row and self.steps[row - 1].get("finish"):
-            self.toggle("finish", row - 1)
-        else:
-            self.toggle("breakpoint", row)
+    def toggle_mark(self, key, row):
+        self.toggle(key, row - (key == "finish"))
 
     def fill_add_menu(self, menu, free=True):
         chosen = bool(self.grid.rows())
@@ -263,19 +265,18 @@ class StepCommands:
             menu.addAction(label, callback).setEnabled(bool(enabled))
         if extra:
             menu.addSeparator()
-        self.fill_add_menu(menu, free)
+        more = menu.addMenu(tr("Ekle"))
+        more.setIcon(self.action_icon("add"))
+        more.setEnabled(free)
+        self.fill_add_menu(more, free)
         menu.addSeparator()
         for label, callback, enabled, *keys in (
                 *self.run_commands(), (None, None, None),
                 (tr("Kopyala"), self.copy, chosen, "Ctrl+C"), (tr("Kes"), self.cut, chosen and free, "Ctrl+X"),
                 (tr("Yapıştır"), self.paste, free and can_paste(), "Ctrl+V"), (tr("Çoğalt"), self.duplicate, chosen and free),
                 (None, None, None),
-                (tr("Adımı aç") if step.get("enabled") is False else tr("Adımı kapat"), lambda: self.toggle("enabled", rows[0]), chosen and free),
-                (tr("Durağı kaldır") if step.get("breakpoint") else tr("Üstüne durak koy"), self.toggle_pause, self.can_mark("breakpoint")),
-                (tr("Bitişi kaldır") if step.get("finish") else tr("Testi bu adımdan sonra bitir"), self.toggle_end, self.can_mark("finish")),
-                (None, None, None),
-                (tr("Yukarı taşı"), lambda: self.move(-1), self.up_btn.isEnabled(), "Alt+Up"),
-                (tr("Aşağı taşı"), lambda: self.move(1), self.down_btn.isEnabled(), "Alt+Down"),
+                (tr("Adımı etkinleştir") if step.get("enabled") is False else tr("Adımı devre dışı bırak"), lambda: self.toggle("enabled", rows[0]), chosen and free),
+                *((MARKS[key][2 if self.marked(key) else 1], lambda key=key: self.toggle_mark(key, self.mark_row()), self.can_mark(key)) for key in MARKS),
                 (None, None, None), (tr("Sil"), self.delete, chosen and free, "Delete")):
             if label is None:
                 menu.addSeparator()

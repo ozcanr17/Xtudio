@@ -11,7 +11,7 @@ from automation.messages import explain
 from automation.reporting import all_steps, moment, tally
 from app.ui.shell.footer import ElidedLabel
 from app.ui.components.sheet import ask
-from app.ui.steps.step_table import Cell, StepTable
+from app.ui.steps.step_table import Cell, StepTable, badge_width, with_notes
 from app.ui.steps.step_view import RESULTS
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import Menu, Splitter, button, clearable, combo, glyph_button, heading, muted
@@ -156,11 +156,11 @@ class ResultsPage(QWidget):
         facts.addWidget(self.facts, 1)
         facts.addWidget(self.trend)
         layout.addLayout(facts)
-        self.steps = StepTable([tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre"), tr("Görüntü")], (60, 0, 124, 86, 110))
+        self.steps = StepTable([tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre"), tr("Görüntü")], (60, 0, badge_width({look[0] for look in RESULTS.values()}), 86, 110))
         self.steps.locked = True
         self.steps.setDragEnabled(False)
         self.steps.setAccessibleName(tr("Çalışan adımlar"))
-        layout.addWidget(self.steps, 1)
+        layout.addWidget(with_notes(self.steps), 1)
         self.pages.addWidget(detail)
         return panel
 

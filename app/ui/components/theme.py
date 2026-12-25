@@ -106,7 +106,7 @@ ICONS = {
     "image": "M3 5h18v14H3zM3 17l6-6 4 4 3-3 5 5", "video": "M3 5h18v14H3zM10 9l5 3-5 3z", "text": "M5 6h14M12 6v13",
     "project": "M3 6h6l2 3h10v10H3z", "open": "M3 6h6l2 3h10v10H3zM3 13h18", "save": "M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6",
     "capture": "M3 7h4l2-3h6l2 3h4v12H3zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
-    "windows": "M4 6l7-1v6.500H4zM13 4.700L20 4v7.500h-7zM4 13.500h7V20l-7-1zM13 13.500h7V21l-7-.8z", "flag": "M6 21V4h12l-3 4.500 3 4.500H6",
+    "windows": "M4 6l7-1v6.500H4zM13 4.700L20 4v7.500h-7zM4 13.500h7V20l-7-1zM13 13.500h7V21l-7-.8z", "resize": "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7", "flag": "M6 21V4h12l-3 4.500 3 4.500H6",
     "keyboard": "M3 6h18v12H3zM7 10h.1M11 10h.1M15 10h.1M17.500 10h.1M8 14h8",
     "debug": "M8 8h8v7l-4 4-4-4zM9 8V5h6v3M4 9l4 2M20 9l-4 2M4 18l4-3M20 18l-4-3",
 }
@@ -264,6 +264,10 @@ def stylesheet(chosen=""):
     QPushButton[quiet="true"]:disabled {{ background: transparent; border-color: transparent; }}
     QPushButton:focus {{ border-color: {c['focus']}; }}
     QPushButton[glyph="true"] {{ min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0; }}
+    QPushButton[tool="true"] {{ background: {c['surface']}; min-width: 28px; max-width: 28px; }}
+    QPushButton[tool="true"]:hover {{ background: {c['hover']}; }}
+    QPushButton[tool="true"]:disabled {{ background: transparent; border-color: {c['line']}; }}
+    QPushButton[tool="true"][active="true"] {{ background: {c['selection']}; border-color: {c['focus']}; }}
     QCheckBox {{ spacing: 8px; min-height: 24px; }}
     QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {c['muted']}; border-radius: 3px;
         background: {c['input']}; }}

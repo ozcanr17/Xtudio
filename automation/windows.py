@@ -70,6 +70,20 @@ class Window:
             raise AutomationError("Could not determine window bounds.")
         return Region(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
 
+    def frame(self):
+        handle, rect = self.handle(), wintypes.RECT()
+        if ctypes.windll.user32.IsIconic(handle):
+            raise AutomationError(f"Window is minimized: {self.title}")
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(handle, 9, ctypes.byref(rect), ctypes.sizeof(rect)):
+            return self.bounds()
+        return Region(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+
+    def raise_up(self):
+        handle, user = self.handle(), ctypes.windll.user32
+        if user.IsIconic(handle):
+            user.ShowWindow(handle, 9)
+        user.SetForegroundWindow(handle)
+
     def region(self):
         return self.bounds()
 

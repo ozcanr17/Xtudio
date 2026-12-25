@@ -76,8 +76,9 @@ class TestPageTests(unittest.TestCase):
         for page, steps in (("tests", self.steps), ("recording", draft)):
             self.studio.go_to(page)
             menu = self.opened(lambda: steps.grid.customContextMenuRequested.emit(QPoint(200, 20)))
-            for label in ("Altına adım ekle", "Altına bekleme ekle", "Hazır işlem ekle", "Kopyala", "Üstüne durak koy", "Testi bu adımdan sonra bitir", "Sil"):
+            for label in ("Ekle", "Kopyala", "Adımı devre dışı bırak", "Sil"):
                 self.assertIn(label, menu)
+            self.assertFalse({"Altına adım ekle", "Hazır işlem ekle", "Yukarı taşı", "Aşağı taşı"} & set(menu))
             self.assertIn("Hazır işlem ekle", self.opened(steps.more_btn.click))
         draft.clear()
 
@@ -87,6 +88,12 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual((self.steps.grid.end, self.steps.steps[1].get("finish")), (2, True))
         QTest.mouseClick(self.steps.end_btn, Qt.MouseButton.LeftButton)
         self.assertEqual(self.steps.grid.end, len(self.steps.steps))
+        QTest.mouseClick(self.steps.pause_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual((self.steps.grid.stops, self.steps.steps[2].get("breakpoint")), ({2}, True))
+        QTest.mouseClick(self.steps.pause_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.steps.grid.stops, set())
+        self.steps.grid.selectRow(len(self.steps.steps) - 1)
+        self.assertFalse(self.steps.pause_btn.isEnabled() or self.steps.end_btn.isEnabled())
 
     def test_picker_lists_frequent_actions_and_drills_into_sections(self):
         self.steps.add_step()
@@ -163,7 +170,7 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual(self.editor.header.badge.text(), "Son değişiklikten sonra çalışmadı")
         self.assertTrue(self.steps.grid.isColumnHidden(4))
         self.run_test()
-        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Geçti", "Başarısız", "Çalışmadı"])
+        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Geçti", "Başarısız", ""])
         self.assertEqual(self.editor.header.badge.text(), "1 adım başarısız, 3 geçti")
         from app.ui.steps.step_table import NOTE
         note = "".join(text for text, _ in self.steps.grid.item(3, 0).data(NOTE))
@@ -171,20 +178,24 @@ class TestPageTests(unittest.TestCase):
         opened = []
         self.studio.open_external = opened.append
         grid = self.steps.grid
-        area = grid.note_rect(3)
-        found = next(QPoint(x, y) for y in range(area.top() + 2, area.top() + 40, 3) for x in range(area.left(), area.right(), 5)
-                     if grid.link_at(QPoint(x, y)) == 3)
-        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=found)
+        from app.ui.steps.step_table import NoteBar
+        self.assertEqual(len({grid.rowHeight(row) for row in range(grid.rowCount())}), 1)
+        bar = self.steps.findChild(NoteBar)
+        self.assertTrue(bar.isVisible())
+        self.assertIn("4. adım", bar.text())
+        bar.linkActivated.emit("row")
+        self.assertEqual(grid.rows(), [3])
+        bar.linkActivated.emit("open")
         self.assertEqual(len(opened), 1)
         self.assertTrue(opened[0].is_file())
         self.studio.close_editor(self.studio.tabs.indexOf(self.editor))
         self.assertEqual(self.studio.open_editor(self.relative).header.badge.text(), "1 adım başarısız, 3 geçti")
 
     def test_run_waits_at_a_stop_and_continues(self):
-        self.steps.toggle_stop(2)
+        self.steps.toggle_mark("breakpoint", 2)
         QTest.mouseClick(self.studio.footer.next_btn, Qt.MouseButton.LeftButton)
         self.wait_for(lambda: self.studio.run_state == "PAUSED", lambda: str((self.studio.run_state, self.studio.footer.next_btn.text(), self.studio.execution_log.toPlainText(), self.studio.console.toPlainText())))
-        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Çalışmadı", "Çalışmadı", "Çalışmadı"])
+        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "", "", ""])
         self.assertEqual((self.steps.grid.waiting, self.studio.state_label.text()), (2, "Durakta bekliyor"))
         self.assertEqual(self.studio.footer.next_btn.text(), "Teste devam et")
         QTest.mouseClick(self.studio.footer.next_btn, Qt.MouseButton.LeftButton)
@@ -194,12 +205,12 @@ class TestPageTests(unittest.TestCase):
         self.studio.run(cases=(self.relative,))
         self.wait_for(lambda: self.studio.run_state == "PAUSED")
         QTest.qWait(300)
-        self.assertEqual((self.statuses(), self.steps.grid.waiting), (["Geçti"] * 2 + ["Çalışmadı"] * 3, 2))
+        self.assertEqual((self.statuses(), self.steps.grid.waiting), (["Geçti"] * 2 + [""] * 3, 2))
         self.studio.command("continue")
         self.wait_for(lambda: self.studio.last_report and not self.studio.is_running())
 
     def test_paused_run_can_be_finished(self):
-        self.steps.toggle_stop(2)
+        self.steps.toggle_mark("breakpoint", 2)
         self.assertFalse(self.studio.finish_action.isVisible())
         self.studio.run()
         self.wait_for(lambda: self.studio.run_state == "PAUSED", self.studio.console.toPlainText)
@@ -207,7 +218,7 @@ class TestPageTests(unittest.TestCase):
         self.studio.grab().save(os.environ["XTUDIO_SHOT"]) if os.environ.get("XTUDIO_SHOT") else None
         self.studio.finish_action.trigger()
         self.wait_for(lambda: self.studio.last_report and not self.studio.is_running(), self.studio.console.toPlainText)
-        self.assertEqual(self.statuses(), ["Geçti"] * 2 + ["Çalışmadı"] * 3)
+        self.assertEqual(self.statuses(), ["Geçti"] * 2 + [""] * 3)
         self.assertEqual(self.editor.header.badge.text(), "2 adım geçti, 3 çalışmadı")
         self.assertEqual(read_json(self.studio.last_report)["status"], "PASS")
         self.studio.open_report()
@@ -217,24 +228,30 @@ class TestPageTests(unittest.TestCase):
         self.assertIn("2 başarılı, 3 çalışmadı", self.studio.last_report.with_suffix(".html").read_text(encoding="utf-8"))
 
     def test_run_ends_after_a_marked_step(self):
-        self.steps.toggle_stop(2)
+        self.steps.toggle_mark("breakpoint", 2)
         self.steps.toggle("finish", 1)
         self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), ({2}, set()))
         grid = self.steps.grid
-        self.assertEqual([grid.stop_at(QPoint(10, grid.rowViewportPosition(row) + 4)) for row in (1, 2, 3)], [1, 2, None])
+        self.assertEqual([grid.mark_at(QPoint(10, grid.rowViewportPosition(row) + 4)) for row in (1, 2, 3)], [(1, "breakpoint"), None, None])
         self.run_test()
-        self.assertEqual(self.statuses(), ["Geçti"] * 2 + ["Çalışmadı"] * 3)
+        self.assertEqual(self.statuses(), ["Geçti"] * 2 + [""] * 3)
         self.assertEqual(self.editor.header.badge.text(), "2 adım geçti, 3 çalışmadı")
         center = QPoint(grid.viewport().width() // 2 - 30, grid.rowViewportPosition(2))
         self.point(QPoint(300, grid.rowViewportPosition(4) + 12))
         solid = grid.viewport().grab().toImage().pixelColor(center + QPoint(0, 5))
         self.point(QPoint(300, grid.rowViewportPosition(2) + 12))
         self.assertEqual(grid.pointed, 2)
+        self.assertGreater(grid.label_opacity(2), .5)
+        QTest.qWait(300)
+        self.assertLess(grid.label_opacity(2), .2)
         self.assertNotEqual(grid.viewport().grab().toImage().pixelColor(center + QPoint(0, 5)), solid)
         if os.environ.get("XTUDIO_SHOT"):
             self.studio.grab().save(os.environ["XTUDIO_SHOT"])
-        self.steps.toggle_stop(2)
+        self.assertFalse(self.steps.grid.markable(2, "breakpoint"))
+        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(round(grid.end_spot()), grid.rowViewportPosition(2) + 4))
         self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), (set(), {2}))
+        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(round(grid.end_spot()), grid.rowViewportPosition(3) + 4))
+        self.assertEqual((self.steps.grid.ends, self.steps.steps[2].get("finish")), ({3}, True))
 
     def test_panel_edits_adds_and_keeps_invalid_values_out(self):
         self.steps.grid.selectRow(2)
@@ -270,7 +287,7 @@ class TestPageTests(unittest.TestCase):
         self.steps.duplicate()
         self.assertEqual(len({step["id"] for step in self.steps.steps}), 7)
         self.steps.toggle("enabled")
-        self.assertEqual(self.steps.grid.item(6, 4).text(), "Kapalı")
+        self.assertEqual(self.steps.grid.item(6, 4).text(), "Devre dışı")
         self.steps.delete()
         self.studio.undo()
         self.assertEqual(len(self.steps.steps), 7)

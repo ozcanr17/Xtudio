@@ -1,8 +1,14 @@
-from PySide6.QtCore import QEvent, QPoint
-from PySide6.QtGui import QFontMetricsF
-from PySide6.QtWidgets import QApplication, QMenu, QToolTip
+from functools import lru_cache
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QFontMetricsF, QGuiApplication, QPainter, QPen
+from PySide6.QtWidgets import QLabel, QMenu
+from shiboken6 import isValid
+
+from app.ui.components.theme import colors
 
 TIP_WIDTH, TIP_LINES, MARGIN = 380, 6, 6
+TIP_WAIT, TIP_LIFE, TIP_SLACK = 1300, 15000, 6
 
 
 def owner_window(widget):
@@ -44,17 +50,76 @@ def broken_lines(text, metrics, width=TIP_WIDTH, limit=TIP_LINES):
     return [*lines[:limit - 1], lines[limit - 1] + " …"] if len(lines) > limit else lines
 
 
+class Tip(QLabel):
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        for attribute in (Qt.WidgetAttribute.WA_TranslucentBackground, Qt.WidgetAttribute.WA_ShowWithoutActivating,
+                          Qt.WidgetAttribute.WA_TransparentForMouseEvents):
+            self.setAttribute(attribute)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setContentsMargins(11, 7, 11, 7)
+        self.spot, self.widget, self.left, self.wanted = QPoint(), None, 0, None
+        self.watch = QTimer(self, interval=80)
+        self.watch.timeout.connect(self.look)
+        self.waiting = QTimer(self, singleShot=True, interval=TIP_WAIT)
+        self.waiting.timeout.connect(self.arrive)
+
+    def paintEvent(self, event):
+        painter, palette = QPainter(self), colors()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(palette["ring"]), 1))
+        painter.setBrush(QColor(palette["surface"]))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 8, 8)
+        painter.end()
+        super().paintEvent(event)
+
+    def present(self, widget, position, text):
+        self.setStyleSheet(f"color: {colors()['text']}; background: transparent;")
+        self.setText("\n".join(broken_lines(text, QFontMetricsF(self.font()))))
+        self.adjustSize()
+        area, corner = owner_window(widget).frameGeometry(), position + QPoint(8, 18)
+        if corner.y() + self.height() > area.bottom() - MARGIN:
+            corner.setY(position.y() - self.height() - 8)
+        self.move(inside(area, self.size(), corner))
+        self.widget, self.spot, self.left = widget, QCursor.pos(), TIP_LIFE // self.watch.interval()
+        self.show()
+        self.watch.start()
+
+    def look(self):
+        self.left -= 1
+        moved = (QCursor.pos() - self.spot).manhattanLength() > TIP_SLACK
+        if moved or self.left <= 0 or not isValid(self.widget) or not self.widget.isVisible() or QGuiApplication.mouseButtons():
+            self.dismiss()
+
+    def dismiss(self):
+        self.watch.stop()
+        self.waiting.stop()
+        self.hide()
+
+    def arrive(self):
+        widget, position, text, spot = self.wanted
+        if QCursor.pos() == spot and isValid(widget) and widget.isVisible() and not QGuiApplication.mouseButtons():
+            self.present(widget, position, text)
+
+
+@lru_cache(maxsize=1)
+def tip():
+    label = Tip()
+    QGuiApplication.instance().aboutToQuit.connect(label.deleteLater)
+    return label
+
+
 def show_tip(widget, position, text):
-    if not text:
-        QToolTip.hideText()
-        return
-    QToolTip.showText(position, "\n".join(broken_lines(text, QFontMetricsF(QToolTip.font()))), widget)
-    label = next((item for item in QApplication.topLevelWidgets() if item.inherits("QTipLabel") and item.isVisible()), None)
-    if label:
-        area, corner = owner_window(widget).frameGeometry(), label.pos()
-        if corner.y() + label.height() > area.bottom() - MARGIN:
-            corner.setY(position.y() - label.height() - 4)
-        label.move(inside(area, label.size(), corner))
+    tip().dismiss()
+    if text:
+        tip().present(widget, position, text)
+
+
+def offer_tip(widget, position, text):
+    tip().dismiss()
+    if text:
+        tip().wanted = widget, position, text, QCursor.pos()
+        tip().waiting.start()
 
 
 class Tipped:
@@ -63,3 +128,22 @@ class Tipped:
             show_tip(self, event.globalPos(), self.toolTip())
             return True
         return super().event(event)
+
+
+class TipKeeper(QObject):
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.ToolTip and watched.toolTip():
+            offer_tip(watched, event.globalPos(), watched.toolTip())
+            return True
+        return False
+
+
+@lru_cache(maxsize=1)
+def keeper():
+    return TipKeeper(QGuiApplication.instance())
+
+
+def explain_with(widget, text):
+    widget.setToolTip(text)
+    widget.installEventFilter(keeper())
+    return widget

@@ -329,6 +329,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.timer.stop()
                 self.mode = ""
                 self.send("mode", {"engine": self.engine, "mode": "", "window": self.window.currentText()})
+                if self.pending_command != "mode" and not self.deferred_request:
+                    self.end_recording()
             self.web_catalog = WebCatalog()
         self.project = project
         self.catalog_writable = True
@@ -515,6 +517,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             return
         was_web = self.sources.currentIndex() == 1
         self.mode = ""
+        self.end_recording()
         self.timer.stop()
         self.capture_after_open = ""
         self.live_after_pick = False
@@ -675,6 +678,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.timer.stop()
                 self.mode = ""
             self.live_after_pick = False
+            self.end_recording(explain(value))
             self.restore_window()
         elif command == "web_open":
             self.connected = True
@@ -707,7 +711,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.status.setText(tr("{} görünür nesne · {} benzersiz seçici", visible, verified) if found else
                                 tr("Anlamlı nesne bulunamadı. Sayfa yüklenince Canlı Tarama’yı deneyin."))
         elif command == "mode":
-            before = self.mode
             self.mode = value["mode"]
             if value.get("closed"):
                 self.connected = False
@@ -732,7 +735,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.studio.showMinimized()
             else:
                 self.timer.stop()
-                if before == "record" and self.recording is not None:
+                if self.recording is not None:
                     self.finish_recording(value.get("events", []), closed=value.get("closed", False))
                 else:
                     self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden açın.") if value.get("closed") else
@@ -922,6 +925,14 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         page.finish_recording(steps, recording.final_tabs, recording.final_tab, closed)
         self.status.setText(tr("Taslakta {} adım var.", len(page.steps)) if page.steps else tr("Yeni işlem kaydedilmedi."))
         self.studio.pages.setCurrentWidget(page)
+
+    def end_recording(self, reason=""):
+        if self.recording is None:
+            return
+        self.finish_recording([], closed=not self.connected)
+        if reason:
+            self.status.setText(reason, True)
+            self.studio.recording_page.show_notice(tr("Kayıt durdu: {}", reason))
 
     def replay_url(self, url):
         if self.project is None or not url.startswith("file:"):

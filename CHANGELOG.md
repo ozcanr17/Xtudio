@@ -6,7 +6,7 @@
 - **Nesneler** tek panelde sayfadan okunan bilgileri, türüne göre işlemleri ve teknik özellikleri gösterir. Gruplar kalıcıdır; ağaçta taşıma, silme ve geri alma vardır. Değişken adları kalıcıdır ve elle değiştirilebilir.
 - Yeni kontroller: durum, değer, renk, görsel karşılaştırma, medya süresi ve ses düzeyi.
 - **Kayıt** kaldığı yerden devam eder, adımlar yerinde düzenlenir, bekleme sonraki nesne görününce bitebilir, taslak uygulama kapanınca kaybolmaz. Tıklamanın açtığı sayfa, aranan metin düzenlense de izlenir.
-- **Testler** adımları, düzenleme panelini ve sonuçları aynı ekranda gösterir. Hata, adımın altında açıklanır.
+- **Testler** adımları, düzenleme panelini ve sonuçları aynı ekranda gösterir. Satırlar hep aynı yüksekliktedir; hata, listenin altındaki şeritte açıklanır.
 - **Kod** görünümü adımlarla iki yönlü eşlenir: `ana_sayfa.arama_alani.yaz("kupa")`. Nesne, işlem ve parametre tamamlaması vardır. Adım listesine sığmayan kod ayrı bir Python testine dönüştürülür.
 - **Ayarlar** ve **Yardım** uygulamanın içinde sayfa olarak açılır. Ekran, pencere boyutu, kalıcı oturum, tarama kapsamı, uyarı kutuları, izinler ve indirmeler gerçek davranışa bağlıdır. "Sağ ekran" ayarı seçilen ekrana dönüşür.
 - **Dil** Ayarlar’dan Türkçe veya İngilizce seçilir ve uygulama yeniden açılınca değişir. Koddaki işlem ve parametre adları iki dilde de aynıdır.
@@ -15,6 +15,10 @@
 - **Koşum** ekranı geçmiş çalıştırmaları adımları ve ekran görüntüleriyle saklar. Sonuç yeniden çalıştırılır, HTML, ZIP, CSV, XML veya JSON olarak dışa aktarılır, istenirse silinir. HTML raporu uygulamanın dilindedir.
 - **Adım ekleme** boş adım veya hazır adımla yapılır. İşlemler tarayıcı, sayfa, kontrol, bekleme gibi gruplara ayrılır ve aranabilir. Tarayıcı kapatma, yenileme, geri dönme, pencere durumu, çerez temizleme, klavye tuşu, sayfada yazı, adres ve başlık kontrolü eklendi.
 - Sağ tık menüsü ve **Adım ekle** yanındaki ok yeniden açılır; eksik bir simge ikisini de durduruyordu. Durak ve bitiş adım çubuğunda düğme oldu.
+- Durak ve bitiş düğmeleri seçili adımın altına işaret koyar; bitiş, sıra numarasının sağındaki kareden de eklenip kaldırılır. Devre dışı adım soluk görünür, çalıştırmadan sonra **Atlandı** yazar; sırası gelmeyen adımın sonucu boş kalır. Sonuç yazıları dar pencerede de okunur. Sağ tık menüsündeki eklemeler **Ekle** altındadır.
+- **Bölgeler** statik veya bir pencereyle taşınan dinamik olabilir. Arama bölgesinde tüm ekranlar ve her ekran seçilebilir. **Ekranda ara** sırasında uygulama ekrandan çekilir.
+- Kayıt bağlantı hatasıyla bitse de taslak kaydedilir ve ekran **Kaydedildi** durumuna geçer. **Teste aktar** ve Python seçenekleri taslağın altındadır.
+- İpuçları iki saniye bekleyince, yuvarlak köşeli çıkar. Tuş adları Ctrl, Shift ve Alt olarak yazılır.
 - **İşlem seçici** arama, sık kullanılanlar ve gruplardan oluşan tek listedir.
 - **Ekrandan alma** seçimi korur: sağ tık tıklama noktasını, dışına sürükleme yeni alanı, Enter veya Boşluk kaydı yapar. Görseller kodda `proje_adi.image_1` olarak görünür, eski adlar çalışır.
 - **Vurgulama** rengi ve süresi Ayarlar’dan seçilir; daha iyi eşleşen görsel daha koyu gösterilir. Farklı boyutlarda arama adımda da seçilebilir.

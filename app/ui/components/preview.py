@@ -3,6 +3,7 @@ from PySide6.QtGui import QColor, QImageReader, QPainter, QPainterPath, QPixmap,
 from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from app.language import tr
+from app.ui.components.placement import explain_with
 from app.ui.components.theme import colors
 from app.ui.components.widgets import button, muted
 
@@ -36,7 +37,7 @@ class ImagePreview(QLabel):
         super().__init__()
         self.limit, self.path = (width, height), ""
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(tr("Büyütmek için tıkla"))
+        explain_with(self, tr("Büyütmek için tıkla"))
         self.setAccessibleName(tr("Görsel önizleme"))
         self.hide()
 

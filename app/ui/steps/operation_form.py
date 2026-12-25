@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
 
 from automation.colors import hex_color
 from app.language import tr
+from app.projects.image_store import region_choices, screen_label
+from automation.vision import monitor_number
 from app.ui.components.color_picker import pick_screen_color
 from app.ui.components.path_field import PathCompleter, browse, into_project
 from app.ui.components.sheet import prompt_color
@@ -56,6 +58,8 @@ def swatch_icon(color):
 
 
 def resource_choices(field, project):
+    if catalog_of(field) == "region":
+        return region_choices(project)
     if project is None or catalog_of(field) not in CATALOGS:
         return []
     folder, key = CATALOGS[catalog_of(field)]
@@ -155,12 +159,12 @@ class FieldEditor(QWidget):
             self.editor = QCheckBox(field.label)
             self.editor.toggled.connect(lambda *_: self.edited())
         elif field.kind in {"choice", "editable", "options"} or listed or field.kind == "advanced" and self.choices:
-            self.editor = combo(editable=listed or field.kind in {"editable", "options"})
+            self.editor = combo(editable=listed or field.kind in {"editable", "options"} or field.param == "threshold")
             for value, label, _ in self.choices:
                 self.editor.addItem(label, value)
             self.editor.setCurrentIndex(-1)
             self.editor.setToolTip(field.hint)
-            if self.editor.isEditable():
+            if self.editor.isEditable() and field.param != "threshold":
                 self.editor.lineEdit().setPlaceholderText(field.hint)
             self.editor.currentTextChanged.connect(lambda *_: self.edited())
         else:
@@ -186,12 +190,15 @@ class FieldEditor(QWidget):
         if field.kind == "reference" and capture:
             layout.addWidget(button(tr("Şu anki hâlini referans yap"), capture), 0, Qt.AlignmentFlag.AlignLeft)
         if field.param == "region" or field.kind == "reference" and not capture and operation.target_kind != "object":
-            self.area_btn = button(tr("Ekranda çiz") if field.param == "region" else tr("Ekrandan al"), self.take_area, glyph="capture")
+            self.area_btn = button(tr("Ekranda çiz") if field.param == "region" else tr("Ekrandan al"), self.take_area, glyph="resize" if field.param == "region" else "capture")
             row.addWidget(self.area_btn)
         self.info = muted("")
         self.info.setWordWrap(True)
         self.info.hide()
         layout.addWidget(self.info)
+        if field.param == "threshold":
+            self.info.setText(field.hint)
+            self.info.show()
         self.error = QLabel()
         self.error.setProperty("error", True)
         self.error.setWordWrap(True)
@@ -211,6 +218,10 @@ class FieldEditor(QWidget):
 
     def set(self, value):
         self.editor.blockSignals(True)
+        if self.field.param == "region" and monitor_number(value) and value not in [choice[0] for choice in self.choices]:
+            label = screen_label(monitor_number(value))
+            self.choices.append((value, label, value))
+            self.editor.addItem(label, value)
         if self.flag:
             self.editor.setChecked(bool(value))
         elif isinstance(self.editor, QLineEdit):
@@ -242,7 +253,7 @@ class FieldEditor(QWidget):
             return None
         if REFERENCE.search(text):
             return text
-        if field.kind == "number":
+        if field.kind == "number" or field.param == "threshold":
             try:
                 number = float(text.replace(",", "."))
             except ValueError:

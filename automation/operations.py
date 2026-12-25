@@ -46,6 +46,9 @@ OPERATION_CHOICES = {
                        ("restore", tr("Önceki boyuta dön")), ("move", tr("Taşı")), ("resize", tr("Boyutlandır")), ("close", tr("Kapat")),
                        ("bounds", tr("Konumunu oku")), ("exists", tr("Açık mı"))),
 }
+LOUDNESS = (("kisik", tr("Çok kısık ses yeter"), .001), ("normal", tr("Normal ses"), .01), ("belirgin", tr("Belirgin ses olsun"), .05), ("yuksek", tr("Yüksek ses olsun"), .2))
+LOUDNESS_LABEL = tr("Ne kadar ses yeterli?")
+LOUDNESS_HINT = tr("Ses bu düzeye ulaşırsa “ses var” sayılır. Emin değilsen Normal kalsın. İstersen 0 ile 1 arasında bir sayı da yazabilirsin; 1 en yüksek sestir.")
 NUMBERS = {"seconds", "threshold", "index", "width", "height", "percent", "minimum", "maximum", "tolerance", "row",
            "column", "x", "y", "frames", "movement", "stride", "similarity"}
 FLAGS = {"offline", "full_page"}
@@ -260,7 +263,7 @@ SPECIFIC = (
         Field("beklenen", tr("Beklenen ses"), "expected", "choice", "caliyor", choices=(
             ("caliyor", tr("Çalıyor"), True), ("sessiz", tr("Sessiz"), False))),
         Field("dinleme_suresi", tr("Dinleme süresi (sn)"), "seconds", "number", 2),
-        Field("esik", tr("Sinyal eşiği"), "threshold", "advanced", .01)), topic=tr("Ses"),
+        Field("esik", LOUDNESS_LABEL, "threshold", "advanced", "normal", choices=LOUDNESS, hint=LOUDNESS_HINT)), topic=tr("Ses"),
         description=tr("Medyanın ses çıkarıp çıkarmadığını doğrular.")),
     Operation("isareti_kontrol_et", tr("İşareti kontrol et"), CHECK, "assert.checked", (
         Field("beklenen", tr("Beklenen durum"), "expected", "choice", "isaretli", choices=(
@@ -271,7 +274,7 @@ SPECIFIC = (
         description=tr("Nesnenin seçili olup olmadığını doğrular.")),
 )
 MATCHING = (Field("eslesme", tr("En az eşleşme (%)"), "similarity", "number", IMAGE_MATCH),
-            Field("bolge", tr("Aranacak bölge"), "region", hint=tr("Boş: ekranın tamamı")),
+            Field("bolge", tr("Aranacak bölge"), "region"),
             Field("farkli_boyutlar", tr("Farklı boyutlarda da ara"), "any_size", "choice", "gorsel", choices=(
                 ("gorsel", tr("Görselin ayarındaki gibi"), None), ("evet", tr("Evet"), True), ("hayir", tr("Hayır"), False))))
 IMAGE_OPERATIONS = (
@@ -366,6 +369,10 @@ def generic_field(action, param):
     kind = PATHS.get(param, kind)
     if param == "value" and action in {"object.read_color", "assert.object_color"}:
         kind, choices = "choice", (("yazi", tr("Yazı"), "color"), ("arka_plan", tr("Arka plan"), "background-color"))
+    if param == "threshold":
+        return Field(name, LOUDNESS_LABEL, param, "editable", "normal", LOUDNESS, hint=LOUDNESS_HINT)
+    if param == "seconds" and "threshold" in ACTIONS[action].params:
+        return Field(name, tr("Kaç saniye dinlensin?"), param, "number", 2)
     return Field(name, label, param, kind, choices=choices, required=required, blank=(action, param) in BLANK_ALLOWED)
 
 

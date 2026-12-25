@@ -1,8 +1,9 @@
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from app.language import tr
+from app.ui.components.keys import key_text
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.components.side_page import ROLE, SidePage
 from app.ui.components.theme import colors, icon_pixmap, scaled
@@ -26,7 +27,7 @@ TOPICS = (
         ("capture", tr("Ekrandan al"), tr("Aranacak yeri sürükleyerek çerçevele. İstersen tıklanacak noktayı seç, sonra Enter ile kaydet.")),
         ("target", tr("Tıklama noktası"), tr("Normalde görselin ortasına tıklanır. Örneğin bir etiketin sağındaki kutuya tıklamak için noktayı dışarı taşıyabilirsin.")),
         ("check", tr("Eşleşme yüzdesi"), tr("Başlangıçta %95. Bulunamıyorsa biraz düşür, yanlış yeri buluyorsa yükselt. Ekranda ara ile hemen deneyebilirsin.")),
-        ("group", tr("Bölge"), tr("Aramayı ekranın bir kısmıyla sınırlar. Aynı simge birkaç yerde varsa doğru olanı bulur ve arama hızlanır."))),
+        ("group", tr("Bölge"), tr("Aramayı ekranın bir kısmıyla sınırlar. Statik bölge ekranda sabit kalır, dinamik bölge seçtiğin pencereyle birlikte taşınır."))),
      tr("Küçük ve ayırt edici bir parça seç. Değişen yazıları ve boş arka planı çerçevenin dışında bırak.")),
     ("record", tr("Kayıt"), tr("Tarayıcıda yaptıkların adım adım yazılır. Taslak proje olmadan da saklanır."), "recording", (
         ("record", tr("Kaydet"), tr("Kayıt sürerken yaptığın her işlem listeye eklenir. Şifreler kaydedilmez.")),
@@ -41,10 +42,10 @@ TOPICS = (
         ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
         ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
-    ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni altında yazar."), "tests", (
+    ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni listenin altında yazar."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
-        ("pause", tr("Durak"), tr("Sıra numarasının yanına tıkla. Test o adımdan önce bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat.")),
-        ("stop", tr("Testi burada bitir"), tr("Adıma sağ tıkla ve Testi bu adımdan sonra bitir de. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
+        ("pause", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
+        ("stop", tr("Testi burada bitir"), tr("Sıra numarasının sağındaki kareye tıkla veya adımı seçip bayrak düğmesine bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
         ("right", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
         ("image", tr("Ekran görüntüsü"), tr("Başarısız adıma sağ tıkla ve ekran görüntüsünü aç. O anda ekranda ne olduğunu görürsün."))),
      tr("Uyarılar ve hatalar sol altta durur. Yanındaki düğme son bildirimleri açar.")),
@@ -90,7 +91,7 @@ class HelpSign(QWidget):
 
 class KeyCap(QLabel):
     def __init__(self, keys):
-        super().__init__(QKeySequence(keys).toString(QKeySequence.SequenceFormat.NativeText))
+        super().__init__(key_text(keys))
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumWidth(scaled(54))
         self.setContentsMargins(9, 3, 9, 3)

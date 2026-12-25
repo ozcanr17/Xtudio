@@ -2,7 +2,7 @@ from PySide6.QtCore import QEvent, QPersistentModelIndex, QRect, QRectF, QSize, 
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget
 
-from app.ui.components.placement import show_tip
+from app.ui.components.placement import offer_tip
 from app.ui.components.theme import RADIUS, colors, icon_pixmap, scaled
 
 
@@ -61,7 +61,7 @@ class SelectionDelegate(QStyledItemDelegate):
     def helpEvent(self, event, view, option, index):
         if event.type() != QEvent.Type.ToolTip:
             return super().helpEvent(event, view, option, index)
-        show_tip(view.viewport(), event.globalPos(), index.data(Qt.ItemDataRole.ToolTipRole))
+        offer_tip(view.viewport(), event.globalPos(), index.data(Qt.ItemDataRole.ToolTipRole))
         return True
 
     @staticmethod

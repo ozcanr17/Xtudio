@@ -326,12 +326,12 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         current = guide(self.work_state())
         self.footer.show_guide(current)
         self.update_history()
-        for control, owner in ((self.inspector.open_btn, "open"), (self.inspector.scan_btn, "scan")):
+        for control, owner in ((self.inspector.open_btn, "open"), (self.inspector.scan_btn, "scan"), (self.recording_page.transfer_btn, "transfer")):
             set_flag(control, "primary", current.owner == owner and control.isEnabled())
 
     def follow_guide(self, action):
         {"save_step": self.save_step, "show_tests": self.show_tests, "show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
-         "transfer": self.recording_page.transfer, "run": lambda: self.run(), "stop": self.stop, "pause": self.pause, "accept": self.accept_suggestion}[action]()
+         "run": lambda: self.run(), "stop": self.stop, "pause": self.pause, "accept": self.accept_suggestion}[action]()
 
     def accept_suggestion(self):
         editor = self.current_editor()

@@ -75,16 +75,21 @@ class Overlay(QWidget):
 class AreaOverlay(Overlay):
     begun = Signal()
 
-    def __init__(self, screen, hint, aimed=False):
+    def __init__(self, screen, hint, aimed=False, within=None):
         super().__init__(screen, tr("Alan seçilecek ekran"))
         self.hint, self.aimed, self.start = hint, aimed, None
         self.chosen, self.aim = QRect(), None
         self.origin = screen.geometry().topLeft()
+        self.limit = self.rect()
+        if within is not None:
+            ratio = self.ratio()
+            self.limit = self.rect() & QRect(round((within.x - self.origin.x()) / ratio), round((within.y - self.origin.y()) / ratio),
+                                             round(within.width / ratio), round(within.height / ratio))
 
     def selection(self):
         if self.start is None or self.point is None:
             return QRect()
-        return QRect(self.start, self.point).normalized().intersected(self.rect())
+        return QRect(self.start, self.point).normalized().intersected(self.limit)
 
     def drawn(self):
         chosen = self.selection()
@@ -110,6 +115,10 @@ class AreaOverlay(Overlay):
             shade.addRect(QRectF(area))
         painter.fillPath(shade, QColor(8, 11, 18, 105))
         focus = QColor(colors()["focus"])
+        if self.limit != self.rect() and not self.limit.isEmpty():
+            painter.setPen(QPen(focus, 2, Qt.PenStyle.DashLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(self.limit.adjusted(1, 1, -1, -1))
         if area.isEmpty():
             if self.point:
                 painter.setPen(QPen(QColor(focus.red(), focus.green(), focus.blue(), 130), 1))
@@ -198,7 +207,7 @@ def pause(milliseconds):
     loop.exec()
 
 
-def choose_on_screen(window, create):
+def choose_on_screen(window, create, before=None):
     hidden = exclude_from_capture(True)
     maximized = window.isMaximized()
     if not hidden:
@@ -210,7 +219,9 @@ def choose_on_screen(window, create):
         loop.quit()
 
     try:
-        pause(SETTLE if hidden else 350)
+        if before:
+            before()
+        pause(SETTLE if hidden and not before else 350)
         overlays = [create(screen) for screen in target_screens()]
         for overlay in overlays:
             overlay.picked.connect(finish)
@@ -232,8 +243,8 @@ def choose_on_screen(window, create):
     return chosen[0] if chosen else None
 
 
-def choose_area(window, hint):
-    return choose_on_screen(window, lambda screen: AreaOverlay(screen, hint))
+def choose_area(window, hint, before=None, within=lambda: None):
+    return choose_on_screen(window, lambda screen: AreaOverlay(screen, hint, within=within()), before)
 
 
 def choose_pattern(window, hint):

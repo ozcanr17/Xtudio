@@ -2,18 +2,54 @@ import tempfile
 from itertools import count
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QLineEdit
 
-from app.projects.image_store import save_region, usages
-from app.projects.project import new_id, read_json
+from app.projects.image_store import is_dynamic, open_windows, region_source, save_region, usages
+from app.projects.project import read_json
 from app.language import tr
 from app.ui.components.path_field import IMAGES
 from app.ui.components.screen_overlay import choose_area, choose_pattern
-from app.ui.components.sheet import prompt_item
+from app.ui.components.sheet import Sheet
+from app.ui.components.widgets import button, combo, muted
+from automation.windows import Windows
 
 FRAME = tr("Aranacak görseli sürükleyerek çerçevele. Vazgeçmek için Esc.")
 REGION = tr("Aramanın yapılacağı bölgeyi sürükleyerek çerçevele. Vazgeçmek için Esc.")
-BOUNDS = {tr("Pencerenin içi"): "client", tr("Tüm pencere"): "window"}
+INSIDE = tr("Kesik çizgili pencerenin içinde aranacak alanı sürükleyerek çerçevele. Vazgeçmek için Esc.")
+
+
+class WindowRegionSheet(Sheet):
+    def __init__(self, parent, titles, record):
+        super().__init__(parent, tr("Dinamik bölge"), 520)
+        self.whole = False
+        self.windows, self.title = combo(titles), QLineEdit()
+        for label, field in ((tr("Hangi pencere?"), self.windows), (tr("Başlığında geçen yazı"), self.title)):
+            caption = muted(label)
+            caption.setBuddy(field)
+            field.setAccessibleName(label)
+            self.body.addWidget(caption)
+            self.body.addWidget(field)
+        note = muted(tr("Pencerenin başlığı değişiyorsa yalnız değişmeyen kısmını bırak. Pencere nereye taşınırsa taşınsın bölge onunla gelir."))
+        note.setWordWrap(True)
+        self.body.addWidget(note)
+        self.windows.currentTextChanged.connect(self.title.setText)
+        known = record.get("window", "")
+        self.windows.setCurrentIndex(max(0, next((index for index, title in enumerate(titles) if known and known.casefold() in title.casefold()), 0)))
+        self.title.setText(known or self.windows.currentText())
+        self.area_btn = button(tr("İçinde alan çiz"), lambda: self.finish(False), primary=True, glyph="resize")
+        self.whole_btn = button(tr("Pencerenin tamamı"), lambda: self.finish(True), glyph="windows")
+        self.title.textChanged.connect(self.check)
+        self.buttons(self.whole_btn, self.area_btn)
+        self.check()
+
+    def check(self, *_):
+        fits = bool(self.title.text().strip()) and self.title.text().strip().casefold() in self.windows.currentText().casefold()
+        for control in (self.area_btn, self.whole_btn):
+            control.setEnabled(fits)
+
+    def finish(self, whole):
+        self.whole = whole
+        self.accept()
 
 
 class Captures:
@@ -43,6 +79,10 @@ class Captures:
             return self.stored_image(path, self.free_name("images", "image_{}"), chosen[2])
 
     def retake(self, relative, record):
+        if is_dynamic(record):
+            source = self.window_region(record)
+            kept = {key: value for key, value in record.items() if key not in {"type", "window", "exact", "rect"}}
+            return bool(source) and self.call(lambda: self.project.save(relative, {**kept, **source}) or True)
         if record.get("type"):
             chosen = choose_area(self, REGION)
             return bool(chosen) and self.call(lambda: self.project.save(relative, {**record, "rect": list(chosen[0])}) or True)
@@ -99,29 +139,31 @@ class Captures:
         self.images_page.show_record(relative)
         self.pages.setCurrentWidget(self.images_page)
 
+    def window_region(self, record=None):
+        titles = self.call(open_windows)
+        if titles is None:
+            return None
+        if not titles:
+            self.message(tr("Açık pencere bulunamadı. Bölgeyi bağlayacağın pencereyi aç."), True)
+            return None
+        sheet = WindowRegionSheet(self, titles, record or {})
+        if not sheet.exec():
+            return None
+        title, chosen = sheet.title.text().strip(), sheet.windows.currentText()
+        source = {"type": "window", "window": title, **({} if title == chosen else {"exact": False})}
+        if sheet.whole:
+            return region_source(**source)
+        target = Windows().window(title, exact=title == chosen)
+        area = self.call(lambda: choose_area(self, INSIDE, target.raise_up, target.frame) or ())
+        if not area:
+            return None
+        frame, rect = self.call(target.frame), area[0]
+        return region_source((rect[0] - frame.x, rect[1] - frame.y, *rect[2:]), **source) if frame else None
+
     def new_region(self):
-        from automation.windows import Windows
-        available = self.call(Windows.list_windows)
-        if not available:
+        source = self.ensure_project_for_objects() and self.window_region()
+        if not source:
             return
-        title, accepted = prompt_item(self, tr("Pencereye bağlı bölge"), tr("Hedef pencere"),
-                                               [entry["title"] for entry in available])
-        if not accepted:
-            return
-        kind, accepted = prompt_item(self, tr("Pencereye bağlı bölge"), tr("Alan"), list(BOUNDS))
-        if not accepted:
-            return
-
-        name = self.prompt(tr("Pencereye bağlı bölge"), tr("Bölge adı"), title[:40])
-        if not name:
-            return
-
-        def save():
-            path = self.project.allocate("regions", name)
-            self.project.save(path, {"id": new_id(), "key": Path(path).stem, "name": name,
-                                     "type": BOUNDS[kind], "window": title})
-            return path
-
-        if relative := self.call(save):
+        if relative := self.call(lambda: save_region(self.project, self.free_name("regions", "region_{}"), **source)):
             self.refresh_project()
             self.show_resource(relative)

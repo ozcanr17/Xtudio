@@ -20,13 +20,17 @@
 
 Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
 
-Sıra numarasının yanına tıklayınca **durak** eklenir: test o adımdan önce bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için adımı seçip çubuktaki **bayrak** düğmesine basın veya adıma sağ tıklayıp **Testi bu adımdan sonra bitir** seçin; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
+İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için sıra numarasının sağındaki kareye tıklayın, adımı seçip çubuktaki **bayrak** düğmesine basın veya adıma sağ tıklayıp **Testi bu adımdan sonra bitir** seçin; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
 
 **Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve hazır işlem ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
 
 ## Görsel ve bölge alma
 
 Sol tuşla sürükleyerek alanı çizin. **Sağ tık** tıklanacak noktayı belirler, seçimin **dışına** sürüklemek yeniden seçer, **Enter** veya **Boşluk** kaydeder, **Esc** vazgeçer. Görselin koddaki adı projeden gelir: `magaza.image_1`. Eski `gorseller.` ile başlayan kod çalışmaya devam eder.
+
+**Statik** bölge ekranın sabit bir alanıdır. **Dinamik** bölge bir pencereye bağlıdır: pencerenin tamamı veya içinde çizilen alan seçilir, konum pencerenin sol üst köşesine göre saklanır ve pencere taşınınca bölge de taşınır. Adımlarda **Tüm ekranlar** ve tek tek her ekran da seçilebilir. Dinamik bölgede pencere açık olmalı, simge durumunda olmamalıdır.
+
+**Ekranda ara** sırasında Xtudio ekrandan çekilir, işaretleme bittikten sonra geri gelir.
 
 Gösterilen nesne, görsel ve bölgenin çerçeve rengi ve süresi **Ayarlar**’dadır. Birden çok görsel bulunursa en çok benzeyen en koyu görünür.
 
@@ -67,6 +71,8 @@ Xtudio tek koyu temayla çalışır. Yazı tipi **Ayarlar → Genel** bölümün
 Adım panelinde **Windows sesini ölç** seçin. `process` boşsa varsayılan ses uç noktası, doluysa PID veya `chrome.exe` gibi süreç adı ölçülür. `seconds` gözlem süresini, `threshold` 0–1 arası minimum PCM tepe seviyesini belirler. **Windows sesini doğrula** aynı ölçümü beklenen aktif/sessiz durum ile karşılaştırır.
 
 HTML ses veya video öğesinde **Ses sinyalini ölç** seçeneği, desteklenen akışın örneklerini tarayıcı içindeki sessiz bir ses hedefinde inceler. Fixture’da **Play test tone** ile başlayabilirsiniz. **Oynatma durumunu oku** oynatma ve mute durumunu, **Ses sinyalini ölç** PCM sinyalini ayrı ayrı verir.
+
+Ses kontrolündeki **Ne kadar ses yeterli?** alanı, hangi düzeyin “ses var” sayılacağını belirler. Emin değilseniz **Normal** kalsın. İsterseniz 0 ile 1 arasında sayı yazılır: 0 sessizlik, 1 en yüksek sestir, Normal 0,01’dir.
 
 DOM renklerini **CSS özelliğini oku** veya **CSS özelliğini doğrula** ile okuyun. Fiziksel görüntüde **Ekran rengini oku** ve **Ekran rengini doğrula** kullanın. Bölge medyan rengi RGB olarak ölçülür. `minimum` en az benzerlik yüzdesidir ve varsayılanı 90’dır. `tolerance` verilirse kanal başına 0–255 arası fark kullanılır.
 

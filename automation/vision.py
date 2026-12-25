@@ -232,6 +232,17 @@ def _edges(image):
     return np.clip(cv2.magnitude(dx, dy) / 4, 0, 255).astype(np.uint8)
 
 
+def monitor_number(value):
+    head, _, number = str(value).partition(":")
+    return int(number) if head == "monitor" and number.isdigit() else 0
+
+
+def screens():
+    from mss import mss
+    with mss() as capture:
+        return [Region(item["left"], item["top"], item["width"], item["height"]) for item in capture.monitors[1:]]
+
+
 class Vision:
     def __init__(self, project, windows=None, checkpoint=lambda: None, web=None, acquire_desktop=lambda: None):
         self.project = project
@@ -265,7 +276,8 @@ class Vision:
         if isinstance(value, (list, tuple)):
             return Region(*map(int, value))
         if isinstance(value, str):
-            _, value = self.project.lookup("regions", value)
+            number = monitor_number(value)
+            value = {"type": "monitor", "monitor": number} if number else self.project.lookup("regions", value)[1]
         kind = value.get("type", "screen")
         identity = value.get("id")
         if identity and identity in visited:
@@ -276,7 +288,12 @@ class Vision:
                 raise AutomationError(f"Monitor {index} is unavailable.")
             return self.monitors()[index]
         if kind in {"window", "client"}:
-            return self.windows().window(value["window"]).bounds(client=kind == "client")
+            window = self.windows().window(value["window"], exact=value.get("exact", True))
+            area = window.bounds(client=True) if kind == "client" else window.frame()
+            if not value.get("rect"):
+                return area
+            x, y, width, height = value["rect"]
+            return Region(area.x + x, area.y + y, width, height)
         if kind == "element":
             _, target = self.project.lookup("objects", value["target"])
             if target["engine"] == "windows":

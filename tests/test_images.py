@@ -163,6 +163,50 @@ class ImagesPageTests(unittest.TestCase):
         self.assertEqual((warned.call_count, page.list.count()), (1, 1))
         self.studio.recording_page.clear()
 
+    def test_regions_follow_the_window_and_screens_stay_selectable(self):
+        from types import SimpleNamespace
+        from app.projects.image_store import region_choices
+        from automation.geometry import Region
+        from automation.vision import Vision, screens
+        window = SimpleNamespace(bounds=lambda client=False: Region(8, 30, 584, 370), frame=lambda: Region(200, 100, 600, 400))
+        vision = Vision(self.project, lambda: SimpleNamespace(window=lambda title, exact=True: window))
+        self.addCleanup(vision.close)
+        inner = save_region(self.project, "İç", (10, 20, 30, 40), type="window", window="Hesap")
+        whole = save_region(self.project, "Tüm", type="window", window="Hesap")
+        self.assertEqual(vision.region(inner), Region(210, 120, 30, 40))
+        self.assertEqual(vision.region(whole), Region(200, 100, 600, 400))
+        self.assertEqual(vision.region("monitor:1"), screens()[0])
+        offered = [value for value, _ in region_choices(self.project)]
+        self.assertEqual((offered[0], len([value for value in offered if str(value).startswith("monitor:")])),
+                         (None, len(screens()) if len(screens()) > 1 else 0))
+        self.assertLessEqual({inner, whole}, set(offered))
+        page = self.page
+        page.folders.button(1).click()
+        self.assertEqual([control.isVisible() for control in (page.take_btn, page.file_btn, page.fixed_btn, page.moving_btn)], [False, False, True, True])
+        with patch.object(self.studio, "prompt", return_value="Yeni ad"):
+            page.rename_here()
+        self.assertEqual(read_json(self.project.path(page.relative))["name"], "Yeni ad")
+        with patch("app.ui.pages.captures.choose_area", return_value=((5, 6, 70, 80), None)):
+            QTest.mouseClick(page.fixed_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual({key: read_json(self.project.path(page.relative))[key] for key in ("type", "rect")}, {"type": "screen", "rect": [5, 6, 70, 80]})
+
+    def test_window_steps_aside_while_the_screen_is_searched(self):
+        page, seen = self.page, []
+        page.in_background(lambda: seen.append(self.studio.isMinimized()) or (0, 0, 0))
+        limit = time.monotonic() + 5
+        while page.searching and time.monotonic() < limit:
+            self.app.processEvents()
+            time.sleep(.02)
+        self.assertEqual((seen, self.studio.isMinimized()), ([True], False))
+
+    def test_shortcut_names_stay_plain(self):
+        from PySide6.QtCore import QCoreApplication
+        from app.ui.components.keys import KeyNames, key_text
+        names = KeyNames(self.app)
+        self.app.installTranslator(names)
+        self.addCleanup(self.app.removeTranslator, names)
+        self.assertEqual((key_text("Ctrl+Shift+S"), QCoreApplication.translate("QShortcut", "Ctrl")), ("Ctrl+Shift+S", "Ctrl"))
+
     def test_screen_search_finds_what_is_shown(self):
         picture = drawing(self.folder / "b.png")
         shown = QLabel()
@@ -247,7 +291,7 @@ class ImagesPageTests(unittest.TestCase):
         self.assertTrue(all(metrics.horizontalAdvance(line) <= TIP_WIDTH + 30 for line in lines))
         area = self.studio.frameGeometry()
         show_tip(self.studio.caption.settings, area.bottomRight() - QPoint(10, 10), "uzun " * 200)
-        tip = next(item for item in self.app.topLevelWidgets() if item.inherits("QTipLabel") and item.isVisible())
+        tip = next(item for item in self.app.topLevelWidgets() if type(item).__name__ == "Tip" and item.isVisible())
         self.assertTrue(area.contains(tip.frameGeometry()), (area, tip.frameGeometry()))
         choices = combo(["Bir", "İki"], editable=True)
         choices.setParent(self.studio)

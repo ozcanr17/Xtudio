@@ -10,6 +10,8 @@ from automation.messages import explain
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
 
 from app.language import tr
+from app.projects.image_store import screen_label
+from automation.vision import monitor_number
 from app.ui.steps.step_table import Cell
 from app.ui.components.widgets import text_value
 
@@ -96,7 +98,8 @@ def operation_text(step):
         if field.name in values and (field.kind != "advanced" or not shown):
             value = values[field.name]
             if field.param == "region":
-                shown.append(tr("bölge: {}", Path(str(value)).stem.replace("_", " ")))
+                number = monitor_number(value)
+                shown.append(screen_label(number) if number else tr("bölge: {}", Path(str(value)).stem))
                 continue
             if field.param == "any_size":
                 shown.append(tr("farklı boyutlarda")) if value == "evet" else None
@@ -149,7 +152,7 @@ RESULTS = {status: (label, glyph, color, False, "", background) for status, labe
     ("RUNNING", tr("Çalışıyor"), "run", "focus", "selection"), ("PASS", tr("Geçti"), "check", "success", "success_bg"),
     ("FAIL", tr("Başarısız"), "close", "error", "error_bg"), ("ERROR", tr("Hata"), "close", "error", "error_bg"),
     ("NOT_RUN", tr("Çalışmadı"), "minimize", "muted", "surface"), ("CANCELLED", tr("Durduruldu"), "stop", "muted", "surface"), ("SKIP", tr("Atlandı"), "minimize", "muted", "surface"),
-    ("DISABLED", tr("Kapalı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
+    ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
 STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
 STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
 UNTIMED = {"runtime.wait", "runtime.set", "runtime.log", "comment"}

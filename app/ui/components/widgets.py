@@ -5,7 +5,7 @@ import json
 import re
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QStringListModel
-from PySide6.QtGui import QAction, QColor, QKeyEvent, QKeySequence, QPainter, QSyntaxHighlighter, QTextCharFormat
+from PySide6.QtGui import QAction, QColor, QKeyEvent, QPainter, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QCompleter, QLabel, QMenu, QPlainTextEdit, QSplitter, QSplitterHandle, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
 )
@@ -14,7 +14,8 @@ from automation.actions import ACTIONS
 from app.language import tr
 from app.ui.components.buttons import Button
 from app.ui.components.delegates import SelectionDelegate
-from app.ui.components.placement import Tipped, keep_inside
+from app.ui.components.placement import Tipped, keep_inside, offer_tip
+from app.ui.components.keys import key_text
 from app.ui.components.theme import FONT_SIZE, MONO_FAMILIES, colors, icon, scaled, smooth_font
 
 
@@ -39,6 +40,13 @@ class Menu(QMenu):
         if self.parentWidget():
             keep_inside(self, self.parentWidget())
 
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip and self.toolTipsVisible():
+            action = self.actionAt(event.pos())
+            offer_tip(self, event.globalPos(), action.toolTip() if action else "")
+            return True
+        return super().event(event)
+
     def initStyleOption(self, option, action):
         super().initStyleOption(option, action)
         option.text = option.text.partition("\t")[0]
@@ -54,7 +62,7 @@ class Menu(QMenu):
             if action.isVisible() and not action.shortcut().isEmpty():
                 rect = self.actionGeometry(action).adjusted(0, 0, -12, 0)
                 painter.drawText(rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                                 action.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
+                                 key_text(action.shortcut()))
         painter.end()
 
 

@@ -21,7 +21,7 @@ from app.ui.steps.operation_picker import OperationPicker
 from app.ui.objects.object_actions import SECRET
 from app.ui.steps.step_clipboard import embedded
 from app.ui.steps.step_dialog import target_options
-from app.ui.components.placement import keep_inside
+from app.ui.components.placement import explain_with, keep_inside
 from app.ui.components.preview import ImagePreview
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
 from app.ui.components.theme import colors, icon_pixmap, scaled
@@ -282,7 +282,7 @@ class StepPanel(QFrame):
         timing.addWidget(muted(tr("En çok bekleme (sn)")))
         self.timeout = QLineEdit()
         self.timeout.setAccessibleName(tr("En çok bekleme (sn)"))
-        self.timeout.setToolTip(tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan soluk yazan varsayılan süre kullanılır."))
+        explain_with(self.timeout, tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan soluk yazan varsayılan süre kullanılır."))
         self.timeout.textEdited.connect(lambda *_: self.commit())
         timing.addWidget(self.timeout)
         self.form = OperationForm(tail=self.timeout_box)

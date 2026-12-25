@@ -6,7 +6,7 @@ from app.projects.project import new_step
 from app.language import tr
 from app.ui.objects.object_panel import line
 from app.ui.steps.step_dialog import StepDialog
-from app.ui.steps.step_list import RESULT, StepCommands, step_cells
+from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_view import TestNames, result_note
 from app.ui.components.widgets import muted
 
@@ -89,15 +89,15 @@ class StepsView(StepCommands, QWidget):
 
     def row(self, step, index):
         event, enabled = self.results.get(step.get("id")) or {}, step.get("enabled", True)
-        status = "DISABLED" if not enabled else event.get("status") or ("" if self.results else None)
-        return step_cells(step, index, self.names, self.project, status, faint=not enabled), result_note(step, event)
+        status = event.get("status") if enabled else "SKIP" if self.results else "DISABLED"
+        return step_cells(step, index, self.names, self.project, status), result_note(step, event)
 
     def refresh(self, current=None):
         if current is None:
             chosen = self.current()
             current = -1 if chosen is None else chosen
         current = min(current, len(self.steps) - 1)
-        self.grid.setColumnHidden(RESULT, not self.results and all(step.get("enabled", True) for step in self.steps))
+        self.show_results_column()
         self.grid.set_rows([self.row(step, index) for index, step in enumerate(self.steps)], current)
         self.grid.set_stops(self.steps, next((index for index, step in enumerate(self.steps) if step.get("id") == self.waiting), None))
         self.pages.setCurrentIndex(1 if self.steps else 0)
@@ -110,8 +110,6 @@ class StepsView(StepCommands, QWidget):
     def set_narrow(self, narrow):
         self.grid.setColumnHidden(1, narrow)
         self.add_btn.setText("" if narrow else tr("Adım ekle"))
-        self.grid.widths = (60, 142, 0, 0, 46 if narrow else 116)
-        self.grid.fit()
 
     def selected_changed(self):
         if self.guarded():

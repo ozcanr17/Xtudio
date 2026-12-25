@@ -1,11 +1,13 @@
 import threading
+import time
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, QSize, QSizeF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
-from app.projects.image_store import (checked_name, delete_image, picture_path, records, region_text, search_screen, show_region, usages)
+from app.projects.image_store import (checked_name, delete_image, is_dynamic, picture_path, records, region_choices, region_place, region_text,
+                                      search_screen, show_region, usages)
 from app.language import tr
 from app.browser.object_info import seconds
 from app.projects.project import new_step, read_json
@@ -16,14 +18,16 @@ from app.ui.components.delegates import SelectionDelegate
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.steps.operation_form import FlowLayout
+from app.ui.components.placement import explain_with
 from app.ui.components.preview import framed, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
 from app.ui.components.sheet import ask
-from app.ui.components.theme import colors, scaled
+from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, heading, muted, set_flag
 
 ROLE = Qt.ItemDataRole.UserRole
 IMAGES, REGIONS = "images", "regions"
+AWAY = 250
 AMBIGUITY = ((tr("Hata ver"), "unique"), (tr("En çok benzeyeni kullan"), "best"))
 STRATEGIES = ((tr("Renkli"), "color"), (tr("Siyah beyaz"), "gray"), (tr("Yalnız kenar çizgileri"), "edge"))
 SIMPLE = ("gorsele_tikla", "gorseli_bekle", "gorselin_kaybolmasini_bekle", "gorselin_uzerine_gel", "gorseli_kontrol_et")
@@ -46,7 +50,7 @@ class OffsetPicture(QWidget):
         self.setMinimumSize(220, 190)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setAccessibleName(tr("Görsel ve tıklama noktası"))
-        self.setToolTip(tr("Tıklama noktasını değiştirmek için görselin üstüne veya çevresine tıkla."))
+        explain_with(self, tr("Tıklama noktasını değiştirmek için görselin üstüne veya çevresine tıkla."))
 
     def show_image(self, path, offset):
         self.image, self.offset = read_pixmap(path) if path else None, tuple(offset)
@@ -135,7 +139,7 @@ class ImagesPage(QWidget):
     def __init__(self, studio):
         super().__init__()
         self.studio, self.relative, self.record, self.folder = studio, "", None, IMAGES
-        self.searching, self.window_hidden = False, False
+        self.searching = self.maximized = False
         self.found.connect(self.search_finished)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 12, 16, 8)
@@ -169,7 +173,7 @@ class ImagesPage(QWidget):
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
         top = QHBoxLayout()
-        top.setContentsMargins(14, 10, 10, 6)
+        top.setContentsMargins(14, 12, 14, 8)
         top.setSpacing(0)
         self.folders = QButtonGroup(self)
         for index, (label, folder) in enumerate(((tr("Görseller"), IMAGES), (tr("Bölgeler"), REGIONS))):
@@ -177,26 +181,28 @@ class ImagesPage(QWidget):
             control.setCheckable(True)
             control.setProperty("segment", ("first", "last")[index])
             self.folders.addButton(control, index)
-            top.addWidget(control)
+            top.addWidget(control, 1)
         self.folders.button(0).setChecked(True)
-        top.addStretch()
-        self.count = muted("")
-        top.addWidget(self.count)
         layout.addLayout(top)
         actions = QHBoxLayout()
-        actions.setContentsMargins(14, 4, 10, 10)
-        actions.setSpacing(6)
+        actions.setContentsMargins(14, 4, 14, 10)
+        actions.setSpacing(8)
         self.take_btn = button(tr("Ekrandan al"), self.take, outline=True, glyph="capture")
-        self.more_btn = glyph_button("expand", tr("Diğer ekleme yolları"), self.open_more)
-        actions.addWidget(self.take_btn, 1)
-        actions.addWidget(self.more_btn)
+        self.file_btn = glyph_button("open", tr("Dosyadan görsel seç"), self.studio.import_image)
+        self.file_btn.setProperty("tool", True)
+        self.fixed_btn = button(tr("Statik"), self.take, outline=True, glyph="resize")
+        self.fixed_btn.setToolTip(tr("Ekranda bir alan çizersin. Bölge hep ekranın aynı yerinde kalır."))
+        self.moving_btn = button(tr("Dinamik"), self.studio.new_region, outline=True, glyph="windows")
+        self.moving_btn.setToolTip(tr("Bir pencere seçersin. Pencere taşınınca bölge de onunla gider."))
+        for control, share in ((self.take_btn, 1), (self.file_btn, 0), (self.fixed_btn, 1), (self.moving_btn, 1)):
+            actions.addWidget(control, share)
         layout.addLayout(actions)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText(tr("Adına göre ara"))
         self.filter.setAccessibleName(tr("Görsel ara"))
         self.filter.textChanged.connect(lambda *_: self.refresh())
         search = QHBoxLayout()
-        search.setContentsMargins(14, 0, 10, 10)
+        search.setContentsMargins(14, 0, 14, 10)
         search.addWidget(self.filter)
         layout.addLayout(search)
         layout.addWidget(line())
@@ -209,6 +215,8 @@ class ImagesPage(QWidget):
         self.list.currentItemChanged.connect(lambda item, _: self.open_record(item.data(ROLE) if item else ""))
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.open_menu)
+        rename = QShortcut(QKeySequence("F2"), self.list, self.rename_here)
+        rename.setContext(Qt.ShortcutContext.WidgetShortcut)
         layout.addWidget(self.list, 1)
         return side
 
@@ -282,7 +290,7 @@ class ImagesPage(QWidget):
             field.setRange(-5000, 5000)
             field.setSuffix(" px")
             field.setAccessibleName(label)
-            field.setToolTip(label)
+            explain_with(field, label)
             field.valueChanged.connect(self.offset_typed)
             self.offsets.append(field)
             aim.addWidget(field)
@@ -302,7 +310,7 @@ class ImagesPage(QWidget):
         self.match.setRange(1, 100)
         self.match.setPrefix("%")
         self.match.setAccessibleName(tr("En az eşleşme"))
-        self.match.setToolTip(tr("Ekrandaki görüntü bu görsele en az bu kadar benziyorsa bulunmuş sayılır."))
+        explain_with(self.match, tr("Ekrandaki görüntü bu görsele en az bu kadar benziyorsa bulunmuş sayılır."))
         self.match.valueChanged.connect(lambda value: self.store(similarity=value / 100))
         self.region = combo()
         self.region.setAccessibleName(tr("Aranacak yer"))
@@ -315,7 +323,7 @@ class ImagesPage(QWidget):
             control.setAccessibleName(label)
             control.activated.connect(lambda *_, control=control, key=key: self.store(**{key: control.currentData()}))
         self.scales = QCheckBox(tr("Farklı boyutlarda da ara"))
-        self.scales.setToolTip(tr("Ekran ölçeği değişirse görsel yine bulunur. Arama biraz yavaşlar."))
+        explain_with(self.scales, tr("Ekran ölçeği değişirse görsel yine bulunur. Arama biraz yavaşlar."))
         self.scales.clicked.connect(lambda on: self.store(scales=list(SCALES) if on else [1.0]))
         self.rows(grid, ((tr("Görünen ad"), self.name), (tr("Koddaki adı"), self.key), (tr("En az eşleşme"), self.match),
                          (tr("Aranacak yer"), self.region), (tr("Birden çok bulunursa"), self.ambiguity), (tr("Karşılaştırma"), self.strategy)))
@@ -350,7 +358,7 @@ class ImagesPage(QWidget):
         self.search_btn = button(tr("Ekranda ara"), self.search, outline=True, glyph="scan")
         flow.addWidget(self.timeout)
         flow.addWidget(self.search_btn)
-        self.answer = QLabel(tr("Xtudio penceresi aramaya katılmaz, arkasındaki ekrana bakılır."))
+        self.answer = QLabel(tr("Arama sürerken Xtudio ekrandan çekilir, bitince geri gelir."))
         self.answer.setProperty("muted", True)
         self.answer.setWordWrap(True)
         self.answer.setTextFormat(Qt.TextFormat.PlainText)
@@ -378,7 +386,7 @@ class ImagesPage(QWidget):
         layout.setSpacing(12)
         self.region_title = ElidedLabel("")
         self.show_btn = button(tr("Ekranda göster"), self.highlight, outline=True, glyph="target")
-        self.region_retake = button(tr("Yeniden al"), self.retake, glyph="capture")
+        self.region_retake = button(tr("Yeniden al"), self.retake, glyph="resize")
         self.region_delete = glyph_button("trash", tr("Bölgeyi sil"), self.delete)
         self.head(layout, self.region_title, (self.show_btn, self.region_retake, self.region_delete))
         self.region_note = muted("")
@@ -420,6 +428,7 @@ class ImagesPage(QWidget):
     def refresh(self, select=None):
         wanted = select or self.relative
         query, entries = self.filter.text().strip().casefold(), records(self.project, self.folder)
+        self.list.setIconSize(QSize(64, 40) if self.folder == IMAGES else QSize(17, 17))
         with QSignalBlocker(self.list):
             self.list.clear()
             for relative, item in entries:
@@ -429,7 +438,9 @@ class ImagesPage(QWidget):
                 row = QListWidgetItem(name)
                 row.setData(ROLE, relative)
                 row.setToolTip(name if self.folder == IMAGES else f"{name}\n{region_text(item)}")
-                if self.folder == IMAGES:
+                if self.folder == REGIONS:
+                    row.setIcon(icon("windows" if is_dynamic(item) else "resize", colors()["muted"]))
+                else:
                     row.setSizeHint(QSize(0, scaled(50)))
                     if path := picture_path(self.project, item):
                         row.setIcon(QIcon(framed(thumbnail(path, 64, 40))))
@@ -437,8 +448,12 @@ class ImagesPage(QWidget):
             chosen = next((self.list.item(row) for row in range(self.list.count()) if self.list.item(row).data(ROLE) == wanted), None)
             chosen = chosen or (self.list.item(0) if self.list.count() else None)
             self.list.setCurrentItem(chosen)
-        self.count.setText(str(len(entries)) if entries else "")
         images = self.folder == IMAGES
+        for control, label, folder in ((self.folders.button(0), tr("Görseller"), IMAGES), (self.folders.button(1), tr("Bölgeler"), REGIONS)):
+            total = len(records(self.project, folder))
+            control.setText(f"{label} ({total})" if total else label)
+        for control, shown in ((self.take_btn, images), (self.file_btn, images), (self.fixed_btn, not images), (self.moving_btn, not images)):
+            control.setVisible(shown)
         self.empty_title.setText(tr("Henüz görsel yok") if images else tr("Henüz bölge yok"))
         self.empty_lead.setText(tr("Ekrandan al düğmesine bas ve aranacak yeri çerçevele. Görseller, seçici bulunamayan yerlerde ekrandaki görüntüye bakarak tıklamanı ve kontrol etmeni sağlar.") if images else
                                 tr("Bölge, aramanın ekranın hangi kısmında yapılacağını söyler. Aynı görüntü birkaç yerde varsa doğru olanı seçmeni sağlar ve aramayı hızlandırır."))
@@ -494,9 +509,8 @@ class ImagesPage(QWidget):
         self.key.setText(code_name(self.project, record))
         self.match.setValue(round(record.get("similarity", IMAGE_MATCH / 100) * 100))
         self.region.clear()
-        self.region.addItem(tr("Bütün ekran"), None)
-        for relative, item in records(self.project, REGIONS):
-            self.region.addItem(item.get("name") or relative, relative)
+        for value, label in region_choices(self.project, record.get("region")):
+            self.region.addItem(label, value)
         self.region.setCurrentIndex(max(0, self.region.findData(record.get("region"))))
         self.ambiguity.setCurrentIndex(max(0, self.ambiguity.findData(record.get("ambiguity", "unique"))))
         self.strategy.setCurrentIndex(max(0, self.strategy.findData(record.get("strategy", "color"))))
@@ -506,7 +520,7 @@ class ImagesPage(QWidget):
         del blockers
         if changed:
             set_flag(self.answer, "error", False)
-            self.answer.setText(tr("Xtudio penceresi aramaya katılmaz, arkasındaki ekrana bakılır."))
+            self.answer.setText(tr("Arama sürerken Xtudio ekrandan çekilir, bitince geri gelir."))
         self.pages.setCurrentIndex(1)
 
     def show_area(self):
@@ -514,8 +528,7 @@ class ImagesPage(QWidget):
         self.region_title.set_text(record.get("name") or self.relative)
         self.region_name.setText(self.region_title.full)
         self.region_note.setText(f"{region_text(record)}. {self.used_text()}.")
-        self.region_retake.setVisible(record.get("type", "screen") == "screen")
-        self.sketch.show_region(record.get("rect") if record.get("type", "screen") == "screen" else None)
+        self.sketch.show_region(region_place(self.project, record))
         self.pages.setCurrentIndex(2)
 
     def store(self, **values):
@@ -569,24 +582,21 @@ class ImagesPage(QWidget):
         if relative:
             self.refresh(relative)
 
-    def open_more(self):
-        menu = Menu(parent=self)
-        if self.folder == IMAGES:
-            menu.addAction(tr("Dosyadan seç…"), self.studio.import_image)
-        else:
-            menu.addAction(tr("Pencereye bağlı bölge…"), self.studio.new_region)
-        menu.exec(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
-
     def open_menu(self, position):
         item = self.list.itemAt(position)
         if not item:
             return
         menu = Menu(parent=self)
-        menu.addAction(tr("Yeniden al"), self.retake).setEnabled(self.folder == IMAGES or self.record.get("type", "screen") == "screen")
+        menu.addAction(tr("Yeniden adlandır"), self.rename_here).setShortcut("F2")
+        menu.addAction(tr("Yeniden al"), self.retake)
         menu.addAction(tr("Çoğalt"), self.duplicate)
         menu.addSeparator()
         menu.addAction(tr("Sil"), self.delete)
         menu.exec(self.list.viewport().mapToGlobal(position))
+
+    def rename_here(self):
+        if self.record and (name := self.studio.prompt(tr("Yeniden adlandır"), tr("Görünen ad"), self.record.get("name", ""))) and self.store(name=name):
+            self.announce()
 
     def duplicate(self):
         if relative := self.studio.call(lambda: self.project.duplicate(self.relative)):
@@ -634,16 +644,18 @@ class ImagesPage(QWidget):
         self.searching = True
         self.search_btn.setEnabled(False)
         self.show_btn.setEnabled(False)
-        self.window_hidden = not exclude_from_capture(True)
-        if self.window_hidden:
-            self.studio.showMinimized()
+        self.maximized = self.studio.isMaximized()
+        exclude_from_capture(True)
+        self.studio.showMinimized()
 
         def run():
             try:
-                self.found.emit(work(), None)
+                result = work(), None
             except Exception as exc:
-                self.found.emit(None, exc)
-        QTimer.singleShot(260 if self.window_hidden else 60, lambda: threading.Thread(target=run, daemon=True).start())
+                result = None, exc
+            time.sleep(AWAY / 1000)
+            self.found.emit(*result)
+        QTimer.singleShot(AWAY, lambda: threading.Thread(target=run, daemon=True).start())
 
     def search(self):
         if self.record and not self.searching:
@@ -660,8 +672,9 @@ class ImagesPage(QWidget):
     def search_finished(self, result, error):
         self.searching = False
         exclude_from_capture(False)
-        if self.window_hidden:
-            self.studio.showNormal()
+        self.studio.showMaximized() if self.maximized else self.studio.showNormal()
+        self.studio.raise_()
+        self.studio.activateWindow()
         self.search_btn.setEnabled(True)
         self.show_btn.setEnabled(True)
         if error is not None:

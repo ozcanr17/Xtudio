@@ -3,7 +3,7 @@ from pathlib import Path
 from app.language import tr
 from app.projects.project import ProjectError, new_id
 from automation.highlight import show_matches
-
+from automation.vision import monitor_number, screens
 
 
 def records(project, folder):
@@ -33,19 +33,75 @@ def delete_image(project, relative, record):
         project.path(file).unlink(missing_ok=True)
 
 
-def save_region(project, name, rect):
+def save_region(project, name, rect=None, **source):
     relative = project.allocate("regions", name)
-    project.save(relative, {"id": new_id(), "key": Path(relative).stem, "name": name, "type": "screen", "rect": list(rect)})
+    project.save(relative, {"id": new_id(), "key": Path(relative).stem, "name": name, **region_source(rect, **source)})
     return relative
 
 
+def region_source(rect=None, **source):
+    return {"type": "screen", **source, **({"rect": list(rect)} if rect else {})}
+
+
+def is_dynamic(record):
+    return record.get("type", "screen") in {"window", "client"}
+
+
+def screen_label(number, areas=()):
+    label = tr("{}. ekran", number)
+    if not 0 < number <= len(areas):
+        return label
+    area = areas[number - 1]
+    if (area.x, area.y) == (0, 0):
+        return tr("{} (ana ekran)", label)
+    side = tr("solda") if area.x < 0 else tr("sağda") if area.x > 0 else tr("üstte") if area.y < 0 else tr("altta")
+    return f"{label} ({side})"
+
+
+def region_choices(project, chosen=None):
+    areas = screens()
+    result = [(None, tr("Tüm ekranlar") if len(areas) > 1 else tr("Tüm ekran"))]
+    if len(areas) > 1:
+        result += [(f"monitor:{number}", screen_label(number, areas)) for number in range(1, len(areas) + 1)]
+    result += [(relative, item.get("name") or relative) for relative, item in records(project, "regions")]
+    if monitor_number(chosen) and chosen not in dict(result):
+        result.append((chosen, screen_label(monitor_number(chosen))))
+    return result
+
+
+def open_windows():
+    import ctypes
+    import os
+
+    from automation.windows import Windows
+    found, cloaked = [], ctypes.c_int()
+    for entry in Windows.list_windows():
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(entry["handle"], 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+        if entry["process"] != os.getpid() and not cloaked.value and entry["title"] != "Program Manager" and entry["title"] not in found:
+            found.append(entry["title"])
+    return found
+
+
+def region_place(project, record):
+    from automation.vision import Vision
+    from automation.windows import Windows
+    vision = Vision(project, Windows)
+    try:
+        area = vision.region(record)
+        return area.x, area.y, area.width, area.height
+    except (OSError, ValueError, RuntimeError):
+        return None
+    finally:
+        vision.close()
+
+
 def region_text(record):
-    kind = record.get("type", "screen")
-    if kind in {"window", "client"}:
-        return tr("“{}” penceresini izler", record.get("window", ""))
-    rect = record.get("rect") or []
+    kind, rect = record.get("type", "screen"), record.get("rect") or []
+    if is_dynamic(record):
+        title = record.get("window", "")
+        return tr("Dinamik. “{}” penceresinin sol üst köşesinden {}, {} uzakta {} × {} piksel", title, *rect) if len(rect) == 4 else tr("Dinamik. “{}” penceresinin tamamı", title)
     if kind == "screen" and len(rect) == 4:
-        return tr("Ekranın {}, {} noktasından {} × {} piksel", *rect)
+        return tr("Statik. Ekranın {}, {} noktasından {} × {} piksel", *rect)
     return tr("Özel bölge")
 
 

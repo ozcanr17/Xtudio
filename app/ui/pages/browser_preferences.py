@@ -6,6 +6,7 @@ from app.browser import browser_session
 from app.browser.browser_targets import browsers
 from app.language import language, tr
 from app.ui.objects.object_panel import line, scroll_area
+from app.ui.components.placement import explain_with
 from app.ui.components.side_page import SidePage
 from app.ui.steps.operation_form import swatch_icon
 from automation.highlight import COLORS as HIGHLIGHT
@@ -107,7 +108,7 @@ class StudioPreferences(SidePage):
     def flag(self, column, key, label, tip=""):
         control = QCheckBox(label)
         control.setChecked(browser_session.flag(self.settings, key))
-        control.setToolTip(tip)
+        explain_with(control, tip)
         column.addWidget(control)
         self.flags[key] = control
         return control

@@ -18,10 +18,10 @@ from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
 from app.ui.components.sheet import Sheet
-from app.ui.steps.step_list import RESULT, StepCommands, step_cells
+from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.step_view import StepNames, default_timeout
-from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, heading, muted, set_flag
+from app.ui.components.widgets import Splitter, button, combo, muted, set_flag
 
 STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
 
@@ -163,8 +163,7 @@ class RecordingPage(StepCommands, QWidget):
         self.play_btn = button(tr("Taslağı oynat"), self.play, glyph="run")
         self.stop_btn = button(tr("Durdur"), self.stop, glyph="stop")
         self.clear_btn = button(tr("Taslağı sil"), self.clear, quiet=True)
-        self.menu_btn = glyph_button("more", tr("Taslak seçenekleri"), self.open_menu)
-        for control in (self.play_btn, self.stop_btn, self.clear_btn, self.menu_btn):
+        for control in (self.play_btn, self.stop_btn, self.clear_btn):
             row.addWidget(control)
         layout.addWidget(self.strip)
 
@@ -192,6 +191,20 @@ class RecordingPage(StepCommands, QWidget):
         self.pages.addWidget(self.build_grid(tr("Taslak adımları")))
         self.grid.itemSelectionChanged.connect(self.selected)
         layout.addWidget(self.pages, 1)
+        self.exits = QWidget()
+        row = QHBoxLayout(self.exits)
+        row.setContentsMargins(10, 9, 12, 10)
+        row.setSpacing(6)
+        self.file_btn = button(tr("Python dosyası olarak kaydet…"), self.export, quiet=True, glyph="save")
+        self.copy_btn = button(tr("Python kodunu kopyala"), self.copy_code, quiet=True, glyph="copy")
+        self.transfer_btn = button(tr("Teste aktar…"), self.transfer, outline=True, glyph="arrow")
+        row.addWidget(self.file_btn)
+        row.addWidget(self.copy_btn)
+        row.addStretch()
+        row.addWidget(self.transfer_btn)
+        self.exits_line = line()
+        layout.addWidget(self.exits_line)
+        layout.addWidget(self.exits)
         self.divider.addWidget(panel)
 
     def restore(self):
@@ -229,7 +242,7 @@ class RecordingPage(StepCommands, QWidget):
         elif self.draft.transferred:
             title, note = tr("Taslak teste aktarıldı"), tr("Değiştirip yeniden aktarabilir veya kayda devam edebilirsin.")
         else:
-            title, note = tr("Kayıt durdu, taslak hazır"), tr("Taslak henüz teste aktarılmadı. Oynatmak için kaydetmen gerekmez.")
+            title, note = tr("Kaydedildi"), tr("Adımların taslakta. Oynatabilir, kayda devam edebilir veya teste aktarabilirsin.")
         self.title.setText(title)
         self.feedback.setText(self.notice or note)
         set_flag(self.strip, "recording", self.recording)
@@ -238,6 +251,9 @@ class RecordingPage(StepCommands, QWidget):
         idle, filled = not self.running and not self.recording, bool(self.steps)
         self.clear_btn.setEnabled(idle and filled)
         self.play_btn.setEnabled(filled and (not self.running or self.paused) and not self.queued)
+        for control in (self.exits, self.exits_line):
+            control.setVisible(filled)
+        self.transfer_btn.setEnabled(idle and filled)
         self.play_btn.setText(tr("Devam et") if self.paused else tr("Taslağı oynat"))
         self.update_bar()
         self.editor.body.setEnabled(idle)
@@ -250,14 +266,15 @@ class RecordingPage(StepCommands, QWidget):
 
     def row(self, step, index, names):
         note = self.notes.get(step["id"])
-        return step_cells(step, index, names, self.studio.project, STATUS.get(self.results.get(step["id"]))), ((note, "error"),) if note else None
+        status = STATUS.get(self.results.get(step["id"])) if step.get("enabled", True) else "SKIP" if self.results else "DISABLED"
+        return step_cells(step, index, names, self.studio.project, status), ((note, "error"),) if note else None
 
     def refresh(self, current=None, *, editor=True):
         if current is None:
             current = self.grid.currentRow()
         current = min(current, len(self.steps) - 1)
         names = self.step_names()
-        self.grid.setColumnHidden(RESULT, not self.results)
+        self.show_results_column()
         self.grid.set_rows([self.row(step, index, names) for index, step in enumerate(self.steps)], current)
         self.grid.set_stops(self.steps, self.index if self.paused else None)
         self.pages.setCurrentIndex(1 if self.steps else 0)
@@ -523,19 +540,6 @@ class RecordingPage(StepCommands, QWidget):
             self.notice = ""
             self.save()
             self.update_buttons()
-
-    def open_menu(self):
-        menu = Menu(parent=self)
-        idle = not self.running and not self.recording
-        for label, callback, enabled in (
-                (tr("Teste aktar…"), self.transfer, idle and self.steps), (None, None, None),
-                (tr("Python dosyası olarak kaydet…"), self.export, self.steps),
-                (tr("Python kodunu kopyala"), self.copy_code, self.steps)):
-            if label is None:
-                menu.addSeparator()
-            else:
-                menu.addAction(label, callback).setEnabled(bool(enabled))
-        menu.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
 
     def script(self):
         return python_script(self.steps, self.studio.inspector.web_catalog)

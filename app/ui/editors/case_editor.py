@@ -445,7 +445,7 @@ class CaseEditor(Editor):
 
     def fit_steps(self):
         if self.steps:
-            QTimer.singleShot(0, self, lambda: self.steps.set_narrow(self.steps.width() < scaled(430)))
+            QTimer.singleShot(0, self, lambda: self.steps.set_narrow(self.steps.width() < scaled(500)))
 
 
     def toggle_panel(self):
