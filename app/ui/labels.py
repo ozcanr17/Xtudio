@@ -1,0 +1,94 @@
+"""Display names for structured actions. Saved automation keys stay language-independent."""
+from automation.actions import ACTIONS
+
+ACTION_NAMES = {
+    "web.open": "Tarayıcı aç", "web.close": "Tarayıcıyı kapat", "web.navigate": "Sayfaya git",
+    "web.recorded_page": "Kayıtlı sayfaya geç", "web.scroll_to": "Sayfayı kaydır",
+    "web.tab": "Sekmeleri yönet", "web.history": "Sayfa geçmişinde gezin",
+    "web.viewport": "Tarayıcı görünümünü boyutlandır", "web.zoom": "Sayfayı yakınlaştır",
+    "web.dialog": "Tarayıcı iletişim kutusunu yönet", "web.storage": "Tarayıcı depolamasını yönet",
+    "web.screenshot": "Sayfanın görüntüsünü al", "web.url": "Sayfa adresini oku",
+    "web.title": "Sayfa başlığını oku",
+    "windows.launch": "Windows uygulamasını aç", "windows.window": "Pencereyi yönet",
+    "windows.keyboard": "Klavye kısayolu gönder", "windows.clipboard": "Panoyu oku veya düzenle",
+    "windows.mouse": "Fare işlemi yap",
+    "audio.signal": "Windows sesini ölç", "audio.web_signal": "Web medyasının sesini ölç",
+    "vision.color": "Ekran rengini oku", "vision.video_find": "Videoda görsel bul",
+    "vision.find": "Ekranda görsel bul", "vision.find_all": "Tüm görsel eşleşmelerini bul",
+    "vision.screenshot": "Ekran görüntüsü al", "vision.ocr": "Ekrandaki yazıyı oku",
+    "vision.find_text": "Ekranda yazı bul", "vision.wait_text": "Ekranda yazı görünmesini bekle",
+    "vision.compare": "Görselleri karşılaştır", "library.call": "Kütüphane işlevini çalıştır",
+    "runtime.set": "Değişken ata", "runtime.log": "İşlem günlüğüne yaz",
+    "runtime.wait": "Bekle", "comment": "Not ekle",
+    "assert.equal": "Değerlerin eşitliğini doğrula", "assert.text": "Öğe metnini doğrula",
+    "assert.text_contains": "Metnin bir bölümünü doğrula", "assert.visible": "Öğenin göründüğünü doğrula",
+    "assert.hidden": "Öğenin gizlendiğini doğrula", "assert.enabled": "Öğenin etkin olduğunu doğrula",
+    "assert.disabled": "Öğenin devre dışı olduğunu doğrula", "assert.value": "Öğenin değerini doğrula",
+    "assert.exists": "Öğenin bulunduğunu doğrula", "assert.not_exists": "Öğenin bulunmadığını doğrula",
+    "assert.checked": "İşaretli durumunu doğrula", "assert.selected": "Seçili durumunu doğrula",
+    "assert.audio": "Windows sesini doğrula", "assert.web_audio": "Web medyasının sesini doğrula",
+    "assert.color": "Ekran rengini doğrula", "assert.css": "CSS özelliğini doğrula",
+    "assert.image": "Görselin bulunduğunu doğrula", "assert.title": "Sayfa başlığını doğrula",
+    "assert.url": "Sayfa adresini doğrula",
+}
+
+OBJECT_OPERATIONS = {
+    "click": "Tıkla", "double_click": "Çift tıkla", "right_click": "Sağ tıkla",
+    "hover": "Üzerine gel", "focus": "Odakla", "write": "Metin yaz", "append": "Metin ekle",
+    "clear": "Alanı temizle", "press": "Tuşa bas", "read_text": "Metni oku",
+    "read_value": "Değeri oku", "read_attribute": "Öznitelik oku", "read_css": "CSS özelliğini oku",
+    "bounds": "Konumu ve boyutu oku", "check": "İşaretle", "uncheck": "İşareti kaldır",
+    "select": "Seçeneği seç", "options": "Seçenekleri listele", "scroll": "Kaydır",
+    "scroll_into_view": "Görünür alana kaydır", "drag": "Sürükle ve bırak",
+    "scroll_element_to": "Nesneyi kaydır",
+    "drag_by": "Piksel kadar taşı", "upload": "Dosya yükle", "download": "Dosya indir",
+    "screenshot": "Öğenin görüntüsünü al", "exists": "Varlığını kontrol et",
+    "visible": "Görünürlüğü kontrol et", "enabled": "Etkinliğini kontrol et",
+    "checked": "İşaretli mi kontrol et", "selected": "Seçili mi kontrol et",
+    "wait_exists": "Öğenin bulunmasını bekle", "wait_visible": "Görünmesini bekle",
+    "wait_hidden": "Gizlenmesini bekle", "wait_detached": "Kaldırılmasını bekle",
+    "highlight": "Öğeyi göster", "row_count": "Satır sayısını oku", "cell": "Hücreyi oku",
+    "media_play": "Oynat", "media_pause": "Duraklat", "media_state": "Oynatma durumunu oku",
+    "media_signal": "Ses sinyalini ölç",
+}
+
+FIELD_NAMES = {
+    "url": "Sayfa adresi", "value": "Değer", "expected": "Beklenen değer",
+    "actual": "Karşılaştırılan değer", "browser": "Tarayıcı", "endpoint": "CDP adresi",
+    "profile": "Tarayıcı profili", "offline": "Çevrimdışı", "operation": "İşlem",
+    "text": "Metin", "by": "Seçim ölçütü", "destination": "Bırakma hedefi",
+    "row": "Satır", "column": "Sütun", "seconds": "Süre (sn)", "threshold": "Sinyal eşiği",
+    "process": "Süreç adı veya PID", "minimum": "En az", "maximum": "En çok",
+    "region": "Ekran bölgesi", "source": "Video yolu veya kamera numarası",
+    "frames": "Ardışık kare", "movement": "Kare başına hareket (piksel)",
+    "stride": "Kare adımı", "path": "Dosya yolu", "message": "Mesaj",
+    "soft": "Hata olsa da devam et", "keys": "Tuşlar", "tolerance": "Tolerans",
+    "reference": "Referans dosyası", "executable": "Uygulama dosyası",
+    "name": "Değişken adı", "args": "Sıralı argümanlar", "kwargs": "Adlı argümanlar",
+    "width": "Genişlik", "height": "Yükseklik", "lang": "Dil",
+}
+
+STATUS_NAMES = {
+    "PASS": "Başarılı", "FAIL": "Başarısız", "ERROR": "Hata", "BLOCKED": "Engellendi",
+    "SKIP": "Atlandı", "CANCELLED": "Durduruldu", "DISABLED": "Kapalı",
+    "RUNNING": "Çalışıyor", "PAUSED": "Duraklatıldı",
+}
+
+
+def action_label(key):
+    if key.startswith("object."):
+        return OBJECT_OPERATIONS.get(key.split(".", 1)[1], ACTIONS[key].label if key in ACTIONS else key)
+    return ACTION_NAMES.get(key, ACTIONS[key].label if key in ACTIONS else key)
+
+
+def field_label(key, action=""):
+    if key == "value":
+        return {
+            "object.write": "Yazılacak metin", "object.append": "Eklenecek metin",
+            "object.select": "Seçilecek seçenek", "object.press": "Tuş",
+            "object.read_css": "CSS özelliği", "assert.css": "CSS özelliği",
+            "object.read_attribute": "Öznitelik", "assert.attribute": "Öznitelik",
+            "object.upload": "Yüklenecek dosya", "object.download": "Kaydedilecek dosya",
+            "object.screenshot": "Görüntü dosyası", "object.scroll": "Piksel",
+        }.get(action, FIELD_NAMES["value"])
+    return FIELD_NAMES.get(key, key.replace("_", " ").capitalize())

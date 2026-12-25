@@ -1,0 +1,66 @@
+/* RPA Studio X: ortak renkler ve bileşenler.
+   Sarı dolgu = sıradaki eylem (ekranda bir tane). Mavi + köşe işaretleri = seçili. Mercan = kayıt veya hata. */
+.app{color-scheme:dark;--lg:#F5C04A;--g0:#14161D;--g1:#1A1D26;--p:#222632;--r:#2C3140;--ln:#3D4457;--fld:#171A22;--tx:#EEF0F5;--mu:#AEB5C6;--am:#F5C04A;--ink:#1D1705;--se:#9CBCFF;--sb:#2A385C;--co:#FF8C75;--cs:#FF8C75;--ci:#2A0B05;--ok:#83D9A8;--okb:#1E3B30;--cob:#46272A;
+background:var(--g1);color:var(--tx);font-family:'Noto Sans','Segoe UI',sans-serif;font-size:14px;line-height:1.45;min-height:100vh;display:flex;flex-direction:column;box-sizing:border-box}
+.app.acik{color-scheme:light;--lg:#8A5A00;--g0:#DFE3EC;--g1:#ECEFF5;--p:#FFFFFF;--r:#F0F2F7;--ln:#C3CAD8;--fld:#FFFFFF;--tx:#1A1E2A;--mu:#525A6C;--se:#1D51BC;--sb:#DDE7FD;--co:#AE2F1B;--cs:#FF8C75;--ok:#19683F;--okb:#DBF1E4;--cob:#FBE2DD}
+.app *{box-sizing:border-box}
+.app h1,.app h2,.app h3,.app p{margin:0}
+.app h1{font-size:24px;font-weight:700;line-height:1.25}
+.app h2{font-size:15px;font-weight:600}
+.mu{color:var(--mu)}.sm{font-size:13px}.mono{font-family:'Noto Sans Mono',Consolas,monospace;font-size:13px}
+.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:square;stroke-linejoin:miter}
+.f{display:flex;align-items:center;gap:8px}.fw{flex-wrap:wrap}.g1{flex:1;min-width:0}
+.col{display:flex;flex-direction:column}
+.el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* başlık */
+.tb{display:flex;align-items:center;gap:20px;flex-wrap:wrap;background:var(--g0);padding-left:16px;min-height:52px}
+.nav{display:flex;align-self:stretch;gap:2px}
+.nav a{display:flex;align-items:center;gap:8px;padding:0 18px;min-height:52px;color:var(--mu);text-decoration:none;font-weight:500;border-bottom:3px solid transparent;border-top:3px solid transparent}
+.nav a:hover{color:var(--tx)}
+.nav a[aria-current]{background:var(--g1);color:var(--tx);font-weight:600;border-top-color:var(--se)}
+.wc{display:flex;margin-left:auto;align-self:stretch}
+.wc button,.wc a{width:48px;min-height:52px;display:grid;place-items:center;background:none;border:0;color:var(--mu);cursor:pointer}
+.wc button:hover,.wc a:hover{background:var(--r);color:var(--tx)}
+/* düğme ve alanlar */
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 14px;border-radius:5px;border:1px solid var(--ln);background:var(--r);color:var(--tx);font:500 14px 'Noto Sans','Segoe UI',sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}
+.b:hover{border-color:var(--mu)}
+.b.pri{background:var(--am);border-color:var(--am);color:var(--ink);font-weight:600}
+.b.rec{background:var(--cs);border-color:var(--cs);color:var(--ci);font-weight:600}
+.b.sel{border-color:var(--se);color:var(--se)}
+.b.on{background:var(--sb);border-color:var(--se);color:var(--tx)}
+.b.q{background:none;border-color:transparent;color:var(--mu)}.b.q:hover{background:var(--r);color:var(--tx)}
+.b.i{width:36px;min-height:36px;padding:0}
+.b:disabled{opacity:1;color:var(--mu);background:none;border-style:dashed;cursor:default}
+.app :focus-visible{outline:2px solid var(--se);outline-offset:2px}
+.in{width:100%;min-height:38px;padding:0 12px;border-radius:5px;border:1px solid var(--ln);background:var(--fld);color:var(--tx);font:400 14px 'Noto Sans','Segoe UI',sans-serif}
+.in.mono{font-family:'Noto Sans Mono',Consolas,monospace;font-size:13px}
+.in::placeholder{color:var(--mu);opacity:1}
+.lb{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu);min-width:0}
+.ck{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer}
+.ck input{width:18px;height:18px;accent-color:var(--se);margin:0}
+/* düzen */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--ln)}
+.body{flex:1;display:flex;flex-wrap:wrap;gap:12px;padding:12px 16px}
+.pn{background:var(--p);border:1px solid var(--ln);border-radius:6px;min-width:0;display:flex;flex-direction:column}
+.ph{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--ln);min-height:54px}
+/* alt şerit: neredesin, ne seçili, sıradaki */
+.nx{display:flex;flex-wrap:wrap;align-items:center;gap:10px 28px;padding:10px 16px;min-height:60px;background:var(--g0)}
+.nx dl{display:flex;flex-wrap:wrap;gap:4px 28px;margin:0;flex:1}
+.nx dl div{display:flex;gap:8px;align-items:baseline}
+.nx dt{color:var(--mu);font-size:13px}.nx dd{margin:0;font-weight:500}
+/* seçim işareti */
+.brk{background-image:linear-gradient(var(--se),var(--se)),linear-gradient(var(--se),var(--se)),linear-gradient(var(--se),var(--se)),linear-gradient(var(--se),var(--se)),linear-gradient(var(--se),var(--se)),linear-gradient(var(--se),var(--se)),linear-gradient(var(--se),var(--se)),linear-gradient(var(--se),var(--se));background-repeat:no-repeat;background-size:9px 2px,2px 9px,9px 2px,2px 9px,9px 2px,2px 9px,9px 2px,2px 9px;background-position:0 0,0 0,100% 0,100% 0,0 100%,0 100%,100% 100%,100% 100%}
+/* satırlar */
+.tr{position:relative;display:flex;align-items:center;gap:4px;min-height:31px;padding-right:10px}
+.tr:hover{background-color:var(--r)}
+.tr.s{background-color:var(--sb)}
+.tr>button.nm{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:31px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tr .chv{width:22px;height:28px;flex:none;display:grid;place-items:center;background:none;border:0;padding:0;color:var(--mu);cursor:pointer}
+.dl{position:absolute;right:8px;height:3px;background:var(--am);pointer-events:none;z-index:2}
+.dl::before{content:"";position:absolute;left:-4px;top:-4px;width:11px;height:11px;box-sizing:border-box;border:3px solid var(--am);background:var(--p);border-radius:50%}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding:2px 9px;border-radius:4px;white-space:nowrap}
+.st.ok{background:var(--okb);color:var(--ok)}.st.no{background:var(--cob);color:var(--co)}.st.nt{background:var(--r);color:var(--mu)}
+.st .ic{width:14px;height:14px;stroke-width:2.4}
+.sp{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 14px;background-color:transparent;border:0;border-bottom:1px solid var(--ln);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.sp:hover{background-color:var(--r)}.sp.s{background-color:var(--sb)}
+.num{width:22px;flex:none;text-align:right;color:var(--mu);font-variant-numeric:tabular-nums}

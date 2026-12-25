@@ -1,0 +1,343 @@
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from app.bootstrap import prepare
+prepare()
+
+try:
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QMenuBar, QPushButton, QSpinBox, QToolBar
+except ImportError:
+    QApplication = None
+
+from app.demo import create_demo
+from app.project import read_json
+
+
+@unittest.skipUnless(QApplication, "PySide6 is not available")
+class StudioTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtCore import QSettings
+        cls.config = tempfile.TemporaryDirectory()
+        cls.app = QApplication.instance() or QApplication([])
+        cls.app.setApplicationName("Studio Test")
+        cls.app.setOrganizationName("RPA Studio X Tests")
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.config.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.config.cleanup()
+
+    def wait_for(self, callback, detail=lambda: ""):
+        for _ in range(160):
+            if callback():
+                return
+            QTest.qWait(50)
+        self.fail(detail())
+
+    def test_frameless_window_opens_on_objects(self):
+        from app.ui.frame import resize_hit
+        from app.ui.studio import Studio
+
+        studio = Studio()
+        self.addCleanup(studio.close)
+        studio.show()
+        QTest.qWait(50)
+        self.assertTrue(studio.windowFlags() & Qt.WindowType.FramelessWindowHint)
+        self.assertFalse(studio.findChildren(QMenuBar))
+        self.assertFalse(studio.findChildren(QToolBar))
+        self.assertIs(studio.pages.currentWidget(), studio.inspector)
+        self.assertIsNone(studio.project)
+        self.assertTrue(studio.inspector.live_btn.isVisible())
+        self.assertTrue(studio.inspector.pick_btn.isEnabled())
+        self.assertEqual(studio.inspector.details.tabText(0), "Özet")
+        self.assertEqual(resize_hit(1, 1, 1280, 720, 5), 13)
+        self.assertEqual(resize_hit(1279, 719, 1280, 720, 5), 17)
+        self.assertIsNone(resize_hit(500, 100, 1280, 720, 5))
+        QTest.mouseClick(studio.caption.maximize, Qt.MouseButton.LeftButton)
+        self.assertTrue(studio.isMaximized())
+        self.assertEqual(studio.caption.maximize.accessibleName(), "Geri yükle")
+        QTest.mouseClick(studio.caption.maximize, Qt.MouseButton.LeftButton)
+        self.assertFalse(studio.isMaximized())
+        studio.close()
+
+    def test_new_project_and_object_studio_appearance(self):
+        from pathlib import Path
+        from app.project import Project
+        from app.ui.studio import Studio
+
+        studio = Studio()
+        self.addCleanup(studio.close)
+        studio.show()
+        self.assertEqual(QApplication.font().family(), "Noto Sans")
+        self.assertEqual(QApplication.font().pixelSize(), 13)
+
+        def set_appearance():
+            dialog = QApplication.activeModalWidget()
+            self.assertEqual([dialog.tabs.tabText(i) for i in range(dialog.tabs.count())],
+                             ["Tarayıcı", "Tarama", "Görünüm", "Proje"])
+            dialog.tabs.setCurrentIndex(2)
+            dialog.findChild(QSpinBox, "fontSize").setValue(14)
+            scale = dialog.findChild(QComboBox, "interfaceScale")
+            scale.setCurrentIndex(scale.findData(125))
+            next(btn for btn in dialog.findChildren(QPushButton) if btn.text() == "Uygula").click()
+
+        QTimer.singleShot(0, set_appearance)
+        QTest.mouseClick(studio.caption.settings, Qt.MouseButton.LeftButton)
+        self.assertEqual(QApplication.font().pixelSize(), 18)
+        self.assertEqual(studio.settings.value("ui_scale", type=int), 125)
+
+        def reset_appearance():
+            dialog = QApplication.activeModalWidget()
+            buttons = {btn.text(): btn for btn in dialog.findChildren(QPushButton)}
+            buttons["Varsayılana dön"].click()
+            buttons["Uygula"].click()
+
+        QTimer.singleShot(0, reset_appearance)
+        studio.appearance()
+        self.assertEqual(QApplication.font().pixelSize(), 13)
+        with tempfile.TemporaryDirectory() as folder:
+            def fill_project():
+                dialog = QApplication.activeModalWidget()
+                dialog.findChild(QLineEdit, "projectName").setText("Kalite Kontrol")
+                dialog.findChild(QLineEdit, "projectFolder").setText(folder)
+                next(btn for btn in dialog.findChildren(QPushButton) if btn.text() == "Projeyi oluştur").click()
+
+            QTimer.singleShot(0, fill_project)
+            studio.show_tests()
+            QTest.mouseClick(studio.blank.new_project, Qt.MouseButton.LeftButton)
+            path = Path(folder) / "Kalite_Kontrol"
+            self.assertEqual(studio.project.root, path.resolve())
+            self.assertEqual(Project(path).name, "Kalite Kontrol")
+            self.assertTrue(studio.blank.new_case.isVisible())
+            studio.close()
+
+    def test_case_editor_add_reorder_remove_and_run(self):
+        from app.ui.studio import Studio
+        with tempfile.TemporaryDirectory() as folder:
+            project = create_demo(folder)
+            studio = Studio()
+            self.addCleanup(studio.close)
+            studio.resize(1366, 768)
+            studio.show()
+            studio.open_project(project.root)
+            relative = "test_cases/TC_001_Login.json"
+            editor = studio.open_editor(relative)
+            grid = editor.steps
+            original = len(grid.steps)
+            def fill_step():
+                dialog = QApplication.activeModalWidget()
+                dialog.action.setCurrentIndex(dialog.action.findData("runtime.wait"))
+                dialog.fields["seconds"].setText("0")
+                QTest.mouseClick(dialog.apply_btn, Qt.MouseButton.LeftButton)
+
+            QTimer.singleShot(0, fill_step)
+            QTest.mouseClick(grid.add_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual(len(grid.steps), original + 1)
+            moved = grid.steps[-1]["id"]
+            QTest.mouseClick(grid.up_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual(grid.steps[-2]["id"], moved)
+            QTest.mouseClick(grid.delete_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual(len(grid.steps), original)
+            studio.save_current()
+            self.assertEqual(len(read_json(project.path(relative))["steps"]), original)
+            studio.run(headless=True)
+            for _ in range(200):
+                if not studio.is_running():
+                    break
+                QTest.qWait(50)
+            self.assertTrue(studio.last_report, studio.console.toPlainText())
+            self.assertEqual(read_json(studio.last_report)["status"], "PASS")
+            self.assertEqual(studio.results.count(), 2)
+            studio.close()
+
+    def test_inspector_action_adds_and_persists_step(self):
+        from app.ui.studio import Studio
+        from pathlib import Path
+        import os
+        if not (Path(os.environ.get("ProgramFiles", "C:/Program Files")) /
+                "Google/Chrome/Application/chrome.exe").is_file():
+            self.skipTest("Installed Chrome is unavailable")
+        with tempfile.TemporaryDirectory() as folder:
+            project = create_demo(folder)
+            studio = Studio()
+            self.addCleanup(studio.close)
+            studio.show()
+            studio.open_project(project.root)
+            path = "test_cases/TC_001_Login.json"
+            editor = studio.open_editor(path)
+            length = len(editor.steps.steps)
+            studio.show_inspector()
+            inspector = studio.inspector
+            inspector.engine_choice.setCurrentIndex(1)
+
+            def detail():
+                return inspector.status.text() + "\n" + inspector.output.toPlainText()
+
+            self.assertTrue(inspector.connection_options.isHidden())
+            QTest.mouseClick(inspector.open_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: inspector.connected and not inspector.pending, detail)
+            self.assertFalse(inspector.results.rowCount())
+            QTest.mouseClick(inspector.scan_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: not inspector.pending and inspector.results.rowCount(), detail)
+            row = next(index for index, entry in enumerate(inspector.entries)
+                       if entry.get("attributes", {}).get("data-testid") == "username")
+            inspector.results.selectRow(row)
+            inspector.show_operation()
+            inspector.operation.setCurrentIndex(inspector.operation.findData("write"))
+            inspector.parameters["value"].setText("operator")
+            inspector.timeout.setText("2.5")
+            QTest.mouseClick(inspector.try_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: inspector.status.text() == "İşlem hedefte tamamlandı.", detail)
+            QTest.mouseClick(inspector.add_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual(len(editor.steps.steps), length + 1)
+            saved = read_json(project.path(path))["steps"][-1]
+            self.assertEqual(saved["action"], "object.write")
+            self.assertEqual(saved["timeout"], 2.5)
+            self.assertIn(project.lookup("objects", saved["target"])[1]["key"], {"username", "web_katalogu_index_textbox_username"})
+            studio.show_tests()
+            panel = editor.catalog_actions
+            captured = next(entry for entry in inspector.entries if entry.get("attributes", {}).get("data-testid") == "password")
+            index = next(i for i in range(1, panel.target.count()) if panel.target.itemData(i)["id"] == captured["id"])
+            panel.target.setCurrentIndex(index)
+            row = next(i for i in range(panel.actions.count()) if panel.actions.item(i).data(Qt.ItemDataRole.UserRole) == "object.write")
+            panel.actions.setCurrentRow(row)
+            self.assertIn("Zaman aşımı", panel.parameters.text())
+
+            def fill_catalog_step():
+                dialog = QApplication.activeModalWidget()
+                dialog.fields["value"].setText("${env:RPA_TEST_PASSWORD}")
+                dialog.advanced_values["timeout"].setText("3.5")
+                dialog.apply_btn.click()
+
+            QTimer.singleShot(0, fill_catalog_step)
+            QTest.mouseClick(panel.apply_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual(editor.steps.steps[-1]["timeout"], 3.5)
+            self.assertEqual(editor.steps.steps[-1]["action"], "object.write")
+            inspector.flush_catalog()
+            self.assertTrue(studio.close_project())
+            studio.open_project(project.root)
+            self.assertIn(captured["id"], [entry["id"] for entry in studio.inspector.entries])
+            studio.close()
+
+    def test_start_to_first_web_test_in_narrow_window(self):
+        from app.ui.studio import Studio
+        from pathlib import Path
+        import os
+        if not (Path(os.environ.get("ProgramFiles", "C:/Program Files")) /
+                "Google/Chrome/Application/chrome.exe").is_file():
+            self.skipTest("Installed Chrome is unavailable")
+        with tempfile.TemporaryDirectory() as folder:
+            project = create_demo(folder)
+            studio = Studio()
+            self.addCleanup(studio.close)
+            studio.resize(900, 600)
+            studio.show()
+            QTest.qWait(50)
+            self.assertTrue(all(dock.isHidden() for dock in
+                                (studio.explorer_dock, studio.properties_dock)))
+            studio.show_tests()
+            with patch("app.ui.studio.QFileDialog.getExistingDirectory", return_value=folder):
+                QTest.mouseClick(studio.blank.open_project, Qt.MouseButton.LeftButton)
+            self.assertEqual(studio.project.root, project.root)
+
+            def name_test():
+                prompt = QApplication.activeModalWidget()
+                prompt.setTextValue("Güdümlü web testi")
+                prompt.accept()
+
+            QTimer.singleShot(0, name_test)
+            QTest.mouseClick(studio.blank.new_case, Qt.MouseButton.LeftButton)
+            editor = studio.current_editor()
+            self.assertEqual(editor.data["name"], "Güdümlü web testi")
+            self.assertFalse(editor.run_btn.isEnabled())
+            QTest.mouseClick(editor.inspect_btn, Qt.MouseButton.LeftButton)
+            inspector = studio.inspector
+            inspector.engine_choice.setCurrentIndex(1)
+            self.assertFalse(inspector.add_btn.isEnabled())
+            QTest.mouseClick(inspector.open_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: inspector.connected and not inspector.pending, inspector.status.text)
+            self.assertFalse(inspector.results.rowCount())
+            QTest.mouseClick(inspector.scan_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: not inspector.pending and inspector.results.rowCount(), inspector.status.text)
+            row = next(index for index, entry in enumerate(inspector.entries)
+                       if entry.get("attributes", {}).get("data-testid") == "username")
+            item = inspector.items_by_id[inspector.entries[row]["id"]]
+            visible = inspector.navigation.visualItemRect(item)
+            QTest.mouseClick(inspector.navigation.viewport(), Qt.MouseButton.LeftButton, pos=visible.center())
+            self.assertEqual(inspector.item_title.text(), "Username")
+            QTest.mouseClick(inspector.interact_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual(inspector.operation.currentData(), "write")
+            self.assertTrue(inspector.start_page.isVisible())
+            QTest.keyClicks(inspector.parameters["value"], "operator")
+            QTest.mouseClick(inspector.add_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual([item["action"] for item in editor.steps.steps],
+                             ["web.open", "web.navigate", "object.write"])
+            self.assertEqual(editor.steps.steps[1]["params"]["url"], "project:resources/demo/index.html")
+            self.assertFalse(inspector.start_page.isVisible())
+            QTest.mouseClick(inspector.return_btn, Qt.MouseButton.LeftButton)
+            QTest.mouseClick(editor.run_btn, Qt.MouseButton.LeftButton)
+            self.wait_for(lambda: studio.last_report and not studio.is_running(), studio.console.toPlainText)
+            self.assertEqual(read_json(studio.last_report)["status"], "PASS")
+            self.assertEqual(studio.output.currentWidget(), studio.results)
+            reopened = read_json(project.path(editor.relative))
+            self.assertEqual(reopened["steps"][-1]["params"]["value"], "operator")
+            studio.close()
+
+    def test_live_web_objects_without_project_and_filter(self):
+        from pathlib import Path
+        import os
+        from app.bootstrap import ROOT
+        from app.ui.studio import Studio
+
+        if not (Path(os.environ.get("ProgramFiles", "C:/Program Files")) /
+                "Google/Chrome/Application/chrome.exe").is_file():
+            self.skipTest("Installed Chrome is unavailable")
+        studio = Studio()
+        self.addCleanup(studio.close)
+        studio.resize(920, 610)
+        studio.show()
+        scan = studio.inspector
+        scan.engine_choice.setCurrentIndex(1)
+        scan.url.setText((ROOT / "examples/demo_web_app/index.html").as_uri())
+        QTest.mouseClick(scan.live_btn, Qt.MouseButton.LeftButton)
+        self.wait_for(lambda: scan.mode == "live" and scan.results.rowCount() > 0, scan.status.text)
+        self.assertIsNone(studio.project)
+        self.assertEqual(scan.live_btn.text(), "Taramayı Durdur")
+        QTest.mouseClick(scan.live_btn, Qt.MouseButton.LeftButton)
+        self.wait_for(lambda: not scan.mode, scan.status.text)
+        scan.filter.setText("Sign in")
+        scan.role_filter.setCurrentText("Düğme")
+        self.assertEqual(scan.result_pages.currentWidget(), scan.navigation)
+        visible = [item for item in scan.items_by_id.values() if not item.isHidden()]
+        self.assertEqual([item.text(0) for item in visible], ["Sign in"])
+        scan.navigation.setCurrentItem(visible[0])
+        self.assertEqual(scan.item_title.text(), "Sign in")
+        QTest.mouseClick(scan.view_button, Qt.MouseButton.LeftButton)
+        self.assertIs(scan.result_pages.currentWidget(), scan.results)
+        self.assertEqual(scan.item_title.text(), "Sign in")
+        scan.filter.setText("")
+        scan.role_filter.setCurrentIndex(0)
+        entry = next(item for item in scan.entries if item.get("attributes", {}).get("data-testid") == "username")
+        scan.navigation.setCurrentItem(scan.items_by_id[entry["id"]])
+        scan.show_operation()
+        scan.parameters["value"].setText("draft")
+        QTest.mouseClick(scan.draft_btn, Qt.MouseButton.LeftButton)
+        draft = studio.recording_page
+        self.assertEqual(draft.steps[-1]["params"]["value"], "draft")
+        self.assertIsNone(studio.project)
+        studio.pages.setCurrentWidget(draft)
+        QTest.mouseClick(draft.play_btn, Qt.MouseButton.LeftButton)
+        self.wait_for(lambda: not draft.running, draft.feedback.text)
+        self.assertEqual(draft.feedback.text(), "Taslak başarıyla çalıştı.")
+        QTest.mouseClick(scan.record_btn, Qt.MouseButton.LeftButton)
+        self.wait_for(lambda: scan.recording is not None and scan.timer.isActive(), scan.status.text)
+        self.assertEqual(scan.record_btn.text(), "Kaydı Durdur")
+        QTest.mouseClick(scan.record_btn, Qt.MouseButton.LeftButton)
+        self.wait_for(lambda: scan.recording is None and not scan.mode, scan.status.text)
+        self.assertEqual(draft.steps[-1]["params"]["value"], "draft")
+        studio.close()

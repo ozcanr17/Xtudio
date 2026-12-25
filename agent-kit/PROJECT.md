@@ -1,0 +1,26 @@
+# Proje özeti
+
+> İlk oturumda yalnız doğruladığın alanları doldur. Mevcut rehberde yazanlar için bölüm bağlantısı yeterli. Bu açıklamayı sonra kaldır.
+
+## Amaç ve sınırlar
+
+- Kullanıcı ve tamamladığı ana iş …
+- Doğru çalıştığını gösteren örnek girdi ve beklenen sonuç …
+- Kapsam dışında kalan işler …
+- Korunacak uyumluluk, veri ve izin sınırları …
+
+## Yerel çalışma
+
+| İş | Çalışma dizini ve komut | Beklenen işaret |
+|---|---|---|
+| Başlatma | … | … |
+| En dar ilgili test | … | … |
+| Zorunlu kontroller ve hangi durumda gerektiği | … | … |
+
+Gerekli sürümler, çevrimdışı bağımlılık konumu ve izinli örnek veri …
+
+## Kodda yön bulma
+
+- Başlangıç noktası ve ana kullanıcı yolunun kodu …
+- Kalıcı veri ve dış arayüzlerin sahibi …
+- Tasarım, karar ve devir notlarının yeri …

@@ -1,0 +1,10 @@
+.dev/
+dist/
+runtime/
+__pycache__/
+*.py[cod]
+.studio/
+reports/
+screenshots/
+logs/
+projects/

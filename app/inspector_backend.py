@@ -1,0 +1,251 @@
+"""Process-owned Inspector engines and line-based local RPC."""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from app.browser_targets import right_monitor_bounds
+from app.project import Project
+from automation.inspection import WebInspector
+from automation.runtime import Runtime
+from automation.web import Web
+
+
+class InspectorWorker:
+
+    def __init__(self):
+        self.web = None
+        self.native = None
+        self.engine = "web"
+        self.window = ""
+        self.windows_seen = {}
+        self.record_down = False
+        self.replay_context = None
+        self.replay_browser = None
+        self.replay_runtime = None
+        self.replay_storage = None
+
+    def close_replay(self):
+        try:
+            if self.replay_browser:
+                self.replay_browser.close()
+            elif self.replay_context:
+                self.replay_context.close()
+        finally:
+            self.replay_browser = None
+            self.replay_context = self.replay_runtime = None
+            if self.replay_storage:
+                self.replay_storage.cleanup()
+                self.replay_storage = None
+
+    def begin_replay(self, payload):
+        self.close_replay()
+        try:
+            if payload.get("project"):
+                project = Project(payload["project"])
+            else:
+                self.replay_storage = tempfile.TemporaryDirectory(prefix="rpa-web-draft-")
+                project = Project.create(self.replay_storage.name, "Web draft")
+            active = self.web.web if self.web else None
+            headless = active.headless if active else os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"
+            config = {key: payload.get(key, True) for key in ("quiet_prompts", "decline_cookie_notices")}
+            play = Web(headless=headless, timeout=6, config={"highlight": True, **config})
+            if active and active.browser and active.browser.is_connected():
+                self.replay_context = active.browser.new_context()
+                play.context = self.replay_context
+                play.context.set_default_timeout(6000)
+                play.context.on("page", play._wire)
+                play.page = play.context.new_page()
+                play.setup_cookie_notices()
+            else:
+                if self.web:
+                    self.web.close()
+                self.replay_browser = play
+                right = payload.get("right_monitor") or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
+                play.open(payload.get("browser") or "chrome", window_bounds=right_monitor_bounds() if right else None)
+            self.replay_runtime = Runtime(project, web_session=play)
+        except Exception:
+            self.close_replay()
+            raise
+        return "Hazır"
+
+    def _windows(self):
+        if self.native is None:
+            from automation.windows import Windows
+            self.native = Windows()
+        return self.native
+
+    def configure_scan(self, payload):
+        self.web.scan_details = payload.get("details", True)
+        self.web.scan_hidden = payload.get("include_hidden", False)
+
+    def process(self, command, payload):
+        if command == "shutdown":
+            self.close_replay()
+            if self.web:
+                self.web.close()
+            if self.native:
+                self.native.close()
+            return None
+        if command == "web_open":
+            self.close_replay()
+            self.engine = "web"
+            if self.web is None:
+                self.web = WebInspector(Web(timeout=7, headless=os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"))
+            for name in ("quiet_prompts", "decline_cookie_notices"):
+                self.web.web.config[name] = payload.get(name, True)
+            right = payload.get("right_monitor") or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
+            return self.web.open(payload["url"], payload["browser"], payload.get("endpoint"),
+                                 window_bounds=right_monitor_bounds() if right else None,
+                                 maximized=payload.get("maximized", False))
+        if command == "replay_begin":
+            return self.begin_replay(payload)
+        if command == "replay_step":
+            if self.replay_runtime is None:
+                raise ValueError("Önce taslağı başlatın.")
+            return self.replay_runtime.action(payload["action"], payload.get("target", ""),
+                                              payload.get("params", {}), payload.get("timeout"))
+        if command == "web_close":
+            if self.web:
+                self.web.close()
+            return None
+        if command == "windows":
+            return self._windows().list_windows()
+        if command == "scan":
+            self.engine = payload["engine"]
+            if self.engine == "web":
+                if not self.web:
+                    raise ValueError("Open a browser session first.")
+                self.configure_scan(payload)
+                entries = self.web.scan()
+                return {"entries":entries, "total":self.web.scan_total}
+            self.window = payload["window"]
+            return self._windows().inspect(self.window)
+        if command == "mode":
+            self.engine = payload["engine"]
+            mode = payload["mode"]
+            events = []
+            tab_index = 0
+            if self.engine == "web":
+                if not self.web:
+                    if not mode:
+                        return {"mode": "", "url": ""}
+                    raise ValueError("Open a browser session first.")
+                if mode:
+                    if not self.web._pages():
+                        return {"mode":"", "url":"", "closed":True, "events":[]}
+                    self.configure_scan(payload)
+                    self.web.mode(mode)
+                elif self.web.web.context:
+                    if self.web.active_mode == "record":
+                        events = self.web.poll(stopping=True)
+                    self.web.pause()
+                pages = self.web._pages()
+                if pages:
+                    tab_index = self.web.record_tabs.get(self.web.web.active(), 0) if mode == "record" else 0
+                else:
+                    return {"mode":"", "url":"", "closed":True, "events":events}
+            else:
+                self.window = payload["window"]
+                self.windows_seen.clear()
+                self.record_down = False
+            return {"mode": mode, "url": self.web.web.active().url if mode == "record" and self.engine == "web" else "",
+                    "index":tab_index, "time":round(time.time() * 1000), "events":events}
+        if command == "poll":
+            if payload["engine"] == "web":
+                if not self.web:
+                    return [{"type":"connection_closed"}]
+                if self.web.active_mode == "live":
+                    self.configure_scan(payload)
+                events = self.web.poll()
+                if not self.web._pages():
+                    events.append({"type":"connection_closed"})
+                    self.web.pause()
+                return events
+            if payload["mode"] == "record":
+                down = bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+                capture = down and not self.record_down
+                self.record_down = down
+                if not capture:
+                    return []
+                entry = self._windows().pick(*payload["position"])
+                if entry["window"] != self.window:
+                    return []
+                return [{"type": "click", **entry}]
+            if payload["mode"] == "pick":
+                entry = self._windows().pick(*payload["position"])
+                return [{"type": "pick", **entry}]
+            result = []
+            for entry in self._windows().inspect(self.window):
+                if entry["locators"]:
+                    identity = json.dumps(entry["locators"][0], sort_keys=True)
+                    state = (entry.get("visible"), entry.get("enabled"), entry.get("name"))
+                    if self.windows_seen.get(identity) != state:
+                        self.windows_seen[identity] = state
+                        result.append({"type": "live", **entry})
+            return result
+        if command == "switch_tab":
+            active = self.web.web
+            active.tab("switch", index=payload)
+            return active.active().url
+        if command == "tabs":
+            return self.web.web.tab() if self.web else []
+        if command == "bulk_validate":
+            outcomes = []
+            for key, locator in payload["objects"]:
+                target = self.web.web if payload["engine"] == "web" else self._windows()
+                try:
+                    outcomes.append({"key": key, **target.validate(locator)})
+                except Exception as exc:
+                    outcomes.append({"key": key, "status": str(exc).splitlines()[0]})
+            return outcomes
+        engine, operation, locator = payload["engine"], payload["operation"], payload["locator"]
+        engine = self.web.web if engine == "web" else self._windows()
+        if isinstance(engine, Web):
+            engine.page = self.web.page_for(payload.get("scope", {}), navigate=True, timeout=payload.get("timeout"))
+        if operation == "validate":
+            return engine.validate(locator)
+        if operation == "highlight" and isinstance(engine, Web):
+            return engine.highlight(locator, alternatives=payload.get("alternatives", []),
+                                    timeout=payload.get("timeout", 4))
+        if operation in {"highlight", "screenshot"} and not isinstance(engine, Web):
+            from automation.geometry import Region
+            region = Region(*engine.perform("bounds", [locator], timeout=2))
+            if operation == "highlight":
+                return engine.highlight(region)
+            from automation.vision import Vision
+            vision = Vision(None)
+            try:
+                vision.screenshot(Path(payload["params"]["value"]), region)
+                return payload["params"]["value"]
+            finally:
+                vision.close()
+        specs = [locator, *payload.get("alternatives", [])]
+        options = {"highlight": True} if isinstance(engine, Web) else {}
+        result = engine.perform(operation, specs, timeout=payload.get("timeout", 4), **options, **payload["params"])
+        return f"Screenshot saved ({len(result)} bytes)" if isinstance(result, bytes) else result
+
+
+def main():
+    worker = InspectorWorker()
+    try:
+        for line in sys.stdin:
+            try:
+                command, payload = json.loads(line)
+                if command == "shutdown":
+                    return
+                reply = [command, worker.process(command, payload)]
+            except Exception as exc:
+                reply = ["error", f"{type(exc).__name__}: {exc}"]
+            print(json.dumps(reply, ensure_ascii=True, default=str), flush=True)
+    finally:
+        worker.process("shutdown", None)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Nesneler</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&amp;family=Noto+Sans+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:500;padding:0 18px}
+details[open] summary svg{transform:rotate(90deg)}
+.tk{border-collapse:separate;border-spacing:0;width:100%}
+.tk th,.tk td{text-align:left;padding:6px 0;font-weight:400;border-top:1px solid var(--ln);font-size:13px}
+.tk th{color:var(--mu)}
+</style>
+</helmet>
+<div class="app {{tema}}">
+<header class="tb">
+<div class="f" style="font-weight: 700; font-size: 15px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 24px; height: 24px; color: var(--lg)"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8.5 8.5l7 7M15.5 8.5l-7 7"></path></svg>{{ad}}</div>
+<nav class="nav" aria-label="Ana gezinme"><a href="Main.dc.html" aria-current="page">Nesneler</a><a href="Kayit.dc.html">Kayıt</a><a href="Testler.dc.html">Testler</a></nav>
+<span class="mu sm">Proje: Mağaza testleri</span>
+<div class="wc"><a href="Ayarlar.dc.html" aria-label="Ayarlar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M10 3h4l.6 2.6 2 1.2 2.6-.8 2 3.4-2 1.9v2.4l2 1.9-2 3.4-2.6-.8-2 1.2L14 21h-4l-.6-2.6-2-1.2-2.6.8-2-3.4 2-1.9v-2.4l-2-1.9 2-3.4 2.6.8 2-1.2z"></path></svg></a><button aria-label="Simge durumuna küçült"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"></path></svg></button><button aria-label="Ekranı kapla"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"></path></svg></button><button aria-label="Kapat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+</header>
+
+<div class="bar">
+<label for="adres" class="mu sm">Web adresi</label>
+<input id="adres" class="in" style="flex: 1 1 320px; width: auto" value="https://magaza.example.com">
+<button class="b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"></path></svg>Aç</button>
+<span aria-hidden="true" style="width: 1px; height: 28px; background: var(--ln); margin: 0 6px"></span>
+<button class="b" onClick="{{ tara }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M3 12h18"></path></svg>Tara</button>
+<button class="b {{canliCls}}" aria-pressed="{{ canli }}" onClick="{{ canliDegis }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10"></path></svg>{{ canliYazi }}</button>
+<button class="b {{tikCls}}" aria-pressed="{{ tik }}" onClick="{{ tikDegis }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l13 7-6 2-2 6z"></path></svg>Tıklayarak Seç</button>
+</div>
+
+<main class="body">
+<section class="pn" aria-label="Nesne ağacı" style="flex: 1 1 400px">
+<div class="f" style="padding: 12px 12px 8px">
+<input class="in g1" aria-label="Nesne ara" placeholder="Ad veya değişken ara" value="{{ ara }}" onChange="{{ araYaz }}">
+<select class="in" aria-label="Tür filtresi" style="width: 140px" value="{{ tur }}" onChange="{{ turSec }}"><option value="">Tüm türler</option><option>Metin alanı</option><option>Düğme</option><option>Bağlantı</option><option>Açılır liste</option><option>Görsel</option><option>Video</option><option>Metin</option></select>
+</div>
+<div class="col" style="flex: 1; padding: 4px 6px" onDragLeave="{{ surukleCik }}">
+<sc-for list="{{ satirlar }}" as="n" hint-placeholder-count="18">
+<div class="tr {{n.cls}}" style="padding-left: {{n.ic}}px" draggable="{{ n.tasinir }}" onDragStart="{{ n.basla }}" onDragOver="{{ n.uzeri }}" onDrop="{{ n.birak }}" onDragEnd="{{ n.bitir }}">
+<sc-if value="{{ n.ust }}" hint-placeholder-val="{{ false }}"><span class="dl" style="top: -1px; left: {{n.cizgi}}px"></span></sc-if>
+<sc-if value="{{ n.alt }}" hint-placeholder-val="{{ false }}"><span class="dl" style="bottom: -1px; left: {{n.cizgi}}px"></span></sc-if>
+<sc-if value="{{ n.kap }}" hint-placeholder-val="{{ true }}"><button class="chv" aria-label="{{n.acLabel}}" onClick="{{ n.ac }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="{{ n.ok }}"></path></svg></button></sc-if>
+<sc-if value="{{ n.duzen }}" hint-placeholder-val="{{ false }}"><input class="in g1" aria-label="Yeni ad" style="min-height: 28px; margin: 3px 0" value="{{ n.ad }}" onChange="{{ n.yaz }}" onKeyDown="{{ n.tus }}" onBlur="{{ n.tamam }}"></sc-if>
+<sc-if value="{{ n.duzenDegil }}" hint-placeholder-val="{{ true }}"><button class="nm" aria-pressed="{{ n.secili }}" onClick="{{ n.sec }}" onDoubleClick="{{ n.adla }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--mu)"><path d="{{ n.d }}"></path></svg><span class="el" style="font-weight: {{n.kalin}}">{{ n.ad }}</span></button></sc-if>
+<span class="mu sm">{{ n.tur }}</span>
+</div>
+</sc-for>
+<sc-if value="{{ bos }}" hint-placeholder-val="{{ false }}"><p class="mu" style="padding: 24px 12px">Aramana uyan nesne yok. Aramayı kısalt veya türü “Tüm türler” yap.</p></sc-if>
+</div>
+<div class="f" style="padding: 8px 12px; border-top: 1px solid var(--ln); gap: 4px">
+<button class="b q i" aria-label="Yukarı taşı" title="Yukarı taşı" onClick="{{ yukari }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M7 11l5-5 5 5"></path></svg></button>
+<button class="b q i" aria-label="Aşağı taşı" title="Aşağı taşı" onClick="{{ asagi }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13M7 13l5 5 5-5"></path></svg></button>
+<button class="b q" style="padding: 0 10px" onClick="{{ adlandir }}">Yeniden adlandır</button>
+<button class="b q" style="padding: 0 10px" onClick="{{ grupla }}">Yeni grup</button>
+<button class="b q" style="padding: 0 10px; margin-left: auto" onClick="{{ sil }}">Sil</button>
+</div>
+</section>
+
+<section class="pn" aria-label="Seçili nesne" style="flex: 999 1 600px">
+<div class="f fw" style="padding: 18px 18px 14px; gap: 14px; align-items: flex-start">
+<div class="g1" style="min-width: 240px"><h1>{{ o.ad }}</h1>
+<div class="f fw" style="margin-top: 8px; gap: 8px 16px"><span class="st ok"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>{{ o.durum }}</span><span>{{ o.tur }}</span><span class="mu">Sayfa: {{ o.sayfa }}</span></div></div>
+<button class="b sel" onClick="{{ goster }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2"></path></svg>{{ gosterYazi }}</button>
+</div>
+<div class="f" style="padding: 0 18px 16px"><label for="deg" class="mu sm">Değişken adı</label><input id="deg" class="in mono g1" value="{{ o.degisken }}" readOnly="{{ true }}"><button class="b" onClick="{{ kopyala }}">{{ kopyaYazi }}</button></div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 18px; border-top: 1px solid var(--ln); flex: 1">
+<div class="col" style="flex: 1 1 300px; gap: 8px; min-width: 0">
+<div class="f"><h2 class="g1">Bilgiler</h2><button class="b q" style="min-height: 32px; padding: 0 10px" onClick="{{ yenile }}">Yeniden oku</button></div>
+<dl style="margin: 0">
+<sc-for list="{{ bilgiler }}" as="b" hint-placeholder-count="5"><div style="display: flex; gap: 16px; padding: 10px 0; border-top: 1px solid var(--ln)"><dt class="mu" style="width: 124px; flex: none">{{ b.ad }}</dt><dd style="margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: 500">{{ b.deger }}</dd></div></sc-for>
+</dl>
+</div>
+<div class="col" style="flex: 2 1 440px; gap: 14px; min-width: 0">
+<h2>{{ o.tur }} ile yapılabilecekler</h2>
+<sc-for list="{{ gruplar }}" as="g" hint-placeholder-count="2">
+<div class="col" style="gap: 8px"><span class="mu sm">{{ g.ad }}</span><div class="f fw"><sc-for list="{{ g.liste }}" as="a" hint-placeholder-count="3"><button class="b {{a.cls}}" aria-pressed="{{ a.on }}" onClick="{{ a.sec }}">{{ a.ad }}</button></sc-for></div></div>
+</sc-for>
+<div class="col" style="gap: 10px; background: var(--r); border-radius: 5px; padding: 14px">
+<p style="font-weight: 600">{{ islemAd }}</p>
+<sc-if value="{{ alanVar }}" hint-placeholder-val="{{ true }}"><label class="lb">{{ alanAd }}<input class="in" value="{{ deger }}" onChange="{{ degerYaz }}"></label></sc-if>
+<sc-if value="{{ secimVar }}" hint-placeholder-val="{{ false }}"><label class="lb">{{ alanAd }}<select class="in" value="{{ deger }}" onChange="{{ degerYaz }}"><sc-for list="{{ secenekler }}" as="s" hint-placeholder-count="3"><option>{{ s }}</option></sc-for></select></label></sc-if>
+<div class="f fw"><button class="b" onClick="{{ calistir }}">Şimdi çalıştır</button><a class="b" href="Testler.dc.html">Teste ekle</a><span class="sm" role="status" style="color: var(--ok)">{{ sonuc }}</span></div>
+</div>
+</div>
+</div>
+<details style="border-top: 1px solid var(--ln)">
+<summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="M9 5l7 7-7 7"></path></svg>Seçici ve teknik özellikler</summary>
+<div style="padding: 0 18px 16px"><table class="tk"><tbody>
+<tr><th scope="row" style="width: 20%">Seçici</th><td class="mono" style="width: 80%">{{ o.secici }}</td></tr>
+<tr><th scope="row">Eşleşme</th><td>Sayfada 1 nesne</td></tr>
+<tr><th scope="row">Konum ve boyut</th><td class="mono">{{ o.konum }}</td></tr>
+</tbody></table></div>
+</details>
+</section>
+</main>
+
+<footer class="nx">
+<dl><div><dt>Buradasın</dt><dd>Nesneler, {{ o.sayfa }}</dd></div><div><dt>Seçili</dt><dd>{{ o.ad }}</dd></div><div role="status"><dd class="mu" style="font-weight: 400">{{ mesaj }}</dd></div></dl>
+<sc-if value="{{ geriVar }}" hint-placeholder-val="{{ false }}"><button class="b" onClick="{{ geriAl }}">Geri al</button></sc-if>
+<span class="mu sm">Sıradaki</span><a class="b pri" href="Kayit.dc.html">Senaryoyu kaydet</a>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+const IK = {
+'Site':'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c4 4 4 14 0 18M12 3c-4 4-4 14 0 18',
+'Sayfa':'M6 3h8l4 4v14H6zM14 3v4h4','Site içi pencere':'M3 4h18v16H3zM8 9h8v7H8z','Grup':'M3 6h6l2 3h10v10H3z',
+'Metin alanı':'M3 7h18v10H3zM7 10v4','Düğme':'M3 7h18v10H3zM9 12h6','Bağlantı':'M10 14l4-4M9 9l-3 3a3.6 3.6 0 0 0 5 5l3-3M15 15l3-3a3.6 3.6 0 0 0-5-5l-3 3',
+'Açılır liste':'M3 7h18v10H3zM13 11l2 2 2-2','Görsel':'M3 5h18v14H3zM3 17l6-6 4 4 3-3 5 5','Video':'M3 5h18v14H3zM10 9l5 3-5 3z','Metin':'M5 6h14M12 6v13'};
+const KAP = ['Site','Sayfa','Site içi pencere','Grup'];
+const KONTROL = [['Durumu kontrol et','Beklenen durum','Görünür',['Görünür','Etkin','Gizli','Devre dışı']],['Rengi kontrol et','Beklenen renk','#1A1E2A'],['Görseli karşılaştır','En az benzerlik (%)','95']];
+const SIRA = ['Önerilen','En düşük fiyat','En yüksek fiyat','En yeniler'];
+const TIK = ['Tıkla','Tıklama türü','Tek tıklama',['Tek tıklama','Çift tıklama','Sağ tıklama']];
+const ISLEM = {
+'Metin alanı':[['Yaz','Yeni değer','seramik kupa'],['Temizle'],['Değeri oku'],['Tuş gönder','Tuş','Enter',['Enter','Tab','Escape']],['Odaklan']],
+'Düğme':[TIK,['Üzerine gel'],['Metni oku']],'Bağlantı':[TIK,['Üzerine gel'],['Metni oku'],['Adresi oku']],
+'Açılır liste':[['Seç','Seçenek','En düşük fiyat',SIRA],['Seçili değeri oku'],['Seçenekleri oku']],
+'Görsel':[TIK,['Üzerine gel'],['Görseli kaydet','Dosya adı','gorsel.png']],'Metin':[['Metni oku']],
+'Video':[['Oynat'],['Duraklat'],['Süreye git','Saniye','10'],['Ses düzeyini ayarla','Ses düzeyi (%)','50']],
+'Site':[['Aç']],'Sayfa':[['Aç'],['Başlığı oku']],'Site içi pencere':[['Kapat'],['İçeriği oku']],'Grup':[['Tüm değerleri oku']]};
+const N = (id,g,ad,tur,v,s,x,y,w,h) => ({id,g,ad,tur,v,s,x,y,w,h});
+const ILK = [
+N('site',0,'magaza.example.com','Site','magaza','—'),
+N('ana',1,'Ana sayfa','Sayfa','ana_sayfa','/'),
+N('cerez',2,'Çerez tercihleri','Site içi pencere','ana_sayfa.cerez_tercihleri','#cerez',4,72,92,24),
+N('kabul',3,'Tümünü kabul et','Düğme','ana_sayfa.cerez_tercihleri.tumunu_kabul_et','#cerez button.kabul',68,79,25,11),
+N('ust',2,'Üst menü','Grup','ana_sayfa.ust_menu','header.ust-menu'),
+N('arama',3,'Arama alanı','Metin alanı','ana_sayfa.arama_alani','input[name="q"]',26,6,40,12),
+N('ara',3,'Ara','Düğme','ana_sayfa.ara_dugmesi','form.arama button[type="submit"]',68,6,9,12),
+N('sepet',3,'Sepetim','Bağlantı','ana_sayfa.sepetim','a[href="/sepet"]',80,6,16,12),
+N('kamp',2,'Kampanya görseli','Görsel','ana_sayfa.kampanya_gorseli','img.kampanya',4,26,92,38),
+N('sonuc',1,'Arama sonuçları','Sayfa','arama_sonuclari','/ara'),
+N('sayi',2,'Sonuç sayısı','Metin','arama_sonuclari.sonuc_sayisi','.sonuc-sayisi',4,8,30,11),
+N('sirala',2,'Sıralama','Açılır liste','arama_sonuclari.siralama','select[name="sirala"]',66,8,30,11),
+N('urunler',2,'Ürünler','Grup','arama_sonuclari.urunler','ul.urunler'),
+N('kupa',3,'Seramik kupa, 350 ml','Bağlantı','arama_sonuclari.seramik_kupa','a[href="/urun/seramik-kupa-350"]',4,68,44,11),
+N('kupag',3,'Seramik kupa görseli','Görsel','arama_sonuclari.seramik_kupa_gorseli','a[href="/urun/seramik-kupa-350"] img',4,28,44,37),
+N('urun',1,'Ürün sayfası','Sayfa','urun_sayfasi','/urun/seramik-kupa-350'),
+N('video',2,'Tanıtım videosu','Video','urun_sayfasi.tanitim_videosu','video.tanitim',4,10,48,60),
+N('sepete',2,'Sepete ekle','Düğme','urun_sayfasi.sepete_ekle','button.sepete-ekle',58,54,38,14)];
+const BILGI = {
+'Metin alanı':(x,v)=>[['Değer',v.deger||'Boş'],['İpucu metni','Ürün ara'],['Etkin','Evet'],['Salt okunur','Hayır'],['Yazı rengi','#1A1E2A']],
+'Düğme':x=>[['Metin',x.ad],['Etkin','Evet'],['Yazı rengi','#FFFFFF'],['Arka plan','#1A1E2A']],
+'Bağlantı':x=>[['Metin',x.ad],['Adres',(x.s.match(/"(.*?)"/)||[])[1]||'—'],['Yeni sekmede açılır','Hayır'],['Yazı rengi','#1A1E2A']],
+'Açılır liste':(x,v)=>[['Seçili değer',v.deger||SIRA[0]],['Seçenekler',SIRA.join(', ')],['Çoklu seçim','Hayır'],['Etkin','Evet']],
+'Görsel':x=>[['Açıklama',x.ad],['Yüklendi','Evet'],['Biçim','PNG']],
+'Metin':()=>[['Metin','12 ürün bulundu'],['Yazı rengi','#1A1E2A']],
+'Video':(x,v)=>[['Oynatma',v.oyna||'Duraklatıldı'],['Konum',(v.sure||'0')+' / 42 saniye'],['Ses düzeyi','%'+(v.ses||'80')],['Altyazı','Yok']],
+'Site':(x,v,n)=>[['Adres','https://magaza.example.com'],['Sayfa',n.filter(k=>k.tur==='Sayfa').length+' sayfa tarandı']],
+'Sayfa':(x,v,n,c)=>[['Başlık',x.ad],['Yol',x.s],['İçerik',c+' öğe']],
+'Site içi pencere':(x,v,n,c)=>[['Başlık',x.ad],['Açık','Evet'],['İçerik',c+' öğe']],
+'Grup':(x,v,n,c)=>[['İçerik',c+' öğe']]};
+class Component extends DCLogic {
+constructor(p){super(p);this.state={v:{},n:ILK,s:'arama',kapali:{},ara:'',tur:'',duzen:null,tut:null,yer:null,canli:true,tik:false,islem:'Yaz',deger:null,sonuc:'',goster:false,kopya:false,mesaj:'18 öğe, son tarama az önce',geri:null};}
+son(n,i){let j=i+1;while(j<n.length&&n[j].g>n[i].g)j++;return j;}
+sayfa(n,i){for(let j=i;j>=0;j--)if(n[j].tur==='Sayfa')return n[j];return null;}
+sec(id){this.setState({s:id,islem:null,deger:null,sonuc:'',goster:false,kopya:false});}
+hedef(ds,id,oran){
+const {n}=this.state,a=n.findIndex(x=>x.id===ds),b=n.findIndex(x=>x.id===id);
+if(a<0||(b>=a&&b<this.son(n,a)))return null;
+const A=n[a],B=n[b];
+if(A.tur==='Sayfa')return B.tur==='Sayfa'?{id,p:oran<.5?'ust':'alt',g:1}:null;
+if(B.tur==='Site')return null;
+if(KAP.includes(B.tur)&&(B.tur==='Sayfa'||oran>.3))return {id,p:'ic',g:B.g+1};
+return {id,p:oran<.5?'ust':'alt',g:B.g};}
+birak(){
+const {n,tut,yer}=this.state;if(!tut||!yer)return this.setState({tut:null,yer:null});
+const a=n.findIndex(x=>x.id===tut),e=this.son(n,a),d=yer.g-n[a].g;
+const blok=n.slice(a,e).map(x=>({...x,g:x.g+d})),kalan=[...n.slice(0,a),...n.slice(e)];
+const b=kalan.findIndex(x=>x.id===yer.id),k=yer.p==='ust'?b:yer.p==='ic'?b+1:this.son(kalan,b);
+kalan.splice(k,0,...blok);
+this.setState({n:kalan,tut:null,yer:null,s:tut,geri:n,mesaj:n[a].ad+' taşındı'});}
+kay(yon){
+const {n,s}=this.state,a=n.findIndex(x=>x.id===s);if(a<1)return;
+const e=this.son(n,a);let r;
+if(yon<0){let b=a-1;while(n[b].g>n[a].g)b--;if(n[b].g<n[a].g)return;r=[...n.slice(0,b),...n.slice(a,e),...n.slice(b,a),...n.slice(e)];}
+else{if(e>=n.length||n[e].g<n[a].g)return;const f=this.son(n,e);r=[...n.slice(0,a),...n.slice(e,f),...n.slice(a,e),...n.slice(f)];}
+this.setState({n:r,geri:n,mesaj:n[a].ad+' taşındı'});}
+renderVals(){
+const S=this.state,n=S.n,q=S.ara.toLocaleLowerCase('tr'),suz=q||S.tur;
+let gizli=99;const satirlar=[];
+n.forEach((x,i)=>{
+const kap=KAP.includes(x.tur);
+if(suz){if((S.tur&&x.tur!==S.tur)||!(x.ad.toLocaleLowerCase('tr').includes(q)||x.v.includes(q)))return;}
+else{if(x.g>gizli)return;gizli=S.kapali[x.id]?x.g:99;}
+const y=S.yer&&S.yer.id===x.id?S.yer:null;
+satirlar.push({...x,kap,ic:(suz?0:x.g*18)+(kap?0:22)+4,d:IK[x.tur],secili:x.id===S.s,cls:x.id===S.s?'s brk':'',kalin:kap?600:400,
+tasinir:!suz&&x.tur!=='Site'&&S.duzen!==x.id,duzen:S.duzen===x.id,duzenDegil:S.duzen!==x.id,ok:S.kapali[x.id]?'M9 5l7 7-7 7':'M5 9l7 7 7-7',acLabel:x.ad+(S.kapali[x.id]?' öğesini aç':' öğesini kapat'),
+ust:!!y&&y.p==='ust',alt:!!y&&y.p!=='ust',cizgi:y?y.g*18+12:0,
+sec:()=>this.sec(x.id),ac:()=>this.setState({kapali:{...S.kapali,[x.id]:!S.kapali[x.id]}}),adla:()=>this.setState({duzen:x.id,s:x.id}),
+yaz:e=>{const v=e.target.value;this.setState({n:this.state.n.map(m=>m.id===x.id?{...m,ad:v}:m)});},tus:e=>{if(e.key==='Enter'||e.key==='Escape')this.setState({duzen:null});},tamam:()=>this.setState({duzen:null}),
+basla:e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',x.id);this.setState({tut:x.id});},
+uzeri:e=>{if(!this.state.tut)return;e.preventDefault();const r=e.currentTarget.getBoundingClientRect();const h=this.hedef(this.state.tut,x.id,(e.clientY-r.top)/r.height);if(JSON.stringify(h)!==JSON.stringify(this.state.yer))this.setState({yer:h});},
+birak:e=>{e.preventDefault();this.birak();},bitir:()=>this.setState({tut:null,yer:null})});});
+let i=n.findIndex(x=>x.id===S.s);if(i<0)i=0;const x=n[i],sy=this.sayfa(n,i);
+const vv=S.v[x.id]||{},bil=BILGI[x.tur](x,vv,n,this.son(n,i)-i-1);
+const ana=ISLEM[x.tur],kon=KAP.includes(x.tur)?[KONTROL[0]]:x.tur==='Video'?[KONTROL[0],['Sesi kontrol et','Beklenen ses','Çalıyor',['Çalıyor','Sessiz']],KONTROL[2]]:KONTROL;
+const hep=[...ana,...kon],A=hep.find(a=>a[0]===S.islem)||hep[0];
+const yap=l=>l.map(a=>({ad:a[0],on:a===A,cls:a===A?'on':'',sec:()=>this.setState({islem:a[0],deger:null,sonuc:''})}));
+const px=x.w?[x.x*14.4,x.y*9,x.w*14.4,x.h*9].map(Math.round):null;
+return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',satirlar,bos:!satirlar.length,bilgiler:bil.map(b=>({ad:b[0],deger:b[1]})),yenile:()=>this.setState({mesaj:x.ad+' yeniden okundu'}),islemAd:A[0],secimVar:!!A[3],secenekler:A[3]||[],
+ara:S.ara,araYaz:e=>this.setState({ara:e.target.value}),tur:S.tur,turSec:e=>this.setState({tur:e.target.value}),
+o:{ad:x.ad,tur:x.tur,degisken:x.v,durum:'Görünür',sayfa:sy?sy.ad:'tüm site',secici:x.s,konum:px?`x ${px[0]}, y ${px[1]}, ${px[2]} × ${px[3]} px`:'Alt nesnelerine göre belirlenir'},
+gruplar:[{ad:'Kullan ve oku',liste:yap(ana)},{ad:'Kontrol et',liste:yap(kon)}],alanVar:!!A[1]&&!A[3],alanAd:A[1]||'',deger:S.deger??(A[2]||''),degerYaz:e=>this.setState({deger:e.target.value}),
+calistir:()=>{const d=S.deger??(A[2]||''),y={'Yaz':{deger:d},'Temizle':{deger:''},'Seç':{deger:d},'Oynat':{oyna:'Oynuyor'},'Duraklat':{oyna:'Duraklatıldı'},'Süreye git':{sure:d},'Ses düzeyini ayarla':{ses:d}}[A[0]];
+const oku={'Değeri oku':0,'Metni oku':0,'Adresi oku':1,'Seçili değeri oku':0,'Seçenekleri oku':1,'Başlığı oku':0}[A[0]];
+this.setState({v:y?{...S.v,[x.id]:{...vv,...y}}:S.v,sonuc:oku!==undefined&&bil[oku]?'Okunan: '+bil[oku][1]:'Tamamlandı'});},sonuc:S.sonuc,
+goster:()=>this.setState({goster:!S.goster}),gosterYazi:S.goster?'Göstermeyi bırak':'Göster',
+kopyala:()=>{try{navigator.clipboard.writeText(x.v).catch(()=>{});}catch(e){}this.setState({kopya:true});},kopyaYazi:S.kopya?'Kopyalandı':'Kopyala',
+canli:S.canli,canliCls:S.canli?'on':'',canliYazi:S.canli?'Canlı Tarama: açık':'Canlı Tarama: kapalı',canliDegis:()=>this.setState({canli:!S.canli}),
+tik:S.tik,tikCls:S.tik?'on':'',tikDegis:()=>this.setState({tik:!S.tik,mesaj:S.tik?'':'Tarayıcıda bir nesneye tıkla'}),tara:()=>this.setState({mesaj:n.length+' öğe, son tarama az önce'}),
+yukari:()=>this.kay(-1),asagi:()=>this.kay(1),adlandir:()=>this.setState({duzen:x.id}),
+grupla:()=>{const p=sy?n.indexOf(sy):1,id='g'+Date.now();this.setState({n:[...n.slice(0,p+1),N(id,n[p].g+1,'Yeni grup','Grup',n[p].v+'.yeni_grup','—'),...n.slice(p+1)],s:id,duzen:id,islem:null,deger:null,sonuc:'',geri:n,mesaj:'Grup eklendi'});},
+sil:()=>{if(i<1)return;const e=this.son(n,i);this.setState({n:[...n.slice(0,i),...n.slice(e)],s:n[i-1].id,islem:null,deger:null,sonuc:'',geri:n,mesaj:x.ad+' silindi'});},
+geriVar:!!S.geri,geriAl:()=>this.setState({n:S.geri,geri:null,mesaj:'Geri alındı'}),surukleCik:()=>{},mesaj:S.mesaj};}
+}
+</script>
+</body>
+</html>

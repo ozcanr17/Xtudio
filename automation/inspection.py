@@ -1,0 +1,443 @@
+"""Frame-aware DOM capture and event collection for an owned browser session."""
+from __future__ import annotations
+
+import json
+import keyword
+import re
+import time
+import unicodedata
+from collections import deque
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+from .errors import AutomationError, MissingTarget
+from .web import Web
+
+INSPECT_JS = Path(__file__).with_name("web_inspector.js")
+SECRET_QUERY = re.compile(r"password|token|session|secret|signature|credential|passcode|auth|otp|api.?key", re.I)
+FRAME_SELECTOR = """el => {
+    const root = el.getRootNode(), tag = el.localName;
+    for (const key of ['data-testid','id','name','src','title']) {
+        const value = el.getAttribute(key);
+        if (!value) continue;
+        const css = tag + '[' + key + '=' + JSON.stringify(value) + ']';
+        if (root.querySelectorAll(css).length === 1) return css;
+    }
+    const parts = [];
+    for (let node = el; node; node = node.parentElement) {
+        const peers = Array.from(node.parentNode?.children || []).filter(item => item.localName === node.localName);
+        parts.unshift(node.localName + (peers.length > 1 ? ':nth-of-type('+(peers.indexOf(node)+1)+')' : ''));
+        const css = parts.join(' > ');
+        if (root.querySelectorAll(css).length === 1) return css;
+    }
+    return null;
+}"""
+
+
+def ascii_key(value, fallback="nesne"):
+    value = str(value or "").translate(str.maketrans({"ı": "i", "İ": "I", "ß": "ss", "æ": "ae", "œ": "oe"}))
+    value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    value = re.sub("[^a-z0-9_]+", "_", value.lower()).strip("_")[:64].rstrip("_")
+    value = value or fallback
+    if value[0].isdigit() or keyword.iskeyword(value):
+        value = f"{fallback}_{value}"
+    return value
+
+
+def suggest_key(entry):
+    raw = entry.get("technical_name") or entry.get("name") or entry.get("label") or entry.get("attributes", {}).get("data-testid")
+    return ascii_key(raw or entry.get("text") or entry.get("role") or entry.get("tag"))
+
+
+def safe_url(url):
+    """Preserve normal navigations while removing credentials in addresses."""
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https", "file", "about"}:
+        return ""
+    if parsed.username or parsed.password:
+        return ""
+    keys = parse_qsl(parsed.query, keep_blank_values=True)
+    if any(SECRET_QUERY.search(key) for key, _ in keys) or SECRET_QUERY.search(parsed.fragment):
+        return ""
+    return url
+
+
+class WebInspector:
+    def __init__(self, web: Web):
+        self.web = web
+        self.script = INSPECT_JS.read_text(encoding="utf-8")
+        self.seen = {}
+        self.active_mode = ""
+        self.frame_scopes = {}
+        self.frame_revisions = {}
+        self.frame_objects = {}
+        self.page_info = {}
+        self.navigation = {}
+        self.record_tabs = {}
+        self.site_roots = {}
+        self.activity = deque()
+        self.auto_scripts = False
+        self.scan_total = 0
+        self.scan_limit = 4500
+        self.scan_details = True
+        self.scan_hidden = False
+
+    def open(self, url, browser="chrome", endpoint=None, **options):
+        self.close()
+        self.web.open(browser, endpoint=endpoint, **options)
+        if url:
+            self.web.navigate(url)
+        return self._page_details(self.web.active())["page_url"] or self.web.active().url
+
+    def close(self):
+        self.active_mode = ""
+        if self.web.context and self.auto_scripts and self.web.attached:
+            self.pause()
+        self.web.close()
+        self.seen.clear()
+        self.frame_scopes.clear()
+        self.frame_revisions.clear()
+        self.frame_objects.clear()
+        self.page_info.clear()
+        self.navigation.clear()
+        self.record_tabs.clear()
+        self.site_roots.clear()
+        self.activity.clear()
+        self.auto_scripts = False
+
+    def _pages(self):
+        return self.web.context.pages if self.web.context else []
+
+    def foreground_page(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        current = self.web.active()
+        pages = self._pages()
+        if len(pages) < 2:
+            return current
+        visible = []
+        for page in pages:
+            try:
+                state, focused = page.evaluate("() => [document.visibilityState, document.hasFocus()]")
+            except PlaywrightError:
+                if page.is_closed():
+                    continue
+                raise
+            if focused:
+                return page
+            if state == "visible":
+                visible.append(page)
+        return current if current in visible or not visible else visible[-1]
+
+    def _frames(self, page):
+        for frame in page.frames:
+            scope = []
+            child = frame
+            try:
+                while child.parent_frame:
+                    selector = child.frame_element().evaluate(FRAME_SELECTOR)
+                    if not selector:
+                        break
+                    scope.insert(0, selector)
+                    child = child.parent_frame
+            except Exception:
+                if frame.is_detached():
+                    continue
+                raise
+            if child.parent_frame is None:
+                self.frame_scopes[frame] = scope
+                yield frame, scope
+
+    def _prepare(self, frame):
+        frame.evaluate(self.script)
+
+    def _page_details(self, page):
+        url = safe_url(page.url)
+        old = self.page_info.get(page)
+        if old and old["page_url"] == url:
+            return old
+        try:
+            title = page.title()
+        except Exception:
+            title = ""
+        value = self._describe_page(page, url, title)
+        self.page_info[page] = value
+        return value
+
+    def _describe_page(self, page, url, title):
+        parsed = urlsplit(url)
+        label = (title.strip() or parsed.netloc or parsed.path.rsplit("/", 1)[-1] or "Sayfa")[:130]
+        site = parsed.netloc.lower() or ("local" if parsed.scheme == "file" else "")
+        root_url = parsed._replace(path="/", query="", fragment="").geturl() if parsed.netloc else url
+        if site:
+            self.site_roots.setdefault(site, (root_url, label if url == root_url else "Ana sayfa"))
+        site_url, site_title = self.site_roots.get(site, (url, label))
+        return {"page_id": id(page), "page_url": url, "page_title": label,
+                "site_key": site, "site_url": site_url, "site_title": site_title}
+
+    def page_for(self, scope, *, strict=True, navigate=False, timeout=None):
+        candidates = self._pages()
+        tab_key = scope.get("page_id")
+        url = scope.get("page_url")
+        if tab_key is None and not url:
+            return self.web.active()
+        same_tab = next((page for page in candidates if id(page) == tab_key), None)
+        if same_tab is not None and (not url or safe_url(same_tab.url) == url):
+            return same_tab
+        matching = [page for page in candidates if url and safe_url(page.url) == url]
+        if len(matching) == 1:
+            return matching[0]
+        if not matching and navigate and url:
+            return self.web.open_target_page(url, timeout=timeout)
+        if not strict:
+            return self.web.active()
+        raise MissingTarget("Nesnenin ait olduğu sayfa açık değil veya birden fazla sekmede açık.")
+
+    def _record_event(self, source, entry):
+        if self.active_mode != "record":
+            return
+        frame, page = source["frame"], source["page"]
+        if frame not in self.frame_scopes and frame.parent_frame:
+            # Page-level capture can continue while a child frame is being attached.
+            self.activity.append({"type":"unresolved", "time":entry.get("time"),
+                                  "name":entry.get("name")})
+            return
+        scope = self.frame_scopes.get(frame, [])
+        entry["frames"] = scope
+        document_url = entry.pop("document_url", None)
+        document_title = entry.pop("document_title", "")
+        if document_url is not None:
+            details = self._describe_page(page, safe_url(document_url), document_title)
+        else:
+            details = self.page_info.get(page) or self._describe_page(page, safe_url(page.url), "")
+        entry.update(details)
+        entry["index"] = self.record_tabs.setdefault(page, len(self.record_tabs))
+        if len(self.activity) >= 8000:
+            return
+        self._resolve(entry, scope, immediate=True)
+        self.activity.append(entry)
+
+    def _observe_page(self, page):
+        page.on("framenavigated", lambda frame: self._on_navigation(page, frame))
+        if self.active_mode == "record":
+            self.navigation[page] = ""
+            self.record_tabs.setdefault(page, len(self.record_tabs))
+
+    def _on_navigation(self, page, frame):
+        if frame.parent_frame:
+            return
+        self.page_info.pop(page, None)
+        if self.active_mode != "record":
+            return
+        url = safe_url(frame.url)
+        if not url or url == "about:blank":
+            return
+        previous = self.navigation.get(page, "")
+        if previous == url:
+            return
+        kind = "navigation" if previous else "tab"
+        self.navigation[page] = url
+        pages = self._pages()
+        if page in pages:
+            self.activity.append({"type":kind, "url":url, "index":self.record_tabs.setdefault(page, len(self.record_tabs)),
+                                  "page_id":id(page), "time":round(time.time() * 1000)})
+
+    def _bootstrap(self):
+        if self.auto_scripts:
+            return
+        context = self.web.context
+        context.expose_binding("__rpaStudioActiveMode", lambda _: self.active_mode)
+        context.expose_binding("__rpaStudioRecordEvent", self._record_event)
+        context.add_init_script(script=self.script + """
+          (() => {
+            const inspector = globalThis.__studioInspector;
+            if (inspector) {
+                inspector.mode = 'pending';
+                const syncMode = () => {
+                    if (inspector.mode !== 'pending') return;
+                    if (typeof globalThis.__rpaStudioActiveMode !== 'function') {
+                        setTimeout(syncMode, 10);
+                        return;
+                    }
+                    globalThis.__rpaStudioActiveMode().then(mode => {
+                        if (inspector.mode === 'pending') inspector.mode = mode;
+                    }).catch(() => { if (inspector.mode === 'pending') inspector.mode = ''; });
+                };
+                syncMode();
+            }
+          })();
+        """)
+        for page in self._pages():
+            self._observe_page(page)
+        context.on("page", self._observe_page)
+        self.auto_scripts = True
+
+    def mode(self, value):
+        if value not in {"", "pick", "record", "live"}:
+            raise AutomationError(f"Unknown Inspector mode: {value}")
+        self.web.page = self.foreground_page()
+        self._bootstrap()
+        self.active_mode = value
+        if value in {"live", "pick"}:
+            self.seen.clear()
+            self.frame_revisions.clear()
+        if value == "record":
+            self.activity.clear()
+            self.navigation = {page: page.url for page in self._pages()}
+            self.record_tabs = {page: index for index, page in enumerate(self._pages())}
+        for page in self._pages():
+            self._page_details(page)
+            for frame, _ in self._frames(page):
+                self._prepare(frame)
+                frame.evaluate("mode => globalThis.__studioInspector.mode = mode", value)
+        return value
+
+    def _resolve(self, entry, scope, immediate=False):
+        entry["frames"] = scope
+        locators = []
+        for spec in entry.get("candidates", []):
+            local = spec.pop("_local", None)
+            if scope:
+                spec["frames"] = scope
+            if local:
+                verified = local["correct"]
+                health = {"count":local["count"], "unique":verified, "visible": entry.get("visible", False)}
+            elif not immediate and (not locators or spec["kind"] == "role" and entry.get("role") not in {
+                "link", "img", "heading"
+            }):
+                try:
+                    health = self.web.validate(spec)
+                    if health["unique"]:
+                        token = self.web.locator(spec).evaluate(
+                            "el => globalThis.__studioInspector?.objectId(el)", timeout=750)
+                        health["unique"] = token == entry.get("token")
+                except Exception:
+                    health = {"count":0,"unique":False}
+            else:
+                health = {"count":None, "unique":False, "status":"candidate"}
+            health.setdefault("status", "unique" if health["unique"] else
+                              "ambiguous" if health.get("count", 0) not in {0, 1, None} else "unverified")
+            spec["health"] = health
+            if health["unique"]:
+                locators.append({key: value for key, value in spec.items() if key != "health"})
+        entry["locators"] = locators
+        return entry
+
+    def scan(self, limit=None, only_new=False, *, include_hidden=None, details=None):
+        from playwright.sync_api import Error as PlaywrightError
+
+        limit = self.scan_limit if limit is None else limit
+        include_hidden = self.scan_hidden if include_hidden is None else include_hidden
+        details_mode = self.scan_details if details is None else details
+        captures, seen_total = [], 0
+        current = self.web.page
+        pages = self._pages() if only_new else [self.foreground_page()]
+        active_frames = set()
+        try:
+            for page in pages:
+                self.web.page = page
+                details = self._page_details(page)
+                for frame, scope in self._frames(page):
+                    active_frames.add(frame)
+                    try:
+                        self._prepare(frame)
+                        since = self.frame_revisions.get(frame) if only_new else None
+                        snapshot = frame.evaluate(
+                            "args => globalThis.__studioInspector.scan(...args)",
+                            [limit, since, include_hidden, details_mode, only_new and not self.web.headless])
+                    except PlaywrightError as exc:
+                        if frame.is_detached() or page.is_closed() or "Execution context was destroyed" in str(exc):
+                            continue
+                        raise
+                    self.frame_revisions[frame] = snapshot.get("revision")
+                    seen_total += snapshot["total"]
+                    if snapshot.get("unchanged"):
+                        continue
+                    current_records = {}
+                    for entry in snapshot["entries"]:
+                        key = (details["page_id"], details["page_url"], entry["token"])
+                        current_records[key] = {**details, "token":entry["token"], "present":False}
+                    previous_records = self.frame_objects.get(frame, {})
+                    if snapshot["total"] <= limit:
+                        for key in previous_records.keys() - current_records.keys():
+                            self.seen.pop(key, None)
+                            if key[1] == details["page_url"]:
+                                captures.append(previous_records[key])
+                    else:
+                        current_records = {**previous_records, **current_records}
+                    self.frame_objects[frame] = current_records
+                    for entry in snapshot["entries"]:
+                        key = (details["page_id"], details["page_url"], entry["token"])
+                        signature = (tuple(scope), *(str(entry.get(item)) for item in (
+                            "name", "text", "visible", "enabled", "value", "checked", "selected", "expanded",
+                            "scopes", "attributes", "candidates")))
+                        if only_new and self.seen.get(key) == signature:
+                            continue
+                        self.seen[key] = signature
+                        entry.update(details, present=True)
+                        captures.append(self._resolve(entry, scope))
+            for frame in list(self.frame_objects):
+                if frame not in active_frames and (only_new or frame.page in pages):
+                    for key, entry in self.frame_objects.pop(frame).items():
+                        self.seen.pop(key, None)
+                        if not frame.page.is_closed() and safe_url(frame.page.url) == key[1]:
+                            captures.append(entry)
+                    self.frame_revisions.pop(frame, None)
+                    self.frame_scopes.pop(frame, None)
+        finally:
+            self.web.page = current
+        self.scan_total = seen_total
+        return captures
+
+    def poll(self, *, stopping=False):
+        from playwright.sync_api import Error as PlaywrightError
+
+        activity = []
+        current = self.web.page
+        if self.active_mode not in {"", "live"}:
+            for page in self._pages():
+                self.web.page = page
+                details = self._page_details(page)
+                try:
+                    for frame, scope in self._frames(page):
+                        try:
+                            events = frame.evaluate("""stopping => {
+                                const inspector = globalThis.__studioInspector;
+                                if (stopping) inspector?.flushScroll();
+                                return inspector?.drain() || [];
+                            }""", stopping)
+                        except PlaywrightError as exc:
+                            if frame.is_detached() or page.is_closed() or "Execution context was destroyed" in str(exc):
+                                continue
+                            raise
+                        for entry in events:
+                            if entry["type"] == "pick":
+                                entry.update(details)
+                                activity.append(self._resolve(entry, scope))
+                            elif entry["type"] != "pick" and self.active_mode == "record":
+                                self._record_event({"frame": frame, "page": page}, entry)
+                finally:
+                    self.web.page = current
+        if any(entry["type"] == "pick" for entry in activity):
+            self.pause()
+        if self.active_mode == "live":
+            activity.extend({"type": "live", **item} for item in self.scan(only_new=True))
+        if self.active_mode == "record":
+            activity.extend(self.activity)
+            self.activity.clear()
+            activity.sort(key=lambda entry: entry.get("time") or 0)
+        return activity
+
+    def pause(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        self.active_mode = ""
+        if not self.web.context:
+            return
+        for page in self._pages():
+            for frame, _ in self._frames(page):
+                try:
+                    frame.evaluate("() => { if (globalThis.__studioInspector) globalThis.__studioInspector.mode = ''; }")
+                except PlaywrightError as exc:
+                    if not (frame.is_detached() or page.is_closed() or "Execution context was destroyed" in str(exc)):
+                        raise

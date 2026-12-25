@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Nesneler, ilk kullanım</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&amp;family=Noto+Sans+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.adim{display:flex;gap:16px;padding:16px 0;border-top:1px solid var(--ln)}
+.adim b{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:4px;background:var(--r);color:var(--mu);font-weight:600}
+.adim.simdi b{background:var(--sb);color:var(--se)}
+.wf{background:var(--r);border-radius:3px}
+</style>
+</helmet>
+<div class="app {{tema}}">
+<header class="tb">
+<div class="f" style="font-weight: 700; font-size: 15px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 24px; height: 24px; color: var(--lg)"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8.5 8.5l7 7M15.5 8.5l-7 7"></path></svg>{{ad}}</div>
+<nav class="nav" aria-label="Ana gezinme"><a href="NesnelerBos.dc.html" aria-current="page">Nesneler</a><a href="Kayit.dc.html">Kayıt</a><a href="Testler.dc.html">Testler</a></nav>
+<span class="mu sm">Yeni proje</span>
+<div class="wc"><a href="Ayarlar.dc.html" aria-label="Ayarlar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M10 3h4l.6 2.6 2 1.2 2.6-.8 2 3.4-2 1.9v2.4l2 1.9-2 3.4-2.6-.8-2 1.2L14 21h-4l-.6-2.6-2-1.2-2.6.8-2-3.4 2-1.9v-2.4l-2-1.9 2-3.4 2.6.8 2-1.2z"></path></svg></a><button aria-label="Simge durumuna küçült"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"></path></svg></button><button aria-label="Ekranı kapla"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"></path></svg></button><button aria-label="Kapat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+</header>
+
+<div class="bar">
+<label for="adres" class="mu sm">Web adresi</label>
+<input id="adres" class="in" style="flex: 1 1 320px; width: auto; border-color: var(--se)" placeholder="https://" value="{{ adres }}" onChange="{{ yaz }}">
+<a class="b pri" href="Main.dc.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"></path></svg>Aç</a>
+<span aria-hidden="true" style="width: 1px; height: 28px; background: var(--ln); margin: 0 6px"></span>
+<button class="b" disabled="{{ true }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M3 12h18"></path></svg>Tara</button>
+<button class="b" disabled="{{ true }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10"></path></svg>Canlı Tarama</button>
+<button class="b" disabled="{{ true }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l13 7-6 2-2 6z"></path></svg>Tıklayarak Seç</button>
+</div>
+
+<main class="body">
+<section class="pn" aria-label="Nesne ağacı" style="flex: 1 1 400px">
+<div class="ph"><h2>Nesne ağacı</h2></div>
+<div class="col" style="padding: 28px 24px; gap: 8px">
+<p style="font-weight: 500">Henüz nesne yok</p>
+<p class="mu" style="max-width: 300px">Taradığın sayfalar burada site, sayfa ve site içi pencere altında gruplanır.</p>
+</div>
+</section>
+
+<section class="pn" aria-label="Başlangıç" style="flex: 999 1 600px; justify-content: center">
+<div style="display: flex; flex-wrap: wrap; gap: 56px; align-items: center; padding: 40px 48px">
+<div style="flex: 1 1 400px; min-width: 0">
+<h1 style="font-size: 30px">Bir web sayfası açarak başla</h1>
+<p class="mu" style="margin: 10px 0 24px; font-size: 15px; max-width: 460px">Adresi yukarıdaki alana yaz. Sayfa ayrı bir tarayıcı penceresinde açılır, tarama ise sen isteyince başlar.</p>
+<div class="adim simdi"><b>1</b><div><p style="font-weight: 600">Sayfayı aç</p><p class="mu">Adresi yaz, Aç düğmesine bas.</p></div></div>
+<div class="adim"><b>2</b><div><p style="font-weight: 600">Nesneleri tara</p><p class="mu">Tara tek sefer çalışır. Canlı Tarama sen gezindikçe ağacı günceller.</p></div></div>
+<div class="adim"><b>3</b><div><p style="font-weight: 600">Bir nesne seç</p><p class="mu">Ağaçtan seç veya Tıklayarak Seç ile sayfada üzerine tıkla.</p></div></div>
+<div class="f fw" style="border-top: 1px solid var(--ln); padding-top: 20px"><button class="b" onClick="{{ ornek }}">Örnek adresi doldur</button><button class="b q">Kayıtlı projeyi aç</button></div>
+</div>
+<div aria-hidden="true" style="flex: 1 1 280px; max-width: 360px; height: 340px; border: 1px solid var(--ln); border-radius: 5px; background: var(--fld); padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; gap: 10px; align-items: center"><div class="wf" style="width: 44px; height: 32px"></div><div class="brk" style="flex: 1; height: 48px; display: grid; place-items: center"><div style="width: calc(100% - 16px); height: 32px; border-radius: 3px; background: var(--sb)"></div></div><div class="wf" style="width: 44px; height: 32px"></div></div>
+<div class="wf" style="height: 96px"></div>
+<div style="flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px"><div class="wf"></div><div class="wf"></div><div class="wf"></div></div>
+</div>
+</div>
+</section>
+</main>
+
+<footer class="nx">
+<dl><div><dt>Buradasın</dt><dd>Nesneler</dd></div><div><dt>Seçili</dt><dd>Yok</dd></div></dl>
+<span><span class="mu sm" style="margin-right: 8px">Sıradaki</span><span style="font-weight: 500">Adresi yaz ve Aç düğmesine bas</span></span>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+constructor(p){super(p);this.state={adres:''};}
+renderVals(){return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',adres:this.state.adres,yaz:e=>this.setState({adres:e.target.value}),ornek:()=>this.setState({adres:'https://magaza.example.com'})};}
+}
+</script>
+</body>
+</html>

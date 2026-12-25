@@ -1,0 +1,65 @@
+"""Physical desktop bounds, including monitors with negative origins."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Region:
+    x: int
+    y: int
+    width: int
+    height: int
+
+    def __post_init__(self):
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError("A region needs positive width and height.")
+
+    @property
+    def center(self):
+        return self.x + self.width // 2, self.y + self.height // 2
+
+    def offset(self, dx, dy):
+        return Region(self.x + dx, self.y + dy, self.width, self.height)
+
+    def expand(self, pixels):
+        return Region(self.x - pixels, self.y - pixels,
+                      self.width + 2 * pixels, self.height + 2 * pixels)
+
+    def intersect(self, other):
+        x, y = max(self.x, other.x), max(self.y, other.y)
+        right, bottom = min(self.x + self.width, other.x + other.width), min(
+            self.y + self.height, other.y + other.height)
+        return Region(x, y, right - x, bottom - y) if right > x and bottom > y else None
+
+    def as_dict(self):
+        return {"left": self.x, "top": self.y, "width": self.width, "height": self.height}
+
+    def _vision(self):
+        from .runtime import current
+        return current().vision
+
+    def click(self, pattern, **params):
+        return self._vision().perform("click", pattern, region=self, **params)
+
+    def wait(self, pattern, timeout=10):
+        return self._vision().perform("wait_visible", pattern, region=self, timeout=timeout)
+
+    def exists(self, pattern):
+        return self._vision().perform("exists", pattern, region=self)
+
+    def screenshot(self, path=None):
+        return self._vision().screenshot(path, self)
+
+    def ocr(self, **params):
+        return self._vision().ocr(self, **params)
+
+
+def to_physical(rect, *, origin=(0, 0), factor=1.0):
+    """Convert offsets from a known origin, with scale supplied by that coordinate space."""
+    if factor <= 0:
+        raise ValueError("Coordinate scale must be positive.")
+    x, y, width, height = rect
+    left, top = round(x * factor), round(y * factor)
+    right, bottom = round((x + width) * factor), round((y + height) * factor)
+    return Region(origin[0] + left, origin[1] + top, right - left, bottom - top)

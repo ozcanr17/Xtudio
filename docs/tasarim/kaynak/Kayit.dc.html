@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Kayıt</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&amp;family=Noto+Sans+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="app {{tema}}">
+<header class="tb">
+<div class="f" style="font-weight: 700; font-size: 15px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 24px; height: 24px; color: var(--lg)"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8.5 8.5l7 7M15.5 8.5l-7 7"></path></svg>{{ad}}</div>
+<nav class="nav" aria-label="Ana gezinme"><a href="Main.dc.html">Nesneler</a><a href="Kayit.dc.html" aria-current="page">Kayıt</a><a href="Testler.dc.html">Testler</a></nav>
+<span class="mu sm">Proje: Mağaza testleri</span>
+<div class="wc"><a href="Ayarlar.dc.html" aria-label="Ayarlar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M10 3h4l.6 2.6 2 1.2 2.6-.8 2 3.4-2 1.9v2.4l2 1.9-2 3.4-2.6-.8-2 1.2L14 21h-4l-.6-2.6-2-1.2-2.6.8-2-3.4 2-1.9v-2.4l-2-1.9 2-3.4 2.6.8 2-1.2z"></path></svg></a><button aria-label="Simge durumuna küçült"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"></path></svg></button><button aria-label="Ekranı kapla"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"></path></svg></button><button aria-label="Kapat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+</header>
+
+<div class="bar" style="padding: 14px 16px; gap: 14px; background: {{serit}}">
+<button class="b rec" style="min-height: 48px; min-width: 176px; font-size: 15px" onClick="{{ kayitDegis }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="fill: currentColor"><path d="{{ kayitIkon }}"></path></svg>{{ kayitYazi }}</button>
+<div class="g1" style="min-width: 260px"><p style="font-weight: 600; font-size: 16px" role="status">{{ durum }}</p><p class="mu sm">{{ durumAlt }}</p></div>
+<button class="b" onClick="{{ oynat }}" disabled="{{ kayitta }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ oynatIkon }}"></path></svg>{{ oynatYazi }}</button>
+<button class="b q" onClick="{{ temizle }}">Taslağı sil</button>
+</div>
+
+<main class="body">
+<section class="pn" aria-label="Kaydedilen adımlar" style="flex: 999 1 620px">
+<div class="ph"><h2>Kaydedilen adımlar</h2><span class="mu sm">{{ sayi }} adım</span></div>
+<div class="col g1">
+<sc-for list="{{ adimlar }}" as="a" hint-placeholder-count="9">
+<button class="sp {{a.cls}}" style="min-height: 56px" aria-pressed="{{ a.secili }}" onClick="{{ a.sec }}">
+<span class="num">{{ a.no }}</span>
+<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--mu)"><path d="{{ a.d }}"></path></svg>
+<span style="width: 110px; flex: none; color: var(--mu)">{{ a.tur }}</span>
+<span class="el" style="flex: 1 1 200px; font-weight: 500">{{ a.nesne }}</span>
+<span class="el" style="flex: 1 1 160px">{{ a.deger }}</span>
+<sc-if value="{{ a.bitti }}" hint-placeholder-val="{{ false }}"><span class="st ok"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>Oynatıldı</span></sc-if>
+<sc-if value="{{ a.simdi }}" hint-placeholder-val="{{ false }}"><span class="st nt">Oynatılıyor</span></sc-if>
+</button>
+</sc-for>
+<sc-if value="{{ bos }}" hint-placeholder-val="{{ false }}"><div class="col" style="padding: 40px 24px; gap: 6px"><p style="font-weight: 600">Taslak boş</p><p class="mu">Kaydı başlat ve tarayıcıda her zamanki gibi gezin. Adımlar burada sırayla görünür.</p></div></sc-if>
+</div>
+</section>
+
+<section class="pn" aria-label="Adım düzenleyici" style="flex: 1 1 400px">
+<div class="ph"><h2>Adımı düzenle</h2></div>
+<sc-if value="{{ varMi }}" hint-placeholder-val="{{ true }}">
+<div class="col" style="padding: 18px; gap: 18px; flex: 1">
+<div><h1 style="font-size: 20px">{{ x.baslik }}</h1><p class="mu" style="margin-top: 4px">{{ x.tur }}, sayfa: {{ x.sayfa }}</p></div>
+<sc-if value="{{ x.degerVar }}" hint-placeholder-val="{{ false }}"><label class="lb">{{ x.degerAd }}<input class="in" value="{{ x.deger }}" onChange="{{ degerYaz }}"></label></sc-if>
+<sc-if value="{{ x.sureVar }}" hint-placeholder-val="{{ true }}"><div class="col" style="gap: 10px"><label class="lb">Bekleme süresi (saniye)<input class="in" type="number" min="0" step="0.1" value="{{ x.sure }}" onChange="{{ sureYaz }}"></label><p class="mu sm">Kayıtta 2,4 saniye ölçüldü.</p>
+<label class="ck"><input type="checkbox" checked="{{ x.akilli }}" onChange="{{ akilliDegis }}">Sonraki nesne görünürse beklemeyi bitir</label></div></sc-if>
+<sc-if value="{{ x.tikVar }}" hint-placeholder-val="{{ false }}"><label class="lb">Tıklama türü<select class="in" value="{{ x.tik }}" onChange="{{ tikYaz }}"><option>Tek tıklama</option><option>Çift tıklama</option><option>Sağ tıklama</option></select></label></sc-if>
+<div class="col" style="gap: 8px"><span class="mu sm">Sıra</span><div class="f"><button class="b g1" onClick="{{ yukari }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M7 11l5-5 5 5"></path></svg>Yukarı taşı</button><button class="b g1" onClick="{{ asagi }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13M7 13l5 5 5-5"></path></svg>Aşağı taşı</button></div></div>
+<div class="f" style="margin-top: auto; padding-top: 16px; border-top: 1px solid var(--ln)"><span class="mu sm g1">Değişiklikler taslağa hemen işlenir.</span><button class="b" style="color: var(--co)" onClick="{{ sil }}">Adımı sil</button></div>
+</div>
+</sc-if>
+<sc-if value="{{ yok }}" hint-placeholder-val="{{ false }}"><p class="mu" style="padding: 18px">Düzenlemek için soldan bir adım seç.</p></sc-if>
+</section>
+</main>
+
+<footer class="nx">
+<dl><div><dt>Buradasın</dt><dd>Kayıt, taslak</dd></div><div><dt>Seçili</dt><dd>{{ secYazi }}</dd></div></dl>
+<span class="mu sm">Sıradaki</span>
+<sc-if value="{{ aktarVar }}" hint-placeholder-val="{{ true }}"><a class="b pri" href="Testler.dc.html">Teste aktar</a></sc-if>
+<sc-if value="{{ aktarYok }}" hint-placeholder-val="{{ false }}"><span style="font-weight: 500">{{ siradaki }}</span></sc-if>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["Koyu","Açık"],"default":"Koyu"},"ad":{"editor":"enum","options":["RPA Studio X","Kerteriz"],"default":"RPA Studio X"},"$preview":{"width":1440,"height":900}}'>
+const D={'Sayfa geçişi':'M6 3h8l4 4v14H6zM14 3v4h4','Tıklama':'M6 4l13 7-6 2-2 6z','Yazma':'M3 7h18v10H3zM7 10v4','Bekleme':'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2'};
+const T='Tek tıklama';
+const ILK=[
+{id:1,tur:'Sayfa geçişi',nesne:'Ana sayfa',sayfa:'Ana sayfa',deger:'https://magaza.example.com'},
+{id:2,tur:'Tıklama',nesne:'Tümünü kabul et',sayfa:'Ana sayfa',deger:T},
+{id:3,tur:'Tıklama',nesne:'Arama alanı',sayfa:'Ana sayfa',deger:T},
+{id:4,tur:'Yazma',nesne:'Arama alanı',sayfa:'Ana sayfa',deger:'seramik kupa'},
+{id:5,tur:'Tıklama',nesne:'Ara',sayfa:'Ana sayfa',deger:T},
+{id:6,tur:'Sayfa geçişi',nesne:'Arama sonuçları',sayfa:'Arama sonuçları',deger:'/ara?q=seramik+kupa'},
+{id:7,tur:'Bekleme',nesne:'Sonuçların yüklenmesi',sayfa:'Arama sonuçları',deger:'2.4',akilli:true},
+{id:8,tur:'Tıklama',nesne:'Seramik kupa, 350 ml',sayfa:'Arama sonuçları',deger:T},
+{id:9,tur:'Sayfa geçişi',nesne:'Ürün sayfası',sayfa:'Ürün sayfası',deger:'/urun/seramik-kupa-350'}];
+class Component extends DCLogic {
+constructor(p){super(p);this.state={a:ILK,s:7,kayit:false,oy:-1,bitti:0};}
+componentWillUnmount(){clearTimeout(this.t);}
+adim(i){if(i>=this.state.a.length)return this.setState({oy:-1,bitti:i});this.setState({oy:i,bitti:i});this.t=setTimeout(()=>this.adim(i+1),600);}
+degis(o){this.setState({a:this.state.a.map(x=>x.id===this.state.s?{...x,...o}:x),bitti:0});}
+kay(y){const a=[...this.state.a],i=a.findIndex(x=>x.id===this.state.s),j=i+y;if(i<0||j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];this.setState({a,bitti:0});}
+renderVals(){
+const S=this.state,i=S.a.findIndex(x=>x.id===S.s),x=S.a[i],oy=S.oy>=0,n=S.a.length;
+const goster=a=>a.tur==='Bekleme'?String(a.deger).replace('.',',')+' saniye':a.tur==='Yazma'?'“'+a.deger+'”':a.deger;
+return {tema:this.props.tema==='Açık'?'acik':'',ad:this.props.ad??'RPA Studio X',
+serit:S.kayit?'var(--cob)':'transparent',kayitta:S.kayit,kayitYazi:S.kayit?'Kaydı durdur':n?'Kayda devam et':'Kaydı başlat',kayitIkon:S.kayit?'M7 7h10v10H7z':'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10',
+kayitDegis:()=>{clearTimeout(this.t);this.setState({kayit:!S.kayit,oy:-1,bitti:0});},
+durum:S.kayit?'Kaydediliyor':oy?'Taslak oynatılıyor':n?'Kayıt durdu, taslak hazır':'Kayda hazır',
+durumAlt:S.kayit?'Tarayıcıdaki tıklama, yazma, sayfa geçişi ve beklemeler listeye eklenir.':n?'Taslak henüz teste aktarılmadı. Oynatmak için kaydetmen gerekmez.':'Tarayıcı penceresi açık: magaza.example.com',
+oynat:()=>{clearTimeout(this.t);if(oy)this.setState({oy:-1});else if(n)this.adim(0);},oynatYazi:oy?'Oynatmayı durdur':'Taslağı oynat',oynatIkon:oy?'M7 7h10v10H7z':'M8 5l11 7-11 7z',
+temizle:()=>{clearTimeout(this.t);this.setState({a:[],s:null,oy:-1,bitti:0});},
+sayi:n,bos:!n,adimlar:S.a.map((a,j)=>({...a,no:j+1,d:D[a.tur],deger:goster(a),secili:a.id===S.s,cls:a.id===S.s?'s brk':'',bitti:j<S.bitti,simdi:j===S.oy,sec:()=>this.setState({s:a.id})})),
+varMi:!!x,yok:!x,x:x?{baslik:(i+1)+'. '+x.nesne,tur:x.tur,sayfa:x.sayfa,degerVar:x.tur==='Yazma'||x.tur==='Sayfa geçişi',degerAd:x.tur==='Yazma'?'Yazılacak değer':'Adres',deger:x.deger,sureVar:x.tur==='Bekleme',sure:x.deger,akilli:!!x.akilli,tikVar:x.tur==='Tıklama',tik:x.deger}:{},
+degerYaz:e=>this.degis({deger:e.target.value}),sureYaz:e=>this.degis({deger:e.target.value}),tikYaz:e=>this.degis({deger:e.target.value}),akilliDegis:()=>this.degis({akilli:!x.akilli}),
+yukari:()=>this.kay(-1),asagi:()=>this.kay(1),sil:()=>{const a=S.a.filter(y=>y.id!==S.s);this.setState({a,s:a.length?a[Math.min(i,a.length-1)].id:null,bitti:0});},
+secYazi:x?'Adım '+(i+1)+', '+x.tur.toLocaleLowerCase('tr'):'Yok',aktarVar:!S.kayit&&!!n,aktarYok:S.kayit||!n,siradaki:S.kayit?'Senaryoyu bitirince kaydı durdur':'Kaydı başlat'};}
+}
+</script>
+</body>
+</html>

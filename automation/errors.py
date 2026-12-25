@@ -1,0 +1,21 @@
+class AutomationError(RuntimeError):
+    """An operation could not be performed safely."""
+
+
+class MissingTarget(AutomationError):
+    """The requested object was not found."""
+
+
+class AmbiguousTarget(AutomationError):
+    """More than one candidate matched a single-target operation."""
+
+
+class Cancelled(AutomationError):
+    """The operator requested cancellation."""
+
+
+class AssertionFailure(AssertionError):
+    def __init__(self, expected, actual):
+        self.expected = expected
+        self.actual = actual
+        super().__init__(f"Expected {expected!r}, observed {actual!r}")

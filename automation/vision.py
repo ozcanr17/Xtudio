@@ -1,0 +1,442 @@
+"""Region-limited, multi-scale matching with explicit ambiguity handling."""
+from __future__ import annotations
+
+import math
+import os
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from app.project import ProjectError
+from .errors import AmbiguousTarget, AutomationError, MissingTarget
+from .geometry import Region, to_physical
+
+
+@dataclass(frozen=True)
+class Pattern:
+    file: str
+    similarity: float = 0.9
+    scales: tuple[float, ...] = (1.0,)
+    offset: tuple[int, int] = (0, 0)
+    alternatives: tuple[str, ...] = ()
+    mask: str | None = None
+    grayscale: bool = False
+    ambiguity: str = "unique"
+    region: str | None = None
+    strategy: str = "color"
+
+    def __post_init__(self):
+        if not 0 < self.similarity <= 1:
+            raise ValueError("Similarity must be greater than zero and at most 1.")
+        if not self.scales or len(self.scales) > 30 or any(
+                not math.isfinite(scale) or not 0.05 <= scale <= 10 for scale in self.scales):
+            raise ValueError("Provide up to 30 scales between 0.05 and 10.")
+        if self.ambiguity not in {"unique", "best"}:
+            raise ValueError("Match policy must be unique or best.")
+        if self.strategy not in {"color", "gray", "edge"}:
+            raise ValueError("Match strategy must be color, gray or edge.")
+
+    def similar(self, value):
+        return replace(self, similarity=value)
+
+    def scale(self, value):
+        return replace(self, scales=(value,))
+
+    def target_offset(self, dx, dy):
+        return replace(self, offset=(dx, dy))
+
+    @classmethod
+    def from_record(cls, record):
+        return cls(record["file"], record.get("similarity", 0.9),
+                   tuple(record.get("scales") or (1.0,)),
+                   tuple(record.get("offset") or (0, 0)), tuple(record.get("alternatives") or ()),
+                   record.get("mask"), record.get("grayscale", False),
+                   record.get("ambiguity", "unique"), record.get("region"),
+                   record.get("strategy", "color"))
+
+
+@dataclass(frozen=True)
+class Match:
+    region: Region
+    confidence: float
+    scale: float
+    file: str
+    offset: tuple[int, int] = (0, 0)
+
+    @property
+    def point(self):
+        x, y = self.region.center
+        dx, dy = self.offset
+        return x + round(dx * self.scale), y + round(dy * self.scale)
+
+
+def read_image(path):
+    import cv2
+    import numpy as np
+    try:
+        image = cv2.imdecode(np.frombuffer(Path(path).read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
+    except (OSError, cv2.error) as exc:
+        raise AutomationError(f"Could not read image: {path}") from exc
+    if image is None:
+        raise AutomationError(f"Invalid image: {path}")
+    return image
+
+
+def write_image(path, image):
+    import cv2
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    success, encoded = cv2.imencode(path.suffix or ".png", image)
+    if not success:
+        raise AutomationError(f"Could not encode image: {path}")
+    path.write_bytes(encoded.tobytes())
+
+
+def _bgr(image):
+    import cv2
+    if image.ndim == 2:
+        return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    return image[:, :, :3]
+
+
+def _intersection_ratio(first, second):
+    common = first.intersect(second)
+    return (common.width * common.height / min(first.width * first.height, second.width * second.height)
+            if common else 0)
+
+
+def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30):
+    import cv2
+    import numpy as np
+
+    if limit < 1:
+        return []
+    if template.ndim == 3 and template.shape[2] == 4:
+        alpha = template[:, :, 3]
+        if np.any(alpha < 255):
+            mask = alpha if mask is None else cv2.bitwise_and(mask, alpha)
+    scene, template = _bgr(scene), _bgr(template)
+    if pattern.grayscale or pattern.strategy != "color":
+        scene = cv2.cvtColor(scene, cv2.COLOR_BGR2GRAY)
+        template = cv2.cvtColor(template, cv2.COLOR_BGR2GRAY)
+    if pattern.strategy == "edge":
+        scene = _edges(scene)
+    if mask is not None and (mask.shape != template.shape[:2] or not np.any(mask)):
+        raise AutomationError("The image mask must match the template and have visible pixels.")
+    candidates = []
+    for scale in pattern.scales:
+        width, height = round(template.shape[1] * scale), round(template.shape[0] * scale)
+        if min(width, height) < 2 or width > scene.shape[1] or height > scene.shape[0]:
+            continue
+        tpl = template if scale == 1 else cv2.resize(template, (width, height),
+                    interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        weights = mask
+        if pattern.strategy == "edge":
+            tpl = _edges(tpl)
+            if cv2.meanStdDev(tpl)[1].max() < 1:
+                continue
+        if mask is not None and scale != 1:
+            weights = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST)
+            if not np.any(weights):
+                continue
+        # Correlation has no meaningful variance for solid-color templates.
+        deviation = cv2.meanStdDev(tpl, mask=weights)[1].max()
+        if deviation < 1:
+            heat = cv2.matchTemplate(scene, tpl, cv2.TM_SQDIFF, mask=weights)
+            pixels = int(np.count_nonzero(weights)) if weights is not None else width * height
+            channels = tpl.shape[2] if tpl.ndim == 3 else 1
+            heat = 1 - np.sqrt(np.maximum(heat, 0) / (pixels * channels)) / 255
+        else:
+            heat = cv2.matchTemplate(scene, tpl, cv2.TM_CCOEFF_NORMED, mask=weights)
+        np.nan_to_num(heat, copy=False, nan=-1, posinf=-1, neginf=-1)
+        for _ in range(limit):
+            _, score, _, (x, y) = cv2.minMaxLoc(heat)
+            if score + 1e-7 < pattern.similarity:
+                break
+            bounds = Region(origin[0] + x, origin[1] + y, width, height)
+            candidates.append(Match(bounds, min(score, 1.0), scale, pattern.file, pattern.offset))
+            dx, dy = max(1, width // 2), max(1, height // 2)
+            heat[max(0, y - dy):y + dy + 1, max(0, x - dx):x + dx + 1] = -1
+    result = []
+    for candidate in sorted(candidates, key=lambda match: (-match.confidence, abs(match.scale - 1))):
+        if all(_intersection_ratio(candidate.region, match.region) < 0.55 for match in result):
+            result.append(candidate)
+            if len(result) == limit:
+                break
+    return result
+
+
+def _edges(image):
+    import cv2
+    import numpy as np
+    blurred = cv2.GaussianBlur(image, (3, 3), 0)
+    dx = cv2.Sobel(blurred, cv2.CV_32F, 1, 0, ksize=3)
+    dy = cv2.Sobel(blurred, cv2.CV_32F, 0, 1, ksize=3)
+    return np.clip(cv2.magnitude(dx, dy) / 4, 0, 255).astype(np.uint8)
+
+
+class Vision:
+    def __init__(self, project, windows=None, checkpoint=lambda: None, web=None, acquire_desktop=lambda: None):
+        self.project = project
+        self.windows = windows
+        self.web = web
+        self.checkpoint = checkpoint
+        self.acquire_desktop = acquire_desktop
+        self._templates = {}
+        self._capture = None
+
+    def capture(self):
+        self.acquire_desktop()
+        if self._capture is None:
+            from mss import mss
+            self._capture = mss()
+        return self._capture
+
+    def close(self):
+        if self._capture:
+            self._capture.close()
+            self._capture = None
+
+    def monitors(self):
+        return [Region(m["left"], m["top"], m["width"], m["height"]) for m in self.capture().monitors]
+
+    def region(self, value, visited=()):
+        if isinstance(value, Region):
+            return value
+        if value is None or value == "":
+            return self.monitors()[0]
+        if isinstance(value, (list, tuple)):
+            return Region(*map(int, value))
+        if isinstance(value, str):
+            _, value = self.project.lookup("regions", value)
+        kind = value.get("type", "screen")
+        identity = value.get("id")
+        if identity and identity in visited:
+            raise AutomationError("Circular region reference.")
+        if kind == "monitor":
+            index = int(value.get("monitor", 1))
+            if not 0 <= index < len(self.monitors()):
+                raise AutomationError(f"Monitor {index} is unavailable.")
+            return self.monitors()[index]
+        if kind in {"window", "client"}:
+            return self.windows().window(value["window"]).bounds(client=kind == "client")
+        if kind == "element":
+            _, target = self.project.lookup("objects", value["target"])
+            if target["engine"] == "windows":
+                return Region(*self.windows().perform("bounds", [target["locator"]]))
+            if target["engine"] == "web":
+                origin = tuple(value["viewport_origin"])
+                bounds = self.web().perform("bounds", [target["locator"]])
+                if not bounds:
+                    raise MissingTarget("The web element has no layout bounds.")
+                factor = value.get("factor") or self.web().active().evaluate("devicePixelRatio")
+                return to_physical([bounds[key] for key in ("x", "y", "width", "height")],
+                                   origin=origin, factor=factor)
+        if kind == "viewport":
+            return to_physical(value["rect"], origin=tuple(value["viewport_origin"]), factor=value.get("factor", 1))
+        if kind == "relative":
+            parent = self.region(value["parent"], (*visited, identity))
+            x, y, w, h = value["rect"]
+            return Region(parent.x + x, parent.y + y, w, h)
+        if kind != "screen":
+            raise AutomationError(f"Unknown region type: {kind}")
+        return Region(*map(int, value["rect"]))
+
+    def screenshot(self, path=None, region=None):
+        import numpy as np
+        bounds = self.region(region)
+        if bounds.intersect(self.monitors()[0]) != bounds:
+            raise AutomationError(f"Region is outside the virtual desktop: {bounds}")
+        shot = np.array(self.capture().grab(bounds.as_dict()))[:, :, :3].copy()
+        if path is not None:
+            path = Path(path)
+            if not path.is_absolute():
+                path = self.project.path(path)
+            write_image(path, shot)
+        return shot
+
+    def color(self, region=None):
+        import numpy as np
+        sample = self.screenshot(region=region)
+        bgr = np.median(sample.reshape(-1, 3), axis=0)
+        return "#" + "".join(f"{round(channel):02x}" for channel in reversed(bgr))
+
+    def pattern(self, value):
+        if isinstance(value, Pattern):
+            return value
+        if isinstance(value, dict):
+            return Pattern.from_record(value)
+        if not isinstance(value, str):
+            raise AutomationError("Expected an image pattern or repository key.")
+        key = value.removeprefix("images.")
+        try:
+            _, data = self.project.lookup("images", key)
+            return Pattern.from_record(data)
+        except ProjectError:
+            if Path(value).suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp", ".webp"}:
+                raise
+            return Pattern(value)
+
+    def _load(self, relative):
+        path = self.project.path(relative)
+        try:
+            info = path.stat()
+        except OSError as exc:
+            raise AutomationError(f"Image file is unavailable: {relative}") from exc
+        fingerprint = (info.st_mtime_ns, info.st_size)
+        cached = self._templates.get(path)
+        if cached is None or cached[0] != fingerprint:
+            if len(self._templates) >= 32:
+                self._templates.clear()
+            cached = (fingerprint, read_image(path))
+            self._templates[path] = cached
+        return cached[1]
+
+    def find_all(self, value, region=None, scene=None, limit=30):
+        import cv2
+        pattern = self.pattern(value)
+        bounds = (self.region(region or pattern.region) if scene is None
+                  else Region(*(region or [0, 0, scene.shape[1], scene.shape[0]]))
+                  if not isinstance(region, Region) else region)
+        scene = self.screenshot(region=bounds) if scene is None else scene
+        mask = cv2.cvtColor(_bgr(self._load(pattern.mask)), cv2.COLOR_BGR2GRAY) if pattern.mask else None
+        hits = []
+        for file in (pattern.file, *pattern.alternatives):
+            self.checkpoint()
+            hits.extend(locate_all(scene, self._load(file), pattern=replace(pattern, file=file),
+                                   origin=(bounds.x, bounds.y), mask=mask, limit=limit))
+        result = []
+        for hit in sorted(hits, key=lambda match: -match.confidence):
+            if all(_intersection_ratio(hit.region, existing.region) < 0.55 for existing in result):
+                result.append(hit)
+        return result[:limit]
+
+    def _confirmed(self, captures, pattern, *, frames, movement, deadline):
+        if not 1 <= int(frames) <= 60 or movement < 0:
+            raise ValueError("Frames must be 1–60 and movement must be nonnegative.")
+        last, count = None, 0
+        for pixels, region in captures:
+            self.checkpoint()
+            hits = self.find_all(pattern, region, scene=pixels, limit=2)
+            if len(hits) > 1 and pattern.ambiguity == "unique":
+                hits = []
+            if not hits:
+                last, count = None, 0
+            else:
+                candidate = hits[0]
+                count = count + 1 if last and math.dist(last.point, candidate.point) <= movement else 1
+                last = candidate
+                if count >= int(frames):
+                    return candidate
+            if time.monotonic() >= deadline:
+                break
+        raise MissingTarget(f"Image was not confirmed in {frames} consecutive frames: {pattern.file}")
+
+    def video_find(self, target, *, source, region=None, frames=3, movement=24, stride=1, timeout=10):
+        """Find a stable template on an explicitly selected camera or local video file."""
+        import cv2
+        pattern = self.pattern(target)
+        index_or_path = source if type(source) is int else str(self.project.path(source))
+        stream = cv2.VideoCapture(index_or_path)
+        try:
+            if not stream.isOpened():
+                raise AutomationError(f"Could not open video source: {source}")
+            stride = int(stride)
+            if not 1 <= stride <= 120:
+                raise ValueError("Frame stride must be 1–120.")
+
+            def captures():
+                index = 0
+                while True:
+                    self.checkpoint()
+                    ok, pixels = stream.read()
+                    if not ok:
+                        return
+                    index += 1
+                    if (index - 1) % stride:
+                        continue
+                    height, width = pixels.shape[:2]
+                    frame = Region(0, 0, width, height)
+                    bounds = Region(*region) if isinstance(region, (tuple, list)) else (
+                        self.region(region) if region else frame)
+                    if frame.intersect(bounds) != bounds:
+                        raise ValueError("Video region falls outside the frame.")
+                    yield pixels[bounds.y:bounds.y + bounds.height, bounds.x:bounds.x + bounds.width], bounds
+
+            return self._confirmed(captures(), pattern, frames=frames, movement=movement,
+                                   deadline=time.monotonic() + timeout)
+        finally:
+            stream.release()
+
+    def perform(self, operation, target, *, region=None, timeout=0, value=None, **options):
+        if operation in {"ocr", "find_text", "wait_text"}:
+            deadline = time.monotonic() + timeout
+            while True:
+                self.checkpoint()
+                result = self.ocr(region, **options)
+                if operation == "ocr":
+                    return result
+                if str(value).casefold() in result.casefold():
+                    return result
+                if time.monotonic() >= deadline:
+                    raise MissingTarget(f"OCR text was not found: {value}")
+                time.sleep(0.15)
+        pattern = self.pattern(target)
+        if operation == "find_all":
+            return self.find_all(pattern, region)
+        deadline = time.monotonic() + timeout
+        if operation == "find" and int(options.get("frames", 1)) > 1:
+            bounds = self.region(region or pattern.region)
+            def captures():
+                while True:
+                    yield self.screenshot(region=bounds), bounds
+                    time.sleep(0.08)
+            return self._confirmed(captures(), pattern, frames=options["frames"],
+                                   movement=options.get("movement", 24), deadline=deadline)
+        while True:
+            self.checkpoint()
+            hits = self.find_all(pattern, region, limit=2)
+            if operation in {"exists", "visible"}:
+                return bool(hits)
+            if operation in {"wait_hidden", "wait_detached"} and not hits:
+                return True
+            if hits and operation not in {"wait_hidden", "wait_detached"}:
+                break
+            if time.monotonic() >= deadline:
+                raise MissingTarget(f"Image did not reach the requested state: {pattern.file}")
+            time.sleep(0.12)
+        if len(hits) > 1 and pattern.ambiguity == "unique":
+            raise AmbiguousTarget(f"Multiple matches for image {pattern.file}. Limit its search region.")
+        hit = hits[0]
+        if operation in {"find", "wait_visible", "wait_exists"}:
+            return hit
+        if operation == "bounds":
+            return hit.region
+        if operation == "similarity":
+            return hit.confidence
+        if operation == "screenshot":
+            self.screenshot(value, hit.region)
+            return str(value)
+        if operation == "highlight":
+            return self.windows().highlight(hit.region)
+        if operation == "drag":
+            destination = self.perform("find", options["destination"], region=region, timeout=timeout)
+            return self.windows().drag(hit.point, destination.point)
+        if operation in {"click", "right_click", "double_click", "hover"}:
+            return self.windows().mouse(operation, *hit.point)
+        raise AutomationError(f"Unsupported image operation: {operation}")
+
+    def ocr(self, region=None, lang="eng", executable=None):
+        executable = executable or os.environ.get("RPA_TESSERACT")
+        if not executable:
+            raise AutomationError("Set RPA_TESSERACT to a local Tesseract executable to enable OCR.")
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / "screen.png"
+            self.screenshot(image, region)
+            process = subprocess.run([executable, str(image), "stdout", "-l", lang],
+                                     capture_output=True, text=True, encoding="utf-8", timeout=20)
+            if process.returncode:
+                raise AutomationError(process.stderr.strip())
+            return process.stdout.strip()

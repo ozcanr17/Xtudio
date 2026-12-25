@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operations Console · RPA Studio X demo</title>
+<link rel="stylesheet" href="style.css">
+<script src="demo.js" defer></script>
+</head>
+<body>
+<header><strong>Operations Console</strong><nav><a href="index.html">Console</a><a href="activity.html">Activity</a></nav></header>
+<main>
+<form id="signin" aria-label="Sign in">
+<h1>Sign in</h1>
+<label>Username <input name="username" autocomplete="username" data-testid="username" required></label>
+<label>Password <input name="password" type="password" autocomplete="current-password" data-testid="password" required></label>
+<button data-testid="sign-in">Sign in</button>
+<p id="login-error" role="alert" hidden>Enter an operator name and the demo password.</p>
+</form>
+<div id="dashboard" data-testid="dashboard" hidden>
+<section><h1>Operations</h1><p>Status <output data-testid="status" aria-live="polite">Ready</output></p>
+<div class="fields">
+<label>Mode <select data-testid="mode"><option>Manual</option><option>Automatic</option><option>Maintenance</option></select></label>
+<label>Assignment <select multiple aria-label="Assignment"><option>Inspect</option><option>Service</option></select></label>
+<label>Comments <textarea></textarea></label>
+<label>Temporary <input id="temporary" placeholder="Temporary ID"></label>
+<label><input type="checkbox" data-testid="notify"> Notify operator</label>
+<label><input type="checkbox" role="switch"> Live updates</label>
+<fieldset><legend>Priority</legend><label><input type="radio" name="priority" checked> Normal</label><label><input type="radio" name="priority"> Urgent</label></fieldset>
+<label>Speed <input type="range" min="0" max="100" value="35"></label>
+<label>Deadline <input type="date"></label><label>Start time <input type="time"></label>
+<label>Indicator color <input type="color" value="#2299cc"></label>
+</div>
+<div class="actions">
+<button data-testid="apply" title="Apply current settings">Apply</button>
+<button id="delayed">Load dynamic control</button><button id="blocked" disabled>Disabled operation</button>
+<button id="open-window">Open movable panel</button><button id="browser-dialog">Browser dialog</button>
+<button id="popup">Open popup</button>
+</div><div id="panel-mount"></div><div id="toast" role="status" hidden></div>
+<dialog id="floating" aria-label="Movable settings"><div id="drag-handle" data-testid="drag-handle" role="heading" aria-level="2">Movable settings</div>
+<label>Operator note <input data-testid="operator-note"></label><button id="panel-close">Close settings</button></dialog>
+</section>
+<section><h2>Equipment</h2><table aria-label="Equipment"><thead><tr><th><button id="sort">Asset</button></th><th>State</th></tr></thead>
+<tbody id="equipment"><tr><td>Camera 01</td><td>Online</td></tr><tr><td>Gate 03</td><td>Idle</td></tr><tr><td>Sensor 08</td><td>Offline</td></tr></tbody></table>
+<div class="fields">
+<div><button id="custom-trigger" role="combobox" aria-expanded="false" aria-controls="custom-options">Select zone</button>
+<div id="custom-options" role="listbox" aria-label="Zones" hidden><button role="option">North</button><button role="option">South</button></div></div>
+<div role="tree" aria-label="Equipment tree"><details><summary role="treeitem">Warehouse</summary><div role="treeitem">Gate 03</div></details></div>
+<div role="list" aria-label="Virtual equipment list" id="virtual" tabindex="0"><div id="virtual-content"></div></div>
+<button id="origin" draggable="true" data-testid="drag-origin">Drag equipment</button><div id="drop" data-testid="drop-target">Drop equipment here</div>
+<button id="context" aria-haspopup="menu">Right-click menu</button><div id="context-menu" role="menu" hidden><button role="menuitem">Refresh equipment</button></div>
+</div>
+</section>
+<section><h2>Visual and audio targets</h2><div class="visual">
+<canvas width="520" height="210" aria-label="Moving camera target" data-testid="camera"></canvas>
+<svg width="58" height="58" viewBox="0 0 58 58" role="img" aria-label="Ready indicator" data-testid="indicator"><circle cx="29" cy="29" r="22" fill="#22b889"/><path d="m18 29 7 7 15-15" stroke="white" stroke-width="4" fill="none"/></svg>
+</div><button id="motion">Pause motion</button>
+<div class="actions"><button id="tone">Play test tone</button><audio data-testid="demo-audio" controls loop></audio>
+<label>Upload sample <input type="file" data-testid="upload"></label>
+<a download="demo.txt" href="data:text/plain,Studio%20demo%20download" data-testid="download">Download sample</a></div>
+<div class="fields"><div id="open-shadow"></div><div id="closed-shadow"></div>
+<iframe src="frame.html" title="Embedded controls" data-testid="fixture-frame"></iframe></div>
+</section>
+</div>
+</main>
+</body></html>
