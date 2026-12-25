@@ -1,26 +1,29 @@
 from html import escape
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QPointF, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QTextDocument
+from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QTextDocument
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget
 
 from app.language import tr
 from .delegates import SelectionDelegate
-from .preview import show_image, thumbnail
+from .preview import framed, show_image, thumbnail
+from .placement import show_tip
 from .theme import colors, icon_pixmap, scaled
 from .widgets import table_cell
 
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
+STOP_ZONE = 24
 STYLES = {"error": "color:{error}", "strong": "font-weight:600", "link": "color:{focus};text-decoration:underline", "text": ""}
 
 
 class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture")
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture=""):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone=""):
         self.text, self.glyph, self.color, self.strong = str(text), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
-        self.swatch, self.picture = swatch, picture
+        self.swatch, self.picture, self.beside = swatch, picture, beside
+        self.tone = tone
 
     def data(self):
         return tuple(getattr(self, name) for name in self.__slots__)
@@ -40,9 +43,15 @@ def note_document(view, note, width):
     return document
 
 
-def picture_rect(inner):
-    height = inner.height() - 6
-    return QRect(inner.left(), inner.top() + 3, min(inner.width(), height * 3 // 2), height)
+def cell_picture(path, inner):
+    height = inner.height() - 12
+    image = thumbnail(path, max(1, min(inner.width(), height * 3)), max(1, height))
+    size = image.deviceIndependentSize().toSize()
+    return image, QRect(inner.left(), inner.center().y() - size.height() // 2, size.width(), size.height())
+
+
+def stop_top(view, row):
+    return max(scaled(8), view.rowViewportPosition(row))
 
 
 class StepDelegate(SelectionDelegate):
@@ -62,7 +71,7 @@ class StepDelegate(SelectionDelegate):
         painter.setClipRect(option.rect)
         if data:
             cell = Cell(*data)
-            (self.paint_badge if cell.badge else self.paint_cell)(painter, top.adjusted(scaled(8), 0, -scaled(6), 0), blank.font, cell, palette)
+            (self.paint_badge if cell.badge else self.paint_cell)(painter, top.adjusted(scaled(8 if index.column() else view.gutter), 0, -scaled(6), 0), blank.font, cell, palette)
         if note and not view.isColumnHidden(index.column()):
             area = view.note_rect(index.row())
             painter.translate(area.topLeft())
@@ -73,30 +82,22 @@ class StepDelegate(SelectionDelegate):
     def paint_cell(painter, inner, font, cell, palette):
         painter.setFont(font)
         if cell.swatch:
-            fill = QColor(cell.swatch)
-            text, height = cell.swatch.upper(), painter.fontMetrics().height() + 3
-            box = QRect(inner.left(), inner.center().y() - height // 2, min(inner.width(), painter.fontMetrics().horizontalAdvance(text) + 16), height)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(QColor(palette["muted"]))
-            painter.setBrush(fill)
-            painter.drawRoundedRect(box, 8, 8)
-            painter.setPen(QColor("#11141C" if fill.lightnessF() > .55 or fill.green() > 170 else "#FFFFFF"))
-            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
-            inner.setLeft(box.right() + 9)
-        if cell.picture:
-            box = picture_rect(inner)
-            image = thumbnail(cell.picture, box.width(), box.height())
+            width, height = scaled(34), scaled(18)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(QColor(palette["line"]))
-            painter.setBrush(QColor(palette["input"]))
-            painter.drawRoundedRect(box, 8, 8)
+            painter.setBrush(QColor(cell.swatch))
+            painter.drawRoundedRect(QRectF(inner.left() + .5, inner.center().y() - height / 2 + .5, width, height), 4, 4)
+            return
+        if cell.picture:
+            image, box = cell_picture(cell.picture, inner)
             if not image.isNull():
-                size = image.deviceIndependentSize()
-                painter.drawPixmap(QPointF(box.x() + (box.width() - size.width()) / 2, box.y() + (box.height() - size.height()) / 2), image)
-            inner.setLeft(box.right() + 9)
+                painter.drawPixmap(box.topLeft(), framed(image))
+                if not cell.beside:
+                    return
+                inner.setLeft(box.right() + scaled(10))
         if cell.glyph:
             size = scaled(17)
-            painter.drawPixmap(inner.left(), inner.center().y() - size // 2, icon_pixmap(cell.glyph, palette[cell.color], size))
+            painter.drawPixmap(inner.left(), inner.center().y() - size // 2, icon_pixmap(cell.glyph, palette[cell.tone or cell.color], size))
             inner.setLeft(inner.left() + size + scaled(9))
         lines = [(cell.text, cell.color, cell.strong)] + ([(cell.sub, "muted", False)] if cell.sub else [])
         height = painter.fontMetrics().height() + 2
@@ -116,15 +117,18 @@ class StepDelegate(SelectionDelegate):
         painter.setFont(font)
         size, gap = scaled(14), scaled(7)
         height = painter.fontMetrics().height() + scaled(5)
-        width = min(inner.width(), painter.fontMetrics().horizontalAdvance(cell.text) + size + gap + scaled(18))
+        width = painter.fontMetrics().horizontalAdvance(cell.text) + size + gap + scaled(18)
+        text = cell.text if width <= inner.width() else ""
+        if not text:
+            width = size + scaled(18)
         box = QRect(inner.right() - width + 1, inner.center().y() - height // 2, width, height)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(palette[cell.badge]))
-        painter.drawRoundedRect(box, height / 2, height / 2)
+        painter.drawRoundedRect(box, scaled(4), scaled(4))
         painter.drawPixmap(box.left() + scaled(9), box.center().y() - size // 2 + 1, icon_pixmap(cell.glyph, palette[cell.color], size))
         painter.setPen(QColor(palette[cell.color]))
-        painter.drawText(box.adjusted(scaled(9) + size + gap, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, cell.text)
+        painter.drawText(box.adjusted(scaled(9) + size + gap, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
 
     def sizeHint(self, option, index):
         return QSize(super().sizeHint(option, index).width(), option.widget.base_height)
@@ -138,6 +142,7 @@ class StepTable(QTableWidget):
     copied = Signal()
     cut = Signal()
     pasted = Signal()
+    stop_toggled = Signal(int)
 
     def __init__(self, headers, widths, *, lines=1):
         super().__init__(0, len(headers))
@@ -150,7 +155,11 @@ class StepTable(QTableWidget):
         self.setWordWrap(False)
         self.setProperty("steps", True)
         self.verticalHeader().hide()
-        self.horizontalHeader().hide()
+        header = self.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setSectionsClickable(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.setFixedHeight(scaled(29))
         self.lines = lines
         self.setMouseTracking(True)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -161,13 +170,15 @@ class StepTable(QTableWidget):
         self.setDragDropMode(self.DragDropMode.InternalMove)
         self.setDropIndicatorShown(False)
         self.setTabKeyNavigation(False)
-        self.locked = False
+        self.locked, self.gutter = False, 26
         self.source = self.drop_line = None
+        self.stops, self.stop_hover, self.waiting, self.pressed_stop = set(), None, None, False
+        self.verticalScrollBar().valueChanged.connect(lambda *_: self.hover_stop(None))
         self.fit()
 
     @property
     def base_height(self):
-        return self.fontMetrics().height() * self.lines + (16 if self.lines == 1 else 17)
+        return self.fontMetrics().height() * self.lines + (scaled(20) if self.lines == 1 else scaled(24))
 
     def note_rect(self, row):
         left = self.columnViewportPosition(1) + scaled(8)
@@ -198,7 +209,77 @@ class StepTable(QTableWidget):
             return ""
         area = self.visualRect(self.model().index(row, found[0]))
         area.setHeight(self.base_height)
-        return found[1] if picture_rect(area.adjusted(scaled(8), 0, -scaled(6), 0)).contains(point) else ""
+        return found[1] if cell_picture(found[1], area.adjusted(scaled(8), 0, -scaled(6), 0))[1].contains(point) else ""
+
+    def set_stops(self, rows, waiting=None):
+        self.stops, self.waiting = set(rows), waiting
+        self.viewport().update()
+
+    def stop_at(self, point):
+        if self.locked or point.x() >= scaled(STOP_ZONE) or self.rowAt(point.y()) < 0:
+            return None
+        row = self.target_row(point.y())
+        return row if row in self.stops else min(max(1, row), self.rowCount() - 1) or None
+
+    def hover_stop(self, row):
+        if row != self.stop_hover:
+            self.stop_hover = row
+            self.viewport().update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.hover_stop(None)
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            row, item = self.stop_at(event.pos()), self.itemAt(event.pos())
+            text = item.toolTip() if item else ""
+            if row is not None:
+                text = tr("Durağı kaldır") if row in self.stops else tr("Durak koy: çalışma {}. adımdan önce durur", row + 1)
+            show_tip(self.viewport(), event.globalPos(), text)
+            return True
+        return super().viewportEvent(event)
+
+    def mousePressEvent(self, event):
+        row = self.stop_at(event.position().toPoint()) if event.button() == Qt.MouseButton.LeftButton else None
+        self.pressed_stop = row is not None
+        if self.pressed_stop:
+            self.stop_toggled.emit(row)
+        else:
+            super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if self.stop_at(event.position().toPoint()) is not None:
+            self.mousePressEvent(event)
+        else:
+            super().mouseDoubleClickEvent(event)
+
+    def paint_stop(self, painter, row, *, faint=False):
+        palette = colors()
+        color, y, radius = QColor(palette["error"]), stop_top(self, row), scaled(6)
+        line = QColor(color)
+        line.setAlpha(90 if faint else 235)
+        painter.setPen(QPen(line, 1.6))
+        painter.drawLine(QPointF(scaled(12) + radius, y), QPointF(self.viewport().width(), y))
+        if faint:
+            color.setAlpha(130)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(scaled(12), y), radius, radius)
+        if row == self.stop_hover:
+            painter.setPen(QPen(QColor("#FFFFFF"), 1.6))
+            painter.drawLine(QPointF(scaled(12) - 3, y), QPointF(scaled(12) + 3, y))
+            if faint:
+                painter.drawLine(QPointF(scaled(12), y - 3), QPointF(scaled(12), y + 3))
+        if row == self.waiting:
+            text = tr("Burada bekliyor")
+            box = QRectF(0, 0, painter.fontMetrics().horizontalAdvance(text) + scaled(16), painter.fontMetrics().height() + scaled(4))
+            box.moveCenter(QPointF(self.viewport().width() / 2, max(y, box.height() / 2)))
+            painter.setPen(QPen(QColor(palette["error"]), 1))
+            painter.setBrush(QColor(palette["error_bg"]))
+            painter.drawRoundedRect(box, scaled(4), scaled(4))
+            painter.setPen(QColor(palette["error"]))
+            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def show_picture(self, row=None):
         if found := self.picture_of(self.currentRow() if row is None else row):
@@ -219,10 +300,14 @@ class StepTable(QTableWidget):
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
         point = event.position().toPoint()
-        over = not event.buttons() and (self.link_at(point) >= 0 or bool(self.picture_at(point)))
+        self.hover_stop(None if event.buttons() else self.stop_at(point))
+        over = self.stop_hover is not None or not event.buttons() and (self.link_at(point) >= 0 or bool(self.picture_at(point)))
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
+        if self.pressed_stop:
+            self.pressed_stop = False
+            return
         super().mouseReleaseEvent(event)
         if event.button() != Qt.MouseButton.LeftButton:
             return
@@ -324,6 +409,14 @@ class StepTable(QTableWidget):
 
     def paintEvent(self, event):
         super().paintEvent(event)
+        if self.stops or self.stop_hover is not None:
+            painter = QPainter(self.viewport())
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            for row in sorted(row for row in self.stops if row < self.rowCount()):
+                self.paint_stop(painter, row)
+            if self.stop_hover is not None and self.stop_hover not in self.stops:
+                self.paint_stop(painter, self.stop_hover, faint=True)
+            painter.end()
         if self.drop_line is None:
             return
         if self.drop_line < self.rowCount():

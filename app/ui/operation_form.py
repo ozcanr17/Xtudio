@@ -4,13 +4,14 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
+    QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
 )
 
 from automation.colors import hex_color
 from app.language import tr
 from .color_picker import pick_screen_color
 from .path_field import PathCompleter, browse, into_project
+from .sheet import prompt_color
 from .theme import colors
 from .widgets import button, combo, glyph_button, muted, scalar, text_value
 
@@ -20,7 +21,11 @@ TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula"
 
 PATHS = {"file", "reference", "save", "program", "folder"}
 WIDE = {"color", *PATHS}
-CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id")}
+CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id"), "image": ("images", "key")}
+
+
+def catalog_of(field):
+    return "image" if field.kind == "image" else field.param
 
 
 def read_timeout(text):
@@ -51,11 +56,11 @@ def swatch_icon(color):
 
 
 def resource_choices(field, project):
-    if project is None or field.param not in CATALOGS:
+    if project is None or catalog_of(field) not in CATALOGS:
         return []
-    folder, key = CATALOGS[field.param]
+    folder, key = CATALOGS[catalog_of(field)]
     try:
-        return [(relative if key == "path" else item["id"], item.get("name") or item.get("key") or relative)
+        return [(relative if key == "path" else "images." + item["key"] if key == "key" else item["id"], item.get("name") or item.get("key") or relative)
                 for relative, item in project.catalog(folder)]
     except ValueError:
         return []
@@ -144,15 +149,19 @@ class FieldEditor(QWidget):
         layout.addLayout(row)
         self.choices = list(field.choices) or [(option["label"], option["label"], option["label"]) for option in options]
         resources = resource_choices(field, project)
+        listed = bool(resources) or catalog_of(field) in CATALOGS
         self.choices = self.choices or [(value, label, value) for value, label in resources]
         if self.flag:
             self.editor = QCheckBox(field.label)
             self.editor.toggled.connect(lambda *_: self.edited())
-        elif field.kind in {"choice", "editable", "options"} or resources or field.kind == "advanced" and self.choices:
-            self.editor = combo(editable=bool(resources) or field.kind in {"editable", "options"})
+        elif field.kind in {"choice", "editable", "options"} or listed or field.kind == "advanced" and self.choices:
+            self.editor = combo(editable=listed or field.kind in {"editable", "options"})
             for value, label, _ in self.choices:
                 self.editor.addItem(label, value)
             self.editor.setCurrentIndex(-1)
+            self.editor.setToolTip(field.hint)
+            if self.editor.isEditable():
+                self.editor.lineEdit().setPlaceholderText(field.hint)
             self.editor.currentTextChanged.connect(lambda *_: self.edited())
         else:
             self.editor = QLineEdit()
@@ -176,6 +185,9 @@ class FieldEditor(QWidget):
             row.addWidget(glyph_button("open", tr("Klasör seç") if field.kind == "folder" else tr("Dosya gezgininde seç"), self.pick_file))
         if field.kind == "reference" and capture:
             layout.addWidget(button(tr("Şu anki hâlini referans yap"), capture), 0, Qt.AlignmentFlag.AlignLeft)
+        if field.param == "region" or field.kind == "reference" and not capture and operation.target_kind != "object":
+            self.area_btn = button(tr("Ekranda çiz") if field.param == "region" else tr("Ekrandan al"), self.take_area, glyph="capture")
+            row.addWidget(self.area_btn)
         self.info = muted("")
         self.info.setWordWrap(True)
         self.info.hide()
@@ -235,6 +247,8 @@ class FieldEditor(QWidget):
                 number = float(text.replace(",", "."))
             except ValueError:
                 raise ValueError(tr("{} için bir sayı yaz. Örnek: 10", field.label)) from None
+            if field.param == "similarity" and not 1 <= number <= 100:
+                raise ValueError(tr("{} 1 ile 100 arasında olmalı.", field.label))
             if number < 0 and field.param not in {"x", "y", "minimum", "maximum"}:
                 raise ValueError(tr("{} sıfırdan küçük olamaz.", field.label))
             return int(number) if number.is_integer() else number
@@ -250,7 +264,7 @@ class FieldEditor(QWidget):
 
     def pick_color(self):
         initial = QColor(self.editor.text()) if self.editor.text() else QColor(colors()["text"])
-        color = QColorDialog.getColor(initial, self, self.field.label)
+        color = prompt_color(self, self.field.label, initial)
         if color.isValid():
             self.editor.setText(color.name().upper())
             self.edited()
@@ -262,6 +276,21 @@ class FieldEditor(QWidget):
         if color := pick_screen_color(self.window()):
             self.editor.setText(color)
             self.edited()
+
+    def take_area(self):
+        studio = self
+        while studio and not hasattr(studio, "take_region"):
+            studio = studio.parent()
+        if studio is None:
+            return
+        if self.field.param != "region":
+            if path := studio.take_reference():
+                self.editor.setText(path)
+                self.edited()
+        elif chosen := studio.take_region():
+            self.choices.append((chosen[0], chosen[1], chosen[0]))
+            self.editor.addItem(chosen[1], chosen[0])
+            self.editor.setCurrentIndex(self.editor.count() - 1)
 
     def pick_file(self):
         kind = self.field.kind
@@ -334,7 +363,7 @@ class OperationForm(QWidget):
         supplied = dict(values) if values is not None else {}
         shown = {**operation.defaults(), **supplied}
         for field in operation.fields:
-            if field.kind == "advanced" and field.name not in supplied:
+            if field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied:
                 continue
             editor = FieldEditor(field, operation, options=options if field.kind == "options" else (), secret=secret,
                                  project=project, capture=capture)

@@ -5,27 +5,40 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, Qt
-from PySide6.QtWidgets import QFileDialog, QInputDialog
+from PySide6.QtWidgets import QFileDialog
 
 from app.bootstrap import application_python
+from app.browser_session import choice, flag, run_options
 from app.language import tr
+from app.run_history import prune
 from .browser_preferences import browser_session_options
 from .case_editor import CaseEditor
 from .editors import SuiteEditor
 from .labels import status_label
+from .sheet import prompt_number
 
 
 class RunControl:
-    def run(self, *, debug=False, headless=False, partial=None, repeat=1, report=None):
+    def run(self, *, debug=False, headless=False, partial=None, repeat=1, report=None, cases=()):
         if not self.project or self.is_running() or not self.save_all():
             return
         editor = self.current_editor() or self.active_case
-        if isinstance(editor, CaseEditor) and not partial == "cases" and not report and not editor.ready():
+        if isinstance(editor, CaseEditor) and not partial == "cases" and not report and not cases and not editor.ready():
             self.message(tr("Kod görünümünde düzeltilmesi gereken bir satır var. Önce onu düzelt."), True)
+            return
+        empty = editor.steps.empty_steps() if isinstance(editor, CaseEditor) and editor.steps and partial != "cases" and not report and not cases else []
+        if empty:
+            self.show_tests()
+            editor.show_view(0)
+            editor.steps.grid.selectRow(empty[0])
+            self.footer.message(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra çalıştır.", empty[0] + 1), 8000, True)
             return
         arguments = ["-m", "automation", "run", "--events", "--project", str(self.project.root)]
         if report:
             arguments.extend(["--rerun", str(report)])
+        elif cases:
+            for case in cases:
+                arguments.extend(["--test-case", case])
         elif partial == "cases":
             files = [item.data(0, Qt.ItemDataRole.UserRole) for item in self.tree.selectedItems()]
             files = [file for file in files if file.startswith("test_cases/") and file.endswith(".json")]
@@ -55,7 +68,7 @@ class RunControl:
             arguments.extend(["--environment", self.environment.currentText()])
         if debug:
             arguments.append("--debug")
-        if headless or os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1":
+        if headless or flag(self.settings, "run_background") or os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1":
             arguments.append("--headless")
         if repeat > 1:
             arguments.extend(["--repeat", str(repeat)])
@@ -65,7 +78,7 @@ class RunControl:
         self.results.clear()
         self.last_report = None
         self.run_cases, self.run_failures, self.run_case = {}, {}, ""
-        self.run_target = None if report or partial == "cases" else editor
+        self.run_target = None if report or cases or partial == "cases" else editor
         if self.run_target:
             self.run_target.begin()
         self.output.setCurrentWidget(self.execution_log)
@@ -75,6 +88,7 @@ class RunControl:
         self.task_started = time.monotonic()
         environment = self.worker.processEnvironment()
         environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps(browser_session_options(self, "test")))
+        environment.insert("RPA_STUDIO_RUN_OPTIONS", json.dumps(run_options(self.settings)))
         self.worker.setProcessEnvironment(environment)
         self.worker.start(application_python(), arguments)
         self.update_actions()
@@ -91,7 +105,7 @@ class RunControl:
                 self.run(report=Path(path))
 
     def repeat_run(self):
-        count, accepted = QInputDialog.getInt(self, tr("Testi yinele"), tr("Kaç kez çalışsın?"), 2, 1, 1000)
+        count, accepted = prompt_number(self, tr("Testi yinele"), tr("Kaç kez çalışsın?"), 2, 1, 1000)
         if accepted:
             self.run(repeat=count)
 
@@ -138,7 +152,9 @@ class RunControl:
         stamp = dt.datetime.now().strftime("%H:%M:%S")
         if kind == "state":
             self.run_state = event["state"]
-            self.state_label.setText(status_label(self.run_state))
+            self.state_label.setText(tr("Durakta bekliyor") if event.get("step") else status_label(self.run_state))
+            if self.run_target and getattr(self.run_target, "steps", None):
+                self.run_target.steps.wait_at(event.get("step"))
             if event.get("run_id") and self.project:
                 self.run_log_path = self.project.path(f'logs/{event["run_id"]}.jsonl')
             self.update_actions()
@@ -167,6 +183,8 @@ class RunControl:
             self.results.addItem(tr("{}   {} test   ·   {} sn", status, event['cases'], event['duration']))
             self.state_label.setText(status)
             self.output.setCurrentWidget(self.results)
+            self.call(lambda: prune(self.project, int(choice(self.settings, "run_keep"))))
+            self.results_page.refresh(self.last_report.stem)
             self.update_actions()
             self.refresh_project()
         elif kind == "log":
@@ -262,4 +280,5 @@ class RunControl:
 
     def open_report(self):
         if self.last_report:
-            self.open_external(self.last_report.with_suffix(".html"))
+            self.results_page.show_run(self.last_report.stem)
+            self.pages.setCurrentWidget(self.results_page)

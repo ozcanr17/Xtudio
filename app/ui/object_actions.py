@@ -121,7 +121,7 @@ class ObjectActions:
     def group_operations(self, node):
         if node.get("kind") not in {"site", "page"} or self.engine != "web":
             return []
-        return [registry()["sayfaya_git"]] + ([registry()["sayfa_basligini_oku"]] if node["kind"] == "page" else [])
+        return [registry()["sayfaya_git"], registry()["yeni_sekme_ac"]] + ([registry()["sayfa_basligini_oku"]] if node["kind"] == "page" else [])
 
     def group_rows(self, node):
         objects = self.catalog.objects_under(node)
@@ -138,12 +138,16 @@ class ObjectActions:
         return next((value for label, value in self.group_rows(node) if label == tr("Adres")), "")
 
     def run_group_operation(self, node, operation):
-        if operation.name == "sayfaya_git":
+        if operation.name in {"sayfaya_git", "yeni_sekme_ac"}:
             try:
-                self.url.setText(self.panel.form.values()["sayfa_adresi"])
+                address = self.panel.form.values().get("sayfa_adresi") or "about:blank"
             except ValueError:
                 return
-            self.open_browser()
+            self.url.setText(address)
+            if operation.name == "yeni_sekme_ac" and self.connected:
+                self.open_tab()
+            else:
+                self.open_browser()
         else:
             self.panel.show_result(node["name"])
 

@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as folder:
                 print(ascii(str(getattr(widget, name)())))
         for action in QWidget.actions(widget):
             print(ascii(action.text()))
-    settings.close()
+    settings.deleteLater()
     studio.close()
 '''
 

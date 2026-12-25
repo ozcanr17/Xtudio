@@ -9,7 +9,7 @@ prepare()
 from PySide6.QtCore import QPoint, QSettings, QTimer, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from app.draft import Draft
 from app.project import Project, new_step, read_json
@@ -103,6 +103,8 @@ class StepEditingTests(unittest.TestCase):
             inspector.timer.stop()
             inspector.received("poll", [entry])
         self.assertEqual(control.text(), "Tıklayarak seç")
+        for form in (self.panel, self.page.editor):
+            self.assertTrue(form.save(), form.error.text())
 
     def test_steps_move_between_a_test_and_the_draft(self):
         self.steps.grid.select_rows(0, 1)
@@ -114,7 +116,7 @@ class StepEditingTests(unittest.TestCase):
         self.assertEqual(self.page.steps[0]["target"]["locator"], {"kind": "testid", "value": "ara"})
         self.assertEqual(self.page.grid.item(0, 2).text(), "Ara")
         self.page.grid.selectRow(0)
-        self.page.insert_wait()
+        self.page.add_wait()
         self.assertEqual([step["action"] for step in self.page.steps], ["object.click", "runtime.wait", "runtime.wait"])
         self.assertTrue(self.page.steps[1]["params"]["until_next"])
         self.page.grid.select_rows(0, 1)
@@ -135,7 +137,7 @@ class StepEditingTests(unittest.TestCase):
         self.steps.paste()
         self.assertEqual(self.steps.steps[1]["target"], self.button)
         self.page.grid.select_rows(1, 2)
-        self.page.remove()
+        self.page.delete()
         self.assertEqual(len(self.page.steps), 1)
         QApplication.clipboard().setText("düz metin")
         self.page.paste()
@@ -143,26 +145,26 @@ class StepEditingTests(unittest.TestCase):
 
     def test_clicking_on_the_page_writes_steps(self):
         self.steps.grid.selectRow(0)
-        self.panel.start_new()
+        self.steps.add_step()
+        self.assertEqual((self.steps.steps[1]["action"], self.panel.operation, self.panel.choice.key), ("", None, ""))
         self.pick(self.panel.pick_btn, raw("Sepete ekle", "sepet"))
         self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
         step = self.steps.steps[1]
         self.assertEqual(step["action"], "object.click", self.panel.error.text())
         self.assertEqual(self.project.lookup("objects", step["target"])[1]["locator"], {"kind": "testid", "value": "sepet"})
-        self.assertEqual(self.panel.title.text(), "Seçili adım: 2")
+        self.assertEqual(self.panel.title.text(), "2. adım")
         self.pick(self.panel.pick_btn, raw("Arama alanı", "kutu", "textbox", "input"))
         self.assertEqual(len(self.steps.steps), 3)
         changed = self.steps.steps[1]
         self.assertEqual((changed["id"], self.project.lookup("objects", changed["target"])[1]["locator"]["value"]), (step["id"], "kutu"))
-        self.panel.start_new()
+        self.steps.add_step()
         self.pick(self.panel.pick_btn, raw("Parola", "parola", "textbox", "input", sensitive=True))
         self.assertEqual(self.steps.steps[2]["params"]["value"], "${env:RPA_TEST_PASSWORD}")
         self.studio.pages.setCurrentWidget(self.page)
-        self.page.show_adder()
-        self.pick(self.page.adder.pick_btn, raw("Ara", "bul"))
+        self.page.add_step()
+        self.pick(self.page.editor.pick_btn, raw("Ara", "bul"))
         self.assertEqual(self.page.steps[-1]["target"]["locator"]["value"], "bul")
         self.assertEqual(self.page.steps[-1]["object_name"], "Ara")
-        self.assertIs(self.page.side.currentWidget(), self.page.editor)
 
     def test_color_is_taken_from_the_screen_and_images_are_shown(self):
         from app.ui.color_picker import ColorOverlay
@@ -175,13 +177,15 @@ class StepEditingTests(unittest.TestCase):
         form = self.panel.form.fields
         with patch("app.ui.operation_form.pick_screen_color", return_value="#2F6FD1"):
             form["beklenen"].drop_btn.click()
+        self.assertTrue(self.panel.save())
         step = self.steps.steps[0]
         self.assertEqual((step["params"]["expected"], step["params"]["minimum"]), ("#2F6FD1", 90))
-        cell = Cell(*self.steps.grid.item(0, 2).data(CELL))
+        cell = Cell(*self.steps.grid.item(0, 3).data(CELL))
         self.assertEqual((cell.swatch, cell.text), ("#2F6FD1", "Yazı, en az %90"))
         self.panel.choose("gorseli_karsilastir")
         self.panel.form.fields["referans"].use_file(str(self.project.path("images/ara.png")))
-        cell = Cell(*self.steps.grid.item(0, 2).data(CELL))
+        self.assertTrue(self.panel.save())
+        cell = Cell(*self.steps.grid.item(0, 3).data(CELL))
         self.assertEqual((Path(cell.picture).name, cell.text), ("ara.png", "ara.png, en az %95"))
         shown = []
 
@@ -190,7 +194,7 @@ class StepEditingTests(unittest.TestCase):
             QApplication.activeModalWidget().accept()
 
         grid = self.steps.grid
-        area = grid.visualRect(grid.model().index(0, 2))
+        area = grid.visualRect(grid.model().index(0, 3))
         QTimer.singleShot(0, close)
         QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=area.topLeft() + QPoint(24, 20))
         self.assertEqual(shown, ["Görsel önizleme"])
@@ -202,6 +206,44 @@ class StepEditingTests(unittest.TestCase):
         QTest.keyClick(overlay, Qt.Key.Key_Escape)
         self.assertEqual(chosen, ["#AA2255", None])
         overlay.close()
+
+    def test_image_is_taken_from_screen_or_file_while_adding_a_step(self):
+        from app.ui.screen_overlay import AreaOverlay
+        screen = max(QApplication.screens(), key=lambda item: item.geometry().x())
+        overlay, chosen = AreaOverlay(screen, "Çerçevele"), []
+        overlay.picked.connect(chosen.append)
+        QTest.mousePress(overlay, Qt.MouseButton.LeftButton, pos=QPoint(40, 50))
+        QTest.mouseMove(overlay, QPoint(100, 90))
+        QTest.mouseRelease(overlay, Qt.MouseButton.LeftButton, pos=QPoint(100, 90))
+        QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
+        overlay.close()
+        self.assertEqual(len(chosen), 1)
+        (x, y, width, height), picture = chosen[0]
+        self.assertEqual((x - screen.geometry().x(), y - screen.geometry().y()), (40, 50))
+        self.assertEqual((picture.width(), picture.height()), (width, height))
+        self.studio.pages.setCurrentWidget(self.page)
+        self.page.add_step()
+        adder = self.page.editor
+        self.assertIsNone(adder.operation)
+        with patch("app.ui.captures.choose_pattern", return_value=(*chosen[0], (12, -4))):
+            adder.capture_row.findChildren(QPushButton)[0].click()
+        self.assertEqual((adder.choice.engine, adder.picture.isHidden()), ("vision", False))
+        path = self.project.path("images/disaridan.png")
+        picture.save(str(path))
+        with patch("app.ui.captures.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+            adder.capture_row.findChildren(QPushButton)[1].click()
+        self.assertIn("disaridan", adder.choice.target)
+        self.assertEqual(self.page.steps[-1]["action"], "")
+        self.assertTrue(adder.save())
+        step = self.page.steps[-1]
+        self.assertEqual((step["action"], step["target"], step["params"]["similarity"]), ("object.click", adder.choice.target, 95))
+        self.assertTrue(self.page.grid.item(0, 3).text().endswith("en az %95, en çok 2 sn"))
+        self.assertEqual([item.get("offset") for _, item in self.project.catalog("images") if item.get("offset")], [[12, -4]])
+        adder.choose("gorseli_kontrol_et")
+        self.assertTrue(adder.save())
+        self.assertEqual(self.page.steps[-1]["action"], "assert.visible")
+        self.page.add_step()
+        self.assertEqual((adder.operation, adder.choice.key, adder.picture.isHidden()), (None, "", True))
 
 
 if __name__ == "__main__":

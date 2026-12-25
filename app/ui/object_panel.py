@@ -1,17 +1,17 @@
 from PySide6.QtCore import QRectF, QSignalBlocker, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QApplication, QButtonGroup, QCheckBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QPlainTextEdit, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from app.object_info import rows
 from automation.operations import CHECK, USE, object_operations, type_label
 from app.language import tr
-from .delegates import paint_brackets
+from .delegates import SelectionDelegate, paint_brackets
 from .operation_form import FlowLayout, OperationForm
 from .theme import colors, icon_pixmap, scaled
-from .widgets import Menu, button, format_json, heading, muted, set_flag, set_glyph
+from .widgets import Menu, button, format_json, glyph_button, heading, muted, set_flag, set_glyph
 
 STEPS = ((tr("Sayfayı aç"), tr("Adresi yaz, Aç düğmesine bas.")),
          (tr("Nesneleri tara"), tr("Tara tek sefer çalışır. Canlı Tarama sen gezindikçe ağacı günceller.")),
@@ -37,6 +37,16 @@ def line():
     result.setProperty("divider", True)
     result.setFixedHeight(1)
     return result
+
+
+KINDS = {"testid": tr("Test kimliği"), "id": tr("Kimlik (id)"), "name": tr("Alan adı"), "role": tr("Rol ve ad"), "label": tr("Etiket"),
+         "text": tr("Yazı"), "placeholder": tr("İpucu yazısı"), "css": "CSS", "xpath": "XPath"}
+
+
+def locator_value(candidate):
+    if candidate.get("kind") == "role":
+        return " ".join(filter(None, (candidate.get("value"), f"“{candidate['name']}”" if candidate.get("name") else "")))
+    return str(candidate.get("value") or candidate.get("name") or candidate.get("auto_id") or candidate.get("title") or candidate.get("control_type") or "")
 
 
 class PageSketch(QWidget):
@@ -145,7 +155,7 @@ class ObjectPanel(QFrame):
         self.setProperty("panel", True)
         self.inspector = inspector
         self.node = self.entry = self.info = None
-        self.shown_id = None
+        self.shown_id, self.fallback = None, False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.pages = QStackedWidget()
@@ -159,25 +169,22 @@ class ObjectPanel(QFrame):
         self.pages.addWidget(body)
         self.build_header(layout)
         layout.addWidget(line())
-        content = QWidget()
-        self.columns = QGridLayout(content)
-        self.columns.setContentsMargins(19, 14, 19, 14)
-        self.columns.setHorizontalSpacing(20)
-        self.columns.setVerticalSpacing(18)
-        self.information, self.work = QWidget(), QWidget()
+        self.information, self.work, self.technical = QWidget(), QWidget(), QWidget()
         self.build_information()
         self.build_work()
-        self.scroll = scroll_area(content)
-        layout.addWidget(self.scroll, 1)
-        layout.addWidget(line())
-        self.build_technical(layout)
-        self.shares = None
+        self.build_technical()
+        self.scroll = scroll_area(self.work)
+        self.views = QStackedWidget()
+        for view in (self.scroll, scroll_area(self.information), scroll_area(self.technical)):
+            self.views.addWidget(view)
+        layout.addWidget(self.views, 1)
+        self.narrow = None
         self.arrange()
 
     def build_header(self, layout):
         header = QVBoxLayout()
-        header.setContentsMargins(19, 14, 19, 14)
-        header.setSpacing(6)
+        header.setContentsMargins(19, 12, 19, 10)
+        header.setSpacing(5)
         layout.addLayout(header)
         top = QHBoxLayout()
         self.title = QLabel()
@@ -204,35 +211,41 @@ class ObjectPanel(QFrame):
         facts.addWidget(self.kind)
         facts.addWidget(self.page, 1)
         header.addLayout(facts)
-        header.addSpacing(4)
         self.identity = QWidget()
-        identity = QGridLayout(self.identity)
-        identity.setContentsMargins(0, 0, 0, 0)
-        identity.setHorizontalSpacing(10)
-        identity.setVerticalSpacing(8)
-        identity.setColumnStretch(1, 1)
+        self.fields = QGridLayout(self.identity)
+        self.fields.setContentsMargins(0, 4, 0, 2)
+        self.fields.setHorizontalSpacing(8)
+        self.fields.setVerticalSpacing(7)
         self.label = QLineEdit()
-        self.label.setAccessibleName(tr("Katalogdaki adı"))
+        self.label.setAccessibleName(tr("Görünen ad"))
         self.label.returnPressed.connect(self.inspector.rename_shown)
         self.label.textEdited.connect(lambda text: self.label_btn.setVisible(text.strip() != self.title.text()))
-        self.label_btn = button(tr("Adı uygula"), self.inspector.rename_shown)
-        for column, control in enumerate((muted(tr("Katalogdaki adı")), self.label, self.label_btn)):
-            identity.addWidget(control, 0, column)
-        identity.addWidget(muted(tr("Değişken adı")), 1, 0)
+        self.label_btn = button(tr("Uygula"), self.inspector.rename_shown)
         self.key = QLineEdit()
-        self.key.setProperty("mono", True)
         self.key.setAccessibleName(tr("Değişken adı"))
         self.key.returnPressed.connect(self.inspector.rename_object)
         self.key.textEdited.connect(lambda text: self.apply_btn.setVisible(text.strip() != ((self.node or {}).get("variable") or "")))
-        self.apply_btn = button(tr("Adı uygula"), self.inspector.rename_object)
-        self.copy_btn = button(tr("Kopyala"), self.inspector.copy_alias)
-        for column, control in enumerate((self.key, self.apply_btn, self.copy_btn), start=1):
-            identity.addWidget(control, 1, column)
+        self.apply_btn = button(tr("Uygula"), self.inspector.rename_object)
+        self.copy_btn = glyph_button("copy", tr("Değişken adını kopyala"), self.inspector.copy_alias)
+        self.name_rows = ((muted(tr("Görünen ad")), self.label, self.label_btn), (muted(tr("Değişken adı")), self.key, self.apply_btn, self.copy_btn))
         header.addWidget(self.identity)
+        self.tabs = QButtonGroup(self)
+        self.tab_row = QWidget()
+        tabs = QHBoxLayout(self.tab_row)
+        tabs.setContentsMargins(0, 4, 0, 0)
+        tabs.setSpacing(4)
+        for index, name in enumerate((tr("İşlemler"), tr("Bilgiler"), tr("Seçici"))):
+            control = button(name, lambda _=False, index=index: self.show_view(index), quiet=True)
+            control.setCheckable(True)
+            control.setProperty("stage", True)
+            self.tabs.addButton(control, index)
+            tabs.addWidget(control)
+        tabs.addStretch()
+        header.addWidget(self.tab_row)
 
     def build_information(self):
         layout = QVBoxLayout(self.information)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(19, 12, 19, 14)
         layout.setSpacing(6)
         top = QHBoxLayout()
         top.addWidget(heading(tr("Bilgiler")), 1)
@@ -246,7 +259,7 @@ class ObjectPanel(QFrame):
 
     def build_work(self):
         layout = QVBoxLayout(self.work)
-        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setContentsMargins(19, 14, 19, 14)
         layout.setSpacing(8)
         self.work_title = heading("")
         layout.addWidget(self.work_title)
@@ -293,60 +306,81 @@ class ObjectPanel(QFrame):
         self.group.setExclusive(True)
         self.others = []
 
-    def build_technical(self, layout):
-        self.technical_btn = button(tr("Seçici ve teknik özellikler"), self.toggle_technical, quiet=True, glyph="right")
-        self.technical_btn.setProperty("disclosure", True)
-        layout.addWidget(self.technical_btn)
-        self.technical = QWidget()
-        grid = QFormLayout(self.technical)
-        grid.setContentsMargins(19, 0, 19, 14)
-        grid.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    def build_technical(self):
+        layout = QVBoxLayout(self.technical)
+        layout.setContentsMargins(19, 14, 19, 14)
+        layout.setSpacing(9)
+        about = muted(tr("Seçici, nesnenin sayfadaki adresidir. Xtudio test çalışırken nesneyi bununla bulur. Yanında “Tek eşleşme” yazanlar güvenilirdir, genelde değiştirmen gerekmez."))
+        about.setWordWrap(True)
+        layout.addWidget(about)
         self.locators = QListWidget()
         self.locators.setAccessibleName(tr("Seçici adayları"))
-        self.locators.setProperty("mono", True)
-        self.locators.setMaximumHeight(92)
+        self.locators.setProperty("inset", True)
+        self.locators.setItemDelegate(SelectionDelegate(self.locators))
+        self.locators.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.locators.currentRowChanged.connect(self.locator_changed)
-        self.match, self.bounds = QLabel(), QLabel()
-        self.validate_btn = button(tr("Seçiciyi doğrula"), self.inspector.validate_locator)
-        self.timeout = QLineEdit("5")
-        self.timeout.setAccessibleName(tr("Zaman aşımı (sn)"))
-        self.timeout.setMaximumWidth(90)
+        layout.addWidget(self.locators)
         checks = QHBoxLayout()
-        checks.addWidget(self.match, 1)
+        checks.setSpacing(8)
+        self.match, self.bounds = QLabel(), QLabel()
+        self.validate_btn = button(tr("Sayfada dene"), self.inspector.validate_locator, outline=True, glyph="target")
+        self.validate_btn.setToolTip(tr("Seçili seçicinin sayfada kaç nesne bulduğunu sayar."))
+        self.locator_btn = button(tr("Seçiciyi kopyala"), self.copy_locator, glyph="copy")
         checks.addWidget(self.validate_btn)
+        checks.addWidget(self.locator_btn)
+        checks.addWidget(self.match, 1)
+        layout.addLayout(checks)
+        layout.addWidget(line())
+        grid = QFormLayout()
+        grid.setVerticalSpacing(8)
+        self.timeout = QLineEdit("5")
+        self.timeout.setAccessibleName(tr("En çok bekleme (sn)"))
+        self.timeout.setMaximumWidth(90)
+        grid.addRow(muted(tr("En çok bekleme (sn)")), self.timeout)
+        grid.addRow(muted(tr("Konum ve boyut")), self.bounds)
+        layout.addLayout(grid)
+        self.raw_btn = button(tr("Ham özellikleri göster"), self.toggle_raw, quiet=True, glyph="right")
+        layout.addWidget(self.raw_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self.metadata = QPlainTextEdit()
         self.metadata.setReadOnly(True)
         self.metadata.setProperty("mono", True)
         self.metadata.setAccessibleName(tr("Ham özellikler"))
-        for title, field in ((tr("Seçici"), self.locators), (tr("Eşleşme"), checks), (tr("Konum ve boyut"), self.bounds),
-                             (tr("Zaman aşımı (sn)"), self.timeout), (tr("Ham özellikler"), self.metadata)):
-            grid.addRow(muted(title), field)
-        self.technical_area = scroll_area(self.technical)
-        self.technical_area.setMaximumHeight(250)
-        self.technical_area.hide()
-        layout.addWidget(self.technical_area)
+        self.metadata.setMinimumHeight(220)
+        self.metadata.hide()
+        layout.addWidget(self.metadata, 1)
+        layout.addStretch()
+
+    def toggle_raw(self):
+        shown = self.metadata.isHidden()
+        self.metadata.setVisible(shown)
+        self.raw_btn.setText(tr("Ham özellikleri gizle") if shown else tr("Ham özellikleri göster"))
+        set_glyph(self.raw_btn, "expand" if shown else "right")
+
+    def copy_locator(self):
+        row, candidates = self.locators.currentRow(), (self.entry or {}).get("candidates") or []
+        if 0 <= row < len(candidates):
+            QApplication.clipboard().setText(locator_value(candidates[row]))
+            self.inspector.studio.message(tr("Seçici kopyalandı"))
+
+    def show_view(self, index):
+        self.views.setCurrentIndex(index)
+        self.tabs.button(index).setChecked(True)
 
     def arrange(self):
-        shares = (1, 0) if self.width() < scaled(640) else (34, 66) if self.width() < scaled(880) else (39, 61)
-        if shares == self.shares:
+        narrow = self.width() < scaled(620)
+        if narrow == self.narrow:
             return
-        self.shares, stacked = shares, shares[1] == 0
-        for widget in (self.information, self.work):
-            self.columns.removeWidget(widget)
-        self.columns.addWidget(self.work, 0, 0 if stacked else 1)
-        self.columns.addWidget(self.information, 1 if stacked else 0, 0)
-        for column, share in enumerate(shares):
-            self.columns.setColumnStretch(column, share)
-        self.columns.setHorizontalSpacing(0 if stacked else 20)
+        self.narrow = narrow
+        for row, controls in enumerate(self.name_rows):
+            for place, control in enumerate(controls):
+                self.fields.removeWidget(control)
+                self.fields.addWidget(control, row if narrow else 0, place if narrow else place + row * 3)
+        for column in range(7):
+            self.fields.setColumnStretch(column, int(column == 1 or not narrow and column == 4))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.arrange()
-
-    def toggle_technical(self):
-        visible = self.technical_area.isHidden()
-        self.technical_area.setVisible(visible)
-        set_glyph(self.technical_btn, "expand" if visible else "right")
 
     def show_stage(self, stage, windows):
         self.intro.show_stage(stage, windows)
@@ -368,9 +402,13 @@ class ObjectPanel(QFrame):
         self.show_page_name(node, entry)
         self.badge.setVisible(entry is not None)
         self.highlight_btn.setVisible(entry is not None)
-        self.technical_btn.setVisible(entry is not None)
-        self.technical_area.setVisible(entry is not None and self.technical_btn.property("glyphName") == "expand")
-        self.work.setVisible(entry is not None or node.get("kind") in {"site", "page"})
+        works = entry is not None or node.get("kind") in {"site", "page"}
+        self.tabs.button(0).setVisible(works)
+        self.tabs.button(2).setVisible(entry is not None)
+        allowed = [index for index in range(3) if index == 1 or index == 0 and works or index == 2 and entry is not None]
+        current = self.views.currentIndex()
+        self.show_view(current if current in allowed and not (changed and current == 1 and works and self.fallback) else allowed[0])
+        self.fallback = not works
         if entry:
             self.show_state(entry)
             self.show_technical(entry, changed)
@@ -403,8 +441,14 @@ class ObjectPanel(QFrame):
             with QSignalBlocker(self.locators):
                 self.locators.clear()
                 for candidate in entry.get("candidates", []):
-                    value = candidate.get("value") or candidate.get("name") or candidate.get("auto_id", "")
-                    self.locators.addItem(f'{candidate.get("kind", candidate.get("control_type", ""))}: {value}')
+                    kind, value = candidate.get("kind", ""), locator_value(candidate)
+                    health = candidate.get("health") or {}
+                    count = health.get("count")
+                    badge = tr("Tek eşleşme") if health.get("unique") else tr("Denenmedi") if count is None else tr("Bulunamadı") if not count else tr("{} eşleşme", count)
+                    self.locators.addItem(f"{KINDS.get(kind, kind or tr('Pencere öğesi'))}:  {value}   ({badge})")
+                    self.locators.item(self.locators.count() - 1).setToolTip(value)
+                rows_shown = min(6, max(1, self.locators.count()))
+                self.locators.setFixedHeight(rows_shown * scaled(31) + 12)
                 row = next((index for index, candidate in enumerate(entry.get("candidates", []))
                             if candidate.get("health", {}).get("unique")), 0)
                 self.locators.setCurrentRow(row)
@@ -499,6 +543,7 @@ class ObjectPanel(QFrame):
 
     def pick(self, name):
         self.choose(name)
+        self.show_view(0)
         QTimer.singleShot(0, self.card, lambda: self.scroll.ensureWidgetVisible(self.card, 0, 12))
 
     def choose(self, name):
@@ -520,7 +565,7 @@ class ObjectPanel(QFrame):
     def fill_form(self, values=None):
         if values is None and self.operation.name == "yaz" and self.entry and not self.entry.get("sensitive"):
             values = {"deger": str((self.info or self.entry).get("value") or "")}
-        elif values is None and self.operation.name == "sayfaya_git" and self.node:
+        elif values is None and self.operation.name in {"sayfaya_git", "yeni_sekme_ac"} and self.node:
             values = {"sayfa_adresi": self.inspector.group_address(self.node)}
         elif values is None and self.operation.name == "rengi_kontrol_et" and self.info:
             values = {"beklenen": self.info.get("color", "")}

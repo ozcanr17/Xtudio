@@ -9,7 +9,9 @@ ACTION_NAMES = {
     "web.viewport": "Tarayıcı görünümünü boyutlandır", "web.zoom": "Sayfayı yakınlaştır",
     "web.dialog": "Tarayıcı iletişim kutusunu yönet", "web.storage": "Tarayıcı depolamasını yönet",
     "web.screenshot": "Sayfanın görüntüsünü al", "web.url": "Sayfa adresini oku",
-    "web.title": "Sayfa başlığını oku",
+    "web.title": "Sayfa başlığını oku", "web.window": "Tarayıcı penceresini ayarla", "web.press": "Klavye tuşuna bas",
+    "assert.url_contains": "Sayfa adresinin bir bölümünü doğrula", "assert.title_contains": "Sayfa başlığının bir bölümünü doğrula",
+    "assert.page_text": "Sayfada yazının göründüğünü doğrula", "assert.page_text_absent": "Sayfada yazının görünmediğini doğrula",
     "windows.launch": "Windows uygulamasını aç", "windows.window": "Pencereyi yönet",
     "windows.keyboard": "Klavye kısayolu gönder", "windows.clipboard": "Panoyu oku veya düzenle",
     "windows.mouse": "Fare işlemi yap",
@@ -40,7 +42,7 @@ ACTION_NAMES = {
 }
 
 OBJECT_OPERATIONS = {
-    "click": "Tıkla", "double_click": "Çift tıkla", "right_click": "Sağ tıkla",
+    "click": "Tıkla", "double_click": "Çift tıkla", "right_click": "Sağ tıkla", "open_tab": "Yeni sekmede aç",
     "hover": "Üzerine gel", "focus": "Odakla", "write": "Metin yaz", "append": "Metin ekle",
     "clear": "Alanı temizle", "press": "Tuşa bas", "read_text": "Metni oku",
     "read_value": "Değeri oku", "read_attribute": "Öznitelik oku", "read_css": "CSS özelliğini oku",
@@ -76,8 +78,8 @@ FIELD_NAMES = {
     "name": "Değişken adı", "args": "Sıralı argümanlar", "kwargs": "Adlı argümanlar",
     "width": "Genişlik", "height": "Yükseklik", "lang": "Dil",
     "index": "Sekme sırası", "point": "Konum (x, y)", "direction": "Yön", "percent": "Yüzde",
-    "policy": "Uyarı davranışı", "area": "Depolama alanı", "key": "Anahtar", "x": "Yatay", "y": "Dikey",
-    "full_page": "Tüm sayfa",
+    "state": "Pencere durumu", "policy": "Uyarı davranışı", "area": "Depolama alanı", "key": "Anahtar", "x": "Yatay", "y": "Dikey",
+    "full_page": "Tüm sayfa", "match": "Sekme adı veya adresi", "follow": "Kendiliğinden açılmasını bekle",
 }
 
 STATUS_NAMES = {

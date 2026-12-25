@@ -247,6 +247,10 @@ class Windows:
         from pywinauto.keyboard import send_keys
         send_keys(keys, with_spaces=True)
 
+    def type_text(self, text):
+        self.keyboard("".join("{ENTER}" if letter == "\n" else f"{{{letter}}}" if letter in "+^%~(){}[]" else letter
+                              for letter in text.replace("\r", "")))
+
     def mouse(self, operation, x, y):
         self._desktop()
         from pywinauto import mouse

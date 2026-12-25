@@ -18,6 +18,8 @@ from app.language import tr
 LOCATOR_KEYS = {"css", "xpath", "role", "testid", "label", "text", "id", "name", "placeholder"}
 TARGET_MARKER = "data-rpa-studio-target"
 PHONE_WIDTH = 600
+TAB_WAIT, FOLLOW_REST = 4, 7
+TAB_WORDS = {"last", "first", "previous"}
 DOWNLOAD_GRACE = 250
 DEPARTING = {"click", "double_click", "press", "write", "select", "check", "uncheck"}
 PERMISSION_SETTINGS = {"allow": "granted", "deny": "denied", "ask": "prompt"}
@@ -112,6 +114,19 @@ _SEEK = """(el, seconds) => new Promise((resolve, reject) => {
 })"""
 
 
+_ZOOM = """percent => {
+    if (window.top !== window) return;
+    const apply = () => {
+        if (!document.documentElement) return false;
+        document.documentElement.style.zoom = percent === 100 ? '' : percent + '%';
+        return true;
+    };
+    if (!apply()) new MutationObserver((_, watcher) => apply() && watcher.disconnect()).observe(document, {childList:true});
+}"""
+WINDOW_STATES = {"fullscreen", "maximized", "normal"}
+DEFAULT_WINDOW = 1296, 816
+
+
 class Web:
     def __init__(self, *, headless=False, timeout=10, config=None, checkpoint=lambda: None):
         self.headless = headless
@@ -131,6 +146,7 @@ class Web:
         self.dialogs = []
         self._wired = set()
         self._temporary_profile = None
+        self.left = None
 
     def open(self, browser=None, *, endpoint=None, profile=None, executable=None, offline=None,
              window_bounds=None, maximized=False):
@@ -157,6 +173,8 @@ class Web:
                 x, y, width, height = map(int, window_bounds)
                 options["args"].extend((f"--window-position={x},{y}",
                                         f"--window-size={max(480, width)},{max(360, height)}"))
+            elif not self.headless:
+                options["args"].append(f"--window-size={DEFAULT_WINDOW[0]},{DEFAULT_WINDOW[1]}")
             if maximized and not self.headless:
                 options["args"].append("--start-maximized")
             quiet = self.config.get("quiet_prompts", False)
@@ -169,7 +187,7 @@ class Web:
             if profile and not endpoint:
                 self.write_preferences(Path(profile) / "Default" / "Preferences", quiet, asking,
                                        self.config.get("permissions", "deny") == "deny")
-            viewport = self.context_options(place.get("dimensions"), bool(window_bounds or maximized))
+            viewport = self.context_options(place.get("dimensions"))
             if executable:
                 options["executable_path"] = str(executable)
             elif channel != "chromium":
@@ -220,14 +238,17 @@ class Web:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(content), encoding="utf-8")
 
-    def context_options(self, dimensions=None, placed=False):
+    def context_options(self, dimensions=None):
         options = {"accept_downloads": self.config.get("downloads") != "block"}
+        options.update({name: self.config[name] for name in ("locale", "color_scheme") if self.config.get(name)})
+        if self.config.get("ignore_https_errors"):
+            options["ignore_https_errors"] = True
         phone = dimensions and dimensions[0] < PHONE_WIDTH
         if dimensions and (phone or self.headless):
             options["viewport"] = {"width": dimensions[0], "height": dimensions[1]}
             if phone:
                 options.update(is_mobile=True, has_touch=True)
-        elif placed and not self.headless:
+        elif not self.headless:
             options["no_viewport"] = True
         return options
 
@@ -239,6 +260,11 @@ class Web:
             self._wire(page)
         self.apply_permissions()
         self.setup_cookie_notices()
+        if not self.attached:
+            if self.config.get("size") == "fullscreen":
+                self.window("fullscreen")
+            if (percent := int(self.config.get("zoom") or 100)) != 100:
+                self.zoom(percent)
 
     def apply_permissions(self):
         policy = self.config.get("permissions")
@@ -357,9 +383,9 @@ class Web:
         try:
             self.finish_downloads()
             if not self.attached and self.browser and self.browser.is_connected():
-                if self.context:
-                    self.context.close()
-                self.browser.close()
+                for part in (self.context, self.browser):
+                    if part:
+                        self._shut(part)
         finally:
             self.driver.stop()
             self.driver = self.browser = self.context = self.page = None
@@ -367,6 +393,16 @@ class Web:
             if self._temporary_profile:
                 self._temporary_profile.cleanup()
                 self._temporary_profile = None
+
+    @staticmethod
+    def _shut(part):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            part.close()
+        except PlaywrightError as exc:
+            if "has been closed" not in str(exc):
+                raise
 
     def active(self):
         if (self.page is None or self.page.is_closed()) and self.context:
@@ -409,9 +445,9 @@ class Web:
         self.page = page
         return page
 
-    def follow_page(self, url, limit=3):
+    def follow_page(self, url, limit):
         page, wanted = self.active(), url.split("#")[0]
-        deadline = time.monotonic() + min(limit, self.timeout)
+        deadline = time.monotonic() + limit
         while time.monotonic() < deadline:
             self.checkpoint()
             current = page.url.split("#")[0]
@@ -421,7 +457,9 @@ class Web:
             page.wait_for_timeout(40)
         return ""
 
-    def recorded_page(self, index, url="", follow=False):
+    def recorded_page(self, index=None, url="", follow=False, timeout=10):
+        if index is None and self.context is not None:
+            index = self.context.pages.index(self.active())
         if self.context is None or type(index) is not int or index < 0:
             raise AutomationError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı açın."))
         pages = self.context.pages
@@ -429,9 +467,8 @@ class Web:
             return self.tab("open", url=url)
         if not 0 <= index < len(pages):
             raise MissingTarget(tr("Kayıtlı sekme bulunamadı: {}", index + 1))
-        self.page = pages[index]
-        self.page.bring_to_front()
-        if follow and url and (reached := self.follow_page(url)):
+        self.show_page(pages[index])
+        if follow and url and (reached := self.follow_page(url, max(min(3, timeout), timeout - FOLLOW_REST))):
             return reached
         return self.navigate(url) if url and self.page.url != url else self.page.url
 
@@ -453,24 +490,77 @@ class Web:
         finally:
             mouse.up()
 
-    def tab(self, operation="list", index=0, url=None):
+    def show_page(self, page):
+        if self.page is not page:
+            self.left = self.page
+        self.page = page
+        page.bring_to_front()
+        return page.url
+
+    def find_tab(self, match):
+        page = self.page
+        pages = [item for item in self.context.pages if not item.is_closed()]
+        others = [item for item in pages if item is not page]
+        if match == "last":
+            return pages[-1] if pages and pages[-1] is not page else None
+        if match == "first":
+            return pages[0] if pages else None
+        if match == "previous":
+            return self.left if self.left in others else others[-1] if others else None
+        wanted = str(match).casefold()
+        return next((item for item in (*others, *pages) if wanted in item.url.casefold() or wanted in item.title().casefold()), None)
+
+    def switch_to(self, match):
+        waiter, deadline = self.active(), time.monotonic() + (TAB_WAIT if match in TAB_WORDS else self.timeout)
+        while (found := self.find_tab(match)) is None and time.monotonic() < deadline:
+            self.checkpoint()
+            waiter.wait_for_timeout(50)
+        if found is None and match == "last":
+            return self.active().url
+        if found is None:
+            raise MissingTarget(tr("Açık sekmelerde bulunamadı: {}", tr("Önceki sekme") if match in TAB_WORDS else match))
+        self.show_page(found)
+        found.wait_for_load_state("domcontentloaded")
+        return found.url
+
+    def open_in_tab(self, locator, timeout):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+        page = self.active()
+        try:
+            with self.context.expect_page(timeout=min(timeout, TAB_WAIT) * 1000) as opened:
+                locator.click(modifiers=["ControlOrMeta"], timeout=timeout * 1000)
+            fresh = opened.value
+        except PlaywrightTimeout as exc:
+            address = locator.evaluate("el => (el.closest('a[href]') || el.querySelector('a[href]'))?.href || ''") if page.url else ""
+            if not address:
+                raise AutomationError(tr("Bu öğe yeni sekmede açılmıyor. Bağlantısı olan bir öğe seç.")) from exc
+            fresh = self.context.new_page()
+            fresh.goto(address, wait_until="domcontentloaded")
+        self.show_page(fresh)
+        fresh.wait_for_load_state("domcontentloaded")
+        return fresh.url
+
+    def tab(self, operation="list", index=0, url=None, match=None):
         self.active() if self.context is None else None
         if operation == "open":
-            self.page = self.context.new_page()
+            self.show_page(self.context.new_page())
             return self.navigate(url) if url else self.page.url
         if operation == "list":
             return [page.url for page in self.context.pages]
+        if operation == "switch" and match:
+            return self.switch_to(match)
         if operation == "switch":
             pages = self.context.pages
             if not 0 <= index < len(pages):
                 raise AutomationError(f"Tab index {index} is out of range.")
-            self.page = pages[index]
-            self.page.bring_to_front()
-            return self.page.url
+            return self.show_page(pages[index])
         if operation == "close":
-            self.active().close()
-            self.page = self.context.pages[-1] if self.context.pages else None
-            return None
+            closing = self.active()
+            following = self.find_tab("previous")
+            closing.close()
+            self.page = None
+            return self.show_page(following) if following else None
         raise AutomationError(f"Unknown tab operation: {operation}")
 
     def history(self, direction):
@@ -484,8 +574,30 @@ class Web:
 
     def zoom(self, percent=100):
         if not 25 <= percent <= 500:
-            raise AutomationError("Zoom must be between 25 and 500 percent.")
-        self.active().evaluate("percent => document.documentElement.style.zoom = percent + '%'", percent)
+            raise AutomationError(tr("Yakınlaştırma yüzde 25 ile 500 arasında olmalı."))
+        self.active().evaluate(f"({_ZOOM})({percent})")
+        self.context.add_init_script(f"({_ZOOM})({percent})")
+
+    def window(self, state="fullscreen"):
+        if state not in WINDOW_STATES:
+            raise AutomationError(tr("Tarayıcı penceresi için geçersiz durum: {}", state))
+        page = self.active()
+        if self.headless:
+            return state
+        session = self.context.new_cdp_session(page)
+        try:
+            number = session.send("Browser.getWindowForTarget")["windowId"]
+            for wanted in dict.fromkeys(("normal", state)):
+                session.send("Browser.setWindowBounds", {"windowId": number, "bounds": {"windowState": wanted}})
+        finally:
+            session.detach()
+        return state
+
+    def press(self, keys):
+        self.active().keyboard.press(keys)
+
+    def page_text(self):
+        return self.active().evaluate("() => document.body ? document.body.innerText : ''")
 
     def screenshot(self, path, full_page=False):
         self.active().screenshot(path=str(path), full_page=full_page)
@@ -766,6 +878,8 @@ class Web:
         elif operation == "download":
             self.download_to(locator, value, remaining)
             result = value
+        elif operation == "open_tab":
+            result = self.open_in_tab(locator, remaining)
         elif operation == "drag":
             result = locator.drag_to(self._locate(options["destination"], remaining), **delay)
         elif operation == "drag_by":

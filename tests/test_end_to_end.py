@@ -97,6 +97,7 @@ class EndToEndTests(unittest.TestCase):
         field = recording.editor.form.fields["deger"].editor
         field.selectAll()
         QApplication.sendEvent(field, QKeyEvent(QEvent.Type.KeyPress, 0, Qt.KeyboardModifier.NoModifier, "çanta"))
+        self.click(recording.editor.save_btn)
         self.assertIn(("object.write", "çanta"), self.shown())
 
         self.click(recording.play_btn)

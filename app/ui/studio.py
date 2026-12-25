@@ -5,13 +5,15 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+from shiboken6 import isValid
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QProcess, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDockWidget, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
-    QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-    QScrollArea, QSplitter, QStackedWidget, QTableWidget, QTabWidget, QTextBrowser, QTreeWidget,
+    QApplication, QDockWidget, QFileDialog, QFormLayout, QHBoxLayout,
+    QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QPushButton,
+    QScrollArea, QSplitter, QStackedWidget, QTableWidget, QTabWidget, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -19,9 +21,10 @@ from app.bootstrap import ROOT, application_python
 from app.browser_session import flag
 from app.libraries import create_library, generate_components
 from app.project import FOLDERS, Project, new_step, read_json, slug
-from app.web_catalog import display_name
+
 from automation.messages import explain
 from app.language import tr
+from app.web_catalog import display_name
 from .browser_preferences import StudioPreferences
 from .captures import Captures
 from .case_editor import CaseEditor
@@ -31,18 +34,24 @@ from .editors import DocumentEditor, SuiteEditor
 from .code_editor import NEXT
 from .footer import FooterBar
 from .frame import WindowCaption, make_resizable, native_frame
+from .sheet import Sheet, ask, choose, notify, prompt_text
+from .history import change_text, step_state
 from .step_table import StepTable
-from .step_view import kind as step_kind
 from .guidance import WorkState, guide
+from .help import HelpPage
+from .images_page import ImagesPage
 from .inspector import Inspector
 from .project_files import ProjectFiles
 from .recording import RecordingPage
+from .results_page import ResultsPage
 from .run_control import RunControl
 from .theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
 from .widgets import CodeEdit, Menu, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
 from .workspace import TestList, TestSplit, Workspace
 
 ROLE = Qt.ItemDataRole.UserRole
+PAGES = ("objects", "images", "recording", "tests", "results", "help", "settings")
+SIDE_PAGES = {"help", "settings"}
 INVALID_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
@@ -189,7 +198,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.tests_page.addWidget(self.tests_split)
         self.tests_page.addWidget(self.setup_run_panel())
         self.tests_page.setStretchFactor(0, 1)
-        for page in (self.inspector, self.recording_page, self.tests_page):
+        self.images_page = ImagesPage(self)
+        self.results_page = ResultsPage(self)
+        self.origin, self.settings_page = 0, None
+        self.help_page = HelpPage()
+        self.help_page.opened.connect(self.go_to)
+        self.inspector.resources_changed.connect(lambda: self.images_page.refresh())
+        for page in (self.inspector, self.images_page, self.recording_page, self.tests_page, self.results_page, self.help_page):
             self.pages.addWidget(page)
         content.addWidget(self.pages, 1)
         self.footer = FooterBar(self)
@@ -201,6 +216,16 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.caption.project_clicked.connect(self.project_name_clicked)
         self.caption.select(0)
         self.caption.set_project("")
+        self.typing = None
+        QApplication.instance().focusChanged.connect(self.focus_moved)
+
+    def focus_moved(self, _, now):
+        if self.typing is not None and isValid(self.typing):
+            self.typing.textChanged.disconnect(self.update_history)
+        self.typing = now if isinstance(now, (QLineEdit, QPlainTextEdit)) and now.window() is self else None
+        if self.typing is not None:
+            self.typing.textChanged.connect(self.update_history)
+        self.update_history()
 
     def setup_run_panel(self):
         self.history = QWidget()
@@ -247,11 +272,17 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
 
     def page_changed(self, *_):
         index = self.pages.currentIndex()
+        for steps in self.step_lists():
+            steps.settle()
         self.caption.select(index)
         if self.pages.currentWidget() is not self.tests_page:
             self.explorer_dock.hide()
             self.properties_dock.hide()
         self.update_actions()
+
+    def show_image(self, target):
+        self.images_page.show_image(target)
+        self.pages.setCurrentWidget(self.images_page)
 
     def show_tests(self):
         self.pages.setCurrentWidget(self.tests_page)
@@ -266,30 +297,20 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
 
     def work_state(self):
         inspector, draft, editor = self.inspector, self.recording_page, self.current_editor()
-        page = ("objects", "recording", "tests")[self.pages.currentIndex()]
+        page = PAGES[self.pages.currentIndex()]
         entry = inspector.node() if page == "objects" else None
         steps = editor.steps.steps if editor and editor.steps else []
-        selected = ""
-        if entry:
-            selected = display_name(entry)
-        elif page == "recording" and 0 <= draft.grid.currentRow() < len(draft.steps):
-            row = draft.grid.currentRow()
-            selected = tr("Adım {}, {}", row + 1, step_kind(draft.steps[row])[0].lower())
-        elif page == "tests" and steps and editor.steps.current() is not None:
-            row = editor.steps.current()
-            selected = ", ".join(part for part in (tr("Adım {}", row + 1), editor.steps.names.object(steps[row])) if part)
-        if page == "tests" and isinstance(editor, CaseEditor) and editor.steps and editor.panel.fresh and editor.panel.choice:
-            selected = tr("Yeni adım, {}", editor.panel.choice.label)
+        shown = {"recording": draft, "tests": editor.steps if editor and editor.steps else None}.get(page)
         coding = page == "tests" and isinstance(editor, CaseEditor) and editor.code_view
         source = (editor.script or editor.code.editor) if coding else None
-        if coding:
-            selected = tr("Satır {}", source.textCursor().blockNumber() + 1)
         choosing = coding and source.popup.isVisible()
         runnable = isinstance(editor, SuiteEditor) and editor.list.count() > 0 or isinstance(editor, CaseEditor) and (editor.steps is None or bool(steps))
         return WorkState(
             page=page, engine=inspector.engine, connected=inspector.connected, objects=len(inspector.entries),
-            mode=inspector.mode, page_name=(entry or {}).get("page_title", ""), selected=selected,
-            draft=len(draft.steps), replaying=draft.running,
+            mode=inspector.mode, selected=bool(entry), images=self.images_page.list.count(), image=self.images_page.record is not None,
+            results=len(self.results_page.records), result=self.results_page.record is not None, empty=len(shown.empty_steps()) if shown else 0, unsaved=bool(shown and shown.step_form() and shown.step_form().dirty), failed=bool(draft.notes),
+            outcome=(getattr(editor, "outcome", None) or {}).get("status", "") if page == "tests" else "",
+            draft=len(draft.steps), replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
             steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
             code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor),
@@ -301,29 +322,47 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return
         current = guide(self.work_state())
         self.footer.show_guide(current)
+        self.update_history()
         for control, owner in ((self.inspector.open_btn, "open"), (self.inspector.scan_btn, "scan")):
             set_flag(control, "primary", current.owner == owner and control.isEnabled())
 
     def follow_guide(self, action):
-        {"show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
-         "transfer": self.recording_page.transfer, "run": lambda: self.run(), "stop": self.stop, "accept": self.accept_suggestion}[action]()
+        {"save_step": self.save_step, "show_tests": self.show_tests, "show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
+         "transfer": self.recording_page.transfer, "run": lambda: self.run(), "stop": self.stop, "pause": self.pause, "accept": self.accept_suggestion}[action]()
 
     def accept_suggestion(self):
         editor = self.current_editor()
         (editor.script or editor.code.editor).popup.accept()
 
+    def show_side(self, page):
+        if PAGES[self.pages.currentIndex()] not in SIDE_PAGES:
+            self.origin = self.pages.currentIndex()
+        self.pages.setCurrentWidget(page)
+        page.setFocus()
+
     def show_help(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle(tr("Kısa yardım"))
-        dialog.resize(620, 420)
-        layout = QVBoxLayout(dialog)
-        content = QTextBrowser()
-        content.setOpenExternalLinks(True)
-        content.setMarkdown(
-            tr("# Xtudio\n\n1. **Nesneler** ekranında web adresini yaz ve **Aç** düğmesine bas.\n2. **Tara** ile sayfadaki nesneleri listele. **Canlı Tarama** sen gezindikçe listeyi günceller, **Tıklayarak Seç** tarayıcıda tıkladığın nesneyi seçer.\n3. **Kayıt** ekranında senaryonu kaydet, adımları düzenle ve taslağı oynat.\n4. Taslağı teste aktar, **Testler** ekranında çalıştır ve sonucu incele.\n\nWindows uygulamaları için hedef türünü **Windows penceresi** yap.\n\n[Ayrıntılı kullanım kılavuzu]({})", (ROOT / 'README.md').as_uri()))
-        layout.addWidget(content)
-        layout.addWidget(button(tr("Kapat"), dialog.accept), alignment=Qt.AlignmentFlag.AlignRight)
-        dialog.exec()
+        self.show_side(self.help_page)
+
+    def open_settings(self):
+        if self.settings_page is None or not self.settings_page.dirty:
+            self.drop_settings()
+            self.settings_page = StudioPreferences(self)
+            self.settings_page.opened.connect(self.close_settings)
+            self.pages.addWidget(self.settings_page)
+        self.show_side(self.settings_page)
+
+    def close_settings(self, *_):
+        self.go_to("")
+        self.drop_settings()
+
+    def drop_settings(self):
+        former, self.settings_page = self.settings_page, None
+        if former:
+            self.pages.removeWidget(former)
+            former.deleteLater()
+
+    def go_to(self, page):
+        self.pages.setCurrentIndex(PAGES.index(page) if page else self.origin)
 
     def nativeEvent(self, event_type, message):
         answer = native_frame(self, event_type, message)
@@ -369,7 +408,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         help = Menu(tr("Yardım"), self)
         new = self.action(tr("Yeni proje"), self.new_project, "Ctrl+Shift+N", "project")
         open_file = self.action(tr("Proje aç"), self.choose_project, "Ctrl+O", "open")
-        save = self.action(tr("Kaydet"), self.save_current, "Ctrl+S", "save", self.project_actions)
+        save = self.action(tr("Kaydet"), self.save_current, "Ctrl+S", "save")
         new_case = self.action(tr("Yeni test"), self.new_case, "Ctrl+N", "add", self.project_actions)
         inspect = self.action(tr("Nesneler"), self.show_inspector, "Ctrl+I", "inspect")
         self.action(tr("Canlı Tarama"), lambda: self.capture_objects("live"), "Ctrl+2")
@@ -377,11 +416,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         capture = self.action(tr("Görüntü yakala"), self.capture_image, "Ctrl+Shift+C", "capture", self.project_actions)
         record = self.action(tr("İşlemleri kaydet"), self.record, "Ctrl+Shift+R", "record")
         run = self.action(tr("Testi çalıştır"), self.run, "F5", "run", self.run_actions)
-        debug = self.action(tr("Hata ayıkla"), self.debug, "F6", "debug", self.run_actions)
+        debug = self.action(tr("Adım adım çalıştır"), self.debug, "F6", "debug", self.run_actions)
         self.pause_action = self.action(tr("Duraklat"), self.pause, "F8", "pause")
         self.stop_action = self.action(tr("Durdur"), self.stop, "Shift+F5", "stop")
         self.step_action = self.action(tr("Sonraki adım"), self.step_over, "F10")
-        self.report_action = self.action(tr("Son raporu aç"), self.open_report)
+        self.report_action = self.action(tr("Sonucu aç"), self.open_report)
         file.addActions([new, open_file])
         self.recents = file.addMenu(tr("Son projeler"))
         self.recents.aboutToShow.connect(self.recent_menu)
@@ -403,8 +442,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         file.addSeparator()
         file.addAction(self.action(tr("Projeyi kapat"), self.close_project, group=self.project_actions))
         file.addAction(self.action(tr("Çıkış"), self.close, "Alt+F4"))
-        edit.addAction(self.action(tr("Geri al"), self.undo, "Ctrl+Z", group=self.project_actions))
-        edit.addAction(self.action(tr("Yinele"), self.redo, "Ctrl+Y", group=self.project_actions))
+        self.action(tr("Geri al"), self.undo, "Ctrl+Z")
+        self.action(tr("Yinele"), self.redo, "Ctrl+Y")
         edit.addAction(self.action(tr("Projede ara"), self.find, "Ctrl+Shift+F", group=self.project_actions))
         edit.addAction(self.action(tr("Komut ara"), self.palette, "Ctrl+P"))
         project.addAction(self.action(tr("Proje ayarları"), lambda: self.open_editor("project.json"), group=self.project_actions))
@@ -441,10 +480,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         tools.addAction(self.action(tr("Windows örneğini aç"), self.open_demo_windows))
         for dock in (self.explorer_dock, self.properties_dock):
             view.addAction(dock.toggleViewAction())
-        help.addAction(self.action(tr("Kısa yardım"), self.show_help))
-        help.addAction(self.action(tr("Kullanım kılavuzu"), lambda: self.open_external(ROOT / "README.md"), "F1"))
+        help.addAction(self.action(tr("Xtudio nasıl kullanılır?"), self.show_help, "F1", "help"))
         help.addAction(self.action(tr("Tanılama"), self.diagnostics))
-        self.caption = WindowCaption(self, file, self.open_settings, (tr("Nesneler"), tr("Kayıt"), tr("Testler")))
+        self.caption = WindowCaption(self, file, self.open_settings, (tr("Nesneler"), tr("Görseller"), tr("Kayıt"), tr("Testler"), tr("Sonuçlar")))
 
     def apply_theme(self, font=None):
         application = QApplication.instance()
@@ -471,9 +509,6 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             if glyph:
                 action.setIcon(icon(glyph, COLORS[roles.get(glyph, "muted")]))
 
-    def open_settings(self):
-        StudioPreferences(self).exec()
-
     def project_name_clicked(self):
         self.rename_project() if self.project else self.new_project()
 
@@ -485,7 +520,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.console.appendPlainText(str(content))
             content = explain(content) if isinstance(content, Exception) else content
             self.footer.message(str(content).splitlines()[0], 8000, True)
-            QMessageBox.warning(self, "Xtudio", str(content))
+            notify(self, tr("Bir sorun var"), str(content), error=True)
         else:
             self.footer.message(str(content))
 
@@ -497,7 +532,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return None
 
     def prompt(self, title, label, value=""):
-        text, accepted = QInputDialog.getText(self, title, label, text=value)
+        text, accepted = prompt_text(self, title, label, value)
         return text.strip() if accepted else ""
 
     def choose_project(self):
@@ -506,11 +541,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.open_project(folder)
 
     def new_project(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle(tr("Yeni proje"))
-        dialog.resize(560, 235)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(heading(tr("Yeni proje")))
+        dialog = Sheet(self, tr("Yeni proje"), 540)
+        layout = dialog.body
         form = QFormLayout()
         name = QLineEdit()
         name.setObjectName("projectName")
@@ -576,6 +608,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if flag(self.settings, "web_open_on_project") and self.settings.value("web_startup", "") and not self.inspector.connected:
             self.inspector.open_browser()
 
+    def project_root(self):
+        return self.project.root if self.project else None
+
     def is_running(self):
         return hasattr(self, "worker") and self.worker.state() != QProcess.ProcessState.NotRunning
 
@@ -585,9 +620,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if self.is_running():
             self.message(tr("Test çalışıyor. Projeyi kapatmadan önce testi durdur."), True)
             return False
+        if not all(steps.settle(True) for steps in self.step_lists()[1:]):
+            return False
         if not self.save_all():
-            answer = QMessageBox.question(self, tr("Kaydedilemeyen değişiklikler"), tr("Bazı dosyalar kaydedilemedi. Değişiklikler silinsin mi?"))
-            if answer != QMessageBox.StandardButton.Yes:
+            if not ask(self, tr("Kaydedilemeyen değişiklikler"), tr("Bazı dosyalar kaydedilemedi. Değişiklikler silinsin mi?"),
+                       tr("Değişiklikleri sil"), tr("Vazgeç"), danger=True):
                 return False
         while self.tabs.count() > 1:
             editor = self.tabs.widget(1)
@@ -619,6 +656,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def refresh_project(self):
         self.blank.update_workspace()
         self.test_list.refresh()
+        if self.results_page.root != self.project_root():
+            self.results_page.refresh()
         expanded = {self.tree.topLevelItem(index).text(0) for index in range(self.tree.topLevelItemCount())
                     if self.tree.topLevelItem(index).isExpanded()}
         selected = self.tree.currentItem().data(0, ROLE) if self.tree.currentItem() else None
@@ -682,7 +721,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def open_item(self, item):
         relative = item.data(0, ROLE)
         if relative and self.project.path(relative).is_file():
-            self.open_editor(relative)
+            if relative.startswith(("images/", "regions/")) and relative.endswith(".json"):
+                self.show_resource(relative)
+            else:
+                self.open_editor(relative)
 
     def open_editor(self, relative):
         if not self.project:
@@ -710,6 +752,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             if editor.steps:
                 editor.steps.edited.connect(self.update_actions)
                 editor.steps.screenshot_requested.connect(self.open_screenshot)
+                editor.steps.noticed.connect(self.message)
+                editor.image_requested.connect(self.show_image)
                 editor.converted.connect(self.open_converted)
                 editor.steps.selection_changed.connect(self.update_guide)
             index = self.tabs.addTab(editor, self.display_title(editor))
@@ -754,17 +798,12 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             form.addWidget(muted(editor.relative))
             if editor.relative.startswith("objects/"):
                 form.addWidget(button(tr("Nesneler ekranını aç"), self.show_inspector))
-            if editor.relative.startswith("images/") and editor.relative.endswith(".json"):
-                form.addWidget(button(tr("Görseli eşleştir"), lambda: self.test_image(editor.relative), primary=True))
-                form.addWidget(button(tr("Görseli aç"), lambda: self.open_pattern_image(editor.relative)))
-            if editor.relative.startswith("regions/") and editor.relative.endswith(".json"):
-                form.addWidget(button(tr("Bölgeyi göster"), lambda: self.highlight_region(editor.relative)))
+
         else:
             form.addWidget(muted(tr("Özelliklerini görmek için bir proje dosyası aç.")))
         form.addStretch()
         self.properties.setWidget(blank)
-        if editor and editor.relative.startswith(("images/", "regions/")):
-            self.properties_dock.show()
+
         if hasattr(self, "worker"):
             self.update_actions()
 
@@ -791,10 +830,30 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             for index in range(1, self.tabs.count()):
                 self.save_editor(self.tabs.widget(index), quiet=True)
 
+    def step_lists(self):
+        editors = [self.tabs.widget(index) for index in range(1, self.tabs.count())]
+        return [self.recording_page, *(editor.steps for editor in editors if isinstance(editor, CaseEditor) and editor.steps)]
+
+    def save_step(self):
+        page = self.pages.currentWidget()
+        editor = self.current_editor()
+        steps = page if page is self.recording_page else editor.steps if page is self.tests_page and isinstance(editor, CaseEditor) else None
+        form = steps.step_form() if steps else None
+        return form is None or form.save()
+
+    def settle(self):
+        return all(steps.settle(True) for steps in self.step_lists())
+
     def save_current(self):
+        if self.settings_page and self.pages.currentWidget() is self.settings_page:
+            return self.settings_page.save()
+        if not self.save_step():
+            return False
         return self.save_editor(self.current_editor())
 
     def save_all(self):
+        if not all(steps.settle(True) for steps in self.step_lists()[1:]):
+            return False
         return all([self.save_editor(self.tabs.widget(index)) for index in range(1, self.tabs.count())])
 
     def reload_editors(self, files):
@@ -811,6 +870,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if index <= 0:
             return
         page = self.tabs.widget(index)
+        if isinstance(page, CaseEditor) and not page.settle(True):
+            return
         if self.save_editor(page):
             if page == self.active_case:
                 self.active_case = None
@@ -851,27 +912,62 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return relative
         self._resource(tr("Ortam adı"), create)
 
+    def text_history(self, field):
+        if isinstance(field, QLineEdit):
+            return not field.isReadOnly() and field.isUndoAvailable(), not field.isReadOnly() and field.isRedoAvailable()
+        document = field.document()
+        return not field.isReadOnly() and document.isUndoAvailable(), not field.isReadOnly() and document.isRedoAvailable()
+
+    def histories(self):
+        focus, page = QApplication.focusWidget(), self.pages.currentWidget()
+        if isinstance(focus, (QLineEdit, QPlainTextEdit)) and focus.window() is self:
+            yield focus, *self.text_history(focus)
+        if page is self.inspector:
+            catalog = self.inspector.catalog
+            yield SimpleNamespace(undo=self.inspector.undo_catalog, redo=self.inspector.redo_catalog), catalog.can_undo, catalog.can_redo
+        elif page is self.recording_page:
+            free = self.recording_page.editable
+            yield self.recording_page, free and bool(self.recording_page.draft.past), free and bool(self.recording_page.draft.future)
+        elif page is self.tests_page and isinstance(self.current_editor(), CaseEditor):
+            editor = self.current_editor()
+            if editor.code_view:
+                yield editor, *self.text_history(editor.script or editor.code.editor)
+            elif editor.steps:
+                free = editor.steps.editable
+                yield editor, free and bool(editor.steps.model.past), free and bool(editor.steps.model.future)
+
+    def update_history(self, *_):
+        if hasattr(self, "footer") and hasattr(self, "worker"):
+            states = [(undo, redo) for _, undo, redo in self.histories()]
+            self.caption.show_history(any(undo for undo, _ in states), any(redo for _, redo in states))
+
     def undo(self):
-        focus = QApplication.focusWidget()
-        if isinstance(focus, (QLineEdit, QPlainTextEdit)):
-            focus.undo()
-        elif self.pages.currentWidget() is self.inspector:
-            self.inspector.undo_catalog()
-        elif self.pages.currentWidget() is self.recording_page:
-            self.recording_page.undo()
-        elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
-            self.current_editor().undo()
+        self.travel("undo", 1)
 
     def redo(self):
-        focus = QApplication.focusWidget()
-        if isinstance(focus, (QLineEdit, QPlainTextEdit)):
-            focus.redo()
-        elif self.pages.currentWidget() is self.inspector:
-            self.inspector.redo_catalog()
-        elif self.pages.currentWidget() is self.recording_page:
-            self.recording_page.redo()
-        elif isinstance(self.current_editor(), CaseEditor) and self.current_editor().steps:
-            self.current_editor().redo()
+        self.travel("redo", 2)
+
+    def travel(self, name, column):
+        source = next((entry[0] for entry in self.histories() if entry[column]), None)
+        if source is not None:
+            state = self.history_state(source)
+            before = state()
+            getattr(source, name)()
+            newer, older = (before, state()) if name == "undo" else (state(), before)
+            if what := change_text(older, newer):
+                self.footer.message(tr("Geri alındı: {}", what) if name == "undo" else tr("Yinelendi: {}", what))
+        self.update_history()
+
+    def history_state(self, source):
+        if isinstance(source, (QLineEdit, QPlainTextEdit)) or isinstance(source, CaseEditor) and source.code_view:
+            view = source if not isinstance(source, CaseEditor) else source.script or source.code.editor
+            return lambda: view.text() if isinstance(view, QLineEdit) else view.toPlainText()
+        if isinstance(source, SimpleNamespace):
+            return lambda: {node["id"]: (display_name(node), json.dumps(node, sort_keys=True, default=str)) 
+                            for node in (*self.inspector.catalog.groups.values(), *self.inspector.catalog.items)}
+        steps = source.steps if isinstance(source, CaseEditor) else source
+        steps.settle()
+        return lambda: step_state(steps)
 
     def file_menu(self, position):
         item = self.tree.itemAt(position)
@@ -914,7 +1010,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 return
             callback = lambda: (project.move(relative, destination), destination)[1]
         elif operation == "delete":
-            if QMessageBox.question(self, tr("Sil"), tr("{} silinsin mi? Bu işlem geri alınamaz.", relative)) != QMessageBox.StandardButton.Yes:
+            if not ask(self, tr("Sil"), tr("{} silinsin mi? Bu işlem geri alınamaz.", relative), tr("Sil"), tr("Vazgeç"), danger=True):
                 return
             callback = lambda: (project.delete(relative), "")[1]
         else:
@@ -957,6 +1053,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.stop_action.setVisible(running)
         self.step_action.setVisible(running and self.run_state == "PAUSED")
         self.report_action.setVisible(self.last_report is not None)
+        self.results_page.set_running(running)
         self.environment.setVisible(enabled)
         QTimer.singleShot(0, self, self.fit_run_panel)
         for index in range(1, self.tabs.count()):
@@ -1009,16 +1106,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def ensure_project_for_objects(self):
         if self.project:
             return True
-        choice = QMessageBox(self)
-        choice.setWindowTitle(tr("Nesneyi projeye kaydet"))
-        choice.setText(tr("Nesneleri veya test adımlarını kaydetmek için bir proje seçin."))
-        create = choice.addButton(tr("Yeni proje"), QMessageBox.ButtonRole.AcceptRole)
-        open_existing = choice.addButton(tr("Proje aç"), QMessageBox.ButtonRole.ActionRole)
-        choice.addButton(tr("Vazgeç"), QMessageBox.ButtonRole.RejectRole)
-        choice.exec()
-        if choice.clickedButton() == create:
+        answer = choose(self, tr("Nesneyi projeye kaydet"), tr("Nesneleri veya test adımlarını kaydetmek için bir proje seçin."),
+                        (("create", tr("Yeni proje")), ("open", tr("Proje aç")), ("", tr("Vazgeç"))), glyph="project")
+        if answer == "create":
             self.new_project()
-        elif choice.clickedButton() == open_existing:
+        elif answer == "open":
             self.choose_project()
         return self.project is not None
 
@@ -1052,7 +1144,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if editor.steps.locked:
             self.message(tr("{} çalışıyor. Bitince yeniden dene.", editor.data['name']), True)
             return False
-        return True
+        return editor.settle()
 
     def open_converted(self, relative):
         self.refresh_project()
@@ -1085,12 +1177,6 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return
         inspector.validate_repository()
 
-    def capture_image(self, for_region=False):
-        if not self.project:
-            return
-        self.hide()
-        QTimer.singleShot(260, lambda: self.finish_capture(for_region))
-
     def diagnostics(self):
         from app.doctor import diagnose
         _, info = diagnose(self.project.root if self.project else None)
@@ -1109,7 +1195,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.stop()
             event.ignore()
             return
-        if not self.close_project():
+        if not self.settle() or not self.close_project():
             self.closing = False
             event.ignore()
             return

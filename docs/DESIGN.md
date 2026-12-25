@@ -7,4 +7,6 @@ Xtudio tek bir koyu tema kullanır. Renk, yarıçap ve yazı boyutları [`app/ui
 - **Vurgu** Sarı yalnızca sıradaki asıl işlem, mercan yalnızca kayıt ve hata, mavi seçim ve odak içindir. Seçim yumuşak dolguyla, klavye odağı ince çerçeveyle gösterilir.
 - **Yazı** 14 px, ikincil metin 13 px. Yazı tipi Ayarlar’dan seçilir.
 - **Düğmeler** [`app/ui/buttons.py`](../app/ui/buttons.py) yazıyı büyük harf yüksekliğine, simgeyi çizilen şeklinin ortasına göre yerleştirir. Simge ile yazı arası 7 px, yan boşluk 11 px’tir. Yeni düğmeler `button()` veya `glyph_button()` ile oluşturulur. `tests/test_buttons.py` ortalamayı piksel olarak ölçer.
+- **Pencereler** Soru, uyarı ve formlar [`app/ui/sheet.py`](../app/ui/sheet.py) içindeki `ask`, `choose`, `notify` ve `prompt_*` ile açılır: çerçevesiz panel, ortada, arkası karartılmış, ana pencerenin dışına taşmaz. `QMessageBox` ve `QInputDialog` kullanılmaz.
+- **Ağaç** Yalnız girinti ve açma oku çizilir. Seçili nesnenin üst grupları odak rengindedir.
 - **Metinler** Türkçe yazılır ve `tr()` ile sarılır, İngilizcesi [`app/english.json`](../app/english.json) dosyasına eklenir. `tests/test_language.py` eksik çeviriyi bildirir.

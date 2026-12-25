@@ -11,15 +11,16 @@ from urllib.request import url2pathname
 from PySide6.QtCore import QProcess, QSignalBlocker, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from app.browser_session import flag, scan_options
 from app.browser_targets import browsers
 from app.project import browser_url, read_json
 from app.bootstrap import ROOT
-from app.web_catalog import WebCatalog
+from app.web_catalog import WebCatalog, page_name
 from app.web_recording import BrowserRecording
+from automation.inspection import brief
 from automation.messages import explain
 from automation.operations import type_label
 from app.language import tr
@@ -29,7 +30,8 @@ from .catalog_tree import NODE, CatalogTree
 from .object_actions import ObjectActions
 from .object_panel import ObjectPanel
 from .theme import scaled
-from .widgets import button, combo, glyph_button, muted, set_flag, set_glyph, table
+from .live_strip import LiveStrip
+from .widgets import Menu, button, combo, glyph_button, muted, set_flag, set_glyph, table
 
 
 QUIET = {"poll", "info"}
@@ -150,6 +152,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.open_btn = button(tr("Aç"), self.open_browser, glyph="arrow")
         row.addWidget(self.open_btn)
         self.tab_btn = glyph_button("tabs", tr("Çalışılacak tarayıcı sekmesini seç"), lambda: self.send("tabs"))
+        self.tab_btn.setToolTip(tr("Açık sekmeleri göster, başka sekmeye geç veya yeni sekme aç"))
         row.addWidget(self.tab_btn)
         self.sources.addWidget(browser)
         self.engine_choice.setCurrentIndex(1)
@@ -165,6 +168,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         for control in (self.scan_btn, self.live_btn, self.pick_btn):
             controls.addWidget(control)
         layout.addWidget(address)
+        self.live_strip = LiveStrip()
+        layout.addWidget(self.live_strip)
         for hidden in (self.browser, self.endpoint):
             hidden.setParent(self)
             hidden.hide()
@@ -393,8 +398,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.status.setText(tr("Önce Kayıt ekranındaki Kaydı durdur düğmesine bas."))
             return
         if self.mode == mode or (mode == "live" and self.live_after_pick):
-            self.live_after_pick = False
-            self.set_mode("")
+            self.halt()
             return
         if mode == "record" and self.engine != "web":
             self.engine_choice.setCurrentIndex(1)
@@ -422,6 +426,33 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             return
         self.live_after_pick = False
         self.set_mode(mode)
+
+    def show_tabs(self, tabs):
+        menu = Menu(parent=self)
+        for index, tab in enumerate(tabs):
+            action = menu.addAction(brief(page_name(tab["title"] or tab["url"], tab["url"])), lambda index=index: self.send("switch_tab", index))
+            action.setCheckable(True)
+            action.setChecked(tab["current"])
+            action.setToolTip(tab["url"])
+        menu.addSeparator()
+        menu.addAction(tr("Yeni sekme aç"), self.open_tab)
+        menu.exec(self.tab_btn.mapToGlobal(self.tab_btn.rect().bottomLeft()))
+
+    def open_tab(self):
+        text = self.url.text().strip()
+        self.send("open_tab", QUrl.fromUserInput(text).toString() if text else "about:blank")
+
+    def halt(self):
+        self.live_after_pick = False
+        if self.mode in {"live", "pick"}:
+            self.mode = ""
+            self.timer.stop()
+            if self.worker.state() != QProcess.ProcessState.NotRunning:
+                self.write_request("cancel", None)
+        self.set_mode("")
+        if not self.mode:
+            self.status.setText(tr("Tarama durduruldu."))
+        self.update_buttons()
 
     def busy(self):
         return self.pending and self.pending_command not in QUIET
@@ -460,6 +491,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                         request, self.deferred_request = self.deferred_request, None
                         self.send(*request)
                     self.check_picking()
+                    self.studio.recording_page.idle()
                     self.flush_info()
 
     def read_errors(self):
@@ -718,6 +750,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             for entry in value:
                 kind = entry["type"]
                 if kind == "pick":
+                    if not self.mode:
+                        continue
                     self.mode = ""
                     self.timer.stop()
                     self.restore_window()
@@ -738,7 +772,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                         self.picking_finished(found)
                         self.status.setText(tr("Nesne seçildi. Ayrıntılarını inceleyebilir veya bir işlem seçebilirsiniz."))
                 elif kind == "live":
-                    live_entries.append(entry)
+                    if self.mode == "live":
+                        live_entries.append(entry)
                 elif kind == "connection_closed":
                     closed = True
                 else:
@@ -758,15 +793,10 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.collect_recording(recorded_events)
                 self.status.setText(tr("Kayıt açık · {} olay", len(self.recording.events)))
         elif command == "tabs":
-            from PySide6.QtWidgets import QInputDialog
-            labels = [f"{index + 1} · {url}" for index, url in enumerate(value)]
-            if labels:
-                tab, ok = QInputDialog.getItem(self, tr("Tarayıcı sekmesi"), tr("Sekme"), labels, editable=False)
-                if ok:
-                    self.send("switch_tab", labels.index(tab))
-        elif command == "switch_tab":
+            QTimer.singleShot(0, self, lambda: self.show_tabs(value))
+        elif command in {"switch_tab", "open_tab"}:
             self.connected_url = value
-            self.status.setText(tr("Sekme seçildi."))
+            self.status.setText(tr("Sekmeye geçildi: {}", value) if command == "switch_tab" else tr("Yeni sekme açıldı."))
         elif command == "run":
             self.finished_operation(value)
             self.status.setText(tr("İşlem tamamlandı."))
@@ -920,7 +950,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         live = self.mode == "live" or self.live_after_pick
         name = tr("Canlı") if self.compact else tr("Canlı Tarama")
         self.live_btn.setText(name + tr(": açık") if live else name)
-        set_flag(self.live_btn, "active", live)
+        set_flag(self.live_btn, "live", live)
+        self.live_strip.run(live)
         picking = self.mode == "pick" and not self.live_after_pick
         self.pick_btn.setText(tr("İptal") if picking and self.compact else tr("Seçimi iptal et") if picking else
                               tr("Seç") if self.compact else tr("Tıklayarak Seç"))

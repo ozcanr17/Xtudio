@@ -1,7 +1,8 @@
-from PySide6.QtCore import QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPersistentModelIndex, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget
 
+from .placement import show_tip
 from .theme import RADIUS, colors, icon_pixmap, scaled
 
 
@@ -29,16 +30,39 @@ def paint_selection(painter, rect, view, left=True, right=True):
 
 
 class RowTree(QTreeWidget):
+    lineage = ()
+
     def drawRow(self, painter, option, index):
         if self.selectionModel().isSelected(index):
             paint_selection(painter, QRect(0, option.rect.top(), self.viewport().width(), option.rect.height()), self)
         super().drawRow(painter, option, index)
+
+    def drawBranches(self, painter, rect, index):
+        if self.model().hasChildren(index):
+            size, step = scaled(12), self.indentation()
+            color = colors()["focus" if index in self.lineage else "muted"]
+            painter.drawPixmap(rect.right() - (step + size) // 2, rect.center().y() - size // 2,
+                               icon_pixmap("expand" if self.isExpanded(index) else "right", color, size))
+
+    def currentChanged(self, current, previous):
+        super().currentChanged(current, previous)
+        self.lineage, above = [], current.siblingAtColumn(0).parent()
+        while above.isValid():
+            self.lineage.append(QPersistentModelIndex(above))
+            above = above.parent()
+        self.viewport().update()
 
 
 class SelectionDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
         self.paint_row(painter, option, index)
         super().paint(painter, option, index)
+
+    def helpEvent(self, event, view, option, index):
+        if event.type() != QEvent.Type.ToolTip:
+            return super().helpEvent(event, view, option, index)
+        show_tip(view.viewport(), event.globalPos(), index.data(Qt.ItemDataRole.ToolTipRole))
+        return True
 
     @staticmethod
     def paint_row(painter, option, index):
@@ -68,8 +92,11 @@ class TreeDelegate(SelectionDelegate):
                 option.palette.setColor(role, QColor(palette["muted"]))
             return
         option.font.setWeight(QFont.Weight.DemiBold if group else QFont.Weight.Normal)
+        inside = index in getattr(option.widget, "lineage", ())
+        if inside:
+            option.palette.setColor(QPalette.ColorRole.Text, QColor(palette["focus"]))
         glyph = index.data(Qt.ItemDataRole.UserRole + 5)
         if glyph:
             option.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
-            option.icon = QIcon(icon_pixmap(glyph, palette["muted"], scaled(17)))
+            option.icon = QIcon(icon_pixmap(glyph, palette["focus" if inside else "muted"], scaled(17)))
             option.decorationSize = QSize(scaled(22), scaled(17))

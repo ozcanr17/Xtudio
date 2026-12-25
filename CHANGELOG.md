@@ -8,9 +8,16 @@
 - **Kayıt** kaldığı yerden devam eder, adımlar yerinde düzenlenir, bekleme sonraki nesne görününce bitebilir, taslak uygulama kapanınca kaybolmaz. Tıklamanın açtığı sayfa, aranan metin düzenlense de izlenir.
 - **Testler** adımları, düzenleme panelini ve sonuçları aynı ekranda gösterir. Hata, adımın altında açıklanır.
 - **Kod** görünümü adımlarla iki yönlü eşlenir: `ana_sayfa.arama_alani.yaz("kupa")`. Nesne, işlem ve parametre tamamlaması vardır. Adım listesine sığmayan kod ayrı bir Python testine dönüştürülür.
-- **Ayarlar** tek pencerededir. Ekran, pencere boyutu, kalıcı oturum, tarama kapsamı, uyarı kutuları, izinler ve indirmeler gerçek davranışa bağlıdır. "Sağ ekran" ayarı seçilen ekrana dönüşür.
+- **Ayarlar** ve **Yardım** uygulamanın içinde sayfa olarak açılır. Ekran, pencere boyutu, kalıcı oturum, tarama kapsamı, uyarı kutuları, izinler ve indirmeler gerçek davranışa bağlıdır. "Sağ ekran" ayarı seçilen ekrana dönüşür.
 - **Dil** Ayarlar’dan Türkçe veya İngilizce seçilir ve uygulama yeniden açılınca değişir. Koddaki işlem ve parametre adları iki dilde de aynıdır.
-- **Görünüm** tek koyu temadır. Yumuşak renkler, yuvarlak köşeler ve ortalanmış düğmeler ortak bir tasarım diline bağlıdır (`docs/DESIGN.md`). Açık tema ve ölçek ayarı kaldırıldı. Yazı tipi Ayarlar’dan seçilir; beş yazı tipi lisanslarıyla uygulamanın içindedir.
+- **Görünüm** tek koyu temadır. Yumuşak renkler, yuvarlak köşeler ve ortalanmış düğmeler ortak bir tasarım diline bağlıdır (`docs/DESIGN.md`). Açık tema ve ölçek ayarı kaldırıldı. Yazı tipi Ayarlar’dan seçilir; yazı tipleri lisanslarıyla uygulamanın içindedir.
+- **Görseller** ekranı arama görsellerini, tıklama noktasını, eşleşme yüzdesini ve arama bölgelerini yönetir.
+- **Sonuçlar** ekranı geçmiş çalıştırmaları adımları ve ekran görüntüleriyle saklar. Sonuç yeniden çalıştırılır, HTML, ZIP, CSV, XML veya JSON olarak dışa aktarılır, istenirse silinir. HTML raporu uygulamanın dilindedir.
+- **Adım ekleme** boş adım veya hazır adımla yapılır. İşlemler tarayıcı, sayfa, kontrol, bekleme gibi gruplara ayrılır ve aranabilir. Tarayıcı kapatma, yenileme, geri dönme, pencere durumu, çerez temizleme, klavye tuşu, sayfada yazı, adres ve başlık kontrolü eklendi.
+- **Adım değişiklikleri** Kaydet ile işlenir. Başka adıma veya ekrana geçince kendiliğinden kaydedilir. Geri alınan veya yinelenen iş alt çubukta yazar.
+- **Tarayıcı ayarları** tam ekran, sayfa yakınlaştırması, tercih edilen dil, açık veya koyu görünüm ve sertifika seçeneğini de içerir. **Çalıştırma** bölümü arka planda çalışma, hız, ekran görüntüsü ve saklanacak sonuç sayısını belirler.
+- Sorular, uyarılar ve küçük formlar Windows penceresi yerine uygulamanın içinde açılır. Yalnız dosya ve klasör seçicileri Windows'a aittir.
+- Nesne ağacında seçili nesnenin bağlı olduğu site, sayfa ve grup renkle belirir.
 - Pencere kenarlarından ve köşelerinden boyutlandırılır. Proje menüsü sekmelerin yanındadır.
 - Adımlar testte ve taslakta araya eklenebilir, silinebilir, testler ile taslaklar arasında kopyalanabilir. Kayıt, seçili adımdan sonrasına yapılabilir.
 - **Tıklayarak seç** yeni adımın nesnesini ve işlemini tarayıcıda tıklanan öğeden alır. Dosya, klasör ve program alanlarında gezgin ve yol tamamlama vardır.

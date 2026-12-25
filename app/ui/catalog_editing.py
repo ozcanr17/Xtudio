@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog
 
 from app.project import ProjectError, read_json, write_json
 from app.references import affected_tests, rename_in_code
@@ -10,6 +10,7 @@ from app.web_catalog import WebCatalog, display_name
 from automation.operations import TYPES, element_type
 from app.language import tr
 from .catalog_tree import NODE
+from .sheet import ask, prompt_text
 from .widgets import Menu, table_cell
 
 KINDS = {"site": tr("Site"), "page": tr("Sayfa"), "frame": tr("Çerçeve"), "dialog": tr("Site içi pencere"), "window": tr("Pencere"), "group": tr("Grup")}
@@ -77,9 +78,7 @@ class CatalogEditing:
         add(tr("Gruptan çıkar"), lambda: self.shift_object(node["id"], "outdent"), node, "Alt+Left")
         add(tr("Sil"), lambda: self.remove_object(node), node, "Delete")
         menu.addSeparator()
-        add(tr("Geri al"), self.undo_catalog, self.catalog.can_undo, "Ctrl+Z")
-        add(tr("Yinele"), self.redo_catalog, self.catalog.can_redo, "Ctrl+Y")
-        menu.addSeparator()
+
         menu.addAction(self.hidden_items)
         table = menu.addAction(tr("Tablo görünümü"), self.toggle_results_view)
         table.setCheckable(True)
@@ -102,7 +101,7 @@ class CatalogEditing:
             self.catalog_edited()
 
     def rename_catalog(self):
-        name, accepted = QInputDialog.getText(self, tr("Katalog adı"), tr("Yeni ad"), text=self.catalog.name)
+        name, accepted = prompt_text(self, tr("Katalog adı"), tr("Yeni ad"), self.catalog.name)
         if accepted and name.strip():
             self.catalog.rename(name)
             self.catalog_edited()
@@ -178,14 +177,8 @@ class CatalogEditing:
         tests = affected_tests(self.project, records) if self.project else []
         if not tests:
             return True
-        box = QMessageBox(QMessageBox.Icon.Warning, tr("Nesneyi sil"),
-                          tr("{} {} testte kullanılıyor.", display_name(node), len(tests)), parent=self)
-        box.setInformativeText("\n".join(name for _, name in tests[:8]) + ("\n…" if len(tests) > 8 else "")
-                               + tr("\n\nTestlerin kayıtlı adımları değişmez."))
-        remove = box.addButton(tr("Yine de sil"), QMessageBox.ButtonRole.DestructiveRole)
-        box.setDefaultButton(box.addButton(tr("Vazgeç"), QMessageBox.ButtonRole.RejectRole))
-        box.exec()
-        return box.clickedButton() is remove
+        return ask(self, tr("Nesneyi sil"), tr("{} {} testte kullanılıyor.", display_name(node), len(tests)), tr("Yine de sil"), tr("Vazgeç"), danger=True,
+                   detail="\n".join(name for _, name in tests[:8]) + ("\n…" if len(tests) > 8 else "") + tr("\n\nTestlerin kayıtlı adımları değişmez."))
 
     def move_object(self, source, target, where):
         if self.catalog.move(self.catalog.node(source), self.catalog.node(target), where):

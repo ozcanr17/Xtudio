@@ -3,7 +3,7 @@ import json
 from .inspection import ascii_key
 
 IMAGES = "gorseller"
-SPECIAL = {"Durum", "nesne", "not_ekle", "gizli_deger", "action", "self"}
+SPECIAL = {"Durum", "nesne", "not_ekle", "bos_adim", "gizli_deger", "action", "self"}
 PRIVATE_WORDS = ("password", "secret", "token", "parola", "şifre")
 
 

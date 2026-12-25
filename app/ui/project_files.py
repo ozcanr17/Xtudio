@@ -2,11 +2,12 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QDialog, QFileDialog, QLineEdit, QListWidget, QVBoxLayout
+from PySide6.QtWidgets import QFileDialog, QLineEdit, QListWidget
 
 from app.project import Project, new_id, slug
 from automation.messages import explain
 from app.language import tr
+from .sheet import Sheet
 
 
 class ProjectFiles:
@@ -82,10 +83,8 @@ class ProjectFiles:
             self.show_problems(results or [tr("Eşleşme bulunmadı.")])
 
     def palette(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle(tr("Komut ara"))
-        dialog.resize(450, 350)
-        layout = QVBoxLayout(dialog)
+        dialog = Sheet(self, tr("Komut ara"), 480, 400)
+        layout = dialog.body
         field = QLineEdit()
         field.setPlaceholderText(tr("Komut ara"))
         listing = QListWidget()

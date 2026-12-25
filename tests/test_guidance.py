@@ -14,11 +14,10 @@ class GuidanceTests(unittest.TestCase):
 
     def test_objects_flow_moves_the_single_next_action(self):
         first = self.check(("Adresi yaz ve Aç düğmesine bas", "open", ""))
-        self.assertEqual((first.here, first.selected), ("Nesneler", "Yok"))
+        self.assertEqual((first.status, first.level), ("Tarayıcı kapalı", "muted"))
         self.check(("Tara düğmesine bas", "scan", ""), connected=True)
-        ready = self.check(("Senaryoyu kaydet", "footer", "show_recording"), connected=True, objects=4,
-                           page_name="Ana sayfa", selected="Arama alanı")
-        self.assertEqual((ready.here, ready.selected), ("Nesneler, Ana sayfa", "Arama alanı"))
+        ready = self.check(("Senaryoyu kaydet", "footer", "show_recording"), connected=True, objects=4, selected=True)
+        self.assertEqual((ready.status, ready.level), ("Tarayıcı açık, 4 nesne listede", "success"))
         self.check(("Hedefte bir nesneye tıkla", "", ""), connected=True, mode="pick")
         self.check(("Pencereyi seç ve Tara düğmesine bas", "scan", ""), engine="windows")
 
@@ -28,6 +27,11 @@ class GuidanceTests(unittest.TestCase):
         self.check(("Taslağın bitmesini bekle", "", ""), page="recording", replaying=True, draft=3)
         self.check(("Teste aktar", "footer", "transfer"), page="recording", draft=3)
 
+    def test_images_flow(self):
+        self.check(("Ekrandan al düğmesine bas", "", ""), page="images")
+        self.check(("Listeden bir görsel seç", "", ""), page="images", images=2)
+        self.check(("Ekranda ara veya teste ekle", "", ""), page="images", images=2, image=True)
+
     def test_tests_flow(self):
         self.check(("Bir test seç veya oluştur", "", ""), page="tests")
         self.check(("İlk adımı ekle", "", ""), page="tests", test="Ürün arama")
@@ -35,4 +39,7 @@ class GuidanceTests(unittest.TestCase):
         self.check(("Testi çalıştır", "footer", "run"), **state)
         self.check(("Testi yeniden çalıştır", "footer", "run"), **state, finished=True)
         self.check(("Testi durdur", "footer", "stop"), **state, running=True)
-        self.assertEqual(guide(WorkState(**state, code=True)).here, "Testler, Ürün arama, kod")
+        self.assertEqual(guide(WorkState(**state, broken=4)).status, "Kodda 4. satır düzeltilmeli")
+        blank = self.check(("Boş adımın işlemini seç", "", ""), **state, empty=2)
+        self.assertEqual((blank.status, blank.level), ("2 adım boş, çalıştırmadan önce işlemini seç", "warning"))
+        self.assertEqual(guide(WorkState(**state, outcome="FAIL")).level, "error")

@@ -1,10 +1,14 @@
+import contextlib
 import ctypes
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 NAME = "Xtudio"
 APP_ID = "Xtudio.Desktop"
 ICON = Path(__file__).with_name("assets") / "icons" / "xtudio.ico"
+MAIN = Path(__file__).resolve().parents[1] / "main.py"
 FORMER_NAME = "RPA Studio " + "X"
 ADOPTED = "adopted_former_settings"
 
@@ -24,6 +28,35 @@ def adopt_former(settings, former, folder):
     if source.is_file() and not (folder / source.name).exists():
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, folder / source.name)
+
+
+def start_command():
+    window = Path(sys.executable).with_name("pythonw.exe")
+    launcher = str(window if window.is_file() else sys.executable)
+    if sys.platform == "win32":
+        portable = MAIN.parent / "runtime/python/pythonw.exe"
+        found = shutil.which("pyw")
+        if portable.is_file():
+            launcher = str(portable)
+        elif found:
+            return [found, "-3.13", str(MAIN)]
+    return [launcher, str(MAIN)]
+
+
+def mark_window(handle):
+    if sys.platform != "win32":
+        return
+    with contextlib.suppress(Exception):
+        import pythoncom
+        from win32com.propsys import propsys, pscon
+
+        store = propsys.SHGetPropertyStoreForWindow(int(handle), propsys.IID_IPropertyStore)
+        for key, value in ((pscon.PKEY_AppUserModel_ID, APP_ID),
+                           (pscon.PKEY_AppUserModel_RelaunchCommand, subprocess.list2cmdline(start_command())),
+                           (pscon.PKEY_AppUserModel_RelaunchDisplayNameResource, NAME),
+                           (pscon.PKEY_AppUserModel_RelaunchIconResource, f"{ICON},0")):
+            store.SetValue(key, propsys.PROPVARIANTType(value, pythoncom.VT_LPWSTR))
+        store.Commit()
 
 
 def own_taskbar_button():

@@ -6,7 +6,7 @@ from pathlib import Path
 from app.bootstrap import ROOT, prepare
 prepare()
 
-from PySide6.QtCore import QSettings, QTimer, Qt
+from PySide6.QtCore import QPoint, QSettings, QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -185,6 +185,40 @@ class RecordingPageTests(unittest.TestCase):
         editor = self.page.editor.form.fields[name].editor
         editor.selectAll()
         QTest.keyClicks(editor, value)
+        self.page.editor.save()
+
+    def test_missing_element_is_repaired_by_picking(self):
+        page = self.page
+        note = {**new_step("comment", description="Benzersiz seçici bulunamadı · Sepet"), "missing": "contextmenu"}
+        page.insert_steps([note], 0)
+        self.studio.pages.setCurrentWidget(page)
+        page.grid.selectRow(0)
+        self.assertIn("seçici bulunamadı", page.editor.note.text())
+        page.editor.receive_pick({"id": "sepet1", "tag": "button", "role": "button", "name": "Sepet", "page_url": "https://a.test/",
+                                  "locators": [{"kind": "id", "value": "sepet"}]})
+        self.assertEqual((page.steps[0]["action"], page.editor.dirty), ("comment", True))
+        QTest.mouseClick(page.editor.save_btn, Qt.MouseButton.LeftButton)
+        step = page.steps[0]
+        self.assertEqual((step["id"], step["action"], step["target"]["locator"]["value"]), (note["id"], "object.right_click", "sepet"))
+        self.assertNotIn("missing", step)
+
+    def test_play_waits_for_running_work_and_empty_steps_are_refused(self):
+        page, inspector, sent = self.page, self.studio.inspector, []
+        page.append_step(new_step("object.click", target("q")), "chrome", "https://a.test/")
+        inspector.send = lambda command, payload=None: sent.append(command)
+        inspector.mode = "live"
+        page.play()
+        self.assertEqual((page.queued, page.running, inspector.mode), (True, False, ""))
+        self.assertEqual(inspector.status.text(), "Tarama durduruldu.")
+        page.idle()
+        self.assertEqual((page.queued, page.running, sent[-1]), (False, True, "replay_begin"))
+        page.stop()
+        page.add_step()
+        page.play()
+        self.assertFalse(page.running)
+        self.assertEqual(page.grid.currentRow(), len(page.steps) - 1)
+        self.assertIn("boş", page.notice)
+        page.clear()
 
     def test_inline_editor_order_undo_and_restore(self):
         page = self.page
@@ -194,7 +228,7 @@ class RecordingPageTests(unittest.TestCase):
         self.fill("deger", "seramik kupa")
         self.assertEqual(page.steps[2]["params"]["value"], "seramik kupa")
         self.assertEqual(page.grid.item(2, 3).text(), "“seramik kupa”")
-        QTest.mouseClick(page.wait_btn, Qt.MouseButton.LeftButton)
+        page.add_wait()
         self.assertEqual(page.steps[3]["action"], "runtime.wait")
         self.fill("sure", "2,4")
         self.assertEqual(page.steps[3]["params"]["seconds"], 2.4)
@@ -202,18 +236,20 @@ class RecordingPageTests(unittest.TestCase):
         self.assertEqual(page.steps[3]["params"]["seconds"], 2.4)
         self.assertIn("sayı", page.editor.form.fields["sure"].error.text())
         self.fill("sure", "2,4")
-        QTest.mouseClick(page.editor.up_btn, Qt.MouseButton.LeftButton)
+        QTest.mouseClick(page.up_btn, Qt.MouseButton.LeftButton)
         self.assertEqual(page.steps[2]["action"], "runtime.wait")
         self.assertTrue(page.steps[2]["params"]["until_next"])
         self.assertEqual(page.grid.item(2, 3).text(), "En çok 2,4 saniye")
         page.editor.form.fields["sonraki_nesneyi_bekle"].editor.click()
+        self.assertTrue(page.steps[2]["params"]["until_next"])
+        QTest.mouseClick(page.editor.save_btn, Qt.MouseButton.LeftButton)
         self.assertFalse(page.steps[2]["params"]["until_next"])
         self.assertEqual(page.grid.item(2, 3).text(), "2,4 saniye")
         page.grid.drop(2, 4)
         self.assertEqual(page.steps[3]["action"], "runtime.wait")
-        page.remove()
+        page.delete()
         self.assertEqual(len(page.steps), 3)
-        QTest.mouseClick(page.undo_btn, Qt.MouseButton.LeftButton)
+        QTest.mouseClick(self.studio.caption.undo, Qt.MouseButton.LeftButton)
         self.assertEqual(len(page.steps), 4)
         page.clear()
         self.assertEqual(page.steps, [])
@@ -260,10 +296,24 @@ class RecordingPageTests(unittest.TestCase):
             self.assertIn("bulunamadı", page.notes[page.steps[3]["id"]])
             self.assertGreater(page.grid.rowHeight(3), page.grid.rowHeight(2))
             page.grid.selectRow(3)
-            page.remove()
+            page.delete()
             page.play()
             self.wait_for(lambda: not page.running, page.feedback.text)
             self.assertEqual(page.feedback.text(), "Taslak başarıyla çalıştı.")
+            second = page.grid.rowViewportPosition(2)
+            self.assertIsNone(page.grid.stop_at(QPoint(200, second + 4)))
+            self.assertEqual(page.grid.stop_at(QPoint(10, second + 4)), 2)
+            QTest.mouseClick(page.grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, second + 4))
+            self.assertEqual((page.steps[2]["breakpoint"], page.grid.stops), (True, {2}))
+            page.play()
+            self.wait_for(lambda: page.paused, page.feedback.text)
+            self.assertEqual((page.title.text(), page.play_btn.text(), page.grid.waiting), ("Durakta bekliyor", "Devam et", 2))
+            self.assertNotIn(page.steps[2]["id"], page.results)
+            page.play()
+            self.wait_for(lambda: not page.running, page.feedback.text)
+            self.assertEqual(page.results[page.steps[2]["id"]], "passed")
+            QTest.mouseClick(page.grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, second + 4))
+            self.assertEqual(page.grid.stops, set())
             QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept_btn.click())
             page.transfer()
             self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)

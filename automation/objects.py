@@ -2,7 +2,7 @@ from .errors import AutomationError
 from app.language import tr
 from .names import CodeNames
 from .operations import free_operations, registry
-from .script import NOTE, PAGE_OPEN, STATES, ScriptError, bind, finish
+from .script import EMPTY, NOTE, PAGE_OPEN, STATES, ScriptError, bind, finish
 
 Durum = type("Durum", (), STATES)
 
@@ -78,8 +78,12 @@ def free_call(operation):
     return call
 
 
+def empty_step(**_):
+    raise AutomationError(tr("Bu adım boş. İşlemini seç veya adımı sil."))
+
+
 def script_globals(runtime):
     result = {operation.name: free_call(operation) for operation in (*free_operations(), NOTE)}
-    result.update(Durum=Durum, nesne=nesne)
+    result.update({"Durum": Durum, "nesne": nesne, EMPTY: empty_step})
     result.update((root, Nesne(root)) for root in names(runtime).children())
     return result

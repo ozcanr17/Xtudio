@@ -13,6 +13,9 @@ from app.project import ProjectError
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .geometry import Region, to_physical
 
+COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
+COARSE_PEAKS, COARSE_FACTOR, COARSE_SLACK = 80, 2, .12
+
 
 @dataclass(frozen=True)
 class Pattern:
@@ -114,6 +117,65 @@ def _intersection_ratio(first, second):
             if common else 0)
 
 
+def _agreement(scene, tpl, weights):
+    import cv2
+    import numpy as np
+    # Correlation has no meaningful variance for solid-color templates.
+    deviation = cv2.meanStdDev(tpl, mask=weights)[1].max()
+    if deviation < 1:
+        heat = cv2.matchTemplate(scene, tpl, cv2.TM_SQDIFF, mask=weights)
+        pixels = int(np.count_nonzero(weights)) if weights is not None else tpl.shape[0] * tpl.shape[1]
+        channels = tpl.shape[2] if tpl.ndim == 3 else 1
+        heat = 1 - np.sqrt(np.maximum(heat, 0) / (pixels * channels)) / 255
+    else:
+        heat = cv2.matchTemplate(scene, tpl, cv2.TM_CCOEFF_NORMED, mask=weights)
+    np.nan_to_num(heat, copy=False, nan=-1, posinf=-1, neginf=-1)
+    return heat
+
+
+def _peaks(heat, floor, limit, width, height, spread=2):
+    import cv2
+    for _ in range(limit):
+        _, score, _, (x, y) = cv2.minMaxLoc(heat)
+        if score + 1e-7 < floor:
+            return
+        yield score, x, y
+        dx, dy = max(1, width // spread), max(1, height // spread)
+        heat[max(0, y - dy):y + dy + 1, max(0, x - dx):x + dx + 1] = -1
+
+
+def _small(image, factor):
+    import cv2
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    gray = cv2.GaussianBlur(gray, (0, 0), factor / 2)
+    return cv2.resize(gray, (gray.shape[1] // factor, gray.shape[0] // factor), interpolation=cv2.INTER_AREA)
+
+
+def _coarse_hits(scene, tpl, similarity, reduced):
+    import cv2
+    height, width = tpl.shape[:2]
+    factor = min(COARSE_FACTOR, min(width, height) // COARSE_SIDE)
+    if factor < 2 or scene.shape[0] * scene.shape[1] < COARSE_SCENE:
+        return []
+    sample = _small(tpl, factor)
+    if cv2.meanStdDev(sample)[1].max() < COARSE_CONTRAST:
+        return []
+    if factor not in reduced:
+        reduced[factor] = _small(scene, factor)
+    heat, margin, hits = _agreement(reduced[factor], sample, None), factor + 2, []
+    peaks = list(_peaks(heat, max(.3, similarity - COARSE_SLACK), COARSE_PEAKS, sample.shape[1], sample.shape[0], 4))
+    if len(peaks) == COARSE_PEAKS:
+        return []
+    for _, x, y in peaks:
+        left, top = max(0, x * factor - margin), max(0, y * factor - margin)
+        window = scene[top:y * factor + height + margin, left:x * factor + width + margin]
+        if window.shape[0] < height or window.shape[1] < width:
+            continue
+        for score, dx, dy in _peaks(_agreement(window, tpl, None), similarity, 1, width, height):
+            hits.append((score, left + dx, top + dy))
+    return hits
+
+
 def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30):
     import cv2
     import numpy as np
@@ -132,7 +194,7 @@ def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30):
         scene = _edges(scene)
     if mask is not None and (mask.shape != template.shape[:2] or not np.any(mask)):
         raise AutomationError("The image mask must match the template and have visible pixels.")
-    candidates = []
+    candidates, reduced = [], {}
     for scale in pattern.scales:
         width, height = round(template.shape[1] * scale), round(template.shape[0] * scale)
         if min(width, height) < 2 or width > scene.shape[1] or height > scene.shape[0]:
@@ -148,24 +210,9 @@ def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30):
             weights = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST)
             if not np.any(weights):
                 continue
-        # Correlation has no meaningful variance for solid-color templates.
-        deviation = cv2.meanStdDev(tpl, mask=weights)[1].max()
-        if deviation < 1:
-            heat = cv2.matchTemplate(scene, tpl, cv2.TM_SQDIFF, mask=weights)
-            pixels = int(np.count_nonzero(weights)) if weights is not None else width * height
-            channels = tpl.shape[2] if tpl.ndim == 3 else 1
-            heat = 1 - np.sqrt(np.maximum(heat, 0) / (pixels * channels)) / 255
-        else:
-            heat = cv2.matchTemplate(scene, tpl, cv2.TM_CCOEFF_NORMED, mask=weights)
-        np.nan_to_num(heat, copy=False, nan=-1, posinf=-1, neginf=-1)
-        for _ in range(limit):
-            _, score, _, (x, y) = cv2.minMaxLoc(heat)
-            if score + 1e-7 < pattern.similarity:
-                break
-            bounds = Region(origin[0] + x, origin[1] + y, width, height)
-            candidates.append(Match(bounds, min(score, 1.0), scale, pattern.file, pattern.offset))
-            dx, dy = max(1, width // 2), max(1, height // 2)
-            heat[max(0, y - dy):y + dy + 1, max(0, x - dx):x + dx + 1] = -1
+        hits = _coarse_hits(scene, tpl, pattern.similarity, reduced) if weights is None and pattern.strategy != "edge" else []
+        for score, x, y in hits or _peaks(_agreement(scene, tpl, weights), pattern.similarity, limit, width, height):
+            candidates.append(Match(Region(origin[0] + x, origin[1] + y, width, height), min(score, 1.0), scale, pattern.file, pattern.offset))
     result = []
     for candidate in sorted(candidates, key=lambda match: (-match.confidence, abs(match.scale - 1))):
         if all(_intersection_ratio(candidate.region, match.region) < 0.55 for match in result):
@@ -390,7 +437,9 @@ class Vision:
                 if time.monotonic() >= deadline:
                     raise MissingTarget(f"OCR text was not found: {value}")
                 time.sleep(0.15)
-        pattern = self.pattern(target)
+        pattern, similarity = self.pattern(target), options.pop("similarity", None)
+        if similarity is not None:
+            pattern = pattern.similar(min(1, float(similarity) / 100))
         if operation == "find_all":
             return self.find_all(pattern, region)
         deadline = time.monotonic() + timeout
@@ -431,6 +480,9 @@ class Vision:
         if operation == "drag":
             destination = self.perform("find", options["destination"], region=region, timeout=timeout)
             return self.windows().drag(hit.point, destination.point)
+        if operation == "write":
+            self.windows().mouse("click", *hit.point)
+            return self.windows().type_text(str(value))
         if operation in {"click", "right_click", "double_click", "hover"}:
             return self.windows().mouse(operation, *hit.point)
         raise AutomationError(f"Unsupported image operation: {operation}")

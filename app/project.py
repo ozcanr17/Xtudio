@@ -27,7 +27,7 @@ INTERNAL_FOLDERS = {".studio", "downloads", "logs", "reports", "screenshots", "_
 DEFAULTS = {
     "variables/global.json": {}, "configuration/browser.json": {"browser": "chrome"},
     "configuration/execution.json": {"timeout": 10, "screenshot_on_failure": True},
-    "configuration/vision.json": {"similarity": 0.9},
+    "configuration/vision.json": {"similarity": 0.95},
     "configuration/windows.json": {}, "variables/environments/local.json": {},
 }
 REFERENCE_KEYS = {"target", "targets", "fallback", "region", "cases", "setup", "teardown",
@@ -244,7 +244,7 @@ class Project:
         try:
             pattern = self.allocate("images", name)
             self.save(pattern, {"id": new_id(), "key": Path(pattern).stem, "name": name,
-                                "file": relative, "similarity": 0.9, "scales": [1.0]})
+                                "file": relative, "similarity": 0.95, "scales": [1.0]})
         except Exception:
             self.path(relative).unlink(missing_ok=True)
             raise
@@ -260,6 +260,8 @@ class Project:
                                           item.get("name"), path.stem)))
                 if item.get("engine") and item.get("key"):
                     keys.add(f'{item["engine"]}.{item["key"]}')
+                elif relative.startswith("images/") and item.get("key"):
+                    keys.add(f'images.{item["key"]}')
         return keys
 
     def search(self, needle, references=False):
@@ -381,7 +383,9 @@ class Project:
                             action = ACTIONS.get(step.get("action"))
                             if step.get("action") == "comment":
                                 continue
-                            if not action:
+                            if not step.get("action"):
+                                issues.append(tr("{}: boş bir adım var", relative))
+                            elif not action:
                                 issues.append(f"{relative}: unknown action {step.get('action')}")
                             elif action.target and not step.get("target"):
                                 issues.append(f"{relative}: {step['action']} requires a target")

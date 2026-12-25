@@ -8,9 +8,11 @@ from app.project import new_step
 from automation.steps import bounded_wait, wait_params
 from app.language import tr
 
+CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
 TEXT_EVENTS = {"input", "change"}
 SENSITIVE_VALUE = "${env:RPA_TEST_PASSWORD}"
 CLOCK_GROUP = 1800
+PAGE_ACTIONS = {"web.navigate", "web.recorded_page"}
 CAUSED_WITHIN = 8000
 CAUSES = {"click", "dblclick", "keydown", "change", "input"}
 
@@ -39,6 +41,7 @@ class BrowserRecording:
             new_step("web.open", params={"browser": self.browser}),
             new_step("web.navigate", params={"url": self.url}),
         ]
+        titles = {entry["page_url"]: entry["page_title"] for entry in self.events if entry.get("page_url") and entry.get("page_title")}
         tab_map = dict(self.tabs or {self.initial_tab: self.tab})
         known_tabs = max(tab_map.values()) + 1
         if self.initial_tab not in tab_map:
@@ -126,8 +129,7 @@ class BrowserRecording:
                 elif kind == "scroll_element":
                     operation, params = "object.scroll_element_to", {"point":entry["point"]}
                 else:
-                    operation = {"click":"object.click", "contextmenu":"object.right_click",
-                                 "dblclick":"object.double_click"}.get(kind)
+                    operation = CLICKS.get(kind)
                     if not operation:
                         continue
             if kind in CAUSES:
@@ -146,11 +148,22 @@ class BrowserRecording:
                 step["catalog_id"] = entry["catalog_id"]
             if operation == "comment":
                 step["description"] = tr("Benzersiz seçici bulunamadı · {}", entry.get("name") or entry.get("tag") or tr("Nesne"))
+                step["missing"] = kind
             elif target and entry.get("name"):
                 step["object_name"] = entry["name"]
             output.append(step)
+        for step in output:
+            if step["action"] in PAGE_ACTIONS and (title := titles.get(step["params"].get("url"))):
+                step["page_title"] = title
         self.final_tabs, self.final_tab = tab_map, active
         return output
+
+
+def repaired(step, entry, name):
+    first, *others = copy.deepcopy(entry["locators"])
+    fixed = {key: value for key, value in step.items() if key not in {"description", "missing"}}
+    return {**fixed, "action": CLICKS.get(step.get("missing"), "object.click"), "params": {}, "catalog_id": entry["id"], "object_name": name,
+            "target": {"engine": "web", "locator": first, "alternatives": others}}
 
 
 def python_script(steps, catalog):

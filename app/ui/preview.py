@@ -1,8 +1,9 @@
-from PySide6.QtCore import QFileInfo, Qt
-from PySide6.QtGui import QImageReader, QPixmap, QPixmapCache
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtCore import QFileInfo, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImageReader, QPainter, QPainterPath, QPixmap, QPixmapCache
+from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from app.language import tr
+from .theme import colors
 from .widgets import button, muted
 
 
@@ -19,25 +20,68 @@ def thumbnail(path, width, height):
     if not QPixmapCache.find(key, pixmap):
         pixmap = read_pixmap(path)
         if not pixmap.isNull():
-            pixmap = pixmap.scaled(width * 2, height * 2, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            size = pixmap.size()
+            if size.width() > width * 2 or size.height() > height * 2:
+                size.scale(width * 2, height * 2, Qt.AspectRatioMode.KeepAspectRatio)
+            elif size.width() * 2 <= width * 2 and size.height() * 2 <= height * 2:
+                size *= 2
+            pixmap = pixmap.scaled(size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             pixmap.setDevicePixelRatio(2)
         QPixmapCache.insert(key, pixmap)
     return pixmap
 
 
+class ImagePreview(QLabel):
+    def __init__(self, width=300, height=130):
+        super().__init__()
+        self.limit, self.path = (width, height), ""
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("Büyütmek için tıkla"))
+        self.setAccessibleName(tr("Görsel önizleme"))
+        self.hide()
+
+    def show_path(self, path):
+        self.path = path or ""
+        image = thumbnail(path, *self.limit) if path else QPixmap()
+        self.setVisible(not image.isNull())
+        self.setPixmap(framed(image) if not image.isNull() else image)
+
+    def mousePressEvent(self, event):
+        if self.path:
+            show_image(self, self.path, tr("Görsel önizleme"))
+
+
+def framed(image, radius=3):
+    size = image.deviceIndependentSize()
+    ratio = image.devicePixelRatio()
+    result = QPixmap(image.size())
+    result.setDevicePixelRatio(ratio)
+    result.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(result)
+    painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+    outline, path = QRectF(.5, .5, size.width() - 1, size.height() - 1), QPainterPath()
+    path.addRoundedRect(outline, radius, radius)
+    painter.setClipPath(path)
+    painter.drawPixmap(QPointF(0, 0), image)
+    painter.setClipping(False)
+    painter.setPen(QColor(colors()["line"]))
+    painter.drawPath(path)
+    painter.end()
+    return result
+
+
 def show_image(parent, path, title):
-    dialog, source = QDialog(parent), read_pixmap(path)
-    dialog.setWindowTitle(title)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(14, 14, 14, 12)
-    layout.setSpacing(10)
+    from .sheet import Sheet
+    source = read_pixmap(path)
+    window = parent.window().size()
+    dialog = Sheet(parent, title, min(source.width() + 40, window.width() * 3 // 4 + 40))
+    layout = dialog.body
     picture = QLabel()
     picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
     picture.setAccessibleName(title)
     if source.isNull():
         picture.setText(tr("Görsel açılamadı."))
     else:
-        window = parent.window().size()
         limit = source.size().scaled(max(240, window.width() * 3 // 4), max(160, window.height() * 3 // 4 - 60), Qt.AspectRatioMode.KeepAspectRatio)
         fits = source.width() <= limit.width() and source.height() <= limit.height()
         picture.setPixmap(source if fits else source.scaled(limit, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))

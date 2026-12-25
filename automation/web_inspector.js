@@ -8,7 +8,10 @@
         return ids.get(el);
     };
     const clean = (value, limit = 160) => String(value || '').trim().replace(/\s+/g, ' ').slice(0, limit);
-    const stable = value => value && value.length <= 120 && !/(?:^[\d-]+$|[0-9]{4}|[a-f0-9]{8}|^:r\d)/i.test(value);
+    const generated = /(?:^[\d-]+$|[0-9]{4}|[a-f0-9]{8}|^:r|^«|auto-?id-?\d|^(?:ember|react-|radix-|mui-|headlessui-|yui_|ext-gen|jqx?|aria-|input-|gwt-uid-)[\w-]*\d|_ngcontent)/i;
+    const stable = value => value && value.length <= 120 && !generated.test(value);
+    const passing = /\d{1,2}:\d{2}|[₺$€£]|\d\s*TL\b|%\s*\d|\d\s*%/;
+    const amount = /^[\s\d.,:%₺$€£+-]*(?:TL|sa|dk)?\s*$/i;
     const attr = (tag, key, value) => tag + '[' + key + '=' + JSON.stringify(value) + ']';
     const masked = /password|secret|token|credential|passcode|otp|api.?key|card.?number|cvv|parola|şifre/i;
     const roleOf = el => {
@@ -79,6 +82,17 @@
         return accessibleName(el, limit) || textFor(el, limit) || clean(el.querySelector('img[alt]')?.getAttribute('alt') ||
             el.querySelector('svg title')?.textContent, limit) ||
             (el.matches('input[type=button],input[type=submit],input[type=reset]') ? clean(el.value) : '');
+    }
+    function shortName(el, name) {
+        if (name.length <= 60) return name;
+        const heading = clean(plain(el.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]')));
+        if (heading.length > 2) return heading;
+        const pictures = el.querySelectorAll('img[alt]');
+        const caption = pictures.length === 1 ? clean(pictures[0].alt) : '';
+        if (caption.length > 2) return caption;
+        if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.alt) return name;
+        return String(el.innerText || '').split('\n').map(line => clean(line))
+            .find(line => line.length > 2 && !amount.test(line)) || name;
     }
     function crossesAncestor(el, selector) {
         for (let node = el; node; node = node.getRootNode().host) {
@@ -263,6 +277,7 @@
         const fieldName = el.getAttribute('name');
         if (stable(fieldName)) add('name', fieldName, attr('', 'name', fieldName));
         const rawHref = el.getAttribute('href');
+        const wordy = [];
         if (immediate && role === 'link' && humanName) {
             const fullName = controlLabel(el, 500);
             const shape = el.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]') ?
@@ -270,8 +285,8 @@
                 'a[href], [role=link]';
             const matches = rootList.flatMap(root => Array.from(root.querySelectorAll(shape)))
                 .filter(node => controlLabel(node, 500) === fullName && rendered(node, node.getBoundingClientRect()));
-            if (matches.length === 1 && matches[0] === el)
-                target.push({kind:'role',value:'link',name:fullName,shape,_local:{count:1,correct:true}});
+            if (matches.length === 1 && matches[0] === el && !passing.test(fullName))
+                (fullName.length > 90 ? wordy : target).push({kind:'role',value:'link',name:fullName,shape,_local:{count:1,correct:true}});
         }
         if (destination && !rawHref.includes('?')) {
             const hrefSelector = attr(tag,'href',rawHref);
@@ -301,6 +316,7 @@
         // Player libraries often generate an ID that is useful only for this page load.
         if (mediaTitle && el.id && !stable(el.id))
             add('id', el.id, attr('', 'id', el.id), {fragile:true});
+        target.push(...wordy);
         const fallback = structural(el);
         const evidence = {};
         for (const key of ['name','type','aria-label','aria-labelledby','placeholder','alt','title']) {
@@ -342,7 +358,7 @@
             && !masked.test(a.name) && (!sensitive || /^(id|type|name|role|data-testid)$/.test(a.name))
         ).map(a => [a.name, a.value.slice(0,160)]));
         return {
-            token:objectId(el), tag, role, label, name, technical_name:technical,
+            token:objectId(el), tag, role, label, name:shortName(el, name), technical_name:technical,
             text:sensitive ? '' : (textual ? textFor(el) : ''),
             sensitive, visible, enabled:!el.matches(':disabled,[aria-disabled=true]'),
             bounds:[bounds.x,bounds.y,bounds.width,bounds.height], attributes,

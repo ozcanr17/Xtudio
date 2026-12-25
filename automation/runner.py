@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import os
 import runpy
 import sys
@@ -15,6 +16,8 @@ from pathlib import Path
 from app.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
 from .errors import AssertionFailure, AutomationError, Cancelled
+from .labels import action_label
+from .operations import describe_step, is_image
 from .reporting import save_report
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
@@ -58,7 +61,7 @@ class Control:
                 self.paused = True
             if self.paused:
                 started = time.monotonic()
-                self.emit({"type": "state", "state": "PAUSED"})
+                self.emit({"type": "state", "state": "PAUSED", **({"step": breakpoint} if isinstance(breakpoint, str) else {})})
                 self.condition.wait_for(lambda: not self.paused or self.stopped)
                 self.pause_duration += time.monotonic() - started
                 if self.stopped:
@@ -147,6 +150,7 @@ class Runner:
         self.retry_override = retry_override
         self.lease = DesktopLease(emit)
         self.run_id = new_id()
+        self.options = json.loads(os.environ.get("RPA_STUDIO_RUN_OPTIONS") or "{}")
         self.runtime = None
         self.case_steps = None
         self.case_started = None
@@ -185,8 +189,23 @@ class Runner:
         self.case_steps.append(safe)
         self._event({"type": "step_end", **safe})
 
-    def _screenshot(self, ordinal):
-        if not self.runtime.config("execution").get("screenshot_on_failure", True):
+    def _spoken(self, definition):
+        if definition.get("description"):
+            return definition["description"]
+        operation, _ = describe_step(definition)
+        name, target = definition.get("object_name", ""), definition.get("target")
+        if not name and isinstance(target, str) and target:
+            try:
+                name = (self.project.lookup("images", target.removeprefix("images.")) if is_image(target) else self.project.lookup("objects", target))[1].get("name", "")
+            except (OSError, ValueError):
+                name = target
+        label = operation.label if operation else action_label(definition.get("action", ""))
+        params = definition.get("params") or {}
+        return " · ".join(str(part) for part in (label, name or params.get("url")) if part)
+
+    def _screenshot(self, ordinal, passed=False):
+        wanted = self.options.get("screenshots", "failure")
+        if wanted == "never" or passed and wanted != "all" or not self.runtime.config("execution").get("screenshot_on_failure", True):
             return None
         relative = f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{ordinal}.png"
         return self.runtime.screenshot_failure(relative)
@@ -194,10 +213,13 @@ class Runner:
     def _step(self, definition, ordinal, *, debug=False):
         runtime = self.runtime
         action = definition.get("action", "")
-        description = definition.get("description") or (ACTIONS[action].label if action in ACTIONS else action)
+        description = self._spoken(definition)
         result = {"id": definition.get("id"), "index": ordinal, "description": description,
                   "group": definition.get("group"), "action": action, "target": definition.get("target", ""),
                   "expected": definition.get("expected"), "started": timestamp(), "retries": []}
+        halted = debug and definition.get("breakpoint", False)
+        if halted:
+            self.control.checkpoint(breakpoint=definition.get("id") or True)
         start = time.monotonic()
         if not definition.get("enabled", True) or action == "comment":
             result["status"] = "SKIP"
@@ -205,7 +227,7 @@ class Runner:
             return "SKIP"
         self._event({"type": "step_start", **result})
         try:
-            self.control.checkpoint(boundary=debug, breakpoint=debug and definition.get("breakpoint", False))
+            self.control.checkpoint(boundary=debug and not halted)
             self.checkpoint()
             specification = ACTIONS.get(action)
             if specification is None:
@@ -247,6 +269,10 @@ class Runner:
                     result["screenshot"] = self._screenshot(ordinal)
             else:
                 result.update(status="PASS", actual=output)
+            if result["status"] == "PASS" and (shot := self._screenshot(ordinal, passed=True)):
+                result["screenshot"] = shot
+            if pause := self.options.get("pause"):
+                runtime.wait(pause)
         except AssertionFailure as exc:
             result.update(status="FAIL", expected=exc.expected, actual=exc.actual, message=str(exc),
                           screenshot=self._screenshot(ordinal))

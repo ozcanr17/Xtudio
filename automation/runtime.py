@@ -17,6 +17,7 @@ from app.project import ProjectError, browser_url, read_json
 from .actions import ACTIONS
 from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget
+from .operations import IMAGE_TIMEOUT, is_image
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
@@ -271,8 +272,18 @@ class Runtime:
         elif name == "range":
             expected = [params["minimum"], params["maximum"]]
             actual, comparison = params["actual"], "range"
-        elif name in {"url", "title"}:
-            actual = self.web.active().url if name == "url" else self.web.active().title()
+        elif name in {"url", "title", "url_contains", "title_contains", "page_text"}:
+            read = {"url": lambda _: self.web.active().url, "title": lambda _: self.web.active().title(),
+                    "page_text": lambda _: self.web.page_text()}[name.removesuffix("_contains")]
+            comparison = "equal" if name in {"url", "title"} else "contains"
+            wanted = str(expected)
+            actual = self._until(timeout, read, lambda text: wanted in text if comparison == "contains" else text == expected)
+            if name == "page_text":
+                actual = wanted if wanted in actual else tr("Yazı sayfada yok")
+        elif name == "page_text_absent":
+            wanted = str(expected)
+            found = wanted in self._until(timeout, lambda _: self.web.page_text(), lambda text: wanted not in text)
+            expected, actual = tr("“{}” görünmüyor", wanted), tr("“{}” görünüyor", wanted) if found else tr("“{}” görünmüyor", wanted)
         elif name == "window_exists":
             actual = self.windows.window(target).exists()
         elif name == "image":
@@ -444,12 +455,14 @@ class Runtime:
 
     def action(self, action, target="", params=None, timeout=None):
         self.checkpoint()
+        if not action:
+            raise ProjectError(tr("Bu adım boş. İşlemini seç veya adımı sil."))
         if action not in ACTIONS:
             raise ProjectError(f"Unknown automation action: {action}")
         params = self.expand(params or {})
         target = self.expand(target)
         domain, name = action.split(".", 1)
-        timeout = self.timeout if timeout is None else float(timeout)
+        timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(timeout)
         if timeout <= 0:
             raise ProjectError("Action timeout must be positive.")
         if domain == "assert":
@@ -478,6 +491,8 @@ class Runtime:
                 params["url"] = browser_url(self.project, params["url"])
             if name != "open" and self.web.context is not None:
                 self.web.context.set_default_timeout(timeout * 1000)
+                if name == "recorded_page":
+                    params["timeout"] = timeout
                 try:
                     return getattr(self.web, name)(**params)
                 finally:

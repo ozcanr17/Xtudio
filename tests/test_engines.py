@@ -8,7 +8,7 @@ from pathlib import Path
 from app.bootstrap import ROOT
 from app.demo import create_demo
 from app.project import new_step, read_json
-from automation.errors import AmbiguousTarget, MissingTarget
+from automation.errors import AmbiguousTarget, AutomationError, MissingTarget
 from automation.geometry import Region, to_physical
 from automation.inspection import WebInspector
 from automation.runner import Runner
@@ -139,7 +139,7 @@ class WebIntegrationTests(unittest.TestCase):
     def test_recorder_finds_repeated_colour_choices(self):
         style = "<style>/* Temporary CSS overrides */ .swatch{color:red}</style>"
         def choice(place, index, asin, name):
-            return (f'<li {f"data-asin={asin}" if asin else ""}><span class="outer"><input type="submit" role="radio" name="{index}" '
+            return (f'<li {f"data-asin={asin}" if asin else ""}><span class="outer" id="a-autoid-{index + (4 if asin else 9)}"><input type="submit" role="radio" name="{index}" id="a-autoid-{index + (4 if asin else 9)}-input" '
                     f'aria-labelledby="color_{index}-announce" onclick="document.title=\'{place} {name}\'">'
                     f'<span id="color_{index}-announce">{style}<img alt="{name}" src=""></span></span></li>')
         def group(place, coded):
@@ -161,12 +161,71 @@ class WebIntegrationTests(unittest.TestCase):
         first, second, box = [entry for entry in inspector.poll() if entry["type"] == "click"]
         self.assertEqual((first["name"], second["name"]), ("Mavi", "Siyah"))
         self.assertIn("B01ASIN1", first["locators"][0]["value"])
+        self.assertNotIn("autoid", str([first["locators"], second["locators"]]))
         inspector.pause()
         browser.evaluate("document.title = ''")
         for entry, title in ((first, "ust Mavi"), (second, "alt Siyah")):
             self.web.perform("click", entry["locators"], timeout=2)
             self.assertEqual(browser.title(), title)
         self.assertTrue(self.web.validate(box["locators"][0])["unique"])
+
+    def test_long_and_passing_names_stay_short_and_replayable(self):
+        words = "Nostaljik radyo, ahşap gövde ve pikap görünümlü taşınabilir hoparlör, uzaktan kumandalı, kırmızı renkte"
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        page = Path(folder.name) / "uzun.html"
+        page.write_text(f'<meta charset="utf-8"><a href="?a=1"><h2>{words}</h2> 1.299 TL</a>'
+                        '<div data-asin="B0FIRSAT1"><a href="?b=2"><p>%25</p><p>Fırsatın bitmesine kalan süre</p><p>03:12:44</p>'
+                        f'<p>{words}</p></a></div>', encoding="utf-8")
+        self.web.navigate(page.as_uri())
+        inspector = WebInspector(self.web)
+        inspector.mode("record")
+        browser = self.web.active()
+        browser.evaluate("document.addEventListener('click', event => event.preventDefault())")
+        for index in range(2):
+            browser.locator("a").nth(index).click()
+        first, second = [entry for entry in inspector.poll() if entry["type"] == "click"]
+        self.assertEqual((first["name"], second["name"]), ("Nostaljik radyo, ahşap gövde ve pikap görünümlü taşınabilir…", "Fırsatın bitmesine kalan süre"))
+        self.assertNotIn("03:12", str(second["locators"][0]))
+        inspector.pause()
+        browser.evaluate("document.querySelectorAll('p')[2].textContent = '01:00:00'")
+        self.assertTrue(self.web.validate(second["locators"][0])["unique"], second["locators"])
+
+    def test_tabs_open_switch_and_close(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, body in (("ilk", '<a id="git" href="ikinci.html">Aç</a><button id="bos">Boş</button>'), ("ikinci", "<p>2</p>")):
+            Path(folder.name, name + ".html").write_text(f'<meta charset="utf-8"><title>{name} sayfa</title>{body}', encoding="utf-8")
+        self.web.navigate(Path(folder.name, "ilk.html").as_uri())
+        link = [{"kind": "id", "value": "git"}]
+        self.assertTrue(self.web.perform("open_tab", link).endswith("ikinci.html"))
+        self.assertEqual(self.web.active().title(), "ikinci sayfa")
+        self.web.tab("switch", match="previous")
+        self.assertEqual(self.web.active().title(), "ilk sayfa")
+        self.web.tab("switch", match="İKİNCİ".lower().replace("i̇", "i"))
+        self.assertEqual(self.web.active().title(), "ikinci sayfa")
+        self.web.tab("close")
+        self.assertEqual((self.web.active().title(), len(self.web.tab())), ("ilk sayfa", 1))
+        self.web.active().evaluate("setTimeout(() => window.open('ikinci.html'), 300)")
+        self.web.tab("switch", match="last")
+        self.assertEqual(self.web.active().title(), "ikinci sayfa")
+        self.web.tab("switch", match="first")
+        with self.assertRaises(AutomationError):
+            self.web.perform("open_tab", [{"kind": "id", "value": "bos"}], timeout=1)
+        self.web.timeout = .3
+        with self.assertRaises(MissingTarget):
+            self.web.tab("switch", match="olmayan")
+
+    def test_live_scan_stops_at_once_without_objects(self):
+        self.web.navigate((ROOT / "examples/demo_web_app/index.html").as_uri())
+        halted = []
+        inspector = WebInspector(self.web, lambda: bool(halted))
+        inspector.mode("live")
+        halted.append(True)
+        self.assertEqual(inspector.poll(), [])
+        halted.clear()
+        inspector.mode("live")
+        self.assertTrue(inspector.poll())
 
     def test_recorder_redacts_password(self):
         self.web.navigate((ROOT / "examples/demo_web_app/index.html").as_uri())

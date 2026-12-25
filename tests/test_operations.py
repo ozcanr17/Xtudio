@@ -6,7 +6,10 @@ prepare()
 from app.object_info import rows
 from automation.actions import ACTIONS
 from automation.inspection import ascii_key
-from automation.operations import CHECK, describe, element_type, object_operations, registry
+from automation.operations import IMAGE_NAMES, CHECK, describe, element_type, object_operations, registry
+
+
+IMAGE_PARAMS = ("similarity", "region")
 
 
 class OperationTests(unittest.TestCase):
@@ -24,7 +27,7 @@ class OperationTests(unittest.TestCase):
                 built, params = operation.build(values)
                 self.assertEqual(built, action)
                 self.assertEqual(operation.read(built, params), values, name)
-                self.assertLessEqual(set(params), set(ACTIONS[action].params), name)
+                self.assertLessEqual(set(params), {*ACTIONS[action].params, *(IMAGE_PARAMS if name in IMAGE_NAMES else ())}, name)
                 reached.add(action)
         self.assertEqual(set(ACTIONS) - reached, set())
 

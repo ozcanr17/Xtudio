@@ -12,8 +12,7 @@ from app.bootstrap import prepare
 prepare()
 os.environ.setdefault("RPA_STUDIO_TEST_RIGHT_MONITOR", "1")
 
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtTest import QTest
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 from app import browser_session, browser_targets
@@ -196,7 +195,7 @@ class PreferenceTests(unittest.TestCase):
         studio = self.studio()
 
         def change():
-            dialog = QApplication.activeModalWidget()
+            dialog = studio.settings_page
             for key, value in (("web_dialogs", "accept"), ("web_permissions", "allow"), ("web_downloads", "block"), ("web_scan_area", "view")):
                 dialog.choices[key].setCurrentIndex(dialog.choices[key].findData(value))
             for key in ("web_clean_session", "web_scan_frames", "web_scan_dialogs", "web_scan_hidden"):
@@ -205,8 +204,8 @@ class PreferenceTests(unittest.TestCase):
             dialog.startup.setText("http://127.0.0.1:9/")
             dialog.save()
 
-        QTimer.singleShot(0, change)
         studio.open_settings()
+        change()
         inspector = studio.inspector
         self.assertEqual(inspector.scan_options(), {"details": False, "include_hidden": True, "frames": False,
                                                     "dialogs": False, "view_only": True})
@@ -224,7 +223,7 @@ class PreferenceTests(unittest.TestCase):
         studio = self.studio()
 
         def check():
-            dialog = QApplication.activeModalWidget()
+            dialog = studio.settings_page
             dialog.show_section("Bağlantı")
             dialog.endpoint.setText("http://example.com:9222")
             self.assertFalse(dialog.browser.isEnabled() or dialog.screen_choice.isEnabled() or dialog.choices["web_downloads"].isEnabled())
@@ -238,10 +237,12 @@ class PreferenceTests(unittest.TestCase):
             dialog.flags["web_open_on_project"].setChecked(True)
             dialog.save()
             self.assertIn("adresini yaz", dialog.feedback.text())
-            dialog.reject()
+            self.assertTrue(dialog.dirty)
+            dialog.leave()
+            self.assertIsNone(studio.settings_page)
 
-        QTimer.singleShot(0, check)
         studio.open_settings()
+        check()
         self.assertFalse(studio.settings.contains("web_endpoint"))
 
     def test_page_opens_with_the_project_only_when_asked(self):

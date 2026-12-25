@@ -1,0 +1,223 @@
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+
+from app.language import tr
+from .object_panel import line, scroll_area
+from .side_page import ROLE, SidePage
+from .theme import colors, icon_pixmap, scaled
+from .widgets import button, heading, muted
+
+TOPICS = (
+    ("run", tr("5 dakikada ilk testin"), tr("Bir sayfayı aç, yaptıklarını kaydet, test olarak çalıştır. Hepsi bu."), "objects", (
+        ("site", tr("Sayfayı aç"), tr("Nesneler ekranında adresi yaz ve Aç düğmesine bas. Sayfa ayrı bir tarayıcı penceresinde açılır.")),
+        ("record", tr("Yaptıklarını kaydet"), tr("Kayıt ekranında Kaydı başlat düğmesine bas, sonra tarayıcıda her zamanki gibi gezin. Her tıklama ve yazı bir adım olur.")),
+        ("run", tr("Bir kez oynat"), tr("Kaydı durdur ve Taslağı oynat düğmesine bas. Xtudio aynı işlemleri senin yerine yapar.")),
+        ("arrow", tr("Teste aktar"), tr("Beğendiysen Teste aktar de. Testler ekranında istediğin zaman F5 ile çalıştırırsın."))),
+     tr("Nereden başlayacağını bilmiyorsan sağ alttaki Sıradaki düğmesine bak. Her ekranda bir sonraki işi söyler.")),
+    ("target", tr("Nesneler"), tr("Nesne, sayfadaki bir düğme, kutu veya yazıdır. Xtudio onları bulup ada göre listeler."), "objects", (
+        ("scan", tr("Tara"), tr("Görünen nesneleri bir kez listeler. Canlı Tarama ise sen gezindikçe listeyi yeniler.")),
+        ("pick", tr("Tıklayarak Seç"), tr("Aradığını listede bulmak zorsa tarayıcıda üzerine tıkla, listede seçili gelir.")),
+        ("run", tr("Şimdi çalıştır"), tr("Bir işlemi teste eklemeden önce hemen deneyebilirsin. Sonucu düğmenin altında görürsün.")),
+        ("text", tr("Adını değiştir"), tr("Görünen ad listede ve adımlarda, değişken adı kodda kullanılır. Anlaşılır adlar testi okumayı kolaylaştırır.")),
+        ("link", tr("Seçici sekmesi"), tr("Nesnenin sayfadaki adresini gösterir. Bir adım nesneyi bulamıyorsa buradan başka bir seçici deneyebilirsin."))),
+     tr("Windows uygulamaları için hedef türünü Windows penceresi yap.")),
+    ("image", tr("Görseller"), tr("Seçici ile bulunamayan yerlerde Xtudio ekrana bakar ve verdiğin görüntüyü arar."), "images", (
+        ("capture", tr("Ekrandan al"), tr("Aranacak yeri sürükleyerek çerçevele. İstersen tıklanacak noktayı seç, sonra Enter ile kaydet.")),
+        ("target", tr("Tıklama noktası"), tr("Normalde görselin ortasına tıklanır. Örneğin bir etiketin sağındaki kutuya tıklamak için noktayı dışarı taşıyabilirsin.")),
+        ("check", tr("Eşleşme yüzdesi"), tr("Başlangıçta %95. Bulunamıyorsa biraz düşür, yanlış yeri buluyorsa yükselt. Ekranda ara ile hemen deneyebilirsin.")),
+        ("group", tr("Bölge"), tr("Aramayı ekranın bir kısmıyla sınırlar. Aynı simge birkaç yerde varsa doğru olanı bulur ve arama hızlanır."))),
+     tr("Küçük ve ayırt edici bir parça seç. Değişen yazıları ve boş arka planı çerçevenin dışında bırak.")),
+    ("record", tr("Kayıt"), tr("Tarayıcıda yaptıkların adım adım yazılır. Taslak proje olmadan da saklanır."), "recording", (
+        ("record", tr("Kaydet"), tr("Kayıt sürerken yaptığın her işlem listeye eklenir. Şifreler kaydedilmez.")),
+        ("add", tr("Araya kaydet"), tr("Bir adıma sağ tıkla ve Buradan sonrasına kaydet de. Yeni işlemler tam oraya girer.")),
+        ("clock", tr("Beklemeler"), tr("Kayıttaki beklemeler sonraki nesne hazır olunca erken biter, test gereksiz yere uzamaz.")),
+        ("arrow", tr("Teste aktar"), tr("Taslağı yeni bir teste veya var olan bir testin sonuna ekler."))), ""),
+    ("menu", tr("Adımları düzenleme"), tr("Kayıt ve Testler ekranındaki liste aynı şekilde çalışır. Soldan adımı seç, sağdan değiştir."), "tests", (
+        ("add", tr("Adım ekle"), tr("Seçili adımın altına boş bir adım koyar. Sağdaki panelden ne yapılacağını ara veya gruplardan seç. Yanındaki ok hazır adımları açar.")),
+        ("save", tr("Kaydet"), tr("Sağdaki değişiklik, panelin altındaki Kaydet düğmesine basınca adıma işlenir. Başka adıma geçersen kendiliğinden kaydedilir, istemezsen Geri al.")),
+        ("more", tr("Sağ tık"), tr("Ekle menüsünden üstüne veya altına adım, bekleme ya da not koyabilirsin. Çoğaltma, taşıma ve kapatma da burada.")),
+        ("check", tr("Kontrol adımları"), tr("Testin asıl değeri buradadır. Görünüyor mu, metni doğru mu, görsel ekranda var mı gibi soruları adım olarak ekle.")),
+        ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
+        ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
+     tr("Adımları sürükleyerek de sıralayabilirsin.")),
+    ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni altında yazar."), "tests", (
+        ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
+        ("pause", tr("Durak"), tr("Sıra numarasının yanına tıkla. Çalışma o adımdan önce durur, sayfaya rahatça bakarsın.")),
+        ("right", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
+        ("image", tr("Ekran görüntüsü"), tr("Başarısız adıma sağ tıkla ve ekran görüntüsünü aç. O anda ekranda ne olduğunu görürsün."))),
+     tr("Uyarılar ve hatalar sol altta durur. Yanındaki düğme son bildirimleri açar.")),
+    ("clock", tr("Sonuçlar"), tr("Her çalıştırma saklanır. Ne zaman, hangi adımda, neden başarısız olduğunu sonradan da görürsün."), "results", (
+        ("page", tr("Geçmişe bak"), tr("Soldan bir çalıştırma seç. Adımları, süreleri ve ekran görüntüleri sağda görünür. Görüntüye tıklayınca büyür.")),
+        ("save", tr("Paylaş"), tr("Dışa aktar düğmesi görüntüleri içinde taşıyan tek bir HTML dosyası veya ZIP oluşturur. Alıcının Xtudio kurması gerekmez.")),
+        ("run", tr("Yeniden çalıştır"), tr("Seçili sonuçtaki testleri bugünkü hâlleriyle yeniden çalıştırır.")),
+        ("settings", tr("Ne kadar saklansın"), tr("Ayarlar, Çalıştırma bölümünden ekran görüntüsü sıklığını ve kaç sonucun tutulacağını seçebilirsin."))), ""),
+    ("text", tr("Kod görünümü"), tr("Aynı test Türkçe kod olarak da görünür. İki görünüm birbirini izler."), "tests", (
+        ("text", tr("Yazmaya başla"), tr("Birkaç harf yaz, önerilerden seç. Önce nesne, sonra işlem, sonra değer gelir.")),
+        ("warning", tr("Yanlış satır"), tr("Düzeltilmesi gereken satır işaretlenir. Adımlar bu sırada son geçerli hâlinde bekler.")),
+        ("copy", tr("Python testine dönüştür"), tr("Döngü ve koşul gerekiyorsa testin Python kopyasını oluştur. Adım testi olduğu gibi kalır."))), ""),
+    ("project", tr("Proje ve dosyalar"), tr("Proje sıradan bir klasördür. Kopyalayabilir, yedekleyebilir veya ekiple paylaşabilirsin."), "", (
+        ("group", "test_cases, test_suites", tr("Testlerin ve test paketlerin.")),
+        ("target", "objects", tr("Kaydedilen web ve Windows nesneleri.")),
+        ("image", "images, regions", tr("Aranacak görseller, tıklama noktaları ve arama bölgeleri.")),
+        ("save", "variables, configuration", tr("Ortamlara göre değişen değerler ve çalışma ayarları.")),
+        ("page", "reports", tr("Çalıştırma sonuçları ve ekran görüntüleri."))),
+     tr("Menüdeki ZIP olarak dışa aktar, projeyi tek dosyada toplar.")),
+)
+KEYS = ((tr("Testi çalıştır"), "F5"), (tr("Adım adım çalıştır"), "F6"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
+        (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak Seç"), "Ctrl+1"),
+        (tr("Canlı Tarama"), "Ctrl+2"), (tr("Görüntü yakala"), "Ctrl+Shift+C"), (tr("İşlemleri kaydet"), "Ctrl+Shift+R"),
+        (tr("Adımı taşı"), "Alt+Up"), (tr("Komut ara"), "Ctrl+P"), (tr("Kaydet"), "Ctrl+S"), (tr("Bu sayfa"), "F1"))
+
+
+class HelpSign(QWidget):
+    def __init__(self, glyph):
+        super().__init__()
+        self.glyph = glyph
+        self.setFixedSize(scaled(36), scaled(36))
+
+    def paintEvent(self, event):
+        painter, palette = QPainter(self), colors()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(palette["selection"]))
+        painter.drawRoundedRect(QRectF(self.rect()), 11, 11)
+        size = scaled(18)
+        painter.drawPixmap((self.width() - size) // 2, (self.height() - size) // 2, icon_pixmap(self.glyph, palette["focus"], size))
+        painter.end()
+
+
+class KeyCap(QLabel):
+    def __init__(self, keys):
+        super().__init__(QKeySequence(keys).toString(QKeySequence.SequenceFormat.NativeText))
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumWidth(scaled(54))
+        self.setContentsMargins(9, 3, 9, 3)
+
+    def paintEvent(self, event):
+        painter, palette = QPainter(self), colors()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(palette["line"]), 1))
+        painter.setBrush(QColor(palette["surface"]))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 7, 7)
+        painter.end()
+        super().paintEvent(event)
+
+
+def wrapped(label):
+    label.setWordWrap(True)
+    return label
+
+
+class HelpPage(SidePage):
+    def __init__(self):
+        super().__init__(tr("Yardım"), tr("Yardımı kapat"), tr("Yardım konuları"))
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(tr("Ne yapmak istiyorsun?"))
+        self.search.setAccessibleName(tr("Yardımda ara"))
+        self.search.textChanged.connect(self.filter)
+        field = QHBoxLayout()
+        field.setContentsMargins(14, 0, 14, 10)
+        field.addWidget(self.search)
+        self.menu.insertLayout(1, field)
+        self.menu.insertWidget(2, line())
+        self.list.currentItemChanged.connect(lambda item, _: item and self.show_topic(item.data(ROLE)))
+        self.area = None
+        self.filter("")
+
+    @staticmethod
+    def words(index):
+        if index == len(TOPICS):
+            return " ".join([tr("Klavye kısayolları"), *(word for pair in KEYS for word in pair)]).casefold()
+        _, title, lead, _, cards, tip = TOPICS[index]
+        return " ".join([title, lead, tip, *(word for card in cards for word in card[1:])]).casefold()
+
+    def filter(self, text):
+        query = text.casefold().split()
+        self.list.clear()
+        for index in range(len(TOPICS) + 1):
+            words = self.words(index)
+            if all(word in words for word in query):
+                glyph, title = TOPICS[index][:2] if index < len(TOPICS) else ("button", tr("Klavye kısayolları"))
+                self.add_choice(glyph, title, index)
+        if self.list.count():
+            self.list.setCurrentRow(0)
+        else:
+            self.show_missing()
+
+    def fresh(self):
+        page = QWidget()
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(30, 24, 30, 24)
+        column = QWidget()
+        column.setMaximumWidth(scaled(760))
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        outer.addWidget(column, 10)
+        outer.addStretch(1)
+        if self.area is not None:
+            self.content.removeWidget(self.area)
+            self.area.hide()
+            self.area.deleteLater()
+        self.area = scroll_area(page)
+        self.content.addWidget(self.area)
+        return layout
+
+    def head(self, layout, title, lead):
+        big = wrapped(QLabel(title))
+        big.setProperty("hero", True)
+        intro = wrapped(QLabel(lead))
+        intro.setProperty("lead", True)
+        layout.addWidget(big)
+        layout.addWidget(intro)
+        layout.addSpacing(6)
+
+    def show_missing(self):
+        layout = self.fresh()
+        self.head(layout, tr("Bununla ilgili bir konu yok"), tr("Daha kısa bir kelime dene, örneğin “görsel” veya “bekleme”."))
+        layout.addStretch()
+
+    def show_topic(self, index):
+        layout = self.fresh()
+        if index == len(TOPICS):
+            self.head(layout, tr("Klavye kısayolları"), tr("Hepsini ezberlemen gerekmez. F5 ve Ctrl+Z çoğu iş için yeter."))
+            for label, keys in KEYS:
+                row = QHBoxLayout()
+                row.addWidget(QLabel(label), 1)
+                row.addWidget(KeyCap(keys))
+                layout.addLayout(row)
+                layout.addWidget(line())
+            layout.addStretch()
+            return
+        _, title, lead, page, cards, tip = TOPICS[index]
+        self.head(layout, title, lead)
+        for glyph, name, text in cards:
+            card = QFrame()
+            card.setProperty("card", True)
+            row = QHBoxLayout(card)
+            row.setContentsMargins(14, 12, 16, 12)
+            row.setSpacing(14)
+            row.addWidget(HelpSign(glyph), 0, Qt.AlignmentFlag.AlignTop)
+            texts = QVBoxLayout()
+            texts.setSpacing(2)
+            texts.addWidget(heading(name))
+            texts.addWidget(wrapped(QLabel(text)))
+            row.addLayout(texts, 1)
+            layout.addWidget(card)
+        if tip:
+            layout.addWidget(wrapped(muted(tr("İpucu: {}", tip))))
+        actions = QHBoxLayout()
+        if page:
+            actions.addWidget(button(tr("Bu ekrana git"), lambda: self.opened.emit(page), outline=True, glyph="arrow"))
+        if index + 1 <= len(TOPICS):
+            following = TOPICS[index + 1][1] if index + 1 < len(TOPICS) else tr("Klavye kısayolları")
+            actions.addWidget(button(tr("Sıradaki konu: {}", following), lambda: self.open_topic(index + 1), quiet=True))
+        actions.addStretch()
+        layout.addSpacing(4)
+        layout.addLayout(actions)
+        layout.addStretch()
+
+    def open_topic(self, index):
+        self.search.clear()
+        self.list.setCurrentRow(index)

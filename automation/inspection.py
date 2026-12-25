@@ -45,6 +45,16 @@ def ascii_key(value, fallback="nesne"):
     return value
 
 
+def brief(name, limit=60):
+    name = " ".join(str(name or "").split())
+    if len(name) <= limit:
+        return name
+    cut = next((match.start() for match in reversed(list(re.finditer(r"\s*[,;|(:]\s|\s+[-–—·]\s+", name[:limit]))) if match.start() >= 16), 0)
+    if cut:
+        return name[:cut].rstrip()
+    return (name[:limit].rpartition(" ")[0] or name[:limit]).rstrip(" ,;:-–") + "…"
+
+
 def suggest_key(entry):
     raw = entry.get("technical_name") or entry.get("name") or entry.get("label") or entry.get("attributes", {}).get("data-testid")
     return ascii_key(raw or entry.get("text") or entry.get("role") or entry.get("tag"))
@@ -64,8 +74,9 @@ def safe_url(url):
 
 
 class WebInspector:
-    def __init__(self, web: Web):
+    def __init__(self, web: Web, stopped=lambda: False):
         self.web = web
+        self.stopped = stopped
         self.script = INSPECT_JS.read_text(encoding="utf-8")
         self.seen = {}
         self.active_mode = ""
@@ -209,7 +220,7 @@ class WebInspector:
         if frame not in self.frame_scopes and frame.parent_frame:
             # Page-level capture can continue while a child frame is being attached.
             self.activity.append({"type":"unresolved", "time":entry.get("time"),
-                                  "name":entry.get("name")})
+                                  "name":brief(entry.get("name"))})
             return
         scope = self.frame_scopes.get(frame, [])
         entry["frames"] = scope
@@ -250,6 +261,17 @@ class WebInspector:
         if page in pages:
             self.activity.append({"type":kind, "url":url, "index":self.record_tabs.setdefault(page, len(self.record_tabs)),
                                   "page_id":id(page), "time":round(time.time() * 1000)})
+
+    def _name_pages(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        for entry in self.activity:
+            page = next((page for page in self._pages() if id(page) == entry.get("page_id")), None)
+            if entry["type"] in {"tab", "navigation"} and page is not None and safe_url(page.url) == entry["url"]:
+                try:
+                    entry.update(page_url=entry["url"], page_title=page.title())
+                except PlaywrightError:
+                    continue
 
     def _bootstrap(self):
         if self.auto_scripts:
@@ -303,6 +325,7 @@ class WebInspector:
 
     def _resolve(self, entry, scope, immediate=False):
         entry["frames"] = scope
+        entry["name"] = brief(entry.get("name"))
         locators = []
         for spec in entry.get("candidates", []):
             local = spec.pop("_local", None)
@@ -347,6 +370,8 @@ class WebInspector:
                 self.web.page = page
                 details = self._page_details(page)
                 for frame, scope in self._frames(page):
+                    if only_new and self.stopped():
+                        return []
                     if scope and not self.scan_frames:
                         continue
                     active_frames.add(frame)
@@ -391,6 +416,8 @@ class WebInspector:
                             "scopes", "attributes", "candidates")))
                         if only_new and self.seen.get(key) == signature:
                             continue
+                        if only_new and self.stopped():
+                            return []
                         self.seen[key] = signature
                         entry.update(details, present=True)
                         captures.append(self._resolve(entry, scope))
@@ -441,6 +468,7 @@ class WebInspector:
         if self.active_mode == "live":
             activity.extend({"type": "live", **item} for item in self.scan(only_new=True))
         if self.active_mode == "record":
+            self._name_pages()
             activity.extend(self.activity)
             self.activity.clear()
             activity.sort(key=lambda entry: entry.get("time") or 0)

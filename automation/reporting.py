@@ -1,15 +1,32 @@
 """Run reports in machine-readable and offline formats."""
+import base64
 import csv
 import html
 import io
 import os
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from app.language import language, tr
 from app.project import write_json, write_text
+from .labels import status_label
 
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}
+FORMATS = (".html", ".csv", ".xml")
+STYLE = """
+:root{color-scheme:light dark;--bg:#f5f6fa;--card:#fff;--line:#e2e5ee;--text:#232734;--muted:#646c80;--good:#1f7a55;--good-bg:#dcf3e8;--bad:#b13f28;--bad-bg:#fbe4de;--rest-bg:#e9ecf3}
+@media(prefers-color-scheme:dark){:root{--bg:#20232d;--card:#282c38;--line:#373c4b;--text:#e8ebf2;--muted:#b4bccc;--good:#96d9b6;--good-bg:#28443b;--bad:#f4a592;--bad-bg:#4a3136;--rest-bg:#333846}}
+*{box-sizing:border-box}body{font:15px/1.5 Roboto,"Segoe UI",system-ui,sans-serif;margin:0;background:var(--bg);color:var(--text)}
+main{max-width:1080px;margin:auto;padding:32px 20px 60px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:0}
+.muted{color:var(--muted);margin:0}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:18px;overflow:hidden}
+.head{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:14px 18px}.facts{display:flex;gap:26px;flex-wrap:wrap;padding:14px 18px}
+.facts b{display:block;font-size:20px}.badge{border-radius:20px;padding:3px 12px;font-size:13px;white-space:nowrap;background:var(--rest-bg)}
+.PASS{color:var(--good);background:var(--good-bg)}.FAIL,.ERROR,.BLOCKED{color:var(--bad);background:var(--bad-bg)}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:top;border-top:1px solid var(--line);padding:9px 18px;overflow-wrap:anywhere}
+th{color:var(--muted);font-weight:500;font-size:13px}td:first-child{color:var(--muted);width:56px}.note{color:var(--bad);margin:4px 0 0}img{max-width:220px;max-height:130px;border-radius:6px;border:1px solid var(--line)}
+"""
 
 
 def save_report(directory, report):
@@ -21,8 +38,6 @@ def save_report(directory, report):
     writer.writerow(["case_id", "case", "status", "seconds", "environment", "message"])
     xml = ET.Element("testsuite", name=report.get("suite") or report["project"])
     counts = {"failures": 0, "errors": 0, "skipped": 0}
-    rows = []
-    escape = lambda value: html.escape(str(value if value is not None else ""))
     for case in report["cases"]:
         status = case["status"]
         writer.writerow([case["case_id"], case["name"], status, case["duration"], report["environment"],
@@ -41,43 +56,70 @@ def save_report(directory, report):
         if case.get("steps"):
             ET.SubElement(node, "system-out").text = "\n".join(
                 f"{step['status']} {step['description']}" for step in case["steps"])
-        detail = []
-        for event in case.get("steps", []):
-            values = [event.get(key) for key in ("description", "status", "duration", "expected", "actual", "message")]
-            screenshot = event.get("screenshot")
-            link = ""
-            if screenshot:
-                image = Path(report["root"]) / screenshot
-                try:
-                    href = quote(Path(os.path.relpath(image, directory)).as_posix())
-                except ValueError:
-                    href = image.as_uri()
-                link = f'<a href="{escape(href)}">Screenshot</a>'
-            detail.append("<tr>" + "".join(f"<td>{escape(value)}</td>" for value in values) + f"<td>{link}</td></tr>")
-        rows.append(f'<h2>{escape(case["name"])} <span>{escape(status)}</span></h2>'
-                    f'<p>{escape(case.get("message", ""))}</p><table><thead><tr><th>Step</th><th>Status</th>'
-                    '<th>Seconds</th><th>Expected</th><th>Actual</th><th>Details</th><th>Evidence</th>'
-                    '</tr></thead><tbody>' + "".join(detail) + "</tbody></table>")
     xml.set("tests", str(len(report["cases"])))
     xml.set("time", str(report["duration"]))
     for key, count in counts.items():
         xml.set(key, str(count))
     write_text(prefix.with_suffix(".xml"), ET.tostring(xml, encoding="unicode", xml_declaration=True))
     write_text(prefix.with_suffix(".csv"), csv_output.getvalue())
-    page = f"""<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>{escape(report["project"])} · Test report</title>
-<style>
-body{{font:15px system-ui;margin:2rem auto;max-width:1080px;padding:0 1rem;color:#192535;background:#f4f7fb}}
-h1{{font-size:24px}}h2{{font-size:18px;margin-top:2.2rem}}
-span{{color:#245c8c;font-size:13px;padding-left:0.5rem}}
-table{{border-collapse:collapse;width:100%;background:white}}td,th{{text-align:left;border-bottom:1px solid #dce4ee;padding:8px;overflow-wrap:anywhere}}
-th{{background:#dfe9f4}}
-</style>
-<h1>{escape(report["project"])} · {escape(report["status"])}</h1>
-<p>{escape(report.get("suite") or "Test run")} · {escape(report["environment"])} · {report["duration"]} s · {escape(report["started"])}</p>
-{"".join(rows)}
+    write_text(prefix.with_suffix(".html"), page(report, directory))
+    return prefix.with_suffix(".json")
+
+
+def escape(value):
+    return html.escape(str(value if value is not None else ""))
+
+
+def picture(report, directory, relative, embed):
+    image = Path(report["root"]) / relative
+    if embed:
+        try:
+            source = "data:image/png;base64," + base64.b64encode(image.read_bytes()).decode("ascii")
+        except OSError:
+            return ""
+        return f'<img alt="" src="{source}">'
+    try:
+        source = quote(Path(os.path.relpath(image, directory)).as_posix())
+    except ValueError:
+        source = image.as_uri()
+    return f'<a href="{escape(source)}"><img alt="{escape(tr("Ekran görüntüsü"))}" loading="lazy" src="{escape(source)}"></a>'
+
+
+def badge(status):
+    return f'<span class="badge {escape(status)}">{escape(status_label(status))}</span>'
+
+
+def step_row(report, directory, step, embed):
+    note = escape(step.get("message"))
+    if not note and step["status"] == "FAIL":
+        note = escape(tr("Beklenen: {}. Bulunan: {}", step.get("expected"), step.get("actual")))
+    shot = picture(report, directory, step["screenshot"], embed) if step.get("screenshot") else ""
+    note = f'<p class="note">{note}</p>' if note else ""
+    return (f'<tr><td>{escape(step.get("index"))}</td><td>{escape(step["description"])}{note}</td><td>{badge(step["status"])}</td>'
+            f'<td>{escape(step.get("duration"))}</td><td>{shot}</td></tr>')
+
+
+def page(report, directory, embed=False):
+    cases = []
+    for case in report["cases"]:
+        rows = "".join(step_row(report, directory, step, embed) for step in case.get("steps", []))
+        message = f'<p class="facts note">{escape(case["message"])}</p>' if case.get("message") and not rows else ""
+        cases.append(f'<section class="card"><div class="head"><h2>{escape(case["name"])}</h2>{badge(case["status"])}</div>{message}<table><thead><tr>'
+                     + "".join(f"<th>{escape(name)}</th>" for name in (tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre (sn)"), tr("Görüntü")))
+                     + f"</tr></thead><tbody>{rows}</tbody></table></section>")
+    failed = sum(case["status"] in FAILURES for case in report["cases"])
+    facts = ((tr("Test"), len(report["cases"])), (tr("Başarısız"), failed), (tr("Süre (sn)"), report["duration"]), (tr("Ortam"), report["environment"]))
+    return f"""<!doctype html>
+<html lang="{language()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>{escape(report["project"])} · {escape(tr("Test raporu"))}</title>
+<style>{STYLE}</style>
+<main><div class="head" style="padding:0"><div><h1>{escape(report.get("suite") or report["project"])}</h1>
+<p class="muted">{escape(report["project"])} · {escape(moment(report["started"]))}</p></div>{badge(report["status"])}</div>
+<div class="card facts">{"".join(f"<div><b>{escape(value)}</b><span class=muted>{escape(name)}</span></div>" for name, value in facts)}</div>
+{"".join(cases)}</main>
 </html>
 """
-    write_text(prefix.with_suffix(".html"), page)
-    return prefix.with_suffix(".json")
+
+
+def moment(text):
+    return datetime.fromisoformat(text).astimezone().strftime("%d.%m.%Y %H:%M")

@@ -4,18 +4,17 @@ from __future__ import annotations
 import json
 import re
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal, QStringListModel
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextCursor
+from PySide6.QtCore import QEvent, QSize, Qt, QStringListModel
+from PySide6.QtGui import QColor, QKeyEvent, QKeySequence, QPainter, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QCompleter, QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
-    QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QApplication, QComboBox, QCompleter, QLabel, QMenu, QPlainTextEdit, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
 )
 
 from automation.actions import ACTIONS
 from app.language import tr
 from .buttons import Button
 from .delegates import SelectionDelegate
+from .placement import Tipped, keep_inside
 from .theme import FONT_SIZE, MONO_FAMILIES, colors, icon, scaled, smooth_font
 
 
@@ -29,6 +28,11 @@ class Menu(QMenu):
         menu = content if isinstance(content, QMenu) else Menu(content, self)
         super().addMenu(menu)
         return menu
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.parentWidget():
+            keep_inside(self, self.parentWidget())
 
     def initStyleOption(self, option, action):
         super().initStyleOption(option, action)
@@ -70,14 +74,6 @@ def paint_glyph(widget):
 def set_glyph(widget, glyph):
     widget.setProperty("glyphName", glyph)
     paint_glyph(widget)
-
-
-def ask(parent, title, text, accept, refuse):
-    box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=parent)
-    chosen = box.addButton(accept, QMessageBox.ButtonRole.AcceptRole)
-    box.setDefaultButton(box.addButton(refuse, QMessageBox.ButtonRole.RejectRole))
-    box.exec()
-    return box.clickedButton() is chosen
 
 
 def button(label, callback, *, primary=False, quiet=False, outline=False, glyph=""):
@@ -128,13 +124,47 @@ def text_value(data):
     return data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
 
 
+class Combo(Tipped, QComboBox):
+    def open_anywhere(self):
+        self.lineEdit().installEventFilter(self)
+        self.view().installEventFilter(self)
+
+    def showPopup(self):
+        if self.count():
+            super().showPopup()
+            keep_inside(self.view().window(), self)
+
+    def eventFilter(self, watched, event):
+        field = self.lineEdit()
+        if field is None:
+            return super().eventFilter(watched, event)
+        if watched is field and event.type() == QEvent.Type.MouseButtonRelease:
+            if event.button() == Qt.MouseButton.LeftButton and not field.hasSelectedText() and self.isEnabled():
+                self.showPopup()
+        elif watched is self.view() and event.type() == QEvent.Type.KeyPress:
+            typed = event.text().isprintable() and event.text().strip()
+            if typed or event.key() in {Qt.Key.Key_Backspace, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home}:
+                self.hidePopup()
+                field.setFocus()
+                if typed:
+                    field.selectAll()
+                QApplication.sendEvent(field, QKeyEvent(event.type(), event.key(), event.modifiers(), event.text()))
+                return True
+        return super().eventFilter(watched, event)
+
+
 def combo(values=(), editable=False):
-    result = QComboBox()
+    result = Combo()
     result.setEditable(editable)
     result.addItems(list(values))
+    result.view().setItemDelegate(QStyledItemDelegate(result.view()))
+    popup = result.view().window()
+    popup.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+    popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     if editable:
         result.completer().setFilterMode(Qt.MatchFlag.MatchContains)
         result.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        result.open_anywhere()
     return result
 
 
@@ -248,79 +278,3 @@ class CodeEdit(QPlainTextEdit):
         box = self.cursorRect()
         box.setWidth(max(220, self.completion.popup().sizeHintForColumn(0) + 20))
         self.completion.complete(box)
-
-
-class ScreenshotSelector(QWidget):
-    changed = Signal(object)
-
-    def __init__(self, pixels, origin):
-        super().__init__()
-        height, width, _ = pixels.shape
-        self.image = QImage(pixels.data, width, height, pixels.strides[0], QImage.Format.Format_BGR888).copy()
-        self.origin = origin
-        self.start = self.end = None
-        self.setMinimumSize(400, 230)
-        self.setCursor(Qt.CursorShape.CrossCursor)
-
-    def image_rect(self):
-        size = self.image.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
-        return QRect(QPoint((self.width() - size.width()) // 2, (self.height() - size.height()) // 2), size)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        target = self.image_rect()
-        painter.drawImage(target, self.image)
-        if self.start is not None and self.end is not None:
-            selection = QRect(self.start, self.end).normalized().intersected(target)
-            painter.setPen(QPen(QColor(colors()["focus"]), 2))
-            painter.drawRect(selection)
-        painter.end()
-
-    def mousePressEvent(self, event):
-        if self.image_rect().contains(event.position().toPoint()):
-            self.start = self.end = event.position().toPoint()
-            self.update()
-
-    def mouseMoveEvent(self, event):
-        if self.start is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            self.end = event.position().toPoint()
-            self.update()
-
-    def mouseReleaseEvent(self, event):
-        if self.start is None:
-            return
-        self.end = event.position().toPoint()
-        selection = QRect(self.start, self.end).normalized().intersected(self.image_rect())
-        frame = self.image_rect()
-        w, h = self.image.width() / frame.width(), self.image.height() / frame.height()
-        x, y = round((selection.left() - frame.left()) * w), round((selection.top() - frame.top()) * h)
-        width = min(self.image.width() - x, max(1, round(selection.width() * w)))
-        height = min(self.image.height() - y, max(1, round(selection.height() * h)))
-        self.changed.emit((x + self.origin[0], y + self.origin[1], width, height))
-        self.update()
-
-
-def choose_screenshot(parent, pixels, bounds, for_region):
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(tr("Ekran bölgesi seç") if for_region else tr("Görsel seç"))
-    dialog.resize(980, 625)
-    layout = QVBoxLayout(dialog)
-    selector = ScreenshotSelector(pixels, (bounds.x, bounds.y))
-    layout.addWidget(selector, 1)
-    actions = QHBoxLayout()
-    prompt = muted(tr("Alanı seçmek için ekran görüntüsünün üzerinde sürükle."))
-    actions.addWidget(prompt, 1)
-    chosen = []
-    accept = button(tr("Bölgeyi kaydet") if for_region else tr("Görseli kaydet"), dialog.accept, primary=True)
-    accept.setEnabled(False)
-
-    def selected(rect):
-        chosen[:] = rect
-        prompt.setText(tr("{} × {} piksel · konum {}, {}", rect[2], rect[3], rect[0], rect[1]))
-        accept.setEnabled(rect[2] >= 2 and rect[3] >= 2)
-
-    selector.changed.connect(selected)
-    actions.addWidget(button(tr("Vazgeç"), dialog.reject))
-    actions.addWidget(accept)
-    layout.addLayout(actions)
-    return chosen if dialog.exec() == QDialog.DialogCode.Accepted else None

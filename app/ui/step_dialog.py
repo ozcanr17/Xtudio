@@ -5,13 +5,14 @@ import copy
 import math
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QFormLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from app.project import new_step
 from automation.actions import ACTIONS
 from app.language import tr
 from .labels import action_label, field_label
 from automation.operations import REQUIRED
+from .sheet import Sheet
 from .widgets import button, combo, heading, muted, scalar, text_value
 
 FAMILIES = (
@@ -53,21 +54,16 @@ def target_options(project, kind):
     return []
 
 
-class StepDialog(QDialog):
+class StepDialog(Sheet):
     def __init__(self, project, original, parent, *, preferred_action="", preferred_target=""):
-        super().__init__(parent)
-        self.setWindowTitle(tr("Adımı düzenle") if original else tr("Adım ekle"))
-        self.resize(530, 505)
+        super().__init__(parent, tr("Adımı düzenle") if original else tr("Adım ekle"), 560, 540)
         self.project = project
         self.original = copy.deepcopy(original)
         self.preferred_target = preferred_target
         self.result_step = None
         self.last_action = ""
         self.fields = {}
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 14)
-        layout.setSpacing(10)
-        layout.addWidget(heading(self.windowTitle()))
+        layout = self.body
         controls = QFormLayout()
         controls.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.category = combo([name for name, _ in FAMILIES])
@@ -110,7 +106,7 @@ class StepDialog(QDialog):
         self.failure.setCurrentIndex(int((self.original or {}).get("on_failure") == "continue"))
         advanced_form.addRow(tr("Hata durumunda"), self.failure)
         for key, label, default in (
-            ("enabled", tr("Adım etkin"), True), ("breakpoint", tr("Kesme noktası"), False),
+            ("enabled", tr("Adım etkin"), True), ("breakpoint", tr("Bu adımdan önce dur"), False),
             ("retry_unsafe", tr("Yan etkili işlemlere yeniden deneme izni ver"), False),
         ):
             field = QCheckBox(label)

@@ -2,11 +2,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.object_info import seconds as short_number
-from app.web_catalog import display_name
+from app.project import read_json
+from app.web_catalog import display_name, page_label, short_text
 from automation.colors import hex_color
 from automation.labels import action_label
 from automation.messages import explain
-from automation.operations import describe
+from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
+
 from app.language import tr
 from .step_table import Cell
 from .widgets import text_value
@@ -14,22 +16,33 @@ from .widgets import text_value
 COLOR_CHECKS = {"assert.object_color", "assert.color"}
 PICTURED = {"assert.object_image", "assert.screenshot", "vision.compare"}
 SIMILAR = {"rengi_kontrol_et", "gorseli_karsilastir", "ekran_rengini_dogrula"}
+PAGES = {"web.navigate": tr("Sayfayı aç"), "web.recorded_page": tr("Sayfa açılana kadar bekle")}
 KINDS = {
     "web.open": (tr("Tarayıcı"), "site"), "web.navigate": (tr("Sayfa geçişi"), "page"), "web.recorded_page": (tr("Sayfa geçişi"), "page"),
     "object.click": (tr("Tıklama"), "pick"), "object.double_click": (tr("Tıklama"), "pick"), "object.right_click": (tr("Tıklama"), "pick"),
     "object.write": (tr("Yazma"), "textbox"), "object.append": (tr("Yazma"), "textbox"), "object.clear": (tr("Yazma"), "textbox"),
+    "web.tab": (tr("Sekme"), "tabs"), "object.open_tab": (tr("Yeni sekme"), "tabs"),
     "object.select": (tr("Seçim"), "combobox"), "object.check": (tr("İşaretleme"), "check"), "object.uncheck": (tr("İşaretleme"), "check"),
     "object.press": (tr("Tuş"), "textbox"), "object.upload": (tr("Dosya"), "open"), "object.download": (tr("Dosya"), "open"),
     "object.drag": (tr("Sürükleme"), "pick"), "object.drag_by": (tr("Sürükleme"), "pick"), "web.scroll_to": (tr("Kaydırma"), "down"),
     "object.scroll_element_to": (tr("Kaydırma"), "down"), "runtime.wait": (tr("Bekleme"), "clock"), "comment": (tr("Not"), "text"),
+    "object.wait_visible": (tr("Bekleme"), "clock"), "object.wait_hidden": (tr("Bekleme"), "clock"), "object.hover": (tr("Üzerine gelme"), "pick"),
+    "library.call": (tr("Kütüphane"), "group"), "web.close": (tr("Tarayıcı"), "site"), "web.window": (tr("Tarayıcı"), "site"),
+    "web.zoom": (tr("Tarayıcı"), "site"), "web.viewport": (tr("Tarayıcı"), "site"), "web.dialog": (tr("Tarayıcı"), "site"),
+    "web.storage": (tr("Tarayıcı"), "site"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
+    "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
+    "runtime.set": (tr("Değişken"), "text"), "runtime.log": (tr("Günlük"), "text"),
 }
 FIXED = {"object.click": tr("Tek tıklama"), "object.double_click": tr("Çift tıklama"), "object.right_click": tr("Sağ tıklama"),
          "object.check": tr("İşaretle"), "object.uncheck": tr("İşareti kaldır"), "object.clear": tr("Temizle")}
+SPOKEN = {"", "web.open", "web.navigate", "web.recorded_page", "runtime.wait", "comment"}
 BROWSERS = {"chrome": "Chrome", "msedge": "Edge"}
 
 
 def kind(step):
     action = step.get("action", "")
+    if not action:
+        return tr("Boş adım"), "target"
     return KINDS.get(action) or ((tr("Kontrol"), "check") if action.startswith("assert.") else (action_label(action), "target"))
 
 
@@ -45,36 +58,55 @@ def short_url(url):
     return url
 
 
-def value_text(step):
+def longest(step, default):
+    seconds = step.get("timeout") or (IMAGE_TIMEOUT if is_image(step.get("target")) else default)
+    return tr("en çok {} sn", decimal(seconds))
+
+
+def value_text(step, default=10):
     action, params = step.get("action", ""), step.get("params") or {}
+    if not action:
+        return tr("Sağdaki panelden seç")
+    if action in PAGES:
+        return f"{PAGES[action]}, {longest(step, default)}"
+    if is_image(step.get("target")):
+        return f"{operation_text(step)}, {longest(step, default)}"
     if action in FIXED:
         return FIXED[action]
     if action == "comment":
         return ""
     if action == "web.open":
         return BROWSERS.get(params.get("browser"), str(params.get("browser") or "Chrome"))
-    if action in {"web.navigate", "web.recorded_page"}:
-        return short_url(str(params.get("url", "")))
     if action == "runtime.wait":
         text = tr("{} saniye", decimal(params.get('seconds', 0)))
         return tr("En çok ") + text if params.get("until_next") else text
     if action in {"object.write", "object.append"}:
         value = str(params.get("value", ""))
         return tr("Gizli değer") if value.startswith("${env:") else f"“{value}”" if value else tr("Boş")
-    operation, values = describe(action, params)
+    return operation_text(step)
+
+
+def operation_text(step):
+    params = step.get("params") or {}
+    operation, values = describe_step(step)
     if operation is None:
         return " · ".join(text_value(value) for value in params.values())
     shown = []
     for field in sorted(operation.fields, key=lambda field: field.name != "karsilastirma"):
         if field.name in values and (field.kind != "advanced" or not shown):
             value = values[field.name]
-            if field.param == "minimum" and operation.name in SIMILAR:
+            if field.param == "region":
+                shown.append(tr("bölge: {}", Path(str(value)).stem.replace("_", " ")))
+                continue
+            if field.param == "similarity" or field.param == "minimum" and operation.name in SIMILAR:
                 shown.append(tr("en az %{}", decimal(value)))
                 continue
             label = next((choice[1] for choice in field.choices if choice[0] == value and type(choice[0]) is type(value)), None)
             shown.append(label or (", ".join(map(text_value, value)) if isinstance(value, list) else text_value(value)))
+    if is_image(step.get("target")) and not operation.selector:
+        shown.insert(0, operation.label)
     separator = " " if operation.selector == "karsilastirma" else ", "
-    return separator.join(text for text in shown if text)
+    return separator.join(text for text in shown if text) or (operation.label if operation.target_kind == "object" else "")
 
 
 def color_of(step):
@@ -105,9 +137,9 @@ def value_cell(step, text, project=None, **style):
         text = text.partition(", ")[2]
     elif swatch:
         text = ""
-    if picture:
+    if picture and not is_image(step.get("target")):
         text = text.replace(str((step.get("params") or {}).get("reference", "")), Path(picture).name)
-    return Cell(text, swatch=swatch, picture=picture, **style)
+    return Cell(text, swatch=swatch, picture=picture, beside=is_image(step.get("target")), **style)
 
 
 RESULTS = {status: (label, glyph, color, False, "", background) for status, label, glyph, color, background in (
@@ -121,7 +153,7 @@ UNTIMED = {"runtime.wait", "runtime.set", "runtime.log", "comment"}
 
 
 def step_label(step):
-    operation = describe(step["action"], step.get("params"))[0]
+    operation = describe_step(step)[0]
     return operation.label if operation else action_label(step["action"]) if step["action"] else tr("İşlem seçilmedi")
 
 
@@ -131,7 +163,7 @@ def actual_text(step, actual):
         return STATES[name][not actual]
     if actual is None:
         return tr("Nesne bulunamadı")
-    operation, _ = describe(step["action"], step.get("params"))
+    operation, _ = describe_step(step)
     field = operation and next((field for field in operation.fields if field.param == "expected" and field.choices), None)
     if field:
         value = field.from_param(actual)
@@ -157,6 +189,8 @@ def result_note(step, event):
 
 
 class StepNames:
+    default_timeout = 10
+
     def __init__(self, inspector):
         catalog = inspector.catalog if inspector.engine == "web" else inspector.web_catalog
         self.objects = {item["id"]: item for item in catalog.items}
@@ -166,17 +200,24 @@ class StepNames:
 
     def object(self, step):
         action = step.get("action", "")
-        if action in {"web.navigate", "web.recorded_page"}:
+        if not action:
+            return tr("Henüz seçilmedi")
+        if action in PAGES:
             url = str((step.get("params") or {}).get("url", ""))
-            return self.pages.get(url) or short_url(url).split("?")[0] or tr("Sekme")
+            return self.pages.get(url) or short_text(step.get("page_title") or "") or page_label(url) or tr("Sekme")
         if action == "web.open":
             return tr("Tarayıcıyı aç")
+        if action == "web.tab":
+            return step_label(step)
         if action == "runtime.wait":
             return step.get("description") or tr("Sonraki adımdan önce")
         if action == "comment":
-            return step.get("description") or tr("Not")
+            return short_text(step.get("description") or tr("Not"), 90)
+        target = step.get("target")
+        if isinstance(target, str) and target.startswith("images."):
+            return step.get("object_name") or target.removeprefix("images.").replace("_", " ").capitalize()
         item = self.objects.get(step.get("catalog_id"))
-        return display_name(item) if item else step.get("object_name") or step.get("description") or action_label(action)
+        return display_name(item) if item else short_text(step.get("object_name") or "") or step.get("description") or action_label(action)
 
     def page(self, steps, index):
         item = self.objects.get(steps[index].get("catalog_id"))
@@ -185,9 +226,20 @@ class StepNames:
             if group:
                 return display_name(group)
         for step in reversed(steps[:index + 1]):
-            if step["action"] in {"web.navigate", "web.recorded_page"}:
+            if step["action"] in PAGES:
                 return self.object(step)
         return ""
+
+    def value(self, step):
+        return value_text(step, self.default_timeout)
+
+
+def default_timeout(project):
+    try:
+        path = project.path("configuration/execution.json") if project else None
+        return (read_json(path) if path and path.is_file() else {}).get("timeout", 10)
+    except (OSError, ValueError):
+        return 10
 
 
 class TestNames(StepNames):
@@ -199,8 +251,9 @@ class TestNames(StepNames):
         else:
             self.objects, self.pages, self.catalog = {}, {}, None
         self.saved, self.private = {}, set()
+        self.default_timeout = default_timeout(project)
         for _, item in project.catalog("objects"):
-            name = item.get("metadata", {}).get("name") or item.get("name") or item["key"]
+            name = short_text(item.get("metadata", {}).get("name") or item.get("name") or item["key"])
             secret = item.get("metadata", {}).get("sensitive") or any(
                 word in name.lower() for word in ("password", "secret", "token", "parola", "şifre"))
             for key in (item["id"], f'{item["engine"]}.{item["key"]}'):
@@ -215,13 +268,13 @@ class TestNames(StepNames):
         if isinstance(target, str) and target:
             return self.saved[target][0] if target in self.saved else target
         if isinstance(target, dict) and step.get("catalog_id") not in self.objects:
-            return step.get("object_name") or step.get("description") or tr("Gömülü seçici")
-        if step["action"] in {"web.navigate", "web.recorded_page", "comment"} or isinstance(target, dict):
+            return short_text(step.get("object_name") or "") or step.get("description") or tr("Gömülü seçici")
+        if step["action"] in SPOKEN or isinstance(target, dict):
             return super().object(step)
-        return step.get("description", "")
+        return step.get("description") or step_label(step)
 
     def value(self, step):
         target = step.get("target")
         if isinstance(target, str) and target in self.private and step["action"] in {"object.write", "object.append"}:
             return tr("Gizli değer")
-        return value_text(step)
+        return super().value(step)

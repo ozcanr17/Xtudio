@@ -8,6 +8,7 @@ from ctypes import wintypes
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QToolButton, QWidget
 
+from app.identity import mark_window
 from app.language import tr
 from .buttons import ToolButton
 from .theme import colors, icon, icon_pixmap
@@ -104,8 +105,15 @@ class WindowCaption(QWidget):
         drag = CaptionDragArea(window)
         drag.setAccessibleName(tr("Pencereyi taşı"))
         bar.addWidget(drag, 1)
+        self.help = self.tool("help", tr("Yardım (F1)"), window.show_help)
+        self.undo = self.tool("undo", tr("Geri al (Ctrl+Z)"), window.undo)
+        self.redo = self.tool("redo", tr("Yinele (Ctrl+Y)"), window.redo)
         self.settings = self.tool("settings", tr("Ayarlar"), settings)
-        bar.addWidget(self.settings)
+        for control in (self.undo, self.redo):
+            control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            control.setEnabled(False)
+        for control in (self.help, self.undo, self.redo, self.settings):
+            bar.addWidget(control)
         self.minimize = self.tool("minimize", tr("Küçült"), window.showMinimized)
         self.maximize = self.tool("maximize", tr("Büyüt"), self.toggle_maximize)
         self.close_button = self.tool("close", tr("Kapat"), window.close)
@@ -132,22 +140,33 @@ class WindowCaption(QWidget):
         self.setFixedHeight(40)
         for control, glyph in self.glyphs.items():
             control.setIconSize(QSize(16, 16))
-            control.setIcon(icon(glyph, self.text_color))
+            history = glyph in {"undo", "redo"}
+            control.setIcon(icon(glyph, "#FFFFFF" if history else self.text_color, palette["ring"] if history else None))
             control.setProperty("glyphName", glyph)
         self.project.setIconSize(QSize(14, 14))
         self.fit()
         self.update_maximize()
 
     def select(self, index):
-        self.navigation.button(index).setChecked(True)
+        chosen = self.navigation.button(index)
+        self.navigation.setExclusive(chosen is not None)
+        if chosen:
+            chosen.setChecked(True)
+            return
+        for control in self.navigation.buttons():
+            control.setChecked(False)
+
+    def show_history(self, undo, redo):
+        self.undo.setEnabled(undo)
+        self.redo.setEnabled(redo)
 
     def set_project(self, name):
         self.project_name = name
         self.fit()
 
     def fit(self):
-        self.title.setVisible(self.owner.width() >= 900)
-        room = max(90, self.owner.width() - 620)
+        self.title.setVisible(self.owner.width() >= 1000)
+        room = max(80, self.owner.width() - 840)
         name = self.project_name or tr("Yeni proje")
         hint = tr("Proje: {}. Yeniden adlandırmak için tıkla.", name) if self.project_name else tr("Açık proje yok. Yeni proje oluşturmak için tıkla.")
         self.project.setText(self.project.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room))
@@ -206,6 +225,7 @@ def make_resizable(window):
     if style != wanted:
         user.SetWindowLongW(handle, -16, wanted)
         user.SetWindowPos(handle, None, 0, 0, 0, 0, 0x0037)
+    mark_window(int(window.winId()))
     round_corners(window)
 
 

@@ -9,14 +9,22 @@ class WorkState:
     connected: bool = False
     objects: int = 0
     mode: str = ""
-    page_name: str = ""
-    selected: str = ""
+    selected: bool = False
+    images: int = 0
+    image: bool = False
+    results: int = 0
+    result: bool = False
+    empty: int = 0
+    unsaved: bool = False
+    failed: bool = False
+    outcome: str = ""
     draft: int = 0
     replaying: bool = False
     test: str = ""
     steps: int = 0
     runnable: bool = False
     running: bool = False
+    paused: bool = False
     finished: bool = False
     code: bool = False
     suite: bool = False
@@ -27,20 +35,13 @@ class WorkState:
 
 @dataclass(slots=True)
 class Guide:
-    here: str
-    selected: str
+    status: str
+    level: str
     hint: str
     owner: str = ""
     action: str = ""
     glyph: str = ""
     done: str = ""
-
-
-PAGE_NAMES = {"objects": tr("Nesneler"), "recording": tr("Kayıt"), "tests": tr("Testler")}
-
-
-def joined(*parts):
-    return ", ".join(part for part in parts if part)
 
 
 def objects_step(state):
@@ -63,12 +64,38 @@ def recording_step(state):
         return tr("Senaryoyu bitirince kaydı durdur"), "", "", ""
     if state.replaying:
         return tr("Taslağın bitmesini bekle"), "", "", ""
+    if state.unsaved:
+        return tr("Değişikliği kaydet"), "footer", "save_step", "check"
+    if state.empty:
+        return tr("Boş adımın işlemini seç"), "", "", ""
     if state.draft:
         return tr("Teste aktar"), "footer", "transfer", "arrow"
     return tr("Kaydı başlat"), "", "", ""
 
 
+def images_step(state):
+    if not state.images:
+        return tr("Ekrandan al düğmesine bas"), "", "", ""
+    return tr("Ekranda ara veya teste ekle") if state.image else tr("Listeden bir görsel seç"), "", "", ""
+
+
+def results_step(state):
+    if not state.results:
+        return tr("Önce bir test çalıştır"), "footer", "show_tests", "arrow"
+    return tr("Sonucu incele veya dışa aktar") if state.result else tr("Aramayı veya süzgeci değiştir"), "", "", ""
+
+
+def help_step(state):
+    return tr("Bir konu seç"), "", "", ""
+
+
+def settings_step(state):
+    return tr("Ayarı değiştir ve kaydet"), "", "", ""
+
+
 def tests_step(state):
+    if state.paused:
+        return tr("Teste devam et"), "footer", "pause", "run"
     if state.running:
         return tr("Testi durdur"), "footer", "stop", "stop"
     if not state.test:
@@ -77,15 +104,44 @@ def tests_step(state):
         return state.accept, "footer", "accept", ""
     if state.broken:
         return tr("Kodda {}. satırı düzelt", state.broken), "", "", ""
+    if state.unsaved:
+        return tr("Değişikliği kaydet"), "footer", "save_step", "check"
+    if state.empty:
+        return tr("Boş adımın işlemini seç"), "", "", ""
     if not state.runnable:
         return tr("Pakete test ekle") if state.suite else tr("İlk adımı ekle"), "", "", ""
     subject = tr("Paketi") if state.suite else tr("Testi")
     return tr("{} yeniden çalıştır", subject) if state.finished else tr("{} çalıştır", subject), "footer", "run", "run"
 
 
+def status(state):
+    if state.page == "tests" and state.broken:
+        return tr("Kodda {}. satır düzeltilmeli", state.broken), "error"
+    if state.running and state.page == "tests":
+        return tr("Test duraklatıldı") if state.paused else tr("Test çalışıyor"), "running"
+    if state.unsaved:
+        return tr("Adımdaki değişiklik henüz kaydedilmedi"), "warning"
+    if state.empty and state.page in {"recording", "tests"}:
+        return tr("{} adım boş, çalıştırmadan önce işlemini seç", state.empty), "warning"
+    if state.page == "recording":
+        if state.mode == "record":
+            return tr("Kayıt sürüyor, tarayıcıdaki işlemlerin adım oluyor"), "running"
+        if state.failed:
+            return tr("Taslak oynatılırken bir adım başarısız oldu"), "error"
+        return tr("Taslak kendiliğinden saklanır") if state.draft else "", "muted"
+    if state.page == "objects" and state.engine == "web":
+        if not state.connected:
+            return tr("Tarayıcı kapalı"), "muted"
+        return tr("Tarayıcı açık, {} nesne listede", state.objects) if state.objects else tr("Tarayıcı açık"), "success"
+    if state.page == "tests" and state.outcome in {"FAIL", "ERROR"}:
+        return tr("Son çalıştırma başarısız"), "error"
+    if state.page == "tests" and state.outcome == "PASS":
+        return tr("Son çalıştırma başarılı"), "success"
+    return "", "muted"
+
+
 def guide(state):
-    steps = {"objects": objects_step, "recording": recording_step, "tests": tests_step}
-    detail = {"objects": state.page_name, "recording": tr("taslak") if state.draft else "",
-              "tests": joined(state.test, tr("kod") if state.code else "")}
+    steps = {"objects": objects_step, "images": images_step, "recording": recording_step, "tests": tests_step, "results": results_step,
+             "help": help_step, "settings": settings_step}
     hint, owner, action, glyph = steps[state.page](state)
-    return Guide(joined(PAGE_NAMES[state.page], detail[state.page]), state.selected or tr("Yok"), hint, owner, action, glyph, state.done)
+    return Guide(*status(state), hint, owner, action, glyph, state.done)

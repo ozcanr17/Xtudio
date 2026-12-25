@@ -67,6 +67,7 @@ class TestPageTests(unittest.TestCase):
         editor = self.panel.form.fields[name].editor
         editor.selectAll()
         QTest.keyClicks(editor, value)
+        self.assertTrue(self.panel.save())
 
     def statuses(self):
         return [self.steps.grid.item(row, 4).text() for row in range(self.steps.grid.rowCount())]
@@ -78,10 +79,10 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual(self.editor.header.badge.text(), "5 adımın hepsi geçti")
         self.assertEqual(self.studio.footer.next_btn.text(), "Testi yeniden çalıştır")
         self.steps.grid.selectRow(3)
-        self.assertEqual(self.panel.title.text(), "Seçili adım: 4")
+        self.assertEqual(self.panel.title.text(), "4. adım")
         self.fill("beklenen", "tabak")
         self.assertEqual(self.editor.header.badge.text(), "Son değişiklikten sonra çalışmadı")
-        self.assertEqual(self.statuses(), ["Çalışmadı"] * 5)
+        self.assertTrue(self.steps.grid.isColumnHidden(4))
         self.run_test()
         self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Geçti", "Başarısız", "Çalışmadı"])
         self.assertEqual(self.editor.header.badge.text(), "1 adım başarısız, 3 geçti")
@@ -100,6 +101,18 @@ class TestPageTests(unittest.TestCase):
         self.studio.close_editor(self.studio.tabs.indexOf(self.editor))
         self.assertEqual(self.studio.open_editor(self.relative).header.badge.text(), "1 adım başarısız, 3 geçti")
 
+    def test_run_waits_at_a_stop_and_continues(self):
+        self.steps.toggle_stop(2)
+        QTest.mouseClick(self.studio.footer.next_btn, Qt.MouseButton.LeftButton)
+        self.wait_for(lambda: self.studio.run_state == "PAUSED", lambda: str((self.studio.run_state, self.studio.footer.next_btn.text(), self.studio.execution_log.toPlainText(), self.studio.console.toPlainText())))
+        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Çalışmadı", "Çalışmadı", "Çalışmadı"])
+        self.assertEqual((self.steps.grid.waiting, self.studio.state_label.text()), (2, "Durakta bekliyor"))
+        self.assertEqual(self.studio.footer.next_btn.text(), "Teste devam et")
+        QTest.mouseClick(self.studio.footer.next_btn, Qt.MouseButton.LeftButton)
+        self.wait_for(lambda: self.studio.last_report and not self.studio.is_running(), self.studio.console.toPlainText)
+        self.assertEqual(self.statuses(), ["Geçti"] * 5)
+        self.assertIsNone(self.steps.grid.waiting)
+
     def test_panel_edits_adds_and_keeps_invalid_values_out(self):
         self.steps.grid.selectRow(2)
         self.assertEqual(self.panel.operation.name, "yaz")
@@ -111,22 +124,24 @@ class TestPageTests(unittest.TestCase):
         self.assertIn("Zaman aşımı", self.panel.error.text())
         self.panel.timeout.clear()
         QTest.keyClicks(self.panel.timeout, "7")
+        self.panel.save()
         self.assertEqual(self.steps.steps[2]["timeout"], 7)
-        self.assertEqual(self.steps.grid.item(2, 3).text(), "7 sn")
+        self.assertEqual(self.steps.grid.item(2, 3).text(), "“bardak”")
         identifier = self.steps.steps[2]["id"]
         QTest.mouseClick(self.panel.chip("durumu_kontrol_et"), Qt.MouseButton.LeftButton)
+        self.assertEqual(self.steps.steps[2]["action"], "object.write")
+        self.panel.save()
         self.assertEqual(self.steps.steps[2]["action"], "assert.visible")
         self.assertEqual(self.steps.steps[2]["id"], identifier)
-        QTest.mouseClick(self.panel.new_btn, Qt.MouseButton.LeftButton)
-        self.assertEqual(self.panel.title.text(), "Yeni adım ekle")
-        self.panel.list.setCurrentItem(self.panel.items[""])
-        self.assertEqual(self.panel.operation.name, "bekle")
+        QTest.mouseClick(self.steps.add_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual((self.panel.title.text(), self.panel.subtitle.full, self.panel.operation), ("4. adım", "Boş adım", None))
+        self.studio.run()
+        self.assertFalse(self.studio.is_running())
+        QTest.mouseClick(self.panel.chip("bekle"), Qt.MouseButton.LeftButton)
         self.fill("sure", "0,5")
-        self.assertEqual(len(self.steps.steps), 5)
-        QTest.mouseClick(self.panel.add_btn, Qt.MouseButton.LeftButton)
         self.assertEqual(len(self.steps.steps), 6)
         self.assertEqual((self.steps.steps[3]["action"], self.steps.steps[3]["params"]["seconds"]), ("runtime.wait", .5))
-        self.assertEqual(self.panel.title.text(), "Seçili adım: 4")
+        self.assertEqual(self.panel.title.text(), "4. adım")
         self.steps.grid.drop(3, 6)
         self.assertEqual(self.steps.steps[5]["action"], "runtime.wait")
         self.steps.duplicate()
@@ -142,10 +157,10 @@ class TestPageTests(unittest.TestCase):
     def test_list_suites_free_actions_and_narrow_window(self):
         from automation.operations import free_operations
         self.steps.grid.selectRow(4)
-        self.panel.start_new()
-        self.panel.list.setCurrentItem(self.panel.items[""])
+        self.steps.add_step()
         self.assertLessEqual({operation.name for operation in free_operations()}, set(self.panel.operations))
         case = read_json(self.project.path(self.relative))["id"]
+        self.steps.delete()
         suite = self.project.create_suite("Hepsi")
         self.project.save(suite, {**read_json(self.project.path(suite)), "cases": [case]})
         self.studio.refresh_project()
@@ -168,6 +183,38 @@ class TestPageTests(unittest.TestCase):
         self.studio.resize(1440, 900)
         QTest.qWait(60)
         self.assertTrue(self.panel.isVisible())
+
+    def test_edits_reach_the_step_only_when_saved(self):
+        self.steps.grid.selectRow(2)
+        field = self.panel.form.fields["deger"].editor
+        field.selectAll()
+        QTest.keyClicks(field, "bardak")
+        self.assertEqual((self.steps.steps[2]["params"]["value"], self.panel.save_btn.isVisible()), ("kupa", True))
+        self.assertEqual(self.studio.footer.next_btn.text(), "Değişikliği kaydet")
+        QTest.mouseClick(self.panel.discard_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual((self.panel.form.fields["deger"].editor.text(), self.panel.dirty), ("kupa", False))
+        field = self.panel.form.fields["deger"].editor
+        field.setText("tabak")
+        field.textEdited.emit("tabak")
+        self.assertTrue(self.panel.dirty)
+        self.steps.grid.selectRow(3)
+        QTest.qWait(20)
+        self.assertIsNone(QApplication.activeModalWidget())
+        self.assertEqual((self.steps.steps[2]["params"]["value"], self.steps.grid.currentRow()), ("tabak", 3))
+        self.assertIn("kaydedildi", self.studio.footer.note.full)
+        self.steps.grid.setFocus()
+        self.studio.undo()
+        self.assertEqual(self.steps.steps[2]["params"]["value"], "kupa")
+        self.assertTrue(self.studio.footer.note.full.startswith("Geri alındı: “"), self.studio.footer.note.full)
+        self.studio.redo()
+        self.assertEqual(self.steps.steps[2]["params"]["value"], "tabak")
+        self.assertTrue(self.studio.footer.note.full.startswith("Yinelendi: “"))
+        self.steps.grid.selectRow(2)
+        field = self.panel.form.fields["deger"].editor
+        field.setText("fincan")
+        field.textEdited.emit("fincan")
+        self.studio.pages.setCurrentIndex(0)
+        self.assertEqual(self.steps.steps[2]["params"]["value"], "fincan")
 
     def test_failure_before_the_first_step_is_explained(self):
         data = read_json(self.project.path(self.relative))
@@ -196,7 +243,7 @@ class TestPageTests(unittest.TestCase):
         before = [step["id"] for step in self.steps.steps]
         editor = self.code()
         self.assertTrue(self.panel.isHidden())
-        self.assertEqual(self.studio.footer.selected.full, "Satır 4")
+        self.assertEqual(editor.textCursor().blockNumber(), 3)
         lines = editor.toPlainText().splitlines()
         self.assertEqual((lines[0], lines[3]), ("def test_urun_arama():", '    search.yaz("kupa")'))
         self.replace_line(editor, 4, '    search.yaz("bardak", zaman_asimi=5)')

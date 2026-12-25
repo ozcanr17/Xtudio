@@ -12,6 +12,7 @@ from automation import __all__ as API
 from automation.actions import ACTIONS
 from automation.messages import explain
 from automation.names import CodeNames
+from automation.steps import following_target
 from automation.script import Issue, IssueError, generate, parse, reconcile, render
 from app.language import tr
 from .code_editor import CodeView, ScriptEdit
@@ -65,9 +66,14 @@ class CaseHeader(QWidget):
         self.menu_btn = glyph_button("more", tr("Test seçenekleri"), menu)
         row.addWidget(self.menu_btn)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.badge.setVisible(self.width() >= scaled(460))
+
 
 class CaseEditor(Editor):
     converted = Signal(str)
+    image_requested = Signal(str)
 
     def __init__(self, project, relative, *, inspector=None, commands=()):
         super().__init__(project, relative)
@@ -140,11 +146,14 @@ class CaseEditor(Editor):
         self.code.line_changed.connect(self.changed.emit)
         self.pages.addWidget(self.code)
         self.panel = StepPanel(self.project, inspector)
+        self.steps.form = self.panel
         self.panel.applied.connect(self.apply_step)
-        self.panel.created.connect(self.create_step)
+        self.panel.edited.connect(self.changed.emit)
+        self.panel.add_requested.connect(self.steps.add_step)
+        self.panel.settings_requested.connect(self.image_requested)
         self.panel.dialog_requested.connect(self.steps.edit_selected)
         self.panel.choice_changed.connect(self.changed.emit)
-        self.steps.grid.clicked.connect(lambda *_: self.panel.fresh and self.show_selected())
+
         self.steps.edited.connect(self.changed_content)
         self.steps.edited.connect(self.generate)
         self.steps.selection_changed.connect(self.show_selected)
@@ -160,10 +169,7 @@ class CaseEditor(Editor):
             self.code.show_issues(parse(draft, self.names)[1])
             self.outdated = False
             self.broken = True
-        if self.steps.steps:
-            self.show_selected()
-        else:
-            self.panel.start_new()
+        self.show_selected()
 
     def completions(self):
         return [*API, *ACTIONS, *(name for name, _, _ in functions(self.project)), *make_target_entries(self.project, "object")]
@@ -180,7 +186,13 @@ class CaseEditor(Editor):
     def code_view(self):
         return self.pages.currentWidget() in {self.script, self.code}
 
+    def settle(self, drop=False):
+        return self.steps is None or self.steps.settle(drop)
+
     def show_view(self, page):
+        if page != self.pages.currentIndex() and not self.settle():
+            self.group.button(self.pages.currentIndex()).setChecked(True)
+            return
         if self.steps and self.code_view and self.pages.widget(page) is not self.code:
             self.code.flush()
             if not self.broken and (row := self.code.step_at_cursor()) is not None:
@@ -218,10 +230,10 @@ class CaseEditor(Editor):
     def show_selected(self):
         row = self.steps.current()
         if row is None:
-            if not self.panel.fresh:
-                self.panel.show_step(None)
-        elif self.panel.fresh or self.panel.step != self.steps.steps[row] or not self.panel.title.text().endswith(f" {row + 1}"):
-            self.panel.show_step(self.steps.steps[row], row + 1)
+            self.panel.show_step(None)
+        elif not self.panel.shows(self.steps.steps[row], row + 1):
+            step = self.steps.steps[row]
+            self.panel.show_step(step, row + 1, bool((step.get("params") or {}).get("until_next")) and not following_target(self.steps.steps, row))
 
     def apply_step(self, step):
         row = next((index for index, item in enumerate(self.steps.steps) if item["id"] == step["id"]), None)
@@ -229,9 +241,6 @@ class CaseEditor(Editor):
             self.steps.refresh_targets()
             self.steps.update_step(row, step, quiet=True)
 
-    def create_step(self, step):
-        self.panel.fresh = False
-        self.steps.add(step)
 
     def insert_action(self, step):
         self.build_names()
@@ -307,6 +316,8 @@ class CaseEditor(Editor):
         return self.inspector.add_catalog_target(entry)
 
     def convert(self):
+        if not self.settle():
+            return
         if self.outdated:
             self.build_names()
         source = self.source() if self.outdated else self.code.editor.toPlainText()
@@ -437,7 +448,7 @@ class CaseEditor(Editor):
     def fit_steps(self):
         if self.steps:
             QTimer.singleShot(0, self, lambda: self.steps.set_narrow(self.steps.width() < scaled(430)))
-        self.header.badge.setVisible(self.width() >= scaled(560) and not (self.narrow and not self.panel.isHidden()))
+
 
     def toggle_panel(self):
         self.panel.setVisible(self.panel.isHidden())

@@ -1,0 +1,199 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.bootstrap import prepare
+prepare()
+
+from PySide6.QtCore import QPoint, QRect, QSettings, Qt
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel
+
+from app.image_store import delete_image, save_region, search_screen, usages
+from app.project import Project, ProjectError, new_id, new_step, read_json
+from automation.names import CodeNames
+from automation.script import generate, parse, reconcile
+from automation.vision import Pattern, Vision, read_image
+
+
+def drawing(path, mark="#F3C875"):
+    image = QImage(60, 30, QImage.Format.Format_RGB32)
+    image.fill(QColor("#20232D"))
+    painter = QPainter(image)
+    painter.fillRect(QRect(8, 6, 14, 16), QColor(mark))
+    painter.fillRect(QRect(30, 12, 20, 5), QColor("#96D9B6"))
+    painter.end()
+    image.save(str(path))
+    return image
+
+
+class ImageStepTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.project = Project.create(folder.name, "Görsel")
+        path = Path(folder.name) / "Giriş.png"
+        drawing(path)
+        self.relative = self.project.import_image(path)
+        self.record = read_json(self.project.path(self.relative))
+        self.target = f"images.{self.record['key']}"
+
+    def test_image_and_empty_steps_survive_the_code_view(self):
+        steps = [new_step("object.click", self.target, {"similarity": 95}), new_step("object.write", self.target, {"value": "kupa"}),
+                 new_step("assert.hidden", self.target, {"similarity": 90}), {**new_step("assert.visible", self.target), "timeout": 4},
+                 new_step("web.recorded_page", params={"url": "https://a.test/", "follow": True, "index": 1}), new_step("")]
+        names = CodeNames(self.project)
+        source = generate("Deneme", steps, names)
+        self.assertIn(".gorsele_tikla(", source)
+        self.assertIn("bos_adim()", source)
+        statements, issues = parse(source, names)
+        self.assertEqual(issues, [])
+        after = reconcile(steps, statements, names, new_id, lambda entry: "", {})
+        self.assertEqual([(step["id"], step["action"], step.get("timeout")) for step in after], [(step["id"], step["action"], step.get("timeout")) for step in steps])
+        self.assertEqual([step["params"] for step in after], [step["params"] for step in steps])
+
+    def test_similarity_is_adjustable_and_defaults_to_95(self):
+        self.assertEqual(self.record["similarity"], .95)
+        scene_path = self.project.path("images/sahne.png")
+        drawing(scene_path, "#E0B468")
+        scene, vision = read_image(scene_path), Vision(self.project)
+        score = vision.find_all(Pattern.from_record(self.record).similar(.5), scene=scene)[0].confidence
+        self.assertLess(score, 1)
+        with patch.object(vision, "region", return_value=None), patch.object(vision, "screenshot", return_value=scene), \
+                patch.object(vision, "find_all", wraps=lambda pattern, region=None, limit=30: Vision.find_all(vision, pattern, None, scene, limit)):
+            self.assertTrue(vision.perform("exists", self.target, similarity=50))
+            self.assertEqual(vision.perform("exists", self.target, similarity=100), False)
+
+    def test_used_images_are_kept_and_unused_files_are_removed(self):
+        case = self.project.create_case("Arama")
+        self.project.save(case, {**read_json(self.project.path(case)), "steps": [new_step("object.click", self.target)]})
+        self.assertEqual(usages(self.project, self.relative), [case])
+        with self.assertRaises(ProjectError):
+            delete_image(self.project, self.relative, self.record)
+        self.project.save(case, {**read_json(self.project.path(case)), "steps": []})
+        delete_image(self.project, self.relative, self.record)
+        self.assertFalse(self.project.path(self.record["file"]).exists())
+
+
+class ImagesPageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from app.ui.studio import Studio
+        settings = tempfile.TemporaryDirectory()
+        self.addCleanup(settings.cleanup)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, settings.name)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder, self.project = Path(folder.name), Project.create(Path(folder.name) / "proje", "Görsel")
+        self.studio = Studio()
+        self.addCleanup(self.studio.close)
+        self.studio.show()
+        self.studio.open_project(self.project.root)
+        self.page = self.studio.images_page
+        self.studio.pages.setCurrentWidget(self.page)
+
+    def test_capture_edit_and_use_an_image(self):
+        page, picture = self.page, drawing(self.folder / "a.png")
+        self.assertEqual(page.pages.currentIndex(), 0)
+        with patch("app.ui.captures.choose_pattern", return_value=((0, 0, 60, 30), picture, (20, 3))):
+            QTest.mouseClick(page.take_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual((page.list.count(), page.name.text(), page.match.value(), page.timeout.value()), (1, "Görsel 1", 95, 2))
+        self.assertEqual([field.value() for field in page.offsets], [20, 3])
+        self.assertEqual(page.key.text(), "gorseller.gorsel_1")
+        page.name.setText("Sepet simgesi")
+        page.name.editingFinished.emit()
+        page.match.setValue(88)
+        box, factor = page.picture.frame()
+        QTest.mouseClick(page.picture, Qt.MouseButton.LeftButton, pos=box.center().toPoint() + QPoint(round(10 * factor), 0))
+        stored = read_json(self.project.path(page.relative))
+        self.assertEqual((stored["name"], stored["similarity"]), ("Sepet simgesi", .88))
+        self.assertAlmostEqual(stored["offset"][0], 10, delta=1)
+        region = save_region(self.project, "Üst", (0, 0, 400, 200))
+        page.refresh()
+        page.region.setCurrentIndex(page.region.findData(region))
+        page.region.activated.emit(page.region.currentIndex())
+        self.assertEqual(read_json(self.project.path(page.relative))["region"], region)
+        page.add_to_draft()
+        step = self.studio.recording_page.steps[-1]
+        self.assertEqual((step["action"], step["params"]["similarity"]), ("object.click", 88))
+        case = self.studio.open_editor(self.project.create_case("Arama"))
+        page.operation.setCurrentIndex(page.operation.findData("gorseli_kontrol_et"))
+        page.add_to_test()
+        self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
+        self.assertEqual(case.steps.grid.item(0, 2).text(), "Sepet simgesi")
+        case.show_view(1)
+        self.assertIn("gorseller.gorsel_1.gorseli_kontrol_et(eslesme=88)", case.code.editor.toPlainText())
+        with patch("app.ui.studio.notify") as warned:
+            page.delete()
+        self.assertEqual((warned.call_count, page.list.count()), (1, 1))
+        self.studio.recording_page.clear()
+
+    def test_screen_search_finds_what_is_shown(self):
+        picture = drawing(self.folder / "b.png")
+        shown = QLabel()
+        shown.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.ToolTip)
+        screen = max(QApplication.screens(), key=lambda item: item.geometry().x())
+        shown.move(screen.geometry().topLeft() + QPoint(300, 260))
+        from PySide6.QtGui import QPixmap
+        shown.setPixmap(QPixmap.fromImage(picture))
+        shown.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        record = {"file": self.project.relative(self.project.path("images/b.png")), "similarity": .95}
+        picture.save(str(self.project.path("images/b.png")))
+        self.assertEqual(search_screen(self.project, record, 0)[0], 0)
+        shown.show()
+        self.addCleanup(shown.close)
+        QTest.qWait(150)
+        count, score, _ = search_screen(self.project, record, 2)
+        self.assertEqual(count, 1)
+        self.assertGreater(score, .95)
+
+    def test_help_history_and_messages_stay_inside_the_window(self):
+        studio, draft = self.studio, self.studio.recording_page
+        studio.pages.setCurrentWidget(draft)
+        self.assertFalse(studio.caption.undo.isEnabled())
+        draft.append_step(new_step("object.click", {"engine": "web", "locator": {"kind": "id", "value": "a"}, "alternatives": []}), "chrome", "https://a.test/")
+        self.assertTrue(studio.caption.undo.isEnabled())
+        QTest.mouseClick(studio.caption.undo, Qt.MouseButton.LeftButton)
+        self.assertEqual((draft.steps, studio.caption.undo.isEnabled(), studio.caption.redo.isEnabled()), ([], False, True))
+        with patch("app.ui.studio.QDesktopServices.openUrl") as outside:
+            studio.show_help()
+        self.assertEqual((outside.call_count, studio.pages.currentWidget()), (0, studio.help_page))
+        studio.help_page.search.setText("görsel")
+        self.assertGreater(studio.help_page.list.count(), 1)
+        studio.help_page.search.setText("zzz")
+        self.assertEqual(studio.help_page.list.count(), 0)
+        studio.help_page.leave()
+        self.assertIs(studio.pages.currentWidget(), draft)
+        studio.footer.message("Bağlantı koptu", error=True)
+        self.assertEqual((studio.footer.note.full, studio.footer.level, studio.footer.past_btn.text()), ("Bağlantı koptu", "error", "1 hata"))
+
+    def test_long_tips_and_lists_stay_inside_the_window(self):
+        from PySide6.QtGui import QFontMetricsF
+        from app.ui.placement import TIP_WIDTH, broken_lines, show_tip
+        from app.ui.widgets import combo
+        metrics = QFontMetricsF(self.app.font())
+        lines = broken_lines("https://a.test/" + "x" * 900 + " son", metrics)
+        self.assertLessEqual(len(lines), 6)
+        self.assertTrue(all(metrics.horizontalAdvance(line) <= TIP_WIDTH + 30 for line in lines))
+        area = self.studio.frameGeometry()
+        show_tip(self.studio.caption.settings, area.bottomRight() - QPoint(10, 10), "uzun " * 200)
+        tip = next(item for item in self.app.topLevelWidgets() if item.inherits("QTipLabel") and item.isVisible())
+        self.assertTrue(area.contains(tip.frameGeometry()), (area, tip.frameGeometry()))
+        choices = combo(["Bir", "İki"], editable=True)
+        choices.setParent(self.studio)
+        choices.move(40, 60)
+        choices.show()
+        QTest.mouseClick(choices.lineEdit(), Qt.MouseButton.LeftButton)
+        self.assertTrue(choices.view().isVisible())
+        QTest.keyClicks(choices.view(), "Ü")
+        self.assertEqual((choices.view().isVisible(), choices.lineEdit().text()), (False, "Ü"))
+
+
+if __name__ == "__main__":
+    unittest.main()

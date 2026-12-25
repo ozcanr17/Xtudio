@@ -4,13 +4,15 @@ from __future__ import annotations
 import ctypes
 import json
 import os
-import sys
+import queue
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 from app.browser_targets import placement
 from app.project import Project
+from automation.channel import incoming
 from automation.inspection import WebInspector
 from automation.runtime import Runtime
 from automation.web import Web
@@ -34,6 +36,7 @@ class InspectorWorker:
         self.replay_runtime = None
         self.replay_storage = None
         self.scratch = None
+        self.cancelled = threading.Event()
 
     def close_replay(self):
         try:
@@ -59,13 +62,7 @@ class InspectorWorker:
             active = self.web.web if self.web else None
             headless = active.headless if active else os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"
             play = Web(headless=headless, timeout=6, config={"highlight": True, **SESSION, **payload.get("session", {})})
-            if active and active.browser and active.browser.is_connected():
-                place = placement(play.config)
-                kept = {"storage_state": active.context.storage_state()} if play.config.get("kept_profile") else {}
-                self.replay_context = active.browser.new_context(**kept, **play.context_options(place["dimensions"], bool(place["window_bounds"])))
-                play.context = self.replay_context
-                play.prepare_context()
-            else:
+            if not self.share_browser(active, play):
                 if self.web:
                     self.web.close()
                 self.replay_browser = play
@@ -75,6 +72,21 @@ class InspectorWorker:
             self.close_replay()
             raise
         return tr("Hazır")
+
+    def share_browser(self, active, play):
+        if not (active and active.browser and active.browser.is_connected() and active.context.pages):
+            return False
+        from playwright.sync_api import Error as PlaywrightError
+
+        place = placement(play.config)
+        try:
+            kept = {"storage_state": active.context.storage_state()} if play.config.get("kept_profile") else {}
+            self.replay_context = active.browser.new_context(**kept, **play.context_options(place["dimensions"]))
+        except PlaywrightError:
+            return False
+        play.context = self.replay_context
+        play.prepare_context()
+        return True
 
     def run_action(self, payload):
         if payload.get("project"):
@@ -152,7 +164,8 @@ class InspectorWorker:
             self.close_replay()
             self.engine = "web"
             if self.web is None:
-                self.web = WebInspector(Web(timeout=7, headless=os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"))
+                self.web = WebInspector(Web(timeout=7, headless=os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"),
+                                        self.cancelled.is_set)
             self.web.web.config.update({**SESSION, **payload.get("session", {})})
             self.web.web.dialog_policy = self.web.web.config.get("dialogs", "dismiss")
             return self.web.open(payload["url"], payload["browser"], payload.get("endpoint"))
@@ -244,12 +257,13 @@ class InspectorWorker:
                         self.windows_seen[identity] = state
                         result.append({"type": "live", **entry})
             return result
-        if command == "switch_tab":
-            active = self.web.web
-            active.tab("switch", index=payload)
-            return active.active().url
+        if command in {"switch_tab", "open_tab"}:
+            web = self.web.web
+            web.tab(**({"operation": "switch", "index": payload} if command == "switch_tab" else {"operation": "open", "url": payload}))
+            return web.active().url
         if command == "tabs":
-            return self.web.web.tab() if self.web else []
+            front = self.web and self.web.foreground_page()
+            return [{"title": page.title(), "url": page.url, "current": page is front} for page in self.web._pages()] if self.web else []
         if command == "bulk_validate":
             outcomes = []
             for key, locator in payload["objects"]:
@@ -290,14 +304,26 @@ class InspectorWorker:
         return f"Screenshot saved ({len(result)} bytes)" if isinstance(result, bytes) else result
 
 
+def read_lines(lines, cancelled):
+    for line in incoming():
+        if line.startswith('["cancel"'):
+            cancelled.set()
+        else:
+            lines.put(line)
+    lines.put(None)
+
+
 def main():
-    worker = InspectorWorker()
+    worker, lines = InspectorWorker(), queue.SimpleQueue()
+    threading.Thread(target=read_lines, args=(lines, worker.cancelled), daemon=True).start()
     try:
-        for line in sys.stdin:
+        while (line := lines.get()) is not None:
             try:
                 command, payload = json.loads(line)
                 if command == "shutdown":
                     return
+                if command != "poll":
+                    worker.cancelled.clear()
                 reply = [command, worker.process(command, payload)]
             except Exception as exc:
                 reply = ["error", f"{type(exc).__name__}: {exc}"]

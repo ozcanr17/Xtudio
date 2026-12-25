@@ -8,7 +8,7 @@ import tokenize
 from .actions import ACTIONS
 from .inspection import ascii_key
 from app.language import tr
-from .operations import STATE, USE, Field, Operation, describe, registry
+from .operations import IMAGE_NAMES, STATE, USE, Field, Operation, describe_step, registry
 
 HIDDEN = "\0gizli"
 HIDDEN_NAME = "gizli_deger"
@@ -17,6 +17,7 @@ PAGE_OPEN = Operation("ac", tr("Sayfayı aç"), USE, "web.navigate", (Field("url
                       topic=tr("Sayfa"), description=tr("Sayfayı bu adreste açar."))
 NOTE = Operation("not_ekle", tr("Not ekle"), USE, "comment", (Field("metin", tr("Not"), "description", required=True, blank=True),),
                  topic=tr("Not"), description=tr("Teste bir not ekler. Not çalıştırılmaz."))
+EMPTY = "bos_adim"
 COMMON = ("zaman_asimi", "etkin", "kaydet", "devam_et")
 STATES = {key.upper(): key for key, _, _ in registry()[STATE].fields[0].choices}
 UNSUPPORTED = (
@@ -148,13 +149,15 @@ def render(step, names):
         if text and text == text.strip() and len(text.splitlines()) == 1 and step.get("enabled", True):
             return "# " + text
         return f"not_ekle({', '.join([literal(text), *common_arguments({'enabled': step.get('enabled', True)})])})"
+    if not action:
+        return f"{EMPTY}({', '.join(common_arguments({'enabled': step.get('enabled', True)}))})"
     name = names.name_of(step) if target else None
     if name and names.objects[name].private and action in WRITES and not str(params.get("value", "")).startswith("${"):
         params["value"] = HIDDEN
     if action == "web.navigate" and set(params) == {"url"} and not target and params["url"] in names.page_by_url:
         page = names.page_by_url[params["url"]]
         return f"{page}.ac({', '.join([literal(params['url']), *common_arguments(step)])})"
-    operation, values = describe(action, params)
+    operation, values = describe_step({**step, "params": params})
     kind = operation.target_kind if operation else ""
     if operation and (kind == "object") == bool(name) and (kind or not target):
         try:
@@ -258,6 +261,8 @@ def interpret(node, names):
         if name == NOTE.name:
             _, params, common = bind(NOTE, args, kwargs)
             return {"action": "comment", "params": {}, "description": str(params["description"]), "enabled": common.get("etkin", True)}, ""
+        if name == EMPTY:
+            return {"action": "", "params": {}, "enabled": kwargs.get("etkin", True)}, ""
         operation = registry().get(name)
         if operation is None or operation.target_kind == "object":
             raise ScriptError(tr("“{}” bir test işlemi değil. Python testine dönüştürürsen kendi fonksiyonlarını kullanabilirsin.", name)
@@ -272,6 +277,8 @@ def interpret(node, names):
     target = find_object(owner, names)
     if operation is None or operation.target_kind != "object":
         raise ScriptError(tr("“{}” işlemi bu nesnede yok. Ctrl+Boşluk ile önerilere bak.", name))
+    if operation.name in IMAGE_NAMES and target.engine != "vision":
+        raise ScriptError(tr("“{}” yalnızca görsellerde kullanılır.", name))
     spec = finish(*bind(operation, args, kwargs))
     value = spec["params"].get("value")
     if target.private and spec["action"] in WRITES and value != HIDDEN and not str(value).startswith("${"):

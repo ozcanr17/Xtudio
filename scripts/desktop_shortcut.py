@@ -1,4 +1,4 @@
-import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,17 +11,14 @@ def main():
     prepare()
     from win32com.client import Dispatch
 
-    from app.identity import NAME
+    from app.identity import NAME, start_command
 
-    portable = ROOT / "runtime/python/pythonw.exe"
-    launcher = shutil.which("pyw")
-    target, version = (portable, "") if portable.is_file() else (launcher, "-3.13 ") if launcher else (
-        Path(sys.executable).with_name("pythonw.exe"), "")
+    target, *arguments = start_command()
     shell = Dispatch("WScript.Shell")
     path = Path(shell.SpecialFolders("Desktop")) / f"{NAME}.lnk"
     link = shell.CreateShortcut(str(path))
-    link.TargetPath = str(target)
-    link.Arguments = f'{version}"{ROOT / "main.py"}"'
+    link.TargetPath = target
+    link.Arguments = subprocess.list2cmdline(arguments)
     link.WorkingDirectory = str(ROOT)
     link.IconLocation = f"{ROOT / 'app/assets/icons/xtudio.ico'},0"
     link.Description = NAME

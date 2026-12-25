@@ -1,13 +1,15 @@
 from PySide6.QtCore import QStandardPaths, QUrl
 from PySide6.QtGui import QFontInfo
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
 from app import browser_session
 from app.browser_targets import browsers
 from app.language import language, tr
 from .object_panel import line, scroll_area
-from .theme import font_choices
-from .widgets import ask, button, combo, heading, muted, set_flag
+from .side_page import SidePage
+from .sheet import ask
+from .theme import font_choices, scaled
+from .widgets import button, combo, heading, muted, set_flag
 
 LANGUAGES = (("tr", "Türkçe"), ("en", "English"))
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -21,62 +23,70 @@ def browser_session_options(studio, kind):
     return browser_session.session(studio.settings, kind, location, downloads)
 
 
-class StudioPreferences(QDialog):
+class StudioPreferences(SidePage):
     def __init__(self, studio, section=""):
-        super().__init__(studio)
+        super().__init__(tr("Ayarlar"), tr("Ayarları kapat"), tr("Ayar bölümleri"))
         self.studio = studio
         self.settings = studio.settings
         self.sections, self.flags, self.choices, self.local = {}, {}, {}, []
-        self.setWindowTitle(tr("Ayarlar"))
-        self.setMinimumSize(420, 300)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 6, 0, 0)
-        outer.setSpacing(0)
-        self.tabs = QTabWidget()
-        self.tabs.tabBar().setDrawBase(False)
-        self.tabs.setAccessibleName(tr("Ayar sekmeleri"))
-        outer.addWidget(self.tabs, 1)
+        self.views = QStackedWidget()
+        self.content.addWidget(self.views, 1)
         self.general_page()
         self.browser_page()
+        self.run_page()
         self.scan_page()
         self.prompt_page()
         self.connection_page()
         for page in self.sections.values():
             page.layout().addStretch()
-        outer.addWidget(line())
+        self.list.currentRowChanged.connect(self.views.setCurrentIndex)
+        self.list.setCurrentRow(0)
+        self.content.addWidget(line())
         footer = QHBoxLayout()
-        footer.setContentsMargins(16, 10, 16, 10)
+        footer.setContentsMargins(30, 12, 30, 12)
         footer.setSpacing(8)
         self.feedback = muted("" if self.browser.count() else tr("Kurulu bir Chrome veya Edge bulunamadı. Birini kurup Ayarlar’ı yeniden aç."))
         self.feedback.setWordWrap(True)
         footer.addWidget(self.feedback, 1)
-        footer.addWidget(button(tr("Vazgeç"), self.reject))
-        apply = button(tr("Ayarları kaydet"), self.save, primary=True)
-        apply.setDefault(True)
-        footer.addWidget(apply)
-        outer.addLayout(footer)
+        self.cancel_btn = button(tr("Vazgeç"), self.leave)
+        self.save_btn = button(tr("Ayarları kaydet"), self.save, primary=True, glyph="check")
+        footer.addWidget(self.cancel_btn)
+        footer.addWidget(self.save_btn)
+        self.content.addLayout(footer)
         self.endpoint.textChanged.connect(self.session_changed)
         self.session_changed()
-        self.resize(min(560, studio.width() - 80), min(400, studio.height() - 100))
+        self.kept = self.values()
         if section:
             self.show_section(section)
 
-    def show_section(self, name):
-        self.tabs.setCurrentIndex(list(self.sections).index(name))
+    @property
+    def dirty(self):
+        return self.values() != self.kept
 
-    def section(self, name):
-        page = QWidget()
-        column = QVBoxLayout(page)
-        column.setContentsMargins(18, 14, 18, 14)
-        column.setSpacing(8)
-        self.tabs.addTab(scroll_area(page), name)
-        self.sections[name] = page
+    def show_section(self, name):
+        self.list.setCurrentRow(list(self.sections).index(name))
+
+    def section(self, glyph, name):
+        page, body = QWidget(), QWidget()
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(30, 22, 30, 22)
+        body.setMaximumWidth(scaled(680))
+        outer.addWidget(body, 10)
+        outer.addStretch(1)
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(10)
+        title = QLabel(name)
+        title.setProperty("hero", True)
+        column.addWidget(title)
+        self.views.addWidget(scroll_area(page))
+        self.sections[name] = body
+        self.add_choice(glyph, name, name)
         return column
 
     @staticmethod
     def part(column, name):
-        if column.count():
-            column.addSpacing(8)
+        column.addSpacing(10)
         column.addWidget(heading(name))
 
     @staticmethod
@@ -120,19 +130,18 @@ class StudioPreferences(QDialog):
         self.local.append((note, fields))
 
     def general_page(self):
-        column = self.section(tr("Genel"))
+        column = self.section("settings", tr("Genel"))
         self.language = self.select(column, tr("Dil"), LANGUAGES, self.settings.value("language", "tr"))
         self.language.setObjectName("language")
         self.font_choice = self.select(column, tr("Yazı tipi"), font_choices(), self.settings.value("ui_font", "") or QFontInfo(self.font()).family())
         self.font_choice.setObjectName("fontChoice")
-        self.font_choice.setToolTip(tr("Seçtiğin yazı tipi hemen görünür. Vazgeçersen eskisine döner."))
-        self.font_choice.currentIndexChanged.connect(lambda: self.studio.apply_theme(self.font_choice.currentData()))
+        self.font_choice.setToolTip(tr("Yeni yazı tipi, Ayarları kaydet düğmesine basınca uygulanır."))
         self.autosave = QCheckBox(tr("Test ve belge değişikliklerini otomatik kaydet"))
         self.autosave.setChecked(self.settings.value("autosave", True, type=bool))
         column.addWidget(self.autosave)
 
     def browser_page(self):
-        column = self.section(tr("Tarayıcı"))
+        column = self.section("site", tr("Tarayıcı"))
         self.browser = self.select(column, tr("Testlerin açılacağı tarayıcı"), browsers(), self.settings.value("web_browser", "chrome"))
         clean = self.flag(column, "web_clean_session", tr("Her çalıştırmada temiz oturumla başla"),
                           tr("Kapalıyken çerezler ve girişler bu bilgisayarda saklanır. Testlerin oturumu tarama oturumundan ayrıdır."))
@@ -150,10 +159,28 @@ class StudioPreferences(QDialog):
             options.append((saved, tr("Kayıtlı ekran (şu an bağlı değil)")))
         self.screen_choice = self.select(column, tr("Tarayıcının açılacağı ekran"), options, saved)
         self.size_choice = self.select(column, tr("Pencere boyutu"), browser_session.SIZES, browser_session.size(self.settings))
-        self.local_note(column, self.screen_choice, self.size_choice)
+        zoom = self.choice(column, "web_zoom", tr("Sayfa yakınlaştırması"))
+        zoom.setToolTip(tr("Açılan her sayfa bu oranda gösterilir. Bir testte farklı oran için Sayfayı yakınlaştır adımını kullan."))
+        self.local_note(column, self.screen_choice, self.size_choice, zoom)
+
+        self.part(column, tr("Siteye bildirilenler"))
+        locale = self.choice(column, "web_locale", tr("Tercih edilen dil"))
+        scheme = self.choice(column, "web_color_scheme", tr("Açık veya koyu görünüm"))
+        certificates = self.flag(column, "web_ignore_https", tr("Geçersiz güvenlik sertifikalarını kabul et"),
+                                 tr("Yalnızca kendi test ortamın için aç. Açıkken sahte bir siteyi ayırt edemezsin."))
+        self.local_note(column, locale, scheme, certificates)
+
+    def run_page(self):
+        column = self.section("run", tr("Çalıştırma"))
+        self.flag(column, "run_background", tr("Testleri tarayıcıyı göstermeden çalıştır"),
+                  tr("Test arka planda çalışır, ekranı ve fareyi meşgul etmez. Görsel adımları için ekran gerekir."))
+        self.choice(column, "run_pace", tr("Çalışma hızı")).setToolTip(tr("Ne yapıldığını gözle izlemek için yavaşlat."))
+        self.part(column, tr("Sonuçlar"))
+        self.choice(column, "run_shots", tr("Ekran görüntüsü al"))
+        self.choice(column, "run_keep", tr("Saklanacak sonuçlar")).setToolTip(tr("Sınırı aşan en eski sonuçlar, görüntüleriyle birlikte silinir."))
 
     def scan_page(self):
-        column = self.section(tr("Tarama"))
+        column = self.section("scan", tr("Tarama"))
         self.choice(column, "web_scan_area", tr("Taranacak bölüm"))
         self.flag(column, "web_scan_dialogs", tr("Site içi pencereleri tara"))
         self.flag(column, "web_scan_frames", tr("Gömülü sayfaları (iframe) tara"))
@@ -161,7 +188,7 @@ class StudioPreferences(QDialog):
         self.flag(column, "web_scan_details", tr("Metinleri ve görselleri de listele"))
 
     def prompt_page(self):
-        column = self.section(tr("İstemler"))
+        column = self.section("warning", tr("İstemler"))
         self.choice(column, "web_dialogs", tr("Uyarı ve onay kutuları")).setToolTip(
             tr("“Bana sor” seçiliyken kutuyu tarayıcıda sen yanıtlarsın; adım süresi dolana kadar beklenir."))
         permissions = self.choice(column, "web_permissions", tr("Konum ve bildirim izinleri"))
@@ -178,7 +205,7 @@ class StudioPreferences(QDialog):
         self.asking_changed()
 
     def connection_page(self):
-        column = self.section(tr("Bağlantı", context="ayar"))
+        column = self.section("link", tr("Bağlantı", context="ayar"))
         self.endpoint = self.row(column, tr("Yerel tarayıcı oturumu (CDP)"), QLineEdit(self.settings.value("web_endpoint", "")))
         self.endpoint.setPlaceholderText("http://127.0.0.1:9222")
         note = muted(tr("Hata ayıklama bağlantısı açık bir Chrome veya Edge’e bağlanır. Boş bırakırsan yeni tarayıcı açılır."))
@@ -203,11 +230,15 @@ class StudioPreferences(QDialog):
         set_flag(field, "invalid", True)
         field.setFocus()
 
-    def reject(self):
-        self.studio.apply_theme()
-        super().reject()
+    def values(self):
+        return {"web_startup": self.startup.text().strip(), "web_endpoint": self.endpoint.text().strip(), "web_screen": self.screen_choice.currentData(),
+                "web_size": self.size_choice.currentData(), "autosave": self.autosave.isChecked(),
+                "language": self.language.currentData(), "ui_font": self.font_choice.currentData(),
+                **({"web_browser": self.browser.currentData()} if self.browser.currentData() else {}),
+                **{key: field.isChecked() for key, field in self.flags.items()},
+                **{key: field.currentData() for key, field in self.choices.items()}}
 
-    def save(self):
+    def save(self, *_):
         for field in (self.startup, self.endpoint):
             set_flag(field, "invalid", False)
         raw = self.startup.text().strip()
@@ -223,20 +254,18 @@ class StudioPreferences(QDialog):
         if endpoint and (address.scheme() not in {"http", "https", "ws", "wss"} or address.host() not in LOCAL_HOSTS):
             self.refuse(tr("Bağlantı", context="ayar"), self.endpoint, tr("Yalnızca bu bilgisayardaki bir oturuma bağlanılabilir. http://127.0.0.1:9222 gibi bir adres yaz."))
             return
-        values = {"web_startup": url.toString(), "web_endpoint": endpoint, "web_screen": self.screen_choice.currentData(),
-                  "web_size": self.size_choice.currentData(), "autosave": self.autosave.isChecked(),
-                  "language": self.language.currentData(), "ui_font": self.font_choice.currentData(), **{key: field.isChecked() for key, field in self.flags.items()},
-                  **{key: field.currentData() for key, field in self.choices.items()}}
-        if self.browser.currentData():
-            values["web_browser"] = self.browser.currentData()
+        values = {**self.values(), "web_startup": url.toString()}
         for key, value in values.items():
             self.settings.setValue(key, value)
+        self.studio.apply_theme()
         relaunch = values["language"] != language() and self.ask_relaunch()
         inspector = self.studio.inspector
         inspector.apply_browser_preferences(update_url=True)
         self.studio.message(tr("Ayarlar kaydedildi. Tarayıcı ayarları bir sonraki açılışta uygulanır.") if inspector.connected
                             else tr("Ayarlar kaydedildi."))
-        self.accept()
+        self.startup.setText(values["web_startup"])
+        self.kept = self.values()
+        self.leave()
         if relaunch:
             self.studio.relaunch()
 

@@ -5,14 +5,15 @@ import copy
 import json
 import re
 from functools import lru_cache
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from app.project import ProjectError, new_id
-from automation.inspection import ascii_key
+from automation.inspection import ascii_key, brief
 from automation.names import reserved_names
 from app.language import tr
 
 VERSION = 2
+SEARCHED = {"q", "k", "query", "search", "s", "ara", "arama", "keyword", "field-keywords"}
 HISTORY_LIMIT = 60
 CONTAINERS = {"site": "site", "page": "page", "frame": "frame", "scope": "dialog", "desktop": "window"}
 TRANSIENT = {"token", "page_id", "time", "index", "type", "pressed", "selectedValues", "value"}
@@ -46,9 +47,12 @@ def map_routes(record, convert):
     return record
 
 
+short_text = lru_cache(maxsize=4096)(brief)
+
+
 def display_name(record):
-    return (record.get("custom_name") or record.get("name") or record.get("label") or record.get("technical_name")
-            or record.get("tag") or tr("Nesne"))
+    return record.get("custom_name") or short_text(record.get("name") or record.get("label") or record.get("technical_name")
+                                                   or record.get("tag") or tr("Nesne"))
 
 
 def site_word(url):
@@ -57,7 +61,14 @@ def site_word(url):
     return ascii_key(parts[0], "").replace("_", "") if len(parts) > 1 and len(parts[0]) > 1 and not parts[0].isdigit() else ""
 
 
+def is_home(url):
+    parts = urlsplit(url or "")
+    return parts.scheme in {"http", "https"} and (parts.path in {"", "/"} or parts.path.startswith("/ref="))
+
+
 def page_name(title, url):
+    if is_home(url):
+        return tr("Ana sayfa")
     word, parts = site_word(url), SEPARATOR.split(title)
     kept = [part for part in parts if part and not (word and ascii_key(part, "x").replace("_", "").startswith(word)
                                                     and len(part) <= len(urlsplit(url).hostname or "") + 4)]
@@ -73,6 +84,23 @@ def route_name(url):
     tail = unquote(parts.path.rstrip("/").rsplit("/", 1)[-1]).rsplit(".", 1)[0]
     query = unquote(parts.query.replace("+", " ")).split("&")[0]
     return " ".join(part for part in (tail, query) if part)[:40]
+
+
+def page_label(url):
+    if is_home(url):
+        return tr("Ana sayfa")
+    parts = urlsplit(url or "")
+    if parts.scheme in {"file", "project", "about"}:
+        return route_name(url) or url
+    searched = next((value for key, value in parse_qsl(parts.query) if key in SEARCHED and value), "")
+    if searched:
+        return tr("“{}” araması", short_text(searched))
+    words = [unquote(part).replace("-", " ").replace("_", " ") for part in parts.path.split("/") if part and "=" not in part]
+    named = [word for word in words if len(word) > 3 and sum(letter.isdigit() for letter in word) * 3 < len(word)]
+    if not named:
+        return parts.hostname or url
+    chosen = max(named, key=len).rsplit(".", 1)[0]
+    return short_text(chosen[:1].upper() + chosen[1:])
 
 
 def group_path(entry):

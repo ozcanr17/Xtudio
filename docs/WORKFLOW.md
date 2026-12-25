@@ -20,6 +20,16 @@
 
 Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
 
+**Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok **Hazır adımlar** menüsünü açar. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
+
+## Sonuçlar
+
+Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screenshots/<kimlik>/`, olay günlüğü `logs/<kimlik>.jsonl` olarak projede saklanır. **Sonuçlar** ekranı bunları listeler; ada ve sonuca göre süzülür. Seçilen çalıştırmanın adımları, hatanın nedeni ve görüntüsü sağda görünür.
+
+- **Dışa aktar** tek dosyalık HTML raporu, görüntüleriyle ZIP, CSV, JUnit XML veya ham JSON kaydeder.
+- **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
+- Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
+
 ## Ayarlar
 
 | Bölüm | Etkisi |
@@ -27,7 +37,9 @@ Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **
 | Genel | Dil, yazı tipi ve otomatik kayıt. Dil, uygulama yeniden açılınca değişir. |
 | Tarayıcı | Kurulu Chrome veya Edge. **Her çalıştırmada temiz oturumla başla** kapalıyken çerezler ve girişler bu bilgisayarda saklanır; tarama ve test oturumları ayrıdır. |
 | Tarayıcı, açılış sayfası | Adres alanını doldurur, istenirse projeyle birlikte açılır. |
-| Tarayıcı, ekran | Tarayıcının açılacağı ekran ve pencere boyutu. Telefon boyutunda dokunmatik görünüm kullanılır. |
+| Tarayıcı, ekran | Tarayıcının açılacağı ekran, pencere boyutu, tam ekran (F11) ve sayfa yakınlaştırması. Telefon boyutunda dokunmatik görünüm kullanılır. |
+| Tarayıcı, siteye bildirilenler | Tercih edilen dil, açık veya koyu görünüm, geçersiz sertifikaların kabulü. |
+| Çalıştırma | Arka planda çalışma, adımlar arası bekleme, ekran görüntüsü ve saklanacak sonuç sayısı. |
 | Tarama | Görünen bölüm, site içi pencereler, iframe’ler, gizli nesneler, metin ve görseller. |
 | İstemler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
 | Bağlantı | Yerel CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |

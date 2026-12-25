@@ -9,6 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from app.project import Project, ProjectError, read_json
+from .channel import incoming
 from .runner import Control, Runner
 
 
@@ -41,7 +42,7 @@ def parser():
 
 
 def _controls(control):
-    for line in sys.stdin:
+    for line in incoming():
         command = line.strip()
         if command in {"stop", "pause", "continue", "step"}:
             control.command(command)
@@ -75,10 +76,11 @@ def main(argv=None):
                 print(event["message"], file=sys.stderr)
 
         control = Control(emit)
+        control.single = args.debug
         if args.events or args.debug:
             threading.Thread(target=_controls, args=(control,), daemon=True).start()
         runner = Runner(project, environment=args.environment, variables=args.variables, headless=args.headless,
-                        output=args.report_dir, emit=emit, control=control, debug=args.debug,
+                        output=args.report_dir, emit=emit, control=control, debug=args.debug or args.events,
                         retry_override=args.retry)
         with redirect_stdout(sys.stderr):
             report, location = runner.run(cases=cases, suite_key=args.suite, repeat=args.repeat,

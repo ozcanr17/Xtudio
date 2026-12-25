@@ -81,20 +81,23 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(QApplication.font().pixelSize(), 14)
 
         def choose_font():
-            dialog = QApplication.activeModalWidget()
-            self.assertEqual(list(dialog.sections), ["Genel", "Tarayıcı", "Tarama", "İstemler", "Bağlantı"])
+            dialog = studio.settings_page
+            self.assertIs(studio.pages.currentWidget(), dialog)
+            self.assertEqual(list(dialog.sections), ["Genel", "Tarayıcı", "Çalıştırma", "Tarama", "İstemler", "Bağlantı"])
             fonts = dialog.findChild(QComboBox, "fontChoice")
-            self.assertLessEqual({"Inter", "Figtree", "DM Sans", "Source Sans 3", "Nunito Sans", "Noto Sans"},
-                                 {fonts.itemText(index) for index in range(fonts.count())})
+            self.assertLessEqual({"Inter", "Figtree", "Source Sans 3", "Noto Sans"}, {fonts.itemText(index) for index in range(fonts.count())})
+            self.assertFalse({"DM Sans", "Nunito Sans"} & {fonts.itemText(index) for index in range(fonts.count())})
             fonts.setCurrentIndex(fonts.findText("Figtree"))
-            self.assertEqual(QApplication.font().family(), "Figtree")
+            self.assertEqual(QApplication.font().family(), started)
             return dialog
 
-        QTimer.singleShot(0, lambda: choose_font().reject())
         QTest.mouseClick(studio.caption.settings, Qt.MouseButton.LeftButton)
+        choose_font().leave()
+        self.assertEqual(studio.pages.currentIndex(), 0)
         self.assertEqual(QApplication.font().family(), started)
-        QTimer.singleShot(0, lambda: choose_font().save())
         QTest.mouseClick(studio.caption.settings, Qt.MouseButton.LeftButton)
+        choose_font()
+        studio.save_current()
         self.assertEqual((QApplication.font().family(), studio.settings.value("ui_font")), ("Figtree", "Figtree"))
         studio.settings.remove("ui_font")
         studio.apply_theme()
@@ -127,15 +130,8 @@ class StudioTests(unittest.TestCase):
             editor = studio.open_editor(relative)
             grid = editor.steps
             original = len(grid.steps)
-            def fill_step():
-                dialog = QApplication.activeModalWidget()
-                dialog.action.setCurrentIndex(dialog.action.findData("runtime.wait"))
-                dialog.fields["seconds"].setText("0")
-                QTest.mouseClick(dialog.apply_btn, Qt.MouseButton.LeftButton)
-
-            QTimer.singleShot(0, fill_step)
             grid.grid.selectRow(original - 1)
-            grid.add_dialog()
+            grid.add_wait()
             self.assertEqual(len(grid.steps), original + 1)
             moved = grid.steps[-1]["id"]
             QTest.mouseClick(grid.up_btn, Qt.MouseButton.LeftButton)
@@ -150,7 +146,7 @@ class StudioTests(unittest.TestCase):
                     break
                 QTest.qWait(50)
             self.assertTrue(studio.last_report, studio.console.toPlainText())
-            self.assertEqual(read_json(studio.last_report)["status"], "PASS")
+            self.assertEqual(read_json(studio.last_report)["status"], "PASS", read_json(studio.last_report))
             self.assertEqual(studio.results.count(), 2)
             studio.close()
 
@@ -209,22 +205,19 @@ class StudioTests(unittest.TestCase):
             studio.show_tests()
             panel = editor.panel
             captured = next(entry for entry in inspector.entries if entry.get("attributes", {}).get("data-testid") == "password")
-            QTest.mouseClick(panel.new_btn, Qt.MouseButton.LeftButton)
+            QTest.mouseClick(editor.steps.add_btn, Qt.MouseButton.LeftButton)
             panel.list.setCurrentItem(panel.items[captured["id"]])
             self.assertEqual(panel.operation.name, "yaz")
-            self.assertFalse(panel.timeout.isVisible())
-            QTest.mouseClick(panel.more_btn, Qt.MouseButton.LeftButton)
             self.assertTrue(panel.timeout.isVisible())
             self.assertEqual(panel.form.fields["deger"].editor.text(), "${env:RPA_TEST_PASSWORD}")
+            self.assertTrue(panel.save())
             panel.form.fields["deger"].editor.clear()
             QTest.keyClicks(panel.form.fields["deger"].editor, "acik-parola")
-            count = len(editor.steps.steps)
-            QTest.mouseClick(panel.add_btn, Qt.MouseButton.LeftButton)
-            self.assertEqual(len(editor.steps.steps), count)
+            self.assertEqual(editor.steps.steps[-1]["params"]["value"], "${env:RPA_TEST_PASSWORD}")
             self.assertIn("ortam değişkeni", panel.error.text())
             panel.form.fields["deger"].editor.setText("${env:RPA_TEST_PASSWORD}")
             QTest.keyClicks(panel.timeout, "3.5")
-            QTest.mouseClick(panel.add_btn, Qt.MouseButton.LeftButton)
+            self.assertTrue(panel.save())
             self.assertEqual(editor.steps.steps[-1]["timeout"], 3.5)
             self.assertEqual(editor.steps.steps[-1]["action"], "object.write")
             inspector.flush_catalog()
@@ -256,7 +249,7 @@ class StudioTests(unittest.TestCase):
 
             def name_test():
                 prompt = QApplication.activeModalWidget()
-                prompt.setTextValue("Güdümlü web testi")
+                prompt.findChild(QLineEdit).setText("Güdümlü web testi")
                 prompt.accept()
 
             QTimer.singleShot(0, name_test)
@@ -296,7 +289,7 @@ class StudioTests(unittest.TestCase):
             QTest.mouseClick(studio.footer.next_btn, Qt.MouseButton.LeftButton)
             self.assertIs(studio.pages.currentWidget(), studio.tests_page)
             self.wait_for(lambda: studio.last_report and not studio.is_running(), studio.console.toPlainText)
-            self.assertEqual(read_json(studio.last_report)["status"], "PASS")
+            self.assertEqual(read_json(studio.last_report)["status"], "PASS", read_json(studio.last_report))
             self.assertEqual(studio.output.currentWidget(), studio.results)
             self.assertTrue(studio.output.isHidden())
             self.assertEqual(editor.header.badge.text(), "3 adımın hepsi geçti")
@@ -327,7 +320,7 @@ class StudioTests(unittest.TestCase):
         QTest.mouseClick(scan.live_btn, Qt.MouseButton.LeftButton)
         self.wait_for(lambda: scan.mode == "live" and scan.results.rowCount() > 0, scan.status.text)
         self.assertIsNone(studio.project)
-        self.assertTrue(scan.live_btn.property("active"))
+        self.assertTrue(scan.live_btn.property("live"))
         self.assertEqual(scan.live_btn.text(), "Canlı: açık")
         studio.resize(1280, 720)
         QTest.qWait(30)

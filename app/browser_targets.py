@@ -79,9 +79,9 @@ def placement(config):
     testing = os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
     monitor = right_monitor() if testing else next((item for item in monitors() if item["device"] == config.get("screen")), None)
     size = config.get("size") or ""
-    maximized = size == "maximized"
-    dimensions = tuple(map(int, size.split("x"))) if size and not maximized else None
+    maximized, fullscreen = size == "maximized", size == "fullscreen"
+    dimensions = tuple(map(int, size.split("x"))) if "x" in size and size[0].isdigit() else None
     if monitor is None and dimensions:
         monitor = next((item for item in monitors() if item["primary"]), None)
     bounds = window_bounds(monitor, *(dimensions or ())) if monitor else None
-    return {"window_bounds": bounds, "maximized": maximized, "dimensions": dimensions}
+    return {"window_bounds": bounds, "maximized": maximized, "fullscreen": fullscreen, "dimensions": dimensions}

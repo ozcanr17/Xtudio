@@ -4,11 +4,12 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton, QStyleOptionToolButton, QToolButton
 
+from .placement import Tipped
 from .theme import colors, icon_pixmap
 
 ICON, GAP, SIDE = 16, 7, 11
 STEADY = {"right", "expand"}
-ROLES = (("primary", "next_text"), ("record", "record_text"), ("danger", "error"), ("outline", "focus"))
+ROLES = (("live", "success"), ("primary", "next_text"), ("record", "record_text"), ("danger", "error"), ("outline", "focus"))
 
 
 @lru_cache(maxsize=None)
@@ -21,7 +22,7 @@ def ink(name):
     return left / size, top / size, (right - left) / size, (bottom - top) / size
 
 
-class CenteredContent:
+class CenteredContent(Tipped):
     def glyph_size(self):
         return min(ICON, self.iconSize().width())
 

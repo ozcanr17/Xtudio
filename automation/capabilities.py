@@ -15,7 +15,7 @@ WEB_TYPES = {
     "slider": ("write", "read_value", "press"),
     "spinbutton": ("write", "read_value", "press"),
     "button": ("press",),
-    "link": ("press", "read_attribute"),
+    "link": ("open_tab", "press", "read_attribute"),
     "tab": ("selected", "press"),
     "table": ("row_count", "cell", "scroll"),
     "grid": ("row_count", "cell", "scroll"),
@@ -43,7 +43,7 @@ WINDOWS_TYPES = {
 
 
 VISION_ACTIONS = ("object.click", "object.double_click", "object.right_click", "object.hover", "object.exists", "object.visible",
-                  "object.wait_visible", "object.wait_hidden", "assert.exists", "assert.not_exists", "assert.visible", "assert.hidden")
+                  "object.wait_visible", "object.wait_hidden", "object.write", "object.drag", "assert.exists", "assert.not_exists", "assert.visible", "assert.hidden")
 
 
 def operations(engine, entry):
