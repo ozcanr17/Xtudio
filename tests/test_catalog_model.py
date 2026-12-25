@@ -165,3 +165,21 @@ class CatalogModelTests(unittest.TestCase):
         catalog = WebCatalog.from_document(data)
         reachable = [item for root in catalog.children() for item in catalog.objects_under(root)]
         self.assertEqual({item["id"] for item in reachable}, {item["id"] for item in catalog.items})
+
+    def test_pages_and_regions_never_repeat_the_name_above(self):
+        site = "https://www.amazon.test/"
+
+        def entry(title, path, name, scopes=()):
+            return raw(name, name, site + path, title, scopes) | {"site_key": "www.amazon.test", "site_url": site}
+
+        catalog = WebCatalog()
+        rows = [entry("Amazon", "", "bir", [{"key": "nav", "name": "Ana sayfa", "dialog": False}]),
+                entry("Amazon.test: Mavi kupa", "dp/B01", "iki"), entry("Amazon.test: Mavi kupa", "dp/B02", "uc"),
+                entry("Amazon", "s?k=kupa", "dort")]
+        paths = [[display_name(group) for group in catalog.path_of(catalog.ingest(row))] for row in rows]
+        self.assertEqual(paths, [["www.amazon.test", name] for name in ("Ana sayfa", "Mavi kupa", "Mavi kupa · B02", "s k=kupa")])
+        self.assertEqual(catalog.items[0]["variable"], "ana_sayfa.bir")
+        pages = [group for group in catalog.groups.values() if group["kind"] == "page"]
+        for group in pages:
+            group["name"] = "Amazon"
+        self.assertEqual([catalog.shown_name(group) for group in pages], ["Ana sayfa", "B01", "B02", "s k=kupa"])

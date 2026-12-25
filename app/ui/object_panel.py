@@ -206,18 +206,28 @@ class ObjectPanel(QFrame):
         header.addLayout(facts)
         header.addSpacing(4)
         self.identity = QWidget()
-        identity = QHBoxLayout(self.identity)
+        identity = QGridLayout(self.identity)
         identity.setContentsMargins(0, 0, 0, 0)
-        identity.addWidget(muted("Değişken adı"))
+        identity.setHorizontalSpacing(10)
+        identity.setVerticalSpacing(8)
+        identity.setColumnStretch(1, 1)
+        self.label = QLineEdit()
+        self.label.setAccessibleName("Katalogdaki adı")
+        self.label.returnPressed.connect(self.inspector.rename_shown)
+        self.label.textEdited.connect(lambda text: self.label_btn.setVisible(text.strip() != self.title.text()))
+        self.label_btn = button("Adı uygula", self.inspector.rename_shown)
+        for column, control in enumerate((muted("Katalogdaki adı"), self.label, self.label_btn)):
+            identity.addWidget(control, 0, column)
+        identity.addWidget(muted("Değişken adı"), 1, 0)
         self.key = QLineEdit()
         self.key.setProperty("mono", True)
         self.key.setAccessibleName("Değişken adı")
         self.key.returnPressed.connect(self.inspector.rename_object)
-        self.key.textEdited.connect(lambda text: self.apply_btn.setVisible(text.strip() != (self.node or {}).get("variable")))
+        self.key.textEdited.connect(lambda text: self.apply_btn.setVisible(text.strip() != ((self.node or {}).get("variable") or "")))
         self.apply_btn = button("Adı uygula", self.inspector.rename_object)
         self.copy_btn = button("Kopyala", self.inspector.copy_alias)
-        for control, stretch in ((self.key, 1), (self.apply_btn, 0), (self.copy_btn, 0)):
-            identity.addWidget(control, stretch)
+        for column, control in enumerate((self.key, self.apply_btn, self.copy_btn), start=1):
+            identity.addWidget(control, 1, column)
         header.addWidget(self.identity)
 
     def build_information(self):
@@ -347,10 +357,13 @@ class ObjectPanel(QFrame):
         self.pages.setCurrentIndex(1 if node else 0)
         if not node:
             return
-        self.title.setText(display_name(node))
+        self.title.setText(self.inspector.catalog.shown_name(node))
+        self.label.setText(self.title.text())
+        self.label_btn.hide()
         self.apply_btn.hide()
         self.key.setText(node.get("variable") or "")
-        self.identity.setVisible(bool(node.get("variable")))
+        self.key.setPlaceholderText("" if entry else "Boş: alttaki değişken adlarına önek eklenmez")
+        self.copy_btn.setVisible(bool(node.get("variable")))
         self.kind.setText(type_label(entry) if entry else self.inspector.describe(node)[1])
         self.show_page_name(node, entry)
         self.badge.setVisible(entry is not None)
@@ -369,7 +382,7 @@ class ObjectPanel(QFrame):
 
     def show_page_name(self, node, entry):
         page = next((group for group in reversed(self.inspector.catalog.path_of(node)) if group["kind"] in {"page", "window"}), None)
-        self.page.setText(f"{'Pencere' if page['kind'] == 'window' else 'Sayfa'}: {display_name(page)}" if page else "")
+        self.page.setText(f"{'Pencere' if page['kind'] == 'window' else 'Sayfa'}: {self.inspector.catalog.shown_name(page)}" if page else "")
 
     def show_state(self, entry):
         present, visible = entry.get("present") is not False, bool(entry.get("visible"))

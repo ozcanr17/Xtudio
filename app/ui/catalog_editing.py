@@ -112,25 +112,39 @@ class CatalogEditing:
         self.navigation.rename_current()
 
     def rename_node(self, identifier, name):
+        node = self.catalog.node(identifier)
+        if name == self.catalog.shown_name(node):
+            return
         try:
-            self.catalog.rename_item(self.catalog.node(identifier), name)
+            self.catalog.rename_item(node, name)
         except ProjectError as exc:
             self.status.setText(str(exc))
+        else:
+            if self.catalog.follows_name(node):
+                self.change_variable(node, self.catalog.variable_from_name(node))
+                return
         self.catalog_edited(identifier)
 
     def rename_object(self):
-        node = self.node()
-        if not node or not node.get("variable"):
-            return
+        if node := self.node():
+            self.change_variable(node, self.panel.key.text())
+
+    def rename_shown(self):
+        if node := self.node():
+            self.rename_node(node["id"], self.panel.label.text())
+
+    def change_variable(self, node, wanted):
         try:
-            changes = self.catalog.variable_changes(node, self.panel.key.text())
+            changes = self.catalog.variable_changes(node, wanted)
             if changes and self.project and not self.studio.save_all():
                 return
             for record, _, name in changes:
+                if self.catalog.is_group(record):
+                    continue
                 link = self.project and self.project_links.get((self.project.root, record["id"]))
                 if link:
                     self.project.rename_object_key(link, name)
-            files = rename_in_code(self.project, [change[1:] for change in changes]) if changes and self.project else []
+            files = rename_in_code(self.project, [change[1:] for change in changes if change[1] and change[2]]) if changes and self.project else []
         except (OSError, ValueError) as exc:
             self.panel.show_result(str(exc), True)
             self.status.setText(str(exc), True)
@@ -140,7 +154,8 @@ class CatalogEditing:
         self.studio.reload_editors(files)
         self.resources_changed.emit()
         if changes:
-            self.status.setText(f"Değişken adı güncellendi · {len(files)} kod dosyası" if files else "Değişken adı güncellendi")
+            text = f"{len(changes)} değişken adı güncellendi" if len(changes) > 1 else "Değişken adı güncellendi"
+            self.status.setText(f"{text} · {len(files)} kod dosyası" if files else text)
 
     def copy_alias(self):
         node = self.node()
@@ -203,7 +218,7 @@ class CatalogEditing:
     def describe(self, node):
         if self.catalog.is_group(node):
             kind = node["kind"]
-            return display_name(node), KINDS.get(kind, "Grup"), node.get("variable") or "", GLYPHS.get(kind, "group"), True
+            return self.catalog.shown_name(node), KINDS.get(kind, "Grup"), node.get("variable") or "", GLYPHS.get(kind, "group"), True
         return display_name(node), self.item_type(node), node["variable"], TYPES[element_type(node)][1], False
 
     def rebuild_catalog(self, selected_id=None):
@@ -225,7 +240,7 @@ class CatalogEditing:
             self.results.setRowCount(len(self.entries))
             for row, entry in enumerate(self.entries):
                 self.items_by_id[entry["id"]].setData(0, NODE + 2, row)
-                path = " › ".join(display_name(group) for group in self.catalog.path_of(entry))
+                path = " › ".join(self.catalog.shown_name(group) for group in self.catalog.path_of(entry))
                 for column, value in enumerate((display_name(entry), self.item_type(entry), self.item_state(entry), path)):
                     cell = self.results.item(row, column)
                     if cell is None:

@@ -72,7 +72,12 @@ class CodeNames:
     def add_catalog(self, catalog, page_url=lambda url: url):
         for group in catalog.groups.values():
             if group.get("kind") == "page" and group.get("url") and group.get("variable"):
-                self.add_page(code_name(group["variable"], self.reserved), page_url(group["url"]))
+                name, url = code_name(group["variable"], self.reserved), page_url(group["url"])
+                if "." in name:
+                    if self.pages.get(name.split(".")[0]) == url:
+                        del self.pages[name.split(".")[0]]
+                    self.pages[name], self.page_by_url[url] = url, name
+                self.add_page(name, url)
         for entry in catalog.items:
             saved = self.by_target.get(entry.get("project_id"))
             if not saved and entry.get("locators"):

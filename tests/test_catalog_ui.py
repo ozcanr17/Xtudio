@@ -118,6 +118,31 @@ class CatalogTreeTests(unittest.TestCase):
         self.assertEqual(len(affected_tests(self.project, [self.panel.catalog.path_of(self.search)[0],
                                                            *self.panel.catalog.descendants(self.panel.catalog.path_of(self.search)[0])])), 2)
 
+    def test_renaming_a_branch_carries_the_prefix_into_code(self):
+        target = self.panel.add_catalog_target(self.search)["id"]
+        coded = self.project.create_case("Kodlu", "python")
+        script = self.project.path(read_json(self.project.path(coded))["script"])
+        script.write_text("from automation import *\nana_sayfa.arama.tikla()\n", encoding="utf-8")
+        page = self.panel.catalog.path_of(self.search)[-1]
+        site = self.panel.catalog.path_of(self.search)[0]
+        self.panel.rename_node(page["id"], "Giriş sayfası")
+        self.assertEqual((page["variable"], self.search["variable"]), ("giris_sayfasi", "giris_sayfasi.arama"))
+        self.panel.rename_node(site["id"], "Dükkân")
+        self.assertEqual((site["variable"], self.button["variable"]), ("dukkan", "dukkan.giris_sayfasi.ara"))
+        self.assertIn("dukkan.giris_sayfasi.arama.tikla()", script.read_text(encoding="utf-8"))
+        self.assertEqual(self.project.lookup("objects", "web.dukkan.giris_sayfasi.arama")[1]["id"], target)
+        self.tree.setCurrentItem(self.tree.nodes[site["id"]])
+        self.assertTrue(self.panel.panel.key.isVisible() and self.panel.panel.label.isVisible())
+        self.assertEqual((self.panel.panel.label.text(), self.panel.panel.key.text()), ("Dükkân", "dukkan"))
+        self.panel.panel.key.setText("magaza")
+        self.panel.rename_object()
+        self.assertEqual(self.search["variable"], "magaza.giris_sayfasi.arama")
+        self.panel.panel.key.clear()
+        self.panel.rename_object()
+        self.assertNotIn("variable", site)
+        self.assertEqual(self.search["variable"], "giris_sayfasi.arama")
+        self.assertIn("\ngiris_sayfasi.arama.tikla()", script.read_text(encoding="utf-8"))
+
     def test_v1_project_is_converted_with_a_copy_of_the_original(self):
         from tests.test_catalog_model import v1_entry
         source = {"version": 1, "name": "Eski", "entries": [v1_entry("a" * 32, "Arama", "q", "arama")]}

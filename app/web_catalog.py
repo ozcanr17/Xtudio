@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import copy
 import json
-from urllib.parse import urlsplit
+import re
+from urllib.parse import unquote, urlsplit
 
 from app.project import ProjectError, new_id
 from automation.inspection import ascii_key
@@ -14,6 +15,8 @@ HISTORY_LIMIT = 60
 CONTAINERS = {"site": "site", "page": "page", "frame": "frame", "scope": "dialog", "desktop": "window"}
 TRANSIENT = {"token", "page_id", "time", "index", "type", "pressed", "selectedValues", "value"}
 LAYOUT = ("parent", "order", "custom_name")
+OPTIONAL_VARIABLE = {"site", "group", "frame"}
+SEPARATOR = re.compile(r"\s+[|·–—-]\s+|\s*[|:]\s+")
 
 
 def fingerprint(entry):
@@ -46,13 +49,37 @@ def display_name(record):
             or record.get("tag") or "Nesne")
 
 
+def site_word(url):
+    host = urlsplit(url or "").hostname or ""
+    parts = [part for part in host.split(".") if part != "www"]
+    return ascii_key(parts[0], "").replace("_", "") if len(parts) > 1 and len(parts[0]) > 1 and not parts[0].isdigit() else ""
+
+
+def page_name(title, url):
+    word, parts = site_word(url), SEPARATOR.split(title)
+    kept = [part for part in parts if part and not (word and ascii_key(part, "x").replace("_", "").startswith(word)
+                                                    and len(part) <= len(urlsplit(url).hostname or "") + 4)]
+    if len(kept) == len([part for part in parts if part]):
+        return title
+    if not kept or urlsplit(url).path in {"", "/"}:
+        return "Ana sayfa" if urlsplit(url).path in {"", "/"} else route_name(url) or title
+    return " · ".join(kept)
+
+
+def route_name(url):
+    parts = urlsplit(url)
+    tail = unquote(parts.path.rstrip("/").rsplit("/", 1)[-1]).rsplit(".", 1)[0]
+    query = unquote(parts.query.replace("+", " ")).split("&")[0]
+    return " ".join(part for part in (tail, query) if part)[:40]
+
+
 def group_path(entry):
     url = entry.get("page_url")
     if not url:
         return [("desktop:" + (entry.get("window") or ""), entry.get("window") or "Hedef")]
     site = entry.get("site_key")
     result = [("site:" + site, "Yerel sayfalar" if site == "local" else site)] if site else []
-    result.append(("page:" + url, entry.get("page_title") or url))
+    result.append(("page:" + url, page_name(entry.get("page_title") or url, url)))
     result.extend(("frame:" + frame, "Çerçeve · " + frame) for frame in entry.get("frames", ()))
     result.extend(("scope:" + item["key"], item["name"]) for item in entry.get("scopes", ()))
     return result
@@ -102,6 +129,10 @@ def legacy_aliases(name, entries):
 def short_key(value, fallback):
     key = ascii_key(value, fallback)
     return key if len(key) <= 32 else key[:33].rpartition("_")[0] or key[:32]
+
+
+def same_name(first, second):
+    return ascii_key(first, "x") == ascii_key(second, "x")
 
 
 class WebCatalog:
@@ -157,7 +188,11 @@ class WebCatalog:
             if source[-1] in regions:
                 kind = "group"
             group = next((group for group in self.groups.values() if group.get("source") == source), None)
+            if group is None and kind == "group" and parent and same_name(name, display_name(self.groups[parent])):
+                continue
             if group is None:
+                if kind == "page":
+                    name = self._page_label(parent, name, entry.get("page_url"))
                 group = {"id": new_id(), "kind": kind, "name": name, "parent": parent, "order": self._next_order(parent),
                          "source": source}
                 if kind in {"page", "site"}:
@@ -168,6 +203,28 @@ class WebCatalog:
             parent = group["id"]
         return parent
 
+    def _page_label(self, parent, name, url):
+        above = [display_name(self.groups[parent])] if parent in self.groups else []
+        used = [display_name(group) for group in self.groups.values() if group.get("parent") == parent] + above
+        route = route_name(url or "")
+        return f"{name} · {route}" if route and any(same_name(name, other) for other in used) else name
+
+    def shown_name(self, node):
+        name = display_name(node)
+        if node.get("custom_name") or not self.is_group(node):
+            return name
+        parent = self.groups.get(node.get("parent"))
+        if node.get("kind") == "page":
+            name = page_name(name, node.get("url"))
+            twins = [group for group in self.groups.values() if group is not node and group.get("parent") == node.get("parent")
+                     and group.get("kind") == "page" and same_name(display_name(group), display_name(node))]
+            route = route_name(node.get("url") or "")
+            if route and (twins or parent and same_name(name, display_name(parent))) and not name.endswith(route):
+                name = f"{name} · {route}"
+        elif parent and same_name(name, display_name(parent)):
+            name += " bölümü"
+        return name
+
     def _next_order(self, parent):
         return max((node["order"] for node in self._nodes() if node.get("parent") == parent), default=-1) + 1
 
@@ -176,11 +233,7 @@ class WebCatalog:
         yield from self.items
 
     def _variable(self, parent, record):
-        prefix = ""
-        for group in reversed(self.ancestors(parent)):
-            if group.get("variable"):
-                prefix = group["variable"] + "."
-                break
+        prefix = self._prefix(parent)
         name = short_key(display_name(record), "sayfa" if record.get("kind") == "page" else "nesne")
         if not prefix and name in reserved_names():
             name = "sayfa_" + name
@@ -333,12 +386,12 @@ class WebCatalog:
     def _restore(self, state):
         known = {item["id"] for item in state["items"]}
         scanned = [item for item in self.items if item["id"] not in known and fingerprint(item) not in state["deleted"]]
-        variables = {node["id"]: node.get("variable") for node in self.groups.values()}
+        variables = {node["id"]: node.get("variable") or "" for node in self.groups.values()}
         current = self.groups
         self.groups = {key: dict(group) for key, group in state["groups"].items()}
         for key, group in self.groups.items():
-            if variables.get(key):
-                group["variable"] = variables[key]
+            if key in variables:
+                self.apply_variables([(group, "", variables[key])])
         for item in scanned:
             parent = item.get("parent")
             while parent and parent not in self.groups and parent in current:
@@ -375,14 +428,20 @@ class WebCatalog:
         return bool(self._future)
 
     def variable_changes(self, node, name):
+        if not name.strip() and node.get("kind") in OPTIONAL_VARIABLE:
+            return self._without_variable(node)
         parts = name.strip().split(".")
         if any(not part or ascii_key(part, "x") != part for part in parts):
             raise ProjectError("Değişken adında küçük harf, rakam ve alt çizgi kullanın. Ad bir harfle başlamalıdır.")
         if len(parts) == 1 and name.strip() in reserved_names():
             raise ProjectError(f"{name.strip()} adı Studio işlevlerine ayrılmış. Başka bir ad yazın.")
-        name, old = ".".join(parts), node["variable"]
+        name, old = ".".join(parts), node.get("variable") or ""
         changes = [(node, old, name)]
-        if self.is_group(node):
+        if self.is_group(node) and not old:
+            base = self._prefix(node.get("parent"))
+            changes += [(child, child["variable"], f'{name}.{child["variable"].removeprefix(base)}')
+                        for child in self.descendants(node) if child.get("variable")]
+        elif self.is_group(node):
             changes += [(child, child["variable"], name + child["variable"][len(old):]) for child in self._nodes()
                         if (child.get("variable") or "").startswith(old + ".")]
         moving = {change[0]["id"] for change in changes}
@@ -391,10 +450,44 @@ class WebCatalog:
             raise ProjectError(f"Bu değişken adı zaten kullanılıyor: {clash}")
         return [change for change in changes if change[1] != change[2]]
 
+    def _prefix(self, parent):
+        return next((group["variable"] + "." for group in reversed(self.ancestors(parent)) if group.get("variable")), "")
+
+    def _without_variable(self, node):
+        old = node.get("variable")
+        if not old:
+            return []
+        base = self._prefix(node.get("parent"))
+        inner = [(child, child["variable"], base + child["variable"][len(old) + 1:]) for child in self._nodes()
+                 if (child.get("variable") or "").startswith(old + ".")]
+        moving, names = {child["id"] for child, _, _ in inner} | {node["id"]}, [name for _, _, name in inner]
+        used = {item.get("variable") for item in self._nodes() if item["id"] not in moving}
+        if clash := next((name for name in names if name in used or names.count(name) > 1), None):
+            raise ProjectError(f"Bu değişken adı zaten kullanılıyor: {clash}")
+        return [(node, old, ""), *inner]
+
+    def follows_name(self, node):
+        return self.is_group(node) and (bool(node.get("variable")) or node.get("kind") == "site")
+
+    def variable_from_name(self, node):
+        base = self._prefix(node.get("parent"))
+        name = short_key(display_name(node), "sayfa")
+        if not base and name in reserved_names():
+            name = "sayfa_" + name
+        family = {node["id"], *(child["id"] for child in self.descendants(node))}
+        used = {item.get("variable") for item in self._nodes() if item["id"] not in family}
+        candidate, index = base + name, 2
+        while candidate in used:
+            candidate, index = f"{base}{name}_{index}", index + 1
+        return candidate
+
     @staticmethod
     def apply_variables(changes):
         for node, _, name in changes:
-            node["variable"] = name
+            if name:
+                node["variable"] = name
+            else:
+                node.pop("variable", None)
 
     def document(self, convert_url=lambda url: url):
         def clean(record):
