@@ -120,7 +120,6 @@
  "Beklenen renk": "Expected color",
  "Beklenen ses": "Expected sound",
  "Beklenen sonuç (not)": "Expected result (note)",
- "Beklenen: {}. Bulunan: {}.": "Expected: {}. Found: {}.",
  "Beklenen: {}. {}: ": "Expected: {}. {}: ",
  "Benzerlik 0 ile 1 arasında olmalı.": "Similarity must be between 0 and 1.",
  "Benzersiz seçici bulunamadı · {}": "No unique selector was found · {}",

@@ -4,6 +4,7 @@ from app.browser.web_catalog import display_name
 from automation.inspection import suggest_key
 from automation.operations import registry, type_label
 from automation.steps import reach_of
+from automation.errors import difference
 from app.language import tr
 from app.ui.components.widgets import text_value
 
@@ -14,7 +15,7 @@ TRANSIENT = {"candidates", "locators", "token", "page_id", "value", "type", "pre
 
 def result_text(operation, value):
     if isinstance(value, dict) and "passed" in value:
-        return tr("Kontrol geçti.") if value["passed"] else tr("Beklenen: {}. Bulunan: {}.", value['expected'], value['actual'])
+        return tr("Kontrol geçti.") if value["passed"] else difference(value["expected"], value["actual"]) + "."
     if value is None or operation.topic == tr("Kullan") and operation.name != "gorseli_kaydet":
         return tr("İşlem tamamlandı.")
     if value == "":

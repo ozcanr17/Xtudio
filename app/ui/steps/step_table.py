@@ -87,7 +87,9 @@ class StepDelegate(SelectionDelegate):
             painter.setBrush(QColor(palette[tone]))
             painter.drawRoundedRect(QRectF(option.rect).adjusted(scaled(3), scaled(6), 0, -scaled(6)).intersected(QRectF(option.rect.left(), option.rect.top(), scaled(3) + STRIPE, option.rect.height())), 1.5, 1.5)
             size = scaled(15)
-            draw_icon(painter, "warning", palette[tone], option.rect.right() - size - scaled(3), option.rect, size)
+            place = option.rect.right() - size - scaled(3)
+            if not data or option.rect.left() + scaled(view.gutter) + cell.level * scaled(LEVEL) + QFontMetrics(blank.font).horizontalAdvance(cell.text) <= place:
+                draw_icon(painter, "warning", palette[tone], place, option.rect, size)
         painter.restore()
 
     @staticmethod

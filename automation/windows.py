@@ -25,14 +25,26 @@ def _windows_only():
         raise AutomationError("Windows desktop automation requires a Windows session.")
 
 
+def store_window(handle):
+    hidden, name = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(handle), 14, ctypes.byref(hidden), ctypes.sizeof(hidden))
+    ctypes.windll.user32.GetClassNameW(wintypes.HWND(handle), name, len(name))
+    if name.value not in {"ApplicationFrameWindow", "Windows.UI.Core.CoreWindow"}:
+        return ""
+    return "closed" if hidden.value else "inner" if name.value == "Windows.UI.Core.CoreWindow" else "frame"
+
+
 class Window:
     def __init__(self, title, *, exact=True, process=None):
         self.title, self.exact, self.process = title, exact, process
 
     def matches(self):
-        return [entry for entry in Windows.list_windows() if
+        hits = [entry for entry in Windows.list_windows() if
                 (entry["title"] == self.title if self.exact else self.title.casefold() in entry["title"].casefold())
                 and (self.process is None or entry["process"] == self.process)]
+        kinds = {entry["handle"]: store_window(entry["handle"]) for entry in hits}
+        hits = [entry for entry in hits if kinds[entry["handle"]] != "closed"]
+        return [entry for entry in hits if kinds[entry["handle"]] != "inner"] or hits
 
     def handle(self):
         hits = self.matches()

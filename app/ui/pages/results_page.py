@@ -4,6 +4,7 @@ from PySide6.QtCore import QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
+from automation.errors import difference
 from app.language import tr
 from app.projects.project import read_json, slug
 from app.projects.run_history import FAILED, delete_run, export_run, grouped, runs
@@ -172,7 +173,7 @@ class ResultsPage(QWidget):
         facts.addWidget(self.facts, 1)
         facts.addWidget(self.trend)
         layout.addLayout(facts)
-        self.steps = StepTable([tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre"), tr("Görüntü")], (60, 0, badge_width({look[0] for look in RESULTS.values()}), 86, 110))
+        self.steps = StepTable([tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre"), tr("Görüntü")], (78, 0, badge_width({look[0] for look in RESULTS.values()}), 86, 110))
         self.steps.locked = self.steps.inspectable = True
         self.steps.inspected.connect(self.inspect)
         self.steps.cellClicked.connect(self.toggle_case)
@@ -351,7 +352,7 @@ class ResultsPage(QWidget):
     def step_row(self, step, level=0):
         note = explain(step["message"]) if step.get("message") else ""
         if not note and step["status"] == "FAIL":
-            note = tr("Beklenen: {}. Bulunan: {}", step.get("expected"), step.get("actual"))
+            note = difference(step.get("expected"), step.get("actual"))
         cells = (Cell(step.get("index") or "", level=level), Cell(step["description"], strong=bool(note), level=level), result_badge(step["status"]), Cell(duration(step["duration"]) if step.get("duration") is not None else ""),
                  Cell("", picture=self.shot(step)))
         return cells, ((note, "error" if step["status"] in FAILED else "text"),) if note else None

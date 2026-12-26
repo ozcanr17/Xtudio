@@ -188,8 +188,8 @@ class Runtime:
             value = self.variables
             for part in key.split("."):
                 try:
-                    value = value[int(part)] if isinstance(value, list) else value[part]
-                except (KeyError, IndexError, ValueError, TypeError) as exc:
+                    value = getattr(value, part) if is_dataclass(value) and not part.startswith("_") else value[int(part)] if isinstance(value, (list, tuple)) else value[part]
+                except (AttributeError, KeyError, IndexError, ValueError, TypeError) as exc:
                     raise ProjectError(f"Variable is not defined: {key}") from exc
         if _SECRET_WORDS.search(key):
             self.secrets.update(item for item in string_values(value) if item)

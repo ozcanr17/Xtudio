@@ -81,6 +81,14 @@ class Match:
         dx, dy = self.offset
         return x + round(dx * self.scale), y + round(dy * self.scale)
 
+    @property
+    def x(self):
+        return self.point[0]
+
+    @property
+    def y(self):
+        return self.point[1]
+
 
 def image_agreement(first, second):
     import cv2

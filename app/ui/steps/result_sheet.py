@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
+from automation.errors import said
 from app.language import tr
 from app.ui.components.picture_view import PictureView, show_image
 from app.ui.components.sheet import SPACE, Sheet, copy_button, text_label
@@ -255,7 +256,7 @@ class ResultSheet(Sheet):
 
 
 def found_values(step):
-    return ((tr("Beklenen"), str(step.get("expected"))), (tr("Bulunan"), tr("Nesne bulunamadı") if step["actual"] is None else str(step["actual"]))) if step["status"] == "FAIL" and "actual" in step else ()
+    return ((tr("Beklenen"), str(said(step.get("expected")))), (tr("Bulunan"), str(said(step["actual"])))) if step["status"] == "FAIL" and "actual" in step else ()
 
 
 def page_info(step):

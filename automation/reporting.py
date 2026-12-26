@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from app.language import language, tr
+from automation.errors import difference
 from app.projects.project import write_json, write_text
 from .diagnosis import flattened, heading
 from .labels import status_label
@@ -119,7 +120,7 @@ def badge(status):
 def step_row(report, directory, step, embed):
     note = escape(step.get("message"))
     if not note and step["status"] == "FAIL":
-        note = escape(tr("Beklenen: {}. Bulunan: {}", step.get("expected"), step.get("actual")))
+        note = escape(difference(step.get("expected"), step.get("actual")))
     shot = picture(report, directory, step["screenshot"], embed) if step.get("screenshot") else ""
     verdict = step.get("diagnosis")
     note = f'<p class="note">{note}</p>' if note else ""

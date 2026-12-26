@@ -18,7 +18,7 @@ from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
-from .errors import AssertionFailure, AutomationError, Cancelled, Finished
+from .errors import AssertionFailure, AutomationError, Cancelled, Finished, difference
 from .flow import load_rows
 from .labels import action_label
 from .messages import explain
@@ -91,7 +91,7 @@ class Control:
 
 class SharedFailure(AutomationError):
     def __init__(self, step):
-        super().__init__(step.get("message") or tr("Beklenen: {}. Bulunan: {}", step.get("expected"), step.get("actual")))
+        super().__init__(step.get("message") or difference(step.get("expected"), step.get("actual")))
         self.step = step
 
 
