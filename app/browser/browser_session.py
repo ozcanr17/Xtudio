@@ -7,7 +7,7 @@ from automation.highlight import COLOR_VARIABLE, SECONDS_VARIABLE, configure
 
 SIZES = (("", tr("Varsayılan")), ("1440x900", "1440 × 900"), ("1920x1080", "1920 × 1080"),
          ("390x844", "390 × 844 (telefon)"), ("maximized", tr("Ekranı kapla")),
-         ("fullscreen", tr("Tam ekran (F11)")))
+         ("fullscreen", tr("Tam ekran (F11)")), ("left", tr("Ekranın sol yarısı")), ("right", tr("Ekranın sağ yarısı")))
 ZOOMS = tuple((str(value), f"%{value}") for value in (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200))
 LOCALES = (("", tr("Bilgisayarın dili")), ("tr-TR", "Türkçe"), ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("de-DE", "Deutsch"),
            ("fr-FR", "Français"), ("es-ES", "Español"), ("ar-SA", "العربية"))
@@ -81,14 +81,14 @@ def session(settings, kind, data_folder, downloads):
             "color_scheme": choice(settings, "web_color_scheme"), "ignore_https_errors": flag(settings, "web_ignore_https"),
             "quiet_prompts": flag(settings, "web_quiet_prompts"),
             "decline_cookie_notices": flag(settings, "web_decline_cookie_notices"),
-            "kept_profile": "" if clean else str(folder / kind),
+            "kept_profile": "" if clean else str(folder / kind), "profile_folder": str(folder / kind),
             "dialogs": choice(settings, "web_dialogs"), "permissions": choice(settings, "web_permissions"),
             "downloads": choice(settings, "web_downloads"), "download_folder": str(downloads)}
 
 
 def run_options(settings):
     return {"screenshots": choice(settings, "run_shots"), "pause": float(choice(settings, "run_pace")),
-            "on_failure": choice(settings, "run_failure"), "shot_area": choice(settings, "run_shot_area")}
+            "on_failure": choice(settings, "run_failure"), "background": flag(settings, "run_background"), "shot_area": choice(settings, "run_shot_area")}
 
 
 def scan_options(settings):

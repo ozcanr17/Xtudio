@@ -1,8 +1,8 @@
 import copy
 import datetime as dt
 
-from PySide6.QtCore import QDate, QTime
-from PySide6.QtWidgets import QCheckBox, QDateEdit, QHBoxLayout, QLabel, QLineEdit, QTimeEdit, QWidget
+from PySide6.QtCore import QDate, QDateTime, QTime
+from PySide6.QtWidgets import QCheckBox, QDateEdit, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QTimeEdit, QWidget
 
 from app.browser.browser_session import run_options
 from app.language import tr
@@ -10,18 +10,45 @@ from app.projects import schedules, windows_tasks
 from app.ui.components.placement import explain_with
 from app.ui.components.sheet import Sheet, ask, text_label
 from app.ui.components.theme import scaled
-from app.ui.components.widgets import button, combo, muted
+from app.ui.components.widgets import button, combo, heading, muted
+from app.ui.objects.object_panel import line
 from app.ui.pages.browser_preferences import browser_session_options
-from app.ui.steps.operation_form import FlowLayout
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS
 
 REPEATS = ((tr("Her gün"), "every"), (tr("Hafta içi her gün"), "weekdays"), (tr("Seçtiğim günlerde"), "days"), (tr("Bir kez"), "once"))
 
+SHORT_DAYS = (tr("Pt"), tr("Sa"), tr("Ça"), tr("Pe"), tr("Cu"), tr("Ct"), tr("Pz"))
+
 
 def targets(project):
     found = [(relative, tr("Set: {}", data["name"])) for relative, data in project.catalog("test_suites")]
     return found + [(relative, data["name"]) for relative, data in project.catalog("test_cases")]
+
+
+def store_plan(studio, plans, plan, former=None):
+    project = studio.project
+    plan = {**plan, "session": {**browser_session_options(studio, "test"), "keep_open": "", "connect": "own"}, "options": run_options(studio.settings)}
+
+    def write():
+        if former and former["windows"] and (not plan["windows"] or not plan["enabled"] or windows_tasks.task_name(former) != windows_tasks.task_name(plan)):
+            windows_tasks.unregister(former)
+        if plan["windows"] and plan["enabled"]:
+            windows_tasks.register(project, plan)
+        found = [plan if item["id"] == plan["id"] else item for item in plans] + ([] if former else [plan])
+        schedules.save(project, found)
+        return found
+
+    return studio.call(write)
+
+
+def schedule_one(studio, target):
+    sheet = PlanSheet(studio, studio.project, schedules.fresh(target), True)
+    if not sheet.exec():
+        return
+    plan = sheet.result_plan()
+    if store_plan(studio, schedules.load(studio.project), plan):
+        studio.footer.message(tr("Zamanlandı: {} · {}", plan["name"], schedules.spoken(plan)), 12000, place=lambda: ScheduleSheet(studio).exec())
 
 
 class PlanSheet(Sheet):
@@ -44,25 +71,48 @@ class PlanSheet(Sheet):
         self.time.setDisplayFormat("HH:mm")
         self.date = QDateEdit(QDate.fromString(plan["date"], "yyyy-MM-dd") if plan["date"] else QDate.currentDate())
         self.date.setDisplayFormat("dd.MM.yyyy")
-        for label, field in ((tr("Çalışacak test veya set"), self.target), (tr("Ad"), self.name), (tr("Ne sıklıkla"), self.repeat),
-                             (tr("Tarih"), self.date), (tr("Saat"), self.time)):
-            row, caption = QHBoxLayout(), QLabel(label)
-            caption.setBuddy(field)
-            field.setAccessibleName(label)
-            row.addWidget(caption, 2)
-            row.addWidget(field, 3)
-            self.body.addLayout(row)
-            if field is self.date:
-                self.date_caption = caption
-        self.days, flow = QWidget(), FlowLayout()
-        self.days.setLayout(flow)
+        self.days, day_row = QWidget(), QHBoxLayout()
+        self.days.setLayout(day_row)
+        day_row.setContentsMargins(0, 0, 0, 0)
+        day_row.setSpacing(4)
         self.checks = []
         for index, name in enumerate(schedules.DAYS):
-            check = QCheckBox(name)
+            check = button(SHORT_DAYS[index], lambda: None)
+            check.setCheckable(True)
             check.setChecked(index in plan["days"])
+            check.setProperty("day", True)
+            check.setAutoDefault(False)
+            check.setToolTip(name)
+            check.setAccessibleName(name)
             self.checks.append(check)
-            flow.addWidget(check)
-        self.body.addWidget(self.days)
+            day_row.addWidget(check, 1)
+        when, clock = QWidget(), QHBoxLayout()
+        when.setLayout(clock)
+        clock.setContentsMargins(0, 0, 0, 0)
+        clock.setSpacing(8)
+        clock.addWidget(self.date, 3)
+        clock.addWidget(self.time, 2)
+        self.date.setAccessibleName(tr("Tarih"))
+        self.time.setAccessibleName(tr("Saat"))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(10)
+        grid.setColumnMinimumWidth(0, scaled(110))
+        grid.setColumnStretch(1, 1)
+        self.captions = {}
+        for row, (key, label, field) in enumerate((("target", tr("Test veya set"), self.target), ("name", tr("Ad"), self.name), ("repeat", tr("Tekrar"), self.repeat),
+                                                   ("days", tr("Günler"), self.days), ("when", tr("Saat"), when))):
+            caption = self.captions[key] = QLabel(label)
+            caption.setBuddy(self.time if key == "when" else field)
+            if key not in {"days", "when"}:
+                field.setAccessibleName(label)
+            grid.addWidget(caption, row, 0)
+            grid.addWidget(field, row, 1)
+        self.body.addLayout(grid)
+        self.body.addSpacing(4)
+        self.body.addWidget(line())
+        self.body.addSpacing(2)
+        self.body.addWidget(heading(tr("Nasıl çalışsın?")))
         self.hidden = QCheckBox(tr("Tarayıcıyı göstermeden çalıştır"))
         self.hidden.setChecked(plan["hidden"])
         explain_with(self.hidden, tr("Ekranı ve fareyi meşgul etmez. Görsel arayan veya Windows programı kullanan testlerde kapat."))
@@ -71,27 +121,62 @@ class PlanSheet(Sheet):
         explain_with(self.windows, tr("Bu zamanlama Windows Görev Zamanlayıcı’ya eklenir. Bilgisayar açık ve Windows oturumun açık olmalı."))
         self.wake = QCheckBox(tr("Bilgisayar uykudaysa uyandır"))
         self.wake.setChecked(plan["wake"])
-        for control in (self.hidden, self.windows, self.wake):
-            self.body.addWidget(control)
+        inner = QHBoxLayout()
+        inner.setContentsMargins(scaled(26), 0, 0, 0)
+        inner.addWidget(self.wake)
+        self.body.addWidget(self.hidden)
+        self.body.addWidget(self.windows)
+        self.body.addLayout(inner)
         self.note = text_label("")
         self.note.setProperty("muted", True)
         self.body.addWidget(self.note)
-        done = button(tr("Kaydet"), self.accept, primary=True)
-        done.setDefault(True)
-        self.buttons(button(tr("Vazgeç"), self.reject), done)
-        self.repeat.currentIndexChanged.connect(self.show_fields)
-        self.windows.toggled.connect(self.show_fields)
+        self.save_btn = button(tr("Kaydet"), self.accept, primary=True)
+        self.save_btn.setDefault(True)
+        self.buttons(button(tr("Vazgeç"), self.reject), self.save_btn)
+        self.repeat.currentIndexChanged.connect(self.changed_repeat)
+        self.time.timeChanged.connect(self.show_fields)
+        self.date.dateChanged.connect(self.show_fields)
+        for control in (self.hidden, self.windows, self.wake, *self.checks):
+            control.toggled.connect(self.show_fields)
         self.show_fields()
+
+    def changed_repeat(self, *_):
+        if self.repeat.currentData() == "once" and self.past():
+            self.date.setDate(QDate.currentDate().addDays(int(self.time.time() <= QTime.currentTime())))
+        self.show_fields()
+
+    def past(self):
+        return QDateTime(self.date.date(), self.time.time()) <= QDateTime.currentDateTime()
+
+    def told(self, kind):
+        if kind == "once" and self.past():
+            return tr("Bu tarih ve saat geçti. İleri bir zaman seç.")
+        if kind == "days" and not any(check.isChecked() for check in self.checks):
+            return tr("En az bir gün seç.")
+        return ""
+
+    def notes(self):
+        windows = self.windows.isChecked()
+        yield tr("Windows bu testi zamanı gelince kendisi başlatır. Bilgisayar açık ve Windows oturumun açık olmalı, ekran kilitli olabilir.") if windows else tr(
+            "Zamanı geldiğinde Xtudio açık ve proje yüklü olmalı. Sonuçlar Koşum sayfasına düşer.")
+        if not self.hidden.isChecked():
+            yield tr("Tarayıcı görünür açılır. Ekran kilitliyse görsel arayan adımlar çalışmaz.")
+        if windows and self.wake.isChecked():
+            yield tr("Bilgisayar uykudaysa uyanır, tamamen kapalıysa açılmaz.") if windows_tasks.can_wake() else tr(
+                "Windows’un güç ayarlarında uyandırma zamanlayıcıları kapalı. Güç Seçenekleri, Uyku bölümünden açmazsan bilgisayar uyanmaz.")
 
     def show_fields(self, *_):
         kind = self.repeat.currentData()
         self.days.setVisible(kind == "days")
+        self.captions["days"].setVisible(kind == "days")
         self.date.setVisible(kind == "once")
-        self.date_caption.setVisible(kind == "once")
+        self.captions["when"].setText(tr("Tarih ve saat") if kind == "once" else tr("Saat"))
         self.wake.setEnabled(self.windows.isChecked())
-        self.note.setText(tr("Windows bu testi zamanı gelince kendisi başlatır.") if self.windows.isChecked() else
-                          tr("Zamanı geldiğinde Xtudio açık ve proje yüklü olmalı. Sonuçlar Koşum sayfasına düşer."))
-        self.adjustSize()
+        problem = self.told(kind)
+        self.save_btn.setEnabled(not problem)
+        self.note.setText(problem or "\n".join(self.notes()))
+        if self.isVisible():
+            self.fit()
 
     def result_plan(self):
         kind = self.repeat.currentData()
@@ -102,7 +187,7 @@ class PlanSheet(Sheet):
 
 
 class ScheduleSheet(Sheet):
-    def __init__(self, studio, target=""):
+    def __init__(self, studio):
         super().__init__(studio, tr("Zamanlanmış koşular"), 860, 460)
         self.studio, self.project = studio, studio.project
         self.plans = schedules.load(self.project)
@@ -120,7 +205,7 @@ class ScheduleSheet(Sheet):
         self.body.addWidget(self.blank)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.new_btn = button(tr("Yeni zamanlama"), lambda: self.create(), primary=True, glyph="add")
+        self.new_btn = button(tr("Yeni zamanlama"), self.create, primary=True, glyph="add")
         self.edit_btn = button(tr("Düzenle"), self.edit, glyph="pen")
         self.switch_btn = button(tr("Durdur"), self.switch)
         self.now_btn = button(tr("Şimdi çalıştır"), self.run_now, glyph="run")
@@ -160,25 +245,13 @@ class ScheduleSheet(Sheet):
         self.switch_btn.setText(tr("Durdur") if row is None or self.plans[row]["enabled"] else tr("Sürdür"))
 
     def store(self, plan, former=None):
-        plan = {**plan, "session": {**browser_session_options(self.studio, "test"), "keep_open": "", "connect": "own"}, "options": run_options(self.studio.settings)}
-
-        def write():
-            if former and former["windows"] and (not plan["windows"] or not plan["enabled"] or windows_tasks.task_name(former) != windows_tasks.task_name(plan)):
-                windows_tasks.unregister(former)
-            if plan["windows"] and plan["enabled"]:
-                windows_tasks.register(self.project, plan)
-            plans = [plan if item["id"] == plan["id"] else item for item in self.plans]
-            plans += [] if former else [plan]
-            schedules.save(self.project, plans)
-            self.plans = plans
-            return True
-
-        done = self.studio.call(write)
+        plans = store_plan(self.studio, self.plans, plan, former)
+        self.plans = plans or self.plans
         self.refresh(next((row for row, item in enumerate(self.plans) if item["id"] == plan["id"]), 0))
-        return done
+        return bool(plans)
 
-    def create(self, target=""):
-        sheet = PlanSheet(self, self.project, schedules.fresh(target), True)
+    def create(self):
+        sheet = PlanSheet(self, self.project, schedules.fresh(), True)
         if sheet.exec():
             self.store(sheet.result_plan())
 

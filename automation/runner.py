@@ -13,13 +13,17 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.browser.web_catalog import page_label, page_name, short_text
+from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
 from .errors import AssertionFailure, AutomationError, Cancelled, Finished
 from .labels import action_label
+from .messages import explain
 from .names import catalog_names, record_name
 from .operations import describe_step, is_image
 from .reporting import save_report
+from .run_profile import merged
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
 from .steps import bounded_wait
@@ -157,7 +161,7 @@ class Runner:
         self.retry_override = retry_override
         self.lease = DesktopLease(emit)
         self.run_id = new_id()
-        self.options = json.loads(os.environ.get("RPA_STUDIO_RUN_OPTIONS") or "{}")
+        self.options = self.usual_options = json.loads(os.environ.get("RPA_STUDIO_RUN_OPTIONS") or "{}")
         self.runtime = None
         self.catalog_names = catalog_names(project)
         self.case_steps = None
@@ -208,8 +212,9 @@ class Runner:
             except (OSError, ValueError):
                 name = target.removeprefix("images.").replace("_", " ") if is_image(target) else target
         label = operation.label if operation else action_label(definition.get("action", ""))
-        params = definition.get("params") or {}
-        return " · ".join(str(part) for part in (label, name or params.get("url")) if part)
+        url = str((definition.get("params") or {}).get("url") or "")
+        page = short_text(page_name(definition["page_title"], url)) if definition.get("page_title") else page_label(url) if url else ""
+        return " · ".join(str(part) for part in (label, short_text(name) or page) if part)
 
     def _on_screen(self, definition):
         target = definition.get("target")
@@ -350,7 +355,25 @@ class Runner:
         else:
             raise ProjectError("Setup and teardown expect a library function or a step list.")
 
-    def _case(self, case, variables, row, row_index, selection, from_step):
+    def _attempts(self, suite, case, *arguments):
+        profile, tried = merged(suite.get("run"), case.get("run")), []
+        self.options = {**self.usual_options, **{key: profile[key] for key in ("pause", "on_failure") if key in profile}}
+        self.runtime.use_profile(profile, self.hidden(profile))
+        if not self.runtime.headless:
+            self.lease.acquire()
+        while True:
+            result = self._case(case, *arguments, attempt=len(tried) + 1)
+            if tried:
+                result["tried"] = tried
+            if result["status"] != "ERROR" or len(tried) >= profile.get("retry", 0) or self.control.stopped or self.control.finished:
+                return result
+            tried = [*tried, result["message"]]
+            self._event({"type": "log", "level": "WARNING", "message": tr("“{}” yarım kaldı, baştan deneniyor: {}", case["name"], explain(result["message"]))})
+
+    def hidden(self, profile):
+        return self.headless or profile.get("background", self.usual_options.get("background", False))
+
+    def _case(self, case, variables, row, row_index, selection, from_step, attempt=1):
         runtime = self.runtime
         runtime.soft_failures.clear()
         runtime.python_step = self._python_step
@@ -368,7 +391,7 @@ class Runner:
                   "data_index": row_index if row is not None else None, "started": timestamp(),
                   "status": "SKIP", "steps": self.case_steps}
         waiting = []
-        self._event({"type": "case_start", "id": case["id"], "name": case["name"]})
+        self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": attempt})
         try:
             self.checkpoint()
             self._hook(case.get("setup"))
@@ -461,7 +484,8 @@ class Runner:
             raise ProjectError("Repeat count must be between 1 and 1000.")
         self._event({"type": "state", "state": "RUNNING", "run_id": self.run_id})
         try:
-            if not self.headless:
+            runtime.use_profile(merged(suite.get("run")), self.hidden(merged(suite.get("run"))))
+            if not runtime.headless and any(not self.hidden(merged(suite.get("run"), case.get("run"))) for _, case in selected):
                 self.lease.acquire()
             with runtime.activate():
                 self.case_steps = []
@@ -475,7 +499,7 @@ class Runner:
                             break
                         dataset = _load_data(self.project, case.get("data"))
                         for row_index, row in enumerate(dataset):
-                            result = self._case(case, variables, row, row_index, selection, from_step)
+                            result = self._attempts(suite, case, variables, row, row_index, selection, from_step)
                             self.report["cases"].append(result)
                             self._event({"type": "case_end", **result})
                             if self.control.finished or result["status"] == "CANCELLED" or (

@@ -165,6 +165,8 @@ def stylesheet(chosen=""):
         padding: 7px 10px; selection-background-color: {c['selection']}; selection-color: {c['text']}; }}
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTimeEdit:focus, QDateEdit:focus, QPlainTextEdit:focus {{
         border-color: {c['focus']}; }}
+    QComboBox {{ padding-left: 12px; }}
+    QSpinBox, QDoubleSpinBox, QTimeEdit, QDateEdit {{ padding-left: 6px; }}
     QLineEdit[invalid="true"] {{ border-color: {c['error']}; }}
     QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {c['faint']}; background: transparent; }}
     QComboBox::drop-down {{ border: 0; width: 24px; }}
@@ -197,6 +199,10 @@ def stylesheet(chosen=""):
     QFrame[sheet="true"] {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 14px; }}
     QFrame[sheet="true"] QColorDialog {{ background: {c['panel']}; }}
     QFrame[cause="true"] {{ background: {c['error_bg']}; border: 0; border-radius: 10px; }}
+    QPushButton[day="true"] {{ padding: 5px 0; min-width: 0; color: {c['muted']}; }}
+    QPushButton[day="true"]:checked {{ background: {c['selection']}; color: {c['text']}; border: 1px solid {c['ring']}; }}
+    QWidget[section="true"] {{ background: {c['surface']}; }}
+    QFrame[strip="true"] {{ background: {c['chrome']}; border: 1px solid {c['error']}; border-radius: 8px; }}
     QFrame[card="true"] {{ background: {c['surface']}; border: 0; border-radius: 12px; }}
     QFrame[card="true"] QPushButton {{ background: {c['hover']}; }}
     QFrame[card="true"] QPushButton[quiet="true"] {{ background: transparent; }}

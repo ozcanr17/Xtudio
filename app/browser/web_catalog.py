@@ -8,11 +8,13 @@ from functools import lru_cache
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from app.projects.project import ProjectError, new_id
-from automation.inspection import ascii_key, brief
+from automation.inspection import ascii_key, brief, spoken
 from automation.names import reserved_names
 from app.language import tr
 
 VERSION = 2
+NAME_LIMIT, KEY_LIMIT = 44, 24
+FILLERS = {"ve", "ile", "icin", "bir", "bu", "the", "and", "of", "for", "to", "in", "on", "with", "a", "an"}
 SEARCHED = {"q", "k", "query", "search", "s", "ara", "arama", "keyword", "field-keywords"}
 HISTORY_LIMIT = 60
 CONTAINERS = {"site": "site", "page": "page", "frame": "frame", "scope": "dialog", "desktop": "window"}
@@ -47,7 +49,9 @@ def map_routes(record, convert):
     return record
 
 
-short_text = lru_cache(maxsize=4096)(brief)
+@lru_cache(maxsize=4096)
+def short_text(name, limit=NAME_LIMIT):
+    return brief(spoken(name), limit)
 
 
 def display_name(record):
@@ -95,11 +99,11 @@ def page_label(url):
     searched = next((value for key, value in parse_qsl(parts.query) if key in SEARCHED and value), "")
     if searched:
         return tr("“{}” araması", short_text(searched))
-    words = [unquote(part).replace("-", " ").replace("_", " ") for part in parts.path.split("/") if part and "=" not in part]
+    words = [re.sub(r"\.\w{2,5}$", "", unquote(part)).replace("-", " ").replace("_", " ") for part in parts.path.split("/") if part and "=" not in part]
     named = [word for word in words if len(word) > 3 and sum(letter.isdigit() for letter in word) * 3 < len(word)]
     if not named:
         return parts.hostname or url
-    chosen = max(named, key=len).rsplit(".", 1)[0]
+    chosen = max(named, key=len)
     return short_text(chosen[:1].upper() + chosen[1:])
 
 
@@ -158,7 +162,10 @@ def legacy_aliases(name, entries):
 
 def short_key(value, fallback):
     key = ascii_key(value, fallback)
-    return key if len(key) <= 32 else key[:33].rpartition("_")[0] or key[:32]
+    if len(key) <= KEY_LIMIT:
+        return key
+    kept = "_".join(word for word in key.split("_") if word not in FILLERS) or key
+    return kept if len(kept) <= KEY_LIMIT else kept[:KEY_LIMIT + 1].rpartition("_")[0] or kept[:KEY_LIMIT]
 
 
 @lru_cache(maxsize=4096)

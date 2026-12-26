@@ -45,6 +45,9 @@ def ascii_key(value, fallback="nesne"):
     return value
 
 
+TECHNICAL = re.compile(r"(?=.*_|.*-.*-)[A-Za-z0-9]+(?:[_-]+[A-Za-z0-9]+)+|[a-z]+(?:[A-Z][a-z0-9]+)+")
+
+
 def brief(name, limit=60):
     name = " ".join(str(name or "").split())
     if len(name) <= limit:
@@ -53,6 +56,16 @@ def brief(name, limit=60):
     if cut:
         return name[:cut].rstrip()
     return (name[:limit].rpartition(" ")[0] or name[:limit]).rstrip(" ,;:-–") + "…"
+
+
+def spoken(name):
+    name = str(name or "").strip()
+    if not TECHNICAL.fullmatch(name):
+        return name
+    words = re.split(r"[_-]+|(?<=[a-z0-9])(?=[A-Z])", name)
+    kept = [word for word in words if len(word) > 2 and not any(letter.isdigit() for letter in word)] if len(words) > 3 else words
+    text = " ".join(kept).lower()
+    return text[:1].upper() + text[1:] if text else name
 
 
 def suggest_key(entry):

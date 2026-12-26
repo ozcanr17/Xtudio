@@ -15,9 +15,12 @@ from urllib.request import urlopen
 
 from app.projects.project import ProjectError, browser_url, read_json
 from .actions import ACTIONS
+from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget
 from .operations import IMAGE_TIMEOUT, is_image
+from .run_profile import browser_config
+from .screen_text import folded
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
@@ -48,6 +51,7 @@ class Runtime:
                  web_session=None):
         self.project = project
         self.headless = headless
+        self.profile = {}
         self.checkpoint = checkpoint
         self.acquire_desktop = lambda: None
         self.emit = emit
@@ -60,9 +64,13 @@ class Runtime:
         self.soft_failures = []
         self.python_step = None
         self.names = None
-        self.timeout = float(self.config("execution").get("timeout", 10))
+        self.usual_timeout = self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
             raise ProjectError("Execution timeout must be positive.")
+
+    def use_profile(self, profile, headless):
+        self.profile, self.headless = profile, headless
+        self.timeout = float(profile.get("wait", self.usual_timeout))
 
     def config(self, name):
         path = self.project.path(f"configuration/{name}.json")
@@ -100,6 +108,7 @@ class Runtime:
                 config = {**config, "highlight": True}
             if os.environ.get("RPA_STUDIO_WEB_SESSION"):
                 config = {**config, **json.loads(os.environ["RPA_STUDIO_WEB_SESSION"])}
+            config = browser_config(config, self.profile)
             if self.headless:
                 config.pop("keep_open", None)
             for name in ("quiet_prompts", "decline_cookie_notices"):
@@ -207,7 +216,19 @@ class Runtime:
             raise MissingTarget(tr("Nesnenin sayfasını açarken işlem süresi doldu."))
         return remaining
 
-    def operate(self, name, target, *, timeout=None, **params):
+    def click_if_visible(self, target, *, timeout=None, seconds=2, **params):
+        try:
+            self.operate("wait_visible", target, timeout=float(seconds), stay=True, **params)
+        except Exception as exc:
+            if isinstance(exc, MissingTarget) or type(exc).__name__ == "TimeoutError":
+                return False
+            raise
+        self.operate("click", target, timeout=timeout, stay=True, **params)
+        return True
+
+    def operate(self, name, target, *, timeout=None, stay=False, **params):
+        if name == "click_if_visible":
+            return self.click_if_visible(target, timeout=timeout, **params)
         definition = self.resolve(target)
         engine = definition["engine"]
         timeout = definition.get("timeout", self.timeout) if timeout is None else timeout
@@ -218,7 +239,8 @@ class Runtime:
             raise AutomationError(f"Unknown object engine: {engine}")
         binding = self.web if engine == "web" else self.windows
         if engine == "web":
-            timeout = self.open_object_page(definition, timeout)
+            binding.spot = definition.get("place")
+            timeout = timeout if stay and self.web.context is not None else self.open_object_page(definition, timeout)
         locators = [definition["locator"], *definition.get("alternatives", [])]
         if name == "highlight":
             if engine == "web":
@@ -240,7 +262,11 @@ class Runtime:
                 raise AutomationError(tr("Sürükleme hedefleri aynı web sayfasında olmalıdır."))
             params["destination"] = [destination["locator"], *destination.get("alternatives", [])]
         try:
-            return binding.perform(name, locators, timeout=timeout, **params)
+            result = binding.perform(name, locators, timeout=timeout, **params)
+            if engine == "web" and binding.healed:
+                binding.healed = False
+                self.emit({"type": "log", "level": "WARNING", "message": tr("Nesnenin sayfadaki yeri değişmiş. Metninden ve adresinden yeniden bulundu.")})
+            return result
         except MissingTarget:
             if not definition.get("fallback"):
                 raise
@@ -294,7 +320,9 @@ class Runtime:
             actual = self.vision.perform("similarity", target, timeout=timeout, **params)
             comparison = "minimum"
         elif name == "ocr":
-            actual, comparison = self.vision.ocr(**params), "contains"
+            wanted = str(expected)
+            read = self._until(timeout, lambda _: self.vision.ocr(**params), lambda text: folded(wanted) in folded(text))
+            actual, comparison = wanted if folded(wanted) in folded(read) else read, "contains"
         elif name == "screenshot":
             actual, comparison = self.compare_images(**params), "minimum"
         elif name in {"audio", "web_audio"}:
@@ -452,8 +480,13 @@ class Runtime:
         while time.monotonic() < deadline:
             self.checkpoint()
             if until and self.visible_now(until):
-                return
+                break
             time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+        self.forget_aim()
+
+    def forget_aim(self):
+        for name in {"web", "vision"}.intersection(self._engines):
+            self._engines[name].forget_aim()
 
     def action(self, action, target="", params=None, timeout=None):
         self.checkpoint()
@@ -464,6 +497,7 @@ class Runtime:
         params = self.expand(params or {})
         target = self.expand(target)
         domain, name = action.split(".", 1)
+        self.forget_aim()
         timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(timeout)
         if timeout <= 0:
             raise ProjectError("Action timeout must be positive.")
@@ -535,11 +569,16 @@ class Runtime:
     def shoot(self, place, screen=False):
         try:
             if not screen and "web" in self._engines and self.web.page and not self.web.page.is_closed():
-                self.web.screenshot(place if isinstance(place, Path) else self.project.path(place))
+                path, source, find = place if isinstance(place, Path) else self.project.path(place), self.web, web_mark
             elif screen or {"windows", "vision"}.intersection(self._engines):
-                self.vision.screenshot(place)
+                path, source, find = place if isinstance(place, Path) else self.project.path(place), self.vision, screen_mark
             else:
                 return False
+            source.screenshot(path)
+            try:
+                stamp(path, find(source))
+            except Exception as exc:
+                self.log(f"Mark unavailable: {exc}")
         except Exception as exc:
             self.log(f"Screenshot unavailable: {exc}")
             return False

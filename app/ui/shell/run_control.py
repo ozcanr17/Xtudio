@@ -8,7 +8,7 @@ from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import QFileDialog
 
 from app.bootstrap import application_python
-from app.browser.browser_session import apply_highlight, choice, flag, run_options
+from app.browser.browser_session import apply_highlight, choice, run_options
 from app.language import tr
 from app.projects.run_history import prune
 from app.ui.pages.browser_preferences import browser_session_options
@@ -73,7 +73,7 @@ class RunControl:
             arguments.extend(["--environment", self.environment.currentText()])
         if debug:
             arguments.append("--debug")
-        if headless or flag(self.settings, "run_background") or os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1":
+        if headless or os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1":
             arguments.append("--headless")
         if repeat > 1:
             arguments.extend(["--repeat", str(repeat)])
@@ -213,6 +213,10 @@ class RunControl:
     def show_result(self, kind, event):
         if kind == "case_start":
             self.run_case = event["id"]
+            if event.get("attempt", 1) > 1:
+                for key in self.run_results.pop(event["id"], {}):
+                    self.run_failures.pop(key, None)
+                self.run_results[event["id"]] = {}
             if event["id"] not in self.run_cases:
                 self.run_cases[event["id"]] = False
                 self.run_results[event["id"]] = {}
@@ -220,7 +224,7 @@ class RunControl:
         elif kind == "case_end":
             previous = self.run_outcomes.get(event["id"])
             if not previous or previous["status"] == "PASS":
-                self.run_outcomes[event["id"]] = {key: event.get(key) for key in ("status", "message")}
+                self.run_outcomes[event["id"]] = {key: event.get(key) for key in ("status", "message", "tried")}
             self.run_cases[event["id"]] = True
         else:
             results = self.run_results.setdefault(self.run_case, {})
@@ -238,7 +242,7 @@ class RunControl:
                 editor.mark(kind, event)
             elif isinstance(editor, CaseEditor) and editor.data["id"] == self.run_case:
                 if kind == "case_start":
-                    if not editor.running:
+                    if not editor.running or event.get("attempt", 1) > 1:
                         editor.begin()
                 elif kind == "case_end":
                     editor.finish(self.run_outcomes[event["id"]])

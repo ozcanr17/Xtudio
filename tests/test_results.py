@@ -123,17 +123,19 @@ class ResultsPageTests(HistoryTests):
         self.assertEqual(len(page.records), 2)
 
     def test_questions_open_inside_the_window(self):
+        from app.ui.components.picture_view import client_area
         from app.ui.components.sheet import ask
         seen = []
 
         def look():
             sheet = QApplication.activeModalWidget()
+            QTimer.singleShot(0, sheet, sheet.reject)
             seen.extend((self.studio.frameGeometry().contains(sheet.frameGeometry()), bool(sheet.windowFlags() & Qt.WindowType.FramelessWindowHint),
-                         sheet.veil is not None))
+                         sheet.geometry() == client_area(self.studio)))
             QTest.keyClick(sheet, Qt.Key.Key_Escape)
 
         QTimer.singleShot(50, look)
-        self.assertFalse(ask(self.page, "Sil", "Silinsin mi? " * 40, "Sil", "Vazgeç", danger=True))
+        self.assertFalse(ask(self.page, "Sil", "“Arama” testi silinsin mi? " + "Bu testi kullanan setler: Gece koşusu, Haftalık kontrol, Ödeme adımları. " * 6, "Sil", "Vazgeç", danger=True))
         self.assertEqual(seen, [True, True, True])
 
 

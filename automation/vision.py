@@ -2,9 +2,6 @@
 from __future__ import annotations
 
 import math
-import os
-import subprocess
-import tempfile
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -12,7 +9,9 @@ from pathlib import Path
 from app.projects.project import ProjectError
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .geometry import Region, to_physical
+from .screen_text import ScreenText, matches, region_of
 
+NEAREST, CLICKS = .5, ("click", "double_click", "right_click")
 SCALES = (1.0, .9, 1.1, .8, 1.25, 1.5)
 COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
 COARSE_PEAKS, COARSE_FACTOR, COARSE_SLACK = 80, 2, .12
@@ -252,6 +251,11 @@ class Vision:
         self.acquire_desktop = acquire_desktop
         self._templates = {}
         self._capture = None
+        self.reader = ScreenText()
+        self.forget_aim()
+
+    def forget_aim(self):
+        self.aimed = None
 
     def capture(self):
         self.acquire_desktop()
@@ -261,6 +265,7 @@ class Vision:
         return self._capture
 
     def close(self):
+        self.reader.close()
         if self._capture:
             self._capture.close()
             self._capture = None
@@ -443,18 +448,11 @@ class Vision:
             stream.release()
 
     def perform(self, operation, target, *, region=None, timeout=0, value=None, **options):
-        if operation in {"ocr", "find_text", "wait_text"}:
-            deadline = time.monotonic() + timeout
-            while True:
-                self.checkpoint()
-                result = self.ocr(region, **options)
-                if operation == "ocr":
-                    return result
-                if str(value).casefold() in result.casefold():
-                    return result
-                if time.monotonic() >= deadline:
-                    raise MissingTarget(f"OCR text was not found: {value}")
-                time.sleep(0.15)
+        if operation in {"find_text", "wait_text", "click_text"}:
+            action = options.pop("operation", "click") if operation == "click_text" else operation.removesuffix("_text")
+            if action not in {"find", "wait", *CLICKS}:
+                raise AutomationError(f"Unsupported image operation: {action}")
+            return self.text_on_screen(action, value, region=region, timeout=timeout, **options)
         pattern, similarity = self.pattern(target), options.pop("similarity", None)
         if similarity is not None:
             pattern = pattern.similar(min(1, float(similarity) / 100))
@@ -475,6 +473,7 @@ class Vision:
         while True:
             self.checkpoint()
             hits = self.find_all(pattern, region, limit=2)
+            self.aimed = ("found", hits[0].region) if hits else ("expected", self.region(region or pattern.region))
             if operation in {"exists", "visible"}:
                 return bool(hits)
             if operation in {"wait_hidden", "wait_detached"} and not hits:
@@ -482,7 +481,9 @@ class Vision:
             if hits and operation not in {"wait_hidden", "wait_detached"}:
                 break
             if time.monotonic() >= deadline:
-                raise MissingTarget(f"Image did not reach the requested state: {pattern.file}")
+                if operation in {"wait_hidden", "wait_detached"}:
+                    raise MissingTarget(f"Image is still on the screen: {pattern.file}")
+                raise MissingTarget(f"Image did not reach the requested state: {pattern.file}.{self.nearest(pattern, region)}")
             time.sleep(0.12)
         if len(hits) > 1 and pattern.ambiguity == "unique":
             raise AmbiguousTarget(f"Multiple matches for image {pattern.file}. Limit its search region.")
@@ -508,15 +509,31 @@ class Vision:
             return self.windows().mouse(operation, *hit.point)
         raise AutomationError(f"Unsupported image operation: {operation}")
 
-    def ocr(self, region=None, lang="eng", executable=None):
-        executable = executable or os.environ.get("RPA_TESSERACT")
-        if not executable:
-            raise AutomationError("Set RPA_TESSERACT to a local Tesseract executable to enable OCR.")
-        with tempfile.TemporaryDirectory() as directory:
-            image = Path(directory) / "screen.png"
-            self.screenshot(image, region)
-            process = subprocess.run([executable, str(image), "stdout", "-l", lang],
-                                     capture_output=True, text=True, encoding="utf-8", timeout=20)
-            if process.returncode:
-                raise AutomationError(process.stderr.strip())
-            return process.stdout.strip()
+    def text_lines(self, region=None, lang=None):
+        bounds = self.region(region)
+        return self.reader.lines(self.screenshot(region=bounds), lang), bounds
+
+    def ocr(self, region=None, lang=None):
+        return "\n".join(" ".join(word for word, _ in words) for words in self.text_lines(region, lang)[0])
+
+    def text_on_screen(self, operation, wanted, *, region=None, lang=None, timeout=0):
+        deadline = time.monotonic() + timeout
+        while True:
+            self.checkpoint()
+            lines, bounds = self.text_lines(region, lang)
+            places = [region_of(box, bounds) for box in matches(lines, wanted)]
+            self.aimed = ("found", places[0]) if places else ("expected", bounds)
+            if places:
+                break
+            if time.monotonic() >= deadline:
+                raise MissingTarget(f"OCR text was not found: {wanted}")
+            time.sleep(.15)
+        if operation == "find" or operation == "wait":
+            return places[0]
+        if len(places) > 1:
+            raise AmbiguousTarget(f"Screen text matched {len(places)} places: {wanted}")
+        return self.windows().mouse(operation, *places[0].center)
+
+    def nearest(self, pattern, region):
+        hits = self.find_all(replace(pattern, similarity=NEAREST), region, limit=1)
+        return f" Closest match: {math.floor(hits[0].confidence * 100)}%" if hits else ""

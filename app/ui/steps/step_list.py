@@ -10,7 +10,7 @@ from app.projects.project import new_id, new_step
 from automation.operations import free_operations, sections
 from automation.steps import wait_params
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
-from app.ui.components.preview import show_image
+from app.ui.components.picture_view import show_image
 from app.ui.steps.result_sheet import show_result
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, compared, decimal, kind, step_label, value_cell

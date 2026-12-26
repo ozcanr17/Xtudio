@@ -643,7 +643,7 @@ class StepPanel(QFrame):
         parts = []
         if name == "bekle":
             if step.get("measured") is not None:
-                parts.append(tr("Kayıtta {} saniye ölçüldü.", decimal(step["measured"])))
+                parts.append(tr("Kayıtta {} saniye ölçüldü.", decimal(round(step["measured"], 1))))
             if self.lonely:
                 parts.append(tr("Sonraki adımın nesnesi yok, sürenin tamamı beklenir."))
         elif str((step.get("params") or {}).get("value", "")).startswith("${env:"):

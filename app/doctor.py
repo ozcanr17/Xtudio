@@ -35,7 +35,7 @@ def diagnose(project=None, interactive=False):
     ]
     info["browser"]["installed"] = [str(path) for path in candidates if path.is_file()]
     info["browser"]["compatibility"] = "Run scripts\\doctor.bat --interactive to test a local browser launch."
-    info["checks"]["ocr"] = bool(os.environ.get("RPA_TESSERACT"))
+    info["checks"]["ocr"] = os.name == "nt" or bool(os.environ.get("RPA_TESSERACT"))
     if sys.platform == "win32":
         user = ctypes.windll.user32
         info["display"] = {"width": user.GetSystemMetrics(78), "height": user.GetSystemMetrics(79),

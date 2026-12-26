@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import math
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QCheckBox, QFormLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from app.projects.project import new_step
@@ -73,8 +73,9 @@ class StepDialog(Sheet):
         self.action.lineEdit().setReadOnly(False)
         self.action.lineEdit().setPlaceholderText(tr("İşlem ara veya listeden seç"))
         controls.addRow(tr("İşlem grubu"), self.category)
-        controls.addRow(tr("1   İşlem"), self.action)
+        controls.addRow(tr("İşlem"), self.action)
         layout.addLayout(controls)
+        self.forms = [controls]
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -82,7 +83,7 @@ class StepDialog(Sheet):
         body = QWidget()
         contents = QVBoxLayout(body)
         contents.setContentsMargins(0, 3, 8, 3)
-        self.fields_heading = heading(tr("2  Hedef ve değerler"))
+        self.fields_heading = heading(tr("Hedef ve değerler"))
         contents.addWidget(self.fields_heading)
         self.form = QFormLayout()
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -116,6 +117,7 @@ class StepDialog(Sheet):
             field.setChecked((self.original or {}).get(key, default))
             advanced_form.addRow(field)
             self.advanced_values[key] = field
+        self.forms += [self.form, naming, advanced_form]
         contents.addWidget(self.advanced)
         contents.addStretch()
         self.advanced.hide()
@@ -166,6 +168,7 @@ class StepDialog(Sheet):
         key = self.action.currentData() or ""
         if key == self.last_action and self.form.rowCount():
             return
+        QTimer.singleShot(0, self, self.level_labels)
         self.last_action = key
         while self.form.rowCount():
             self.form.removeRow(0)
@@ -209,6 +212,13 @@ class StepDialog(Sheet):
                 value.setEchoMode(QLineEdit.EchoMode.Password)
             self.fields[name] = value
             self.form.addRow(field_label(name, key), value)
+
+    def level_labels(self):
+        labels = [item.widget() for form in self.forms for row in range(form.rowCount())
+                  if (item := form.itemAt(row, QFormLayout.ItemRole.LabelRole)) and item.widget()]
+        width = max(label.sizeHint().width() for label in labels)
+        for label in labels:
+            label.setMinimumWidth(width)
 
     def confirm(self):
         key = self.action.currentData()

@@ -1,26 +1,20 @@
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
-from PySide6.QtWidgets import QColorDialog, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QSpinBox, QToolTip, QVBoxLayout
 
 from app.language import tr
 from app.ui.components.focus import FocusRelease
+from app.ui.components.picture_view import client_area
 from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import button, combo, glyph_button, heading
 
 SPACE, SMALLEST = 16, 240
 
 
-class Veil(QWidget):
-    def __init__(self, window):
-        super().__init__(window)
-        self.setGeometry(window.rect())
-        self.show()
-        self.raise_()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 100))
-        painter.end()
+def field_values(sheet):
+    kinds = ((QLineEdit, QLineEdit.text), (QPlainTextEdit, QPlainTextEdit.toPlainText), (QComboBox, QComboBox.currentText),
+             (QAbstractSpinBox, QAbstractSpinBox.text), (QAbstractButton, QAbstractButton.isChecked))
+    return [read(field) for kind, read in kinds for field in sheet.findChildren(kind)]
 
 
 class Sheet(QDialog):
@@ -30,12 +24,12 @@ class Sheet(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(title)
         FocusRelease(self)
-        self.wanted, self.veil = (scaled(width), scaled(height)), None
+        self.wanted, self.values, self.covering = (scaled(width), scaled(height)), [], False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        card = QFrame()
+        self.card = card = QFrame()
         card.setProperty("sheet", True)
-        outer.addWidget(card)
+        outer.addWidget(card, 0, Qt.AlignmentFlag.AlignCenter)
         column = QVBoxLayout(card)
         column.setContentsMargins(20, 14, 20, 18)
         column.setSpacing(12)
@@ -67,25 +61,38 @@ class Sheet(QDialog):
     def owner(self):
         return self.parentWidget().window() if self.parentWidget() else None
 
+    def fit(self):
+        area = self.size() if self.covering else self.screen().availableSize()
+        layout = self.card.layout()
+        layout.activate()
+        width = max(SMALLEST, min(self.wanted[0], area.width() - 2 * SPACE))
+        height = max(self.wanted[1], layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else 0, self.card.minimumSizeHint().height())
+        self.card.setFixedSize(width, min(height, area.height() - 2 * SPACE))
+
     def showEvent(self, event):
         window = self.owner()
-        if window and window.isVisible():
-            area = window.frameGeometry()
-            width = max(SMALLEST, min(self.wanted[0], area.width() - 2 * SPACE))
-            self.setFixedWidth(width)
-            height = max(self.wanted[1], self.heightForWidth(width) if self.hasHeightForWidth() else 0, self.minimumSizeHint().height())
-            self.setFixedHeight(min(height, area.height() - 2 * SPACE))
-            self.move(area.center() - QPoint(self.width() // 2, self.height() // 2))
-            if isinstance(window, Sheet) or self.veil is None:
-                self.veil = Veil(window)
+        self.covering = bool(window and window.isVisible())
+        if self.covering:
+            self.setGeometry(client_area(window))
+        self.fit()
+        if not self.covering:
+            self.adjustSize()
+        self.values = field_values(self)
         super().showEvent(event)
 
-    def hideEvent(self, event):
-        if self.veil:
-            self.veil.hide()
-            self.veil.deleteLater()
-            self.veil = None
-        super().hideEvent(event)
+    def paintEvent(self, event):
+        if self.covering:
+            painter = QPainter(self)
+            painter.fillRect(event.rect(), QColor(0, 0, 0, 100))
+            painter.end()
+
+    def mousePressEvent(self, event):
+        if self.card.geometry().contains(event.position().toPoint()):
+            return
+        if field_values(self) == self.values:
+            self.reject()
+        else:
+            QToolTip.showText(event.globalPosition().toPoint(), tr("Değişikliklerin var. Kaydet veya Vazgeç’e bas."), self)
 
 
 def text_label(text):

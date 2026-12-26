@@ -10,7 +10,7 @@ from app.projects.run_history import FAILED, delete_run, export_run, grouped, ru
 from automation.messages import explain
 from automation.reporting import all_steps, moment, tally
 from app.ui.shell.footer import ElidedLabel
-from app.ui.components.preview import show_image
+from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import ask
 from app.ui.steps.result_sheet import found_values, show_result
 from app.ui.steps.result_strip import ResultStrip
@@ -100,7 +100,7 @@ class ResultsPage(QWidget):
         row.setContentsMargins(14, 0, 14, 10)
         row.setSpacing(6)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Test adına göre ara"))
+        self.search.setPlaceholderText(tr("Test ara"))
         self.search.setAccessibleName(tr("Sonuç ara"))
         clearable(self.search)
         self.search.textChanged.connect(lambda *_: self.fill())

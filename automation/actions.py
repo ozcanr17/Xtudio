@@ -44,6 +44,7 @@ ACTIONS = {
     "vision.screenshot": Action("Capture screenshot", params=("path", "region")),
     "vision.ocr": Action("Read OCR text", params=("region", "lang")),
     "vision.find_text": Action("Find OCR text", params=("value", "region", "lang")),
+    "vision.click_text": Action("Click OCR text", params=("value", "operation", "region", "lang"), retryable=False),
     "vision.wait_text": Action("Wait for OCR text", params=("value", "region", "lang")),
     "vision.compare": Action("Compare images", params=("reference", "actual", "region")),
     "library.call": Action("Call library function", "function", ("args", "kwargs"), False),
@@ -66,7 +67,7 @@ ACTIONS = {
     "assert.response": Action("Assert HTTP response status", params=("url", "expected", "soft")),
 }
 for name, label, parameters, retryable in (
-    ("click", "Click", (), False), ("double_click", "Double click", (), False),
+    ("click", "Click", (), False), ("click_if_visible", "Click if visible", ("seconds",), False), ("double_click", "Double click", (), False),
     ("right_click", "Right click", (), False), ("open_tab", "Open in new tab", (), False), ("hover", "Hover", (), True),
     ("focus", "Focus", (), True), ("write", "Write", ("value",), False),
     ("append", "Append", ("value",), False), ("clear", "Clear", (), False),

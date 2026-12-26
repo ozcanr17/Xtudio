@@ -23,7 +23,7 @@ from app.bootstrap import ROOT, application_python
 from app.browser.browser_session import CHOICES, apply_highlight, choice, flag
 from app.projects.image_links import bring, lack, resolve
 from app.projects.libraries import create_library, generate_components
-from app.projects.project import FOLDERS, Project, new_step, read_json, slug
+from app.projects.project import ProjectError, FOLDERS, Project, new_step, read_json, slug
 
 from automation.messages import explain
 from app.language import tr
@@ -52,7 +52,7 @@ from app.ui.pages.results_page import ResultsPage
 from app.ui.shell.run_control import RunControl
 from app.ui.components.theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
 from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
-from app.ui.pages.schedule_sheet import ScheduleSheet
+from app.ui.pages.schedule_sheet import ScheduleSheet, schedule_one
 from app.ui.shell.scheduler import Scheduler
 from app.ui.shell.workspace import TestList, TestSplit, Workspace
 
@@ -1103,10 +1103,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
 
     def open_schedules(self, target=""):
         if self.project and self.save_all():
-            sheet = ScheduleSheet(self, target)
-            if target:
-                QTimer.singleShot(0, sheet, lambda: sheet.create(target))
-            sheet.exec()
+            schedule_one(self, target) if target else ScheduleSheet(self).exec()
 
     def run_suite(self, relative):
         if self.open_editor(relative):
@@ -1210,10 +1207,17 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             menu.addAction(tr("Sil"), lambda: self.mutate_resource("delete", relative))
         menu.exec(self.tree.viewport().mapToGlobal(position))
 
+    def title_of(self, relative):
+        try:
+            data = read_json(self.project.path(relative))
+        except ProjectError:
+            return Path(relative).name
+        return data.get("name") or Path(relative).name if isinstance(data, dict) else Path(relative).name
+
     def mutate_resource(self, operation, relative):
         if not self.save_all():
             return
-        project = self.project
+        project, users = self.project, []
         if operation == "rename":
             data = read_json(project.path(relative))
             name = self.prompt(tr("Yeniden adlandır"), tr("Yeni ad"), data.get("name", ""))
@@ -1226,15 +1230,29 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 return
             callback = lambda: (project.move(relative, destination), destination)[1]
         elif operation == "delete":
-            if not ask(self, tr("Sil"), tr("{} silinsin mi? Bu işlem geri alınamaz.", relative), tr("Sil"), tr("Vazgeç"), danger=True):
+            name = self.title_of(relative)
+            users = sorted({path for path, _, _ in project.search(relative, references=True)})
+            if any(not path.startswith("test_suites/") for path in users):
+                notify(self, tr("Silinemedi"), tr("“{}” başka yerlerde kullanılıyor. Önce oralardan kaldır.", name), detail="\n".join(map(self.title_of, users)))
                 return
-            callback = lambda: (project.delete(relative), "")[1]
+            text = tr("“{}” şu setlerden de çıkarılıp silinsin mi? {}", name, ", ".join(map(self.title_of, users))) if users else tr("“{}” silinsin mi?", name)
+            if not ask(self, tr("Sil"), text, tr("Sil"), tr("Vazgeç"), detail=tr("Bu işlem geri alınamaz."), danger=True):
+                return
+
+            def callback():
+                gone = {relative, read_json(project.path(relative)).get("id")} if users else set()
+                for path in users:
+                    data = read_json(project.path(path))
+                    project.save(path, {**data, "cases": [key for key in data.get("cases", []) if key not in gone]})
+                project.delete(relative)
+                return ""
+
         else:
             callback = lambda: project.duplicate(relative)
         target = self.call(callback)
         if target is not None:
             for index in range(self.tabs.count() - 1, 0, -1):
-                if self.tabs.widget(index).relative == relative and operation != "duplicate":
+                if self.tabs.widget(index).relative in {relative, *users} and operation != "duplicate":
                     self.close_editor(index)
             self.refresh_project()
             if target:

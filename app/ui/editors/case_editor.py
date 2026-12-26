@@ -17,6 +17,7 @@ from automation.script import Issue, IssueError, generate, parse, reconcile, ren
 from app.language import tr
 from app.ui.editors.code_editor import CodeView, ScriptEdit
 from app.ui.editors.editors import Editor, make_target_entries
+from app.ui.editors.run_fields import RunSheet
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line
 from app.ui.steps.step_panel import StepPanel
@@ -47,7 +48,7 @@ class StatusBadge(QLabel):
 
 
 class CaseHeader(QWidget):
-    def __init__(self, title, menu, panel):
+    def __init__(self, title, menu, panel, settings=None):
         super().__init__()
         row = QHBoxLayout(self)
         row.setContentsMargins(16, 12, 12, 12)
@@ -63,6 +64,10 @@ class CaseHeader(QWidget):
         self.panel_btn = button(tr("Adımı düzenle"), panel)
         self.panel_btn.hide()
         row.addWidget(self.panel_btn)
+        self.settings_btn = glyph_button("settings", tr("Test ayarları"), settings or menu)
+        self.settings_btn.setProperty("tool", True)
+        self.settings_btn.setVisible(settings is not None)
+        row.addWidget(self.settings_btn)
         self.menu_btn = glyph_button("more", tr("Test seçenekleri"), menu)
         self.menu_btn.setProperty("tool", True)
         row.addWidget(self.menu_btn)
@@ -79,7 +84,7 @@ class CaseEditor(Editor):
     def __init__(self, project, relative, *, inspector=None, commands=()):
         super().__init__(project, relative)
         self.data = read_json(project.path(relative))
-        self.commands = commands
+        self.commands, self.studio = commands, getattr(inspector, "studio", None)
         self.outcome, self.stale, self.running = None, False, False
         self.layout.setContentsMargins(0, 0, 0, 0)
         self.split = Splitter()
@@ -89,7 +94,7 @@ class CaseEditor(Editor):
         content = QVBoxLayout(middle)
         content.setContentsMargins(1, 1, 1, 1)
         content.setSpacing(0)
-        self.header = CaseHeader(self.data["name"], self.open_menu, self.toggle_panel)
+        self.header = CaseHeader(self.data["name"], self.open_menu, self.toggle_panel, self.edit_settings if self.studio else None)
         content.addWidget(self.header)
         content.addWidget(line())
         self.note = QLabel()
@@ -122,6 +127,7 @@ class CaseEditor(Editor):
         self.split.setSizes([780, 390])
         self.narrow = None
         self.show_summary()
+        self.show_run_note()
 
     def build_script(self, inspector):
         script = self.project.path(self.data["script"])
@@ -213,6 +219,30 @@ class CaseEditor(Editor):
             self.set_broken(self.broken)
         self.arrange()
         self.changed.emit()
+
+    def edit_settings(self):
+        try:
+            details = json.loads(self.details.toPlainText())
+        except ValueError:
+            self.show_settings()
+            return
+        if self.locked or not self.studio:
+            return
+        sheet = RunSheet(self, self.studio.settings, self.data["name"], details.get("run") or {}, self.show_settings)
+        if sheet.exec():
+            details.pop("run", None)
+            values = sheet.fields.values()
+            self.details.setPlainText(format_json({**details, **({"run": values} if values else {})}))
+            self.show_run_note()
+
+    def show_run_note(self):
+        try:
+            count = len(json.loads(self.details.toPlainText()).get("run") or {})
+        except (ValueError, AttributeError):
+            return
+        text = tr("Test ayarları") + (tr(", {} özel ayar", count) if count else "")
+        self.header.settings_btn.setToolTip(text)
+        set_flag(self.header.settings_btn, "active", bool(count))
 
     def show_settings(self):
         self.show_view(self.pages.indexOf(self.details))
@@ -418,6 +448,8 @@ class CaseEditor(Editor):
             text, kind = tr("{} adım geçti, {} çalışmadı", passed, total - passed), "muted"
         else:
             text, kind = tr("{} adımın hepsi geçti", total) if total > 1 else tr("Geçti"), "success"
+        if tried := (self.outcome or {}).get("tried"):
+            text += tr(" ({}. denemede)", len(tried) + 1)
         self.header.badge.show_status(text, kind)
 
     def apply_colors(self):
@@ -462,7 +494,8 @@ class CaseEditor(Editor):
         for action in self.commands:
             menu.addAction(action) if action else menu.addSeparator()
         menu.addSeparator()
-        menu.addAction(tr("Test ayarları"), self.show_settings)
+        menu.addAction(tr("Test ayarları"), self.edit_settings)
+        menu.addAction(tr("Gelişmiş ayarlar"), self.show_settings)
         if self.steps:
             menu.addAction(tr("Python testine dönüştür"), self.convert).setEnabled(bool(self.steps.steps) and not self.locked)
         menu.exec(self.header.menu_btn.mapToGlobal(self.header.menu_btn.rect().bottomLeft()))

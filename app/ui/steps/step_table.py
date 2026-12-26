@@ -5,7 +5,8 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOpti
 
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate
-from app.ui.components.preview import framed, show_image, thumbnail
+from app.ui.components.picture_view import show_image
+from app.ui.components.preview import framed, thumbnail
 from app.ui.components.placement import offer_tip, show_tip
 from app.ui.components.theme import WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import table_cell

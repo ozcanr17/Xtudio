@@ -129,9 +129,6 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual((self.editor.steps.grid.rows(), strip.isVisible(), strip.problem.row), ([2], True, 2))
         self.assertEqual(([item for item in self.studio.footer.past if item.error], self.studio.footer.problems), ([], []))
         self.assertNotEqual(self.studio.footer.level, "error")
-        strip.copy()
-        self.assertEqual(QApplication.clipboard().text(), strip.text.text())
-        self.assertTrue(strip.text.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
 
     def test_failure_away_from_the_test_points_to_the_results(self):
         self.write([new_step("assert.equal", params={"expected": "1", "actual": "2"})])
@@ -337,9 +334,9 @@ class TestPageTests(unittest.TestCase):
         suite = self.project.create_suite("Hepsi")
         self.project.save(suite, {**read_json(self.project.path(suite)), "cases": [case]})
         self.studio.refresh_project()
-        items = self.studio.test_list.list
-        self.assertEqual([item.text(0) for item in self.studio.test_list.items()], ["Ürün arama", "Test setleri", "Hepsi", "Ürün arama"])
-        items.setCurrentItem(items.topLevelItem(2))
+        items, sets = self.studio.test_list.list, self.studio.test_list.sets
+        self.assertEqual([item.text(0) for item in self.studio.test_list.items()], ["Ürün arama", "Hepsi", "Ürün arama"])
+        sets.setCurrentItem(sets.topLevelItem(0))
         opened = self.studio.current_editor()
         self.assertEqual(opened.relative, suite)
         self.run_test()

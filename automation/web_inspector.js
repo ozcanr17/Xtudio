@@ -83,6 +83,15 @@
             el.querySelector('svg title')?.textContent, limit) ||
             (el.matches('input[type=button],input[type=submit],input[type=reset]') ? clean(el.value) : '');
     }
+    function spokenName(el) {
+        const shown = controlLabel(el, 500), written = clean(plain(el), 500);
+        const alike = change => change(shown) === change(written);
+        return alike(text => text.toLowerCase()) || alike(text => text.toLocaleLowerCase('tr')) ? written : shown;
+    }
+    function mixedName(el) {
+        return !el.getAttribute('aria-label') && (pictured(el) && textFor(el) ||
+            Array.from(el.querySelectorAll('[aria-hidden=true]')).some(node => clean(plain(node))));
+    }
     function shortName(el, name) {
         if (name.length <= 60) return name;
         const heading = clean(plain(el.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]')));
@@ -209,6 +218,44 @@
         }
         return chain.join(' >> ');
     }
+    const shapes = {
+        link:'a[href], [role=link]', tab:'[role=tab]', menuitem:'[role=menuitem]', treeitem:'[role=treeitem]',
+        button:'button, [role=button], input[type=button], input[type=submit], input[type=reset]'
+    };
+    function namesakes(role, name, rootList, cache) {
+        const key = '\0names:' + role;
+        if (!cache.has(key)) {
+            const named = new Map();
+            for (const root of rootList) for (const node of root.querySelectorAll(shapes[role])) {
+                const spoken = spokenName(node);
+                if (!spoken || !rendered(node, node.getBoundingClientRect())) continue;
+                if (!named.has(spoken)) named.set(spoken, []);
+                named.get(spoken).push(node);
+            }
+            cache.set(key, named);
+        }
+        return cache.get(key).get(name) || [];
+    }
+    function scopedName(el, role, rootList, cache) {
+        const name = shapes[role] && !mixedName(el) ? spokenName(el) : '';
+        if (!name || name.length > 90 || passing.test(name)) return null;
+        const same = namesakes(role, name, rootList, cache);
+        if (!same.includes(el)) return null;
+        const spec = {kind:'role', value:role, name, shape:shapes[role], _local:{count:1,correct:true}};
+        if (same.length === 1) return spec;
+        for (let node = el.parentElement; node && node.localName !== 'body'; node = node.parentElement) {
+            if (same.filter(item => node.contains(item)).length > 1) return null;
+            const scope = stable(node.id) ? attr('', 'id', node.id) : /^(?:nav|header|footer|main|aside)$/.test(node.localName) ? node.localName : '';
+            if (scope && localHealth(scope, node, rootList, cache).correct) return {...spec, scope};
+        }
+        return null;
+    }
+    function placeOf(el, bounds) {
+        let fixed = false;
+        for (let node = el; node && !fixed; node = node.parentElement) fixed = /fixed|sticky/.test(getComputedStyle(node).position);
+        return {box:[bounds.x + (fixed ? 0 : scrollX), bounds.y + (fixed ? 0 : scrollY), bounds.width, bounds.height].map(Math.round),
+            view:[innerWidth, innerHeight], fixed};
+    }
     function* containersOf(el) {
         for (let node = el.parentElement || el.getRootNode().host; node; node = node.parentElement || node.getRootNode().host)
             if (node.matches(containerSelector)) yield node;
@@ -281,12 +328,12 @@
         const rawHref = el.getAttribute('href');
         const wordy = [];
         if (immediate && role === 'link' && humanName) {
-            const fullName = controlLabel(el, 500);
+            const fullName = spokenName(el);
             const shape = el.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]') ?
                 'a:has(h1,h2,h3,h4,h5,h6,[role=heading]), [role=link]:has(h1,h2,h3,h4,h5,h6,[role=heading])' :
                 'a[href], [role=link]';
             const matches = rootList.flatMap(root => Array.from(root.querySelectorAll(shape)))
-                .filter(node => controlLabel(node, 500) === fullName && rendered(node, node.getBoundingClientRect()));
+                .filter(node => spokenName(node) === fullName && rendered(node, node.getBoundingClientRect()));
             if (matches.length === 1 && matches[0] === el && !passing.test(fullName))
                 (fullName.length > 90 ? wordy : target).push({kind:'role',value:'link',name:fullName,shape,_local:{count:1,correct:true}});
         }
@@ -326,7 +373,11 @@
             if (value && key !== 'type') evidence[key] = value;
         }
         const expectedText = sensitive || !textual && humanName ? '' : textFor(el);
-        if (!target.some(spec => spec._local?.correct)) {
+        if (!sensitive && !target.some(spec => spec._local?.correct)) {
+            const named = scopedName(el, role, rootList, cache);
+            if (named) target.push(named);
+        }
+        if (!target.some(spec => spec._local?.correct && spec.kind !== 'role')) {
             const steady = anchored(el, rootList, cache);
             if (steady) add('css', steady, steady);
         }
@@ -360,6 +411,7 @@
             && !masked.test(a.name) && (!sensitive || /^(id|type|name|role|data-testid)$/.test(a.name))
         ).map(a => [a.name, a.value.slice(0,160)]));
         return {
+            ...(immediate && window === window.top ? {place:placeOf(el, bounds)} : {}),
             token:objectId(el), tag, role, label, name:shortName(el, name), technical_name:technical,
             text:sensitive ? '' : (textual ? textFor(el) : ''),
             sensitive, visible, enabled:!el.matches(':disabled,[aria-disabled=true]'),

@@ -68,7 +68,7 @@ def recording_step(state):
     if state.empty:
         return tr("Boş adımın işlemini seç"), "", "", ""
     if state.draft:
-        return tr("Teste aktar…"), "footer", "transfer", "arrow"
+        return tr("Teste aktar"), "footer", "transfer", "arrow"
     return tr("Kaydı başlat"), "", "", ""
 
 

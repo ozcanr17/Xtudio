@@ -114,7 +114,7 @@ class WindowCaption(QWidget):
         for control in (self.undo, self.redo):
             control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             control.setEnabled(False)
-        for control in (self.help, self.undo, self.redo, self.settings):
+        for control in (self.undo, self.redo, self.help, self.settings):
             bar.addWidget(control)
         self.minimize = self.tool("minimize", tr("Küçült"), window.showMinimized)
         self.maximize = self.tool("maximize", tr("Büyüt"), self.toggle_maximize)

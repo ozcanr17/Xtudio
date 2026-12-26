@@ -1,0 +1,102 @@
+import csv
+import io
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .errors import AutomationError
+from .geometry import Region
+
+READER = Path(__file__).with_name("screen_text.ps1")
+LANGUAGES = {"tur": "tr", "eng": "en", "deu": "de", "fra": "fr", "spa": "es"}
+LARGEST, ENLARGED = 10000, 2
+
+
+def folded(text):
+    return " ".join(str(text).replace("İ", "i").replace("I", "ı").casefold().replace("ı", "i").split())
+
+
+def matches(lines, wanted):
+    target, found, exact = folded(wanted), [], []
+    if not target:
+        return found
+    for words in lines:
+        for start in range(len(words)):
+            joined = ""
+            for end in range(start, len(words)):
+                joined = f"{joined} {folded(words[end][0])}".strip()
+                if target in joined:
+                    if start + 1 > end or target not in " ".join(folded(word[0]) for word in words[start + 1:end + 1]):
+                        (exact if joined == target else found).append(union([word[1] for word in words[start:end + 1]]))
+                    break
+    return exact or found
+
+
+def union(boxes):
+    left, top = min(box[0] for box in boxes), min(box[1] for box in boxes)
+    right, bottom = max(box[0] + box[2] for box in boxes), max(box[1] + box[3] for box in boxes)
+    return left, top, right - left, bottom - top
+
+
+class ScreenText:
+    def __init__(self):
+        self.process = None
+
+    def close(self):
+        if self.process:
+            self.process.stdin.close()
+            try:
+                self.process.wait(2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(2)
+            self.process.stdout.close()
+            self.process = None
+
+    def lines(self, image, lang=None):
+        import cv2
+        from .vision import write_image
+        factor = ENLARGED if max(image.shape[:2]) * ENLARGED <= LARGEST and image.shape[0] * image.shape[1] < 2_500_000 else 1
+        if factor > 1:
+            image = cv2.resize(image, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+        executable = os.environ.get("RPA_TESSERACT")
+        with tempfile.TemporaryDirectory(prefix="xtudio-text-") as folder:
+            path = Path(folder) / "screen.png"
+            write_image(path, image)
+            found = self.tesseract(executable, path, lang) if executable else self.windows(path, lang)
+        return [[(text, (x / factor, y / factor, width / factor, height / factor)) for text, x, y, width, height in row] for row in found]
+
+    def windows(self, path, lang):
+        if os.name != "nt":
+            raise AutomationError("Set RPA_TESSERACT to a local Tesseract executable to enable OCR.")
+        if self.process is None or self.process.poll() is not None:
+            self.process = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(READER)],
+                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                            creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            self.process.stdin.write(json.dumps({"path": str(path.resolve()), "lang": LANGUAGES.get(lang, lang) or ""}) + "\n")
+            self.process.stdin.flush()
+            answer = json.loads(self.process.stdout.readline())
+        except (OSError, ValueError) as exc:
+            raise AutomationError("Windows text reader did not answer.") from exc
+        if "error" in answer:
+            raise AutomationError(f"Windows text reader: {answer['error']}")
+        return answer["lines"]
+
+    @staticmethod
+    def tesseract(executable, path, lang):
+        done = subprocess.run([executable, str(path), "stdout", "-l", lang or "eng", "tsv"], capture_output=True, text=True, encoding="utf-8", timeout=20)
+        if done.returncode:
+            raise AutomationError(done.stderr.strip())
+        rows = {}
+        for row in csv.DictReader(io.StringIO(done.stdout), delimiter="\t", quoting=csv.QUOTE_NONE):
+            if (row.get("text") or "").strip():
+                key = tuple(row[name] for name in ("block_num", "par_num", "line_num"))
+                rows.setdefault(key, []).append([row["text"], *(int(row[name]) for name in ("left", "top", "width", "height"))])
+        return list(rows.values())
+
+
+def region_of(box, origin):
+    return Region(origin.x + round(box[0]), origin.y + round(box[1]), max(1, round(box[2])), max(1, round(box[3])))

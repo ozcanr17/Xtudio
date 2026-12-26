@@ -19,7 +19,7 @@ ACTION_NAMES = {
     "vision.color": "Ekran rengini oku", "vision.video_find": "Videoda görsel bul",
     "vision.find": "Ekranda görsel bul", "vision.find_all": "Tüm görsel eşleşmelerini bul",
     "vision.screenshot": "Ekran görüntüsü al", "vision.ocr": "Ekrandaki yazıyı oku",
-    "vision.find_text": "Ekranda yazı bul", "vision.wait_text": "Ekranda yazı görünmesini bekle",
+    "vision.find_text": "Ekranda yazı bul", "vision.wait_text": "Ekranda yazı görünmesini bekle", "vision.click_text": "Ekrandaki yazıya tıkla",
     "vision.compare": "Görselleri karşılaştır", "library.call": "Kütüphane işlevini çalıştır",
     "runtime.set": "Değişken ata", "runtime.log": "İşlem günlüğüne yaz",
     "runtime.wait": "Bekle", "comment": "Not ekle",
@@ -42,7 +42,7 @@ ACTION_NAMES = {
 }
 
 OBJECT_OPERATIONS = {
-    "click": "Tıkla", "double_click": "Çift tıkla", "right_click": "Sağ tıkla", "open_tab": "Yeni sekmede aç",
+    "click": "Tıkla", "click_if_visible": "Görünürse tıkla", "double_click": "Çift tıkla", "right_click": "Sağ tıkla", "open_tab": "Yeni sekmede aç",
     "hover": "Üzerine gel", "focus": "Odakla", "write": "Metin yaz", "append": "Metin ekle",
     "clear": "Alanı temizle", "press": "Tuşa bas", "read_text": "Metni oku",
     "read_value": "Değeri oku", "read_attribute": "Öznitelik oku", "read_css": "CSS özelliğini oku",

@@ -28,7 +28,7 @@ REQUIRED = {
     "assert.page_text": ("expected",), "assert.page_text_absent": ("expected",), "assert.color": ("expected",),
     "assert.ocr": ("expected",), "assert.screenshot": ("reference",), "assert.response": ("url",),
     "windows.launch": ("executable",), "windows.window": ("operation",), "windows.keyboard": ("keys",),
-    "vision.video_find": ("source",), "vision.compare": ("reference",), "vision.find_text": ("value",),
+    "vision.video_find": ("source",), "vision.compare": ("reference",), "vision.find_text": ("value",), "vision.click_text": ("value",),
     "vision.wait_text": ("value",), "vision.screenshot": ("path",),
 }
 BLANK_ALLOWED = {("object.write", "value"), ("object.append", "value"), ("assert.text", "expected"),
@@ -127,6 +127,8 @@ WINDOW_STATES = (("fullscreen", tr("Tam ekran (F11)")), ("maximized", tr("Ekran�
 KEYBOARD = tuple((name, tr(label)) for name, label in (
     ("Enter", "Enter"), ("Tab", "Tab"), ("Escape", "Escape"), ("Space", "Boşluk"), ("PageDown", "Page Down"), ("PageUp", "Page Up"), ("End", "End"),
     ("Home", "Home"), ("Control+A", "Control+A"), ("Control+C", "Control+C"), ("Control+V", "Control+V")))
+APPEAR_LABEL = tr("En çok kaç saniye beklensin?")
+OPTIONAL_CLICK = tr("Görünürse tıklar, görünmezse hata vermeden sonraki adıma geçer. Bazen çıkan pencereler için uygundur.")
 MATCH = (("icerir", tr("İçerir")), ("esit", tr("Eşittir")))
 SPECIFIC = (
     Operation("yaz", tr("Yaz"), USE, {True: "object.write", False: "object.append"}, (
@@ -145,6 +147,15 @@ SPECIFIC = (
         Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=(
             ("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")))),),
         selector="tur", topic=tr("Kullan"), description=tr("Nesneye tıklar.")),
+    Operation("gorunurse_tikla", tr("Görünürse tıkla"), USE, "object.click_if_visible", (
+        Field("saniye", APPEAR_LABEL, "seconds", "number", 2),), topic=tr("Kullan"), description=OPTIONAL_CLICK),
+    Operation("ekrandaki_yaziya_tikla", tr("Ekrandaki yazıya tıkla"), USE, "vision.click_text", (
+        Field("yazi", tr("Tıklanacak yazı"), "value", required=True),
+        Field("tur", tr("Tıklama türü"), "operation", "choice", "tek", choices=(
+            ("tek", tr("Tek tıklama"), "click"), ("cift", tr("Çift tıklama"), "double_click"), ("sag", tr("Sağ tıklama"), "right_click"))),
+        Field("bolge", tr("Aranacak bölge"), "region"),
+        Field("dil", tr("Dil"), "lang", "advanced")), topic=tr("Görsel"),
+        description=tr("Yazıyı ekranda okuyarak bulur ve üzerine tıklar. Nesne veya görsel kaydetmek gerekmez.")),
     Operation("yeni_sekmede_ac", tr("Yeni sekmede aç"), USE, "object.open_tab", topic=tr("Kullan"),
               description=tr("Bağlantıyı yeni sekmede açar ve o sekmeye geçer.")),
     Operation("sekmeye_gec", tr("Başka sekmeye geç"), USE, "web.tab", (
@@ -282,6 +293,8 @@ IMAGE_OPERATIONS = (
         Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=(
             ("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")))), *MATCHING),
         selector="tur", topic=tr("Görsel"), description=tr("Görseli ekranda bulur ve tıklama noktasına tıklar.")),
+    Operation("gorsel_gorunurse_tikla", tr("Görünürse tıkla"), USE, "object.click_if_visible", (
+        Field("saniye", APPEAR_LABEL, "seconds", "number", 2), *MATCHING), topic=tr("Görsel"), description=OPTIONAL_CLICK),
     Operation("gorsele_yaz", tr("Tıkla ve yaz"), USE, "object.write", (
         Field("deger", tr("Yazılacak metin"), "value", required=True, blank=True), *MATCHING), topic=tr("Görsel"),
         description=tr("Görseli bulur, tıklar ve metni klavyeden yazar.")),
@@ -328,12 +341,12 @@ ROLES = {
 }
 STATE, TEXT, VALUE, COLOR, IMAGE = ("durumu_kontrol_et", "metni_kontrol_et", "degeri_kontrol_et", "rengi_kontrol_et",
                                     "gorseli_karsilastir")
-CLICKABLE = ("tikla", "uzerine_gel", "metni_oku")
+CLICKABLE = ("tikla", "gorunurse_tikla", "uzerine_gel", "metni_oku")
 COMMON_CHECKS = (STATE, TEXT, COLOR, IMAGE)
 MEDIA = (("oynat", "duraklat", "sureye_git", "ses_duzeyini_ayarla"), (STATE, "sesi_kontrol_et", IMAGE))
 FREQUENT = {
     "metin_alani": (("yaz", "temizle", "degeri_oku", "tus_gonder", "odaklan"), (STATE, VALUE, COLOR, IMAGE)),
-    "dugme": (CLICKABLE, COMMON_CHECKS), "baglanti": (("tikla", "yeni_sekmede_ac", "uzerine_gel", "metni_oku", "adresi_oku"), COMMON_CHECKS),
+    "dugme": (CLICKABLE, COMMON_CHECKS), "baglanti": (("tikla", "gorunurse_tikla", "yeni_sekmede_ac", "uzerine_gel", "metni_oku", "adresi_oku"), COMMON_CHECKS),
     "liste": (("sec", "secili_degeri_oku", "secenekleri_oku"), (STATE, VALUE, COLOR, IMAGE)),
     "gorsel": (("tikla", "uzerine_gel", "gorseli_kaydet"), (IMAGE, STATE)),
     "video": MEDIA, "ses": MEDIA, "metin": (("metni_oku",), COMMON_CHECKS),
@@ -369,6 +382,8 @@ def generic_field(action, param):
     kind = PATHS.get(param, kind)
     if param == "value" and action in {"object.read_color", "assert.object_color"}:
         kind, choices = "choice", (("yazi", tr("Yazı"), "color"), ("arka_plan", tr("Arka plan"), "background-color"))
+    if param == "lang":
+        kind = "advanced"
     if param == "threshold":
         return Field(name, LOUDNESS_LABEL, param, "editable", "normal", LOUDNESS, hint=LOUDNESS_HINT)
     if param == "seconds" and "threshold" in ACTIONS[action].params:

@@ -23,7 +23,7 @@ def main(root, identifier):
     if plan.get("session"):
         os.environ["RPA_STUDIO_WEB_SESSION"] = json.dumps({**plan["session"], "keep_open": ""})
     if plan.get("options"):
-        os.environ["RPA_STUDIO_RUN_OPTIONS"] = json.dumps(plan["options"])
+        os.environ["RPA_STUDIO_RUN_OPTIONS"] = json.dumps({**plan["options"], "background": False})
     kind = "--suite" if plan["target"].startswith("test_suites/") else "--test-case"
     arguments = ["run", "--project", str(project.root), kind, plan["target"], *(["--headless"] if plan.get("hidden") else [])]
     from automation.__main__ import main as automation

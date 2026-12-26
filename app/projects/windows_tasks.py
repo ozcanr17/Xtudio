@@ -3,6 +3,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -48,10 +49,20 @@ def document(project, plan):
             f"<WorkingDirectory>{escape(str(ROOT))}</WorkingDirectory></Exec></Actions></Task>")
 
 
-def command(*arguments):
+@lru_cache(maxsize=1)
+def can_wake():
+    try:
+        code, said = command("/q", "SCHEME_CURRENT", "SUB_SLEEP", "RTCWAKE", tool="powercfg")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return True
+    current = re.findall(r"0x([0-9a-fA-F]{8})", said)[-2:]
+    return bool(code or len(current) < 2 or int(current[0], 16))
+
+
+def command(*arguments, tool="schtasks"):
     if sys.platform != "win32":
         raise ValueError(tr("Bu seçenek yalnızca Windows’ta çalışır."))
-    done = subprocess.run(["schtasks", *arguments], capture_output=True, text=True, errors="replace", creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+    done = subprocess.run([tool, *arguments], capture_output=True, text=True, errors="replace", creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
     return done.returncode, (done.stderr or done.stdout).strip()
 
 

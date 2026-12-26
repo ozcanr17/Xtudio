@@ -11,8 +11,9 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from app.browser.browser_targets import placement
+from app.browser.browser_targets import page_size, placement
 from . import browser_host, highlight as marker
+from .aim import container_of
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from app.language import tr
 
@@ -60,6 +61,22 @@ _CUSTOM_OPTIONS = """(el) => {
 }"""
 
 
+_PROOF = r"""(el, proof) => {
+    const text = String(el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0,160);
+    const url = el.href ? new URL(el.href, el.baseURI) : null;
+    const labels = proof.expectedLabel ? Array.from(el.labels || [], label => {
+        const copy = label.cloneNode(true);
+        copy.querySelectorAll('input,select,textarea,button,output,style,script,noscript,template').forEach(child => child.remove());
+        return copy.textContent;
+    }).join(' ').trim().replace(/\s+/g, ' ').slice(0,160) : '';
+    return (!proof.expectedTag || el.localName === proof.expectedTag) &&
+        (!proof.expectedText || text === proof.expectedText) &&
+        (!proof.expectedName || (el.getAttribute('aria-label') || el.getAttribute('name')) === proof.expectedName) &&
+        Object.entries(proof.expectedAttributes || {}).every(([key, value]) => el.getAttribute(key) === value) &&
+        (!proof.expectedLabel || labels === proof.expectedLabel) &&
+        (!proof.expectedPath || url && url.pathname + url.hash === proof.expectedPath);
+}"""
+_ALIKE = f"(els, proof) => els.flatMap((el, index) => el.getClientRects().length && ({_PROOF})(el, proof) ? [index] : [])"
 _READ_COLOR = """(el, key) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
@@ -124,9 +141,10 @@ _ZOOM = """percent => {
     };
     if (!apply()) new MutationObserver((_, watcher) => apply() && watcher.disconnect()).observe(document, {childList:true});
 }"""
+SHIFTING = ("Execution context was destroyed", "Cannot find context with specified id", "Frame was detached", "Element is not attached")
 WINDOW_STATES = {"fullscreen", "maximized", "normal"}
 DEFAULT_WINDOW = 1296, 816
-ALLOW_LIMIT, SETTLE = 60, 2
+ALLOW_LIMIT, SETTLE, HEAL = 60, 2, 1
 BLANK_PAGES = {"", "about:blank", "chrome://newtab/", "chrome://new-tab-page/", "edge://newtab/"}
 
 
@@ -144,6 +162,7 @@ class Web:
         self.headless = headless
         self.timeout = timeout
         self.config = config or {}
+        self.healed = False
         self.checkpoint = checkpoint
         self.driver = self.browser = self.context = self.page = None
         self.dialog_policy = self.config.get("dialogs", "dismiss")
@@ -160,6 +179,10 @@ class Web:
         self._wired = set()
         self._temporary_profile = None
         self.left = None
+        self.forget_aim()
+
+    def forget_aim(self):
+        self.touched = self.sought = self.spot = None
 
     def open(self, browser=None, *, endpoint=None, profile=None, executable=None, offline=None,
              window_bounds=None, maximized=False):
@@ -167,7 +190,7 @@ class Web:
             raise AutomationError("A browser session is already open.")
         from playwright.sync_api import sync_playwright
 
-        channel = browser or self.config.get("browser", "chrome")
+        channel = self.config.get("chosen_browser") or browser or self.config.get("browser", "chrome")
         if channel not in BROWSER_CHANNELS:
             raise AutomationError(f"Unknown browser channel: {channel}")
         connect = self.config.get("connect", "own")
@@ -198,7 +221,7 @@ class Web:
             if profile and not endpoint:
                 self.write_preferences(Path(profile) / "Default" / "Preferences", quiet, asking,
                                        self.config.get("permissions", "deny") == "deny")
-            viewport = self.context_options(place.get("dimensions"))
+            viewport = self.context_options(page_size(self.config) or DEFAULT_WINDOW if self.headless else place.get("dimensions"))
             if executable:
                 options["executable_path"] = str(executable)
             elif channel != "chromium":
@@ -239,7 +262,7 @@ class Web:
 
     def window_arguments(self, place, bounds=None, maximized=False):
         if self.headless:
-            return []
+            return ["--window-size={},{}".format(*page_size(self.config) or DEFAULT_WINDOW)]
         bounds = bounds or self.config.get("window_bounds") or place.get("window_bounds")
         if bounds:
             x, y, width, height = map(int, bounds)
@@ -381,9 +404,9 @@ class Web:
         self.apply_permissions()
         self.setup_cookie_notices()
         if not self.attached:
-            if self.config.get("size") in {"fullscreen", "maximized"} and not resume:
-                self.window(self.config["size"])
-            if (percent := int(self.config.get("zoom") or 100)) != 100:
+            if not resume or self.config.get("chosen_window"):
+                self.fit_window(resume)
+            if (percent := int(self.config.get("zoom") or 100)) != 100 or self.kept and self.config.get("chosen_zoom"):
                 self.zoom(percent)
 
     def apply_permissions(self):
@@ -783,6 +806,21 @@ class Web:
             session.detach()
         return state
 
+    def fit_window(self, resume):
+        size = self.config.get("size")
+        if size in WINDOW_STATES:
+            self.window(size)
+        elif self.kept:
+            self.window("normal")
+            if resume and not self.headless and (bounds := self.place().get("window_bounds")):
+                page = self.active()
+                session = self.context.new_cdp_session(page)
+                try:
+                    number = session.send("Browser.getWindowForTarget")["windowId"]
+                    session.send("Browser.setWindowBounds", {"windowId": number, "bounds": dict(zip(("left", "top", "width", "height"), bounds))})
+                finally:
+                    session.detach()
+
     def press(self, keys):
         self.active().keyboard.press(keys)
 
@@ -871,34 +909,52 @@ class Web:
         bound = locator.locator(f'xpath=self::*[@{TARGET_MARKER}="{token}"]')
         self.active().bring_to_front()
         bound.scroll_into_view_if_needed(timeout=remaining())
+        self.touched = bound, self.active().url
         self._outline(bound, duration)
         if remaining() >= 90:
             # Let the browser paint the outline before a click can navigate away.
             self.active().wait_for_timeout(85)
-        return bound
+        return bound if bound.count() else locator
 
     @staticmethod
     def _matches_evidence(spec, locator):
         if not isinstance(spec, dict) or not spec.get("fragile"):
             return True
-        return locator.evaluate(
-            r"""(el, proof) => {
-                const text = String(el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0,160);
-                const url = el.href ? new URL(el.href, el.baseURI) : null;
-                const labels = proof.expectedLabel ? Array.from(el.labels || [], label => {
-                    const copy = label.cloneNode(true);
-                    copy.querySelectorAll('input,select,textarea,button,output,style,script,noscript,template').forEach(child => child.remove());
-                    return copy.textContent;
-                }).join(' ').trim().replace(/\s+/g, ' ').slice(0,160) : '';
-                return (!proof.expectedTag || el.localName === proof.expectedTag) &&
-                    (!proof.expectedText || text === proof.expectedText) &&
-                    (!proof.expectedName || (el.getAttribute('aria-label') || el.getAttribute('name')) === proof.expectedName) &&
-                    Object.entries(proof.expectedAttributes || {}).every(([key, value]) => el.getAttribute(key) === value) &&
-                    (!proof.expectedLabel || labels === proof.expectedLabel) &&
-                    (!proof.expectedPath || url && url.pathname + url.hash === proof.expectedPath);
-            }""", spec, timeout=750)
+        return locator.evaluate(_PROOF, spec, timeout=750)
+
+    def _moved(self, specs):
+        for spec in specs:
+            if not isinstance(spec, dict) or not spec.get("fragile") or len(spec.get("expectedPath") or "") < 2 or not (
+                    spec.get("expectedText") or spec.get("expectedName")):
+                continue
+            for scope in filter(None, (container_of(spec), "body")):
+                found = self.locator({"kind": "css", "value": f"{scope} {spec['expectedTag']}", "frames": spec.get("frames", [])})
+                alike = found.evaluate_all(_ALIKE, spec)
+                if len(alike) == 1:
+                    self.healed = True
+                    return found.nth(alike[0])
+        return None
 
     def _locate(self, specs, timeout):
+        self.touched, self.sought, self.healed = None, (specs, self.spot), False
+        locator = self._search(specs, timeout)
+        self.touched = locator, self.active().url
+        return locator
+
+    def _search(self, specs, timeout):
+        from playwright.sync_api import Error as PlaywrightError
+
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return self._look(specs, max(0, deadline - time.monotonic()))
+            except PlaywrightError as exc:
+                if not any(sign in str(exc) for sign in SHIFTING) or time.monotonic() >= deadline:
+                    raise
+                self.checkpoint()
+                time.sleep(.1)
+
+    def _look(self, specs, timeout):
         alternatives = [self.locator(spec) for spec in specs]
         if not alternatives:
             raise MissingTarget("No locator is available.")
@@ -916,8 +972,14 @@ class Web:
                 shown = locator.filter(visible=True)
                 if shown.count() == 1 and self._matches_evidence(spec, shown):
                     return shown
+                if isinstance(spec, dict) and (spec.get("expectedText") or spec.get("expectedName")):
+                    alike = locator.evaluate_all(_ALIKE, spec)
+                    if len(alike) == 1:
+                        return locator.nth(alike[0])
             if crowded and time.monotonic() >= min(deadline, deadline - timeout + SETTLE):
                 raise AmbiguousTarget(f"Locator matched {crowded[0][0]} elements: {crowded[0][2]}")
+            if not crowded and time.monotonic() >= min(deadline, deadline - timeout + HEAL) and (moved := self._moved(specs)):
+                return moved
             delay = deadline - time.monotonic()
             if delay <= 0:
                 break

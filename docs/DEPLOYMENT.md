@@ -6,7 +6,7 @@ The portable folder contains embedded CPython 3.13.14 x64 and the exact dependen
 2. Run `scripts\doctor.bat --interactive`. It checks the runtime, local browser launch, screen capture, UI Automation and audio endpoint.
 3. Double-click `start.bat`. Use `scripts\start_debug.bat` for unbuffered console output. Startup failures are written to `logs/startup.log`.
 
-The optional OCR engine uses `RPA_TESSERACT` to find a local Tesseract executable. Configure its language data according to that distribution.
+Screen text is read with the OCR engine built into Windows, in the languages installed in Windows. Set `RPA_TESSERACT` to use a local Tesseract executable instead.
 
 ## Rebuild
 

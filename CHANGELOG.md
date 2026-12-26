@@ -27,6 +27,11 @@
 - **Kayıt** pencereyi büyütmeyi, sayfa yakınlaştırmasını ve sekme kapatmayı da adım olarak yazar.
 - **Test hataları** adım listesinin altında yazar ve oradan kopyalanır; alt çubuk uygulama hatalarına ve çalıştırmayı engelleyen sorunlara ayrıldı. Sonuç etiketine tıklayınca nedeni, çözüm önerisini, ekran görüntüsünü ve teknik ayrıntıyı gösteren pencere açılır.
 - Nesneler ekranında yeniden adlandırma ve silmeyi durduran `'Combo' object is not callable` hatası düzeltildi.
+- **Test ve set ayarları**: her testin ve setin kendi tarayıcısı, penceresi (tam ekran, yarım ekran), görünürlüğü, yakınlaştırması, oturumu, hızı ve bekleme süresi olabilir. Yarım kalan test istenirse baştan denenir; tutmayan kontrol yeniden denenmez.
+- **Ekrandaki yazı** Windows'un kendi okuyucusuyla bulunur, tıklanır ve kontrol edilir; ek program gerekmez. **Görünürse tıkla** adımı bazen çıkan pencereler içindir.
+- **Nesne bulma**: yeri değişen nesne metni ve adresinden yeniden bulunur, sayfa değişirken yapılan arama hata sayılmaz, yenilenen nesne yeniden seçilir. Gizli çalışan tarayıcı görünür olanla aynı boyutta açılır.
+- Hata sonucunda aranan yer ekran görüntüsünde işaretlidir, görüntü tıklayınca öne gelir ve tekerlekle yakınlaşır. Pencereler dışarı tıklayınca veya Esc ile kapanır.
+- Nesne, değişken ve sayfa adları kısaldı. Testler ve setler ayrı bölümlerde listelenir. Zamanlama penceresi yeniden düzenlendi.
 - Yazılar daha yumuşak ve bir kademe kalın çizilir, varsayılan yazı tipi Figtree oldu.
 - Bütün simgeler Xtudio için yeniden çizildi: gri çizgi, sarı vurgu. Üst menüdeki ekranlar da simge aldı.
 - **Çoklu Seç** Nesneler ekranında durdurulana kadar tıklanan her nesneyi listeye ekler. Tıklayarak seçerken nesne ince, ait olduğu grup kesik çizgiyle çerçevelenir.

@@ -1,7 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from app.projects.project import ProjectError, read_json
@@ -18,6 +17,31 @@ STATES = {"PASS": ("check", "success"), "FAIL": ("close", "error"), "ERROR": ("c
           "CANCELLED": ("stop", "muted"), "RUNNING": ("run", "focus"), "PAUSED": ("pause", "next")}
 
 
+class SetTree(RowTree):
+    dropped = Signal(str, list)
+
+    def __init__(self, source):
+        super().__init__()
+        self.source = source
+        self.setAcceptDrops(True)
+
+    def target(self, event):
+        item = self.itemAt(event.position().toPoint()) if event.source() is self.source else None
+        return (item.parent() or item).data(0, ROLE) if item else ""
+
+    def dragEnterEvent(self, event):
+        event.setAccepted(event.source() is self.source)
+
+    def dragMoveEvent(self, event):
+        event.setAccepted(bool(self.target(event)))
+
+    def dropEvent(self, event):
+        if relative := self.target(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self.dropped.emit(relative, [item.data(0, ROLE) for item in self.source.selectedItems()])
+
+
 class TestList(QFrame):
     __test__ = False
 
@@ -29,35 +53,70 @@ class TestList(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
-        top = QHBoxLayout()
-        top.setContentsMargins(15, 9, 8, 9)
-        top.addWidget(heading(tr("Testler")), 1)
-        self.add_btn = glyph_button("add", tr("Yeni test veya set"), self.open_add)
-        top.addWidget(self.add_btn)
-        layout.addLayout(top)
-        layout.addWidget(line())
         self.list = RowTree()
-        self.list.setHeaderHidden(True)
-        self.list.setIndentation(scaled(18))
-        self.list.setAccessibleName(tr("Test listesi"))
-        self.list.setProperty("inset", True)
-        self.list.setSelectionMode(self.list.SelectionMode.ExtendedSelection)
-        self.list.setItemDelegate(SelectionDelegate(self.list))
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setIconSize(QSize(scaled(17), scaled(17)))
-        self.list.itemSelectionChanged.connect(self.chosen_changed)
-        self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.list.customContextMenuRequested.connect(self.menu)
-        layout.addWidget(self.list, 1)
+        self.sets = SetTree(self.list)
+        self.count, self.set_count = muted(""), muted("")
+        self.add_btn = glyph_button("add", tr("Yeni test"), self.open_add)
+        self.add_set_btn = glyph_button("add", tr("Yeni test seti"), lambda: studio.new_suite())
+        self.set_hint = muted(tr("Birlikte çalışacak testleri seçip sağ tıkla veya buradan yeni set oluştur."))
+        self.set_hint.setWordWrap(True)
+        self.set_hint.setContentsMargins(15, 8, 12, 12)
+        for tree, title, count, add in ((self.list, tr("Testler"), self.count, self.add_btn), (self.sets, tr("Test setleri"), self.set_count, self.add_set_btn)):
+            top, row = QWidget(), QHBoxLayout()
+            top.setLayout(row)
+            top.setProperty("section", True)
+            row.setContentsMargins(15, 7, 8, 7)
+            row.setSpacing(8)
+            row.addWidget(heading(title))
+            row.addWidget(count, 1)
+            row.addWidget(add)
+            if tree is self.sets:
+                layout.addWidget(line())
+            layout.addWidget(top)
+            layout.addWidget(line())
+            tree.setHeaderHidden(True)
+            tree.setAccessibleName(title)
+            tree.setProperty("inset", True)
+            tree.setSelectionMode(tree.SelectionMode.ExtendedSelection)
+            tree.setItemDelegate(SelectionDelegate(tree))
+            tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            tree.setIconSize(QSize(scaled(17), scaled(17)))
+            tree.itemSelectionChanged.connect(lambda tree=tree: self.chosen_changed(tree))
+            tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            tree.customContextMenuRequested.connect(lambda position, tree=tree: self.menu(tree, position))
+            layout.addWidget(tree, tree is self.list)
+        layout.addWidget(self.set_hint)
+        self.list.setRootIsDecorated(False)
+        self.list.setDragEnabled(True)
+        self.list.setDragDropMode(self.list.DragDropMode.DragOnly)
+        self.sets.setIndentation(scaled(18))
+        self.sets.dropped.connect(lambda relative, cases: QTimer.singleShot(0, lambda: studio.add_to_suite(relative, cases)))
         self.current, self.closed = "", set()
-        self.list.itemCollapsed.connect(lambda item: self.closed.add(item.data(0, ROLE)))
-        self.list.itemExpanded.connect(lambda item: self.closed.discard(item.data(0, ROLE)))
+        self.sets.itemCollapsed.connect(lambda item: self.folded(item, True))
+        self.sets.itemExpanded.connect(lambda item: self.folded(item, False))
+
+    def folded(self, item, closed):
+        (self.closed.add if closed else self.closed.discard)(item.data(0, ROLE))
+        self.fit_sets()
+
+    def fit_sets(self):
+        rows = sum(1 + (item.childCount() if item.isExpanded() else 0) for item in map(self.sets.topLevelItem, range(self.sets.topLevelItemCount())))
+        self.sets.setVisible(bool(rows))
+        self.set_hint.setVisible(not rows)
+        if rows:
+            tall = self.sets.visualItemRect(self.sets.topLevelItem(0)).height() or scaled(32)
+            self.sets.setFixedHeight(max(tall, min(rows * tall + 8, self.height() // 2)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_sets()
 
     def items(self):
         found = []
-        for index in range(self.list.topLevelItemCount()):
-            item = self.list.topLevelItem(index)
-            found += [item, *(item.child(row) for row in range(item.childCount()))]
+        for tree in (self.list, self.sets):
+            for index in range(tree.topLevelItemCount()):
+                item = tree.topLevelItem(index)
+                found += [item, *(item.child(row) for row in range(item.childCount()))]
         return found
 
     def add_item(self, parent, name, relative="", identifier=""):
@@ -83,24 +142,24 @@ class TestList(QFrame):
     def refresh(self):
         project = self.studio.project
         self.setVisible(project is not None)
-        with QSignalBlocker(self.list):
+        with QSignalBlocker(self.list), QSignalBlocker(self.sets):
             self.list.clear()
+            self.sets.clear()
             if not project:
                 return
             cases, suites = self.read("test_cases"), self.read("test_suites")
             known = {data.get("id"): (name, relative) for name, relative, data in cases}
             for name, relative, data in cases:
                 self.add_item(self.list, name, relative, data.get("id", ""))
-            if suites:
-                caption = self.add_item(self.list, tr("Test setleri"))
-                caption.setFlags(Qt.ItemFlag.NoItemFlags)
-                caption.setForeground(0, QColor(colors()["muted"]))
             for name, relative, data in suites:
-                owner = self.add_item(self.list, name, relative, data.get("id", ""))
+                owner = self.add_item(self.sets, name, relative, data.get("id", ""))
                 for identifier in data.get("cases", []):
                     if identifier in known:
                         self.add_item(owner, *known[identifier], identifier)
                 owner.setExpanded(relative not in self.closed)
+        self.count.setText(str(len(cases) or ""))
+        self.set_count.setText(str(len(suites) or ""))
+        self.fit_sets()
         self.show_states()
         self.select(self.current)
 
@@ -117,34 +176,42 @@ class TestList(QFrame):
             glyph, color = STATES.get(status) or (("set" if relative.startswith("test_suites") else "page"), "muted")
             item.setIcon(0, icon(glyph, palette[color], size=scaled(17)))
 
+    def picked(self):
+        return [*self.list.selectedItems(), *self.sets.selectedItems()]
+
     def select(self, relative):
         self.current = relative
-        chosen = self.list.selectedItems()
-        if relative and any(item.data(0, ROLE) == relative for item in chosen):
+        if relative and any(item.data(0, ROLE) == relative for item in self.picked()):
             return
-        with QSignalBlocker(self.list):
+        with QSignalBlocker(self.list), QSignalBlocker(self.sets):
             self.list.clearSelection()
+            self.sets.clearSelection()
             if item := next((item for item in self.items() if relative and item.data(0, ROLE) == relative), None):
-                self.list.setCurrentItem(item)
+                item.treeWidget().setCurrentItem(item)
         self.list.viewport().update()
+        self.sets.viewport().update()
 
     def chosen(self):
-        return list(dict.fromkeys(relative for item in self.list.selectedItems() if (relative := item.data(0, ROLE))))
+        return list(dict.fromkeys(relative for item in self.picked() if (relative := item.data(0, ROLE))))
 
-    def chosen_changed(self):
+    def chosen_changed(self, tree):
+        other = self.sets if tree is self.list else self.list
+        if tree.selectedItems() and other.selectedItems():
+            with QSignalBlocker(other):
+                other.clearSelection()
+            other.viewport().update()
         chosen = self.chosen()
-        if len(chosen) == 1 and len(self.list.selectedItems()) == 1:
+        if len(chosen) == 1 and len(self.picked()) == 1:
             self.studio.open_editor(chosen[0])
 
     def open_add(self):
         menu = Menu(parent=self)
         menu.addAction(tr("Yeni test"), self.studio.new_case)
         menu.addAction(tr("Yeni Python testi"), lambda: self.studio.new_case(mode="python"))
-        menu.addAction(tr("Yeni test seti"), lambda: self.studio.new_suite())
         menu.exec(self.add_btn.mapToGlobal(self.add_btn.rect().bottomLeft()))
 
-    def menu(self, position):
-        item = self.list.itemAt(position)
+    def menu(self, tree, position):
+        item = tree.itemAt(position)
         relative = item.data(0, ROLE) if item else ""
         if not relative:
             return
@@ -171,7 +238,7 @@ class TestList(QFrame):
             menu.addSeparator()
             for label, operation in ((tr("Yeniden adlandır"), "rename"), (tr("Çoğalt"), "duplicate"), (tr("Dosyayı taşı"), "move"), (tr("Sil"), "delete")):
                 menu.addAction(label, lambda operation=operation: studio.mutate_resource(operation, relative)).setEnabled(free)
-        menu.exec(self.list.viewport().mapToGlobal(position))
+        menu.exec(tree.viewport().mapToGlobal(position))
 
 
 class TestSplit(Splitter):

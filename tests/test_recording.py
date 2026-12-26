@@ -301,7 +301,7 @@ class RecordingPageTests(unittest.TestCase):
             QTest.mouseClick(inspector.record_btn, Qt.MouseButton.LeftButton)
             self.wait_for(lambda: not page.recording and not inspector.mode)
             self.assertEqual(page.title.text(), "Kaydedildi")
-            self.assertEqual((self.studio.footer.next_btn.isVisible(), self.studio.footer.next_btn.text()), (True, "Teste aktar…"))
+            self.assertEqual((self.studio.footer.next_btn.isVisible(), self.studio.footer.next_btn.text()), (True, "Teste aktar"))
             before = [step["id"] for step in page.steps]
             QTest.mouseClick(inspector.record_btn, Qt.MouseButton.LeftButton)
             self.wait_for(lambda: page.recording)

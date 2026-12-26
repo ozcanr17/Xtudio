@@ -42,7 +42,7 @@ WINDOWS_TYPES = {
 }
 
 
-VISION_ACTIONS = ("object.click", "object.double_click", "object.right_click", "object.hover", "object.exists", "object.visible",
+VISION_ACTIONS = ("object.click", "object.click_if_visible", "object.double_click", "object.right_click", "object.hover", "object.exists", "object.visible",
                   "object.wait_visible", "object.wait_hidden", "object.write", "object.drag", "assert.exists", "assert.not_exists", "assert.visible", "assert.hidden")
 
 
@@ -68,13 +68,13 @@ def operations(engine, entry):
         if tag in {"audio", "video"}:
             specific = ("media_play", "media_pause", "media_seek", "media_volume", "media_state", "media_signal")
         extra = ("download",) if "download" in entry.get("attributes", {}) else ()
-        return tuple(dict.fromkeys((*specific, *extra, "click", "double_click", "right_click", "hover",
+        return tuple(dict.fromkeys((*specific, *extra, "click", "click_if_visible", "double_click", "right_click", "hover",
                 "focus", "read_text", "read_attribute", "read_css", "read_color", "scroll_into_view", "drag", "drag_by",
                 "screenshot", "wait_detached", *COMMON)))
     specific = WINDOWS_TYPES.get(role or tag, ())
     if entry.get("sensitive"):
         specific = tuple(operation for operation in specific if operation != "read_value")
-    return tuple(dict.fromkeys((*specific, "click", "double_click", "right_click", "hover", "focus",
+    return tuple(dict.fromkeys((*specific, "click", "click_if_visible", "double_click", "right_click", "hover", "focus",
                                "read_text", "screenshot", *COMMON)))
 
 

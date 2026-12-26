@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from app.browser.object_info import seconds as short_number
 from app.projects.project import read_json
-from app.browser.web_catalog import display_name, page_label, short_text
+from app.browser.web_catalog import display_name, page_label, page_name, short_text
 from automation.colors import hex_color
 from automation.labels import action_label
 from automation.messages import explain
@@ -110,7 +110,7 @@ def operation_text(step):
                 shown.append(tr("en az %{}", decimal(value)))
                 continue
             label = next((choice[1] for choice in field.choices if choice[0] == value and type(choice[0]) is type(value)), None)
-            shown.append(label or (", ".join(map(text_value, value)) if isinstance(value, list) else text_value(value)))
+            shown.append(label or (", ".join(map(text_value, value)) if isinstance(value, list) else page_label(value) if str(value).startswith(("http://", "https://")) else text_value(value)))
     if is_image(step.get("target")) and not operation.selector:
         shown.insert(0, operation.label)
     separator = " " if operation.selector == "karsilastirma" else ", "
@@ -208,7 +208,7 @@ class StepNames:
     def __init__(self, inspector):
         catalog = inspector.catalog if inspector.engine == "web" else inspector.web_catalog
         self.objects = {item["id"]: item for item in catalog.items}
-        self.pages = {inspector.replay_url(group["url"]): display_name(group) for group in catalog.groups.values()
+        self.pages = {inspector.replay_url(group["url"]): group.get("custom_name") or short_text(page_name(display_name(group), group["url"])) for group in catalog.groups.values()
                       if group.get("kind") == "page" and group.get("url")}
         self.catalog = catalog
 
@@ -218,7 +218,7 @@ class StepNames:
             return tr("Henüz seçilmedi")
         if action in PAGES:
             url = str((step.get("params") or {}).get("url", ""))
-            return self.pages.get(url) or short_text(step.get("page_title") or "") or page_label(url) or tr("Sekme")
+            return self.pages.get(url) or short_text(page_name(step["page_title"], url) if step.get("page_title") else "") or page_label(url) or tr("Sekme")
         if action == "web.open":
             return tr("Tarayıcıyı aç")
         if action == "web.tab":

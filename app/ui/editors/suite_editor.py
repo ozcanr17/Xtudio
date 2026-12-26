@@ -13,7 +13,8 @@ from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import CodeEdit, Menu, button, combo, format_json, glyph_button, heading, muted
 from app.ui.editors.case_editor import CaseHeader
 from app.ui.editors.editors import Editor
-from app.ui.objects.object_panel import line
+from app.ui.editors.run_fields import CAPTION, RunFields
+from app.ui.objects.object_panel import line, scroll_area
 from app.ui.steps.result_sheet import found_values, show_result
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
@@ -21,7 +22,7 @@ from app.ui.steps.step_view import RESULTS, TestNames, kind
 from automation.messages import explain
 
 FAILED = {"FAIL", "ERROR", "BLOCKED"}
-KNOWN = {"id", "name", "cases", "stop_on_failure", "repeat", "environment"}
+KNOWN = {"id", "name", "cases", "stop_on_failure", "repeat", "environment", "run"}
 TONES = {"PASS": "success", "FAIL": "error", "ERROR": "error", "BLOCKED": "error", "RUNNING": "focus", "PAUSED": "next"}
 
 
@@ -155,29 +156,42 @@ class SuiteEditor(Editor):
         self.repeat.setValue(int(self.data.get("repeat", 1)))
         self.environment = combo()
         for name in ("local", *sorted({path.stem for path in self.project.path("variables/environments").glob("*.json")} - {"local"})):
-            self.environment.addItem(name, name)
+            self.environment.addItem(tr("Varsayılan") if name == "local" else name, name)
         self.environment.setCurrentIndex(max(0, self.environment.findData(self.data.get("environment", "local"))))
         for label, field in ((tr("Set adı"), self.name), (tr("Set kaç kez çalışsın"), self.repeat), (tr("Ortam"), self.environment)):
+            if field is self.environment and field.count() < 2:
+                continue
             row, caption = QHBoxLayout(), QLabel(label)
             caption.setBuddy(field)
             field.setAccessibleName(label)
-            row.addWidget(caption, 1)
+            caption.setFixedWidth(CAPTION)
+            row.setSpacing(16)
+            row.addWidget(caption)
             row.addWidget(field, 1)
             layout.addLayout(row)
         self.halt = QCheckBox(tr("Bir test başarısız olunca seti durdur"))
         self.halt.setChecked(bool(self.data.get("stop_on_failure")))
         layout.addWidget(self.halt)
         layout.addSpacing(6)
+        layout.addWidget(line())
+        self.run_fields = RunFields(self.inspector.studio.settings, self.data.get("run") or {})
+        layout.addWidget(self.run_fields)
+        note = muted(tr("Setteki bütün testlere uygulanır. Kendi ayarı olan testte o testin ayarı geçerlidir."))
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addSpacing(6)
         layout.addWidget(heading(tr("Gelişmiş ayarlar")))
         layout.addWidget(muted(tr("Etiketle seçim (tags), değişkenler (variables), hazırlık ve kapanış adımları (setup, teardown).")))
         self.details = CodeEdit(format_json({key: value for key, value in self.data.items() if key not in KNOWN}), "json")
+        self.details.setMinimumHeight(scaled(110))
         layout.addWidget(self.details, 1)
         self.name.textEdited.connect(self.edit)
         self.repeat.valueChanged.connect(self.edit)
         self.environment.currentIndexChanged.connect(self.edit)
         self.halt.toggled.connect(self.edit)
+        self.run_fields.changed.connect(self.edit)
         self.details.textChanged.connect(self.edit)
-        return page
+        return scroll_area(page)
 
     def edit(self, *_):
         super().edit()
@@ -333,7 +347,7 @@ class SuiteEditor(Editor):
 
     def set_locked(self, locked):
         self.locked = self.table.locked = locked
-        for field in (self.name, self.repeat, self.environment, self.halt):
+        for field in (self.name, self.repeat, self.environment, self.halt, self.run_fields):
             field.setEnabled(not locked)
         self.details.setReadOnly(locked)
         self.update_bar()
@@ -437,8 +451,8 @@ class SuiteEditor(Editor):
                 raise ValueError(tr("Gelişmiş ayarlar bir JSON nesnesi olmalı."))
             if not self.name.text().strip():
                 raise ValueError(tr("Set ayarlarında bir ad olmalı."))
-            wanted = {"stop_on_failure": self.halt.isChecked(), "repeat": self.repeat.value(), "environment": self.environment.currentData()}
-            plain = {"stop_on_failure": False, "repeat": 1, "environment": "local"}
+            wanted = {"stop_on_failure": self.halt.isChecked(), "repeat": self.repeat.value(), "environment": self.environment.currentData(), "run": self.run_fields.values()}
+            plain = {"stop_on_failure": False, "repeat": 1, "environment": "local", "run": {}}
             kept = {key: value for key, value in wanted.items() if value != plain[key] or key in self.data}
             self.data = {**details, **kept, "name": self.name.text().strip(), "id": self.data["id"], "cases": list(self.cases)}
             self.header.title.set_text(self.data["name"])

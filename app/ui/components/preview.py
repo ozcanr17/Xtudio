@@ -1,11 +1,10 @@
 from PySide6.QtCore import QFileInfo, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImageReader, QPainter, QPainterPath, QPixmap, QPixmapCache
-from PySide6.QtWidgets import QHBoxLayout, QLabel
+from PySide6.QtWidgets import QLabel
 
 from app.language import tr
 from app.ui.components.placement import explain_with
 from app.ui.components.theme import colors
-from app.ui.components.widgets import button, muted
 
 
 def read_pixmap(path):
@@ -49,6 +48,7 @@ class ImagePreview(QLabel):
 
     def mousePressEvent(self, event):
         if self.path:
+            from app.ui.components.picture_view import show_image
             show_image(self, self.path, tr("Görsel önizleme"))
 
 
@@ -69,28 +69,3 @@ def framed(image, radius=3):
     painter.drawPath(path)
     painter.end()
     return result
-
-
-def show_image(parent, path, title):
-    from app.ui.components.sheet import Sheet
-    source = read_pixmap(path)
-    window = parent.window().size()
-    dialog = Sheet(parent, title, min(source.width() + 40, window.width() * 3 // 4 + 40))
-    layout = dialog.body
-    picture = QLabel()
-    picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    picture.setAccessibleName(title)
-    if source.isNull():
-        picture.setText(tr("Görsel açılamadı."))
-    else:
-        limit = source.size().scaled(max(240, window.width() * 3 // 4), max(160, window.height() * 3 // 4 - 60), Qt.AspectRatioMode.KeepAspectRatio)
-        fits = source.width() <= limit.width() and source.height() <= limit.height()
-        picture.setPixmap(source if fits else source.scaled(limit, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-    layout.addWidget(picture, 1)
-    row = QHBoxLayout()
-    row.addWidget(muted("" if source.isNull() else tr("{} × {} piksel", source.width(), source.height())), 1)
-    close = button(tr("Kapat"), dialog.accept)
-    close.setDefault(True)
-    row.addWidget(close)
-    layout.addLayout(row)
-    dialog.exec()

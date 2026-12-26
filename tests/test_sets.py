@@ -26,7 +26,7 @@ from test_feedback import StudioCase
 class SetTests(StudioCase):
     def setUp(self):
         super().setUp()
-        self.broken = self.project.create_case("Kırık")
+        self.broken = self.project.create_case("Fiyat kontrolü")
         self.project.save(self.broken, {**read_json(self.project.path(self.broken)), "steps": [
             new_step("runtime.log", params={"message": "c"}), new_step("assert.equal", params={"actual": "a", "expected": "b"})]})
         self.studio.refresh_project()
@@ -46,8 +46,8 @@ class SetTests(StudioCase):
     def test_set_is_built_from_the_tree_and_followed_while_it_runs(self):
         editor = self.make_set()
         tree = self.studio.test_list
-        self.assertEqual([item.text(0) for item in tree.items()], ["Arama", "Kırık", "Test setleri", "Gece", "Arama", "Kırık"])
-        self.assertEqual([editor.table.item(row, 1).text() for row in range(2)], ["Arama", "Kırık"])
+        self.assertEqual([item.text(0) for item in tree.items()], ["Arama", "Fiyat kontrolü", "Gece", "Arama", "Fiyat kontrolü"])
+        self.assertEqual([editor.table.item(row, 1).text() for row in range(2)], ["Arama", "Fiyat kontrolü"])
         seen = []
         original = editor.mark
         editor.mark = lambda kind, event: (original(kind, event), seen.append((kind, editor.summary.text(), editor.bar.states[:])))
@@ -59,14 +59,14 @@ class SetTests(StudioCase):
         self.assertIn("2. adımda hata", editor.table.item(1, 2).text())
         self.assertEqual(editor.header.badge.text(), "1 test başarısız")
         strip = editor.findChild(ResultStrip)
-        self.assertIn("Kırık  ·  2. adımda hata", strip.text.text())
+        self.assertIn("Fiyat kontrolü  ·  2. adımda hata", strip.text.text())
         self.assertEqual([item for item in self.studio.footer.past if item.error], [])
         editor.toggle(1)
-        self.assertIn("Kırık  ·  2. adım: Beklenen", strip.text.text())
+        self.assertIn("Fiyat kontrolü  ·  2. adım: Beklenen", strip.text.text())
         self.assertEqual(editor.table.rowCount(), 4)
         editor.table.selectRow(0)
         editor.shift(1)
-        self.assertEqual([editor.title_of(key) for key in editor.cases], ["Kırık", "Arama"])
+        self.assertEqual([editor.title_of(key) for key in editor.cases], ["Fiyat kontrolü", "Arama"])
         editor.halt.setChecked(True)
         editor.name.setText("Sabah")
         editor.edit()
@@ -108,8 +108,8 @@ class SetTests(StudioCase):
         tree = self.studio.test_list
         with patch.object(Menu, "exec", lambda menu, *_: shown.append([action.text() for action in menu.actions()])):
             for item in tree.items():
-                if item.text(0) != "Test setleri":
-                    tree.menu(tree.list.visualItemRect(item).center())
+                owner = item.treeWidget()
+                tree.menu(owner, owner.visualItemRect(item).center())
         self.assertIn("Zamanla…", shown[0])
         self.assertIn("Setten çıkar", shown[-1])
         self.assertEqual(len(shown), 5)

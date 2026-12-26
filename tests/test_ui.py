@@ -201,7 +201,7 @@ class StudioTests(unittest.TestCase):
             saved = read_json(project.path(path))["steps"][-1]
             self.assertEqual(saved["action"], "object.write")
             self.assertEqual(saved["timeout"], 2.5)
-            self.assertIn(project.lookup("objects", saved["target"])[1]["key"], {"username", "operations_console_xtudio_demo.username"})
+            self.assertIn(project.lookup("objects", saved["target"])[1]["key"], {"username", "operations_console.username"})
             studio.show_tests()
             panel = editor.panel
             captured = next(entry for entry in inspector.entries if entry.get("attributes", {}).get("data-testid") == "password")

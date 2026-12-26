@@ -83,13 +83,28 @@ def window_bounds(monitor, width=1470, height=960):
     return [x + 10, y + 10, min(available - 20, width), min(tall - 20, height)]
 
 
+def page_size(config):
+    place, size = placement(config), config.get("size")
+    if place["dimensions"]:
+        return place["dimensions"]
+    if size in {"fullscreen", "maximized"}:
+        found = monitors()
+        monitor = next((item for item in found if item["device"] == config.get("screen")), None) or next((item for item in found if item["primary"]), None)
+        return tuple(monitor["work"][2:]) if monitor else None
+    return tuple(place["window_bounds"][2:]) if place["window_bounds"] else None
+
+
 def placement(config):
     testing = os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
     monitor = right_monitor() if testing else next((item for item in monitors() if item["device"] == config.get("screen")), None)
     size = config.get("size") or ""
     maximized, fullscreen = size == "maximized", size == "fullscreen"
     dimensions = tuple(map(int, size.split("x"))) if "x" in size and size[0].isdigit() else None
-    if monitor is None and dimensions:
+    half = size in {"left", "right"}
+    if monitor is None and (dimensions or half):
         monitor = next((item for item in monitors() if item["primary"]), None)
     bounds = window_bounds(monitor, *(dimensions or ())) if monitor else None
+    if half and monitor:
+        x, y, width, height = monitor["work"]
+        bounds = [x + (width // 2 if size == "right" else 0), y, width // 2, height]
     return {"window_bounds": bounds, "maximized": maximized, "fullscreen": fullscreen, "dimensions": dimensions}

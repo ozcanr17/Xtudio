@@ -3,7 +3,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget
 
 from app.language import tr
-from app.ui.components.preview import ImagePreview
+from app.ui.components.picture_view import NOTES, PictureView, show_image
 from app.ui.components.sheet import Sheet, copy_button, text_label
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button, heading, muted, set_glyph
@@ -37,12 +37,12 @@ class Pill(QWidget):
 class ResultSheet(Sheet):
     def __init__(self, parent, name, status, *, number="", message="", values=(), facts="", shot=""):
         label, glyph, _, _, _, background = RESULTS.get(status, RESULTS[""])
-        super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 800 if shot else 540)
+        super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 1040 if shot else 540)
         failed = status in FAILED
-        story = describe(message) if failed and message else None
-        cause = tr("Değer beklenenden farklı.") if values else story.cause if story else PLAIN.get(status, tr("Bu adım bu çalıştırmada çalışmadı."))
-        advice = (WRONG_VALUE,) if values else story.advice if story else ()
-        detail = story.detail if story else ""
+        told = describe(message) if failed and message else None
+        cause = tr("Değer beklenenden farklı.") if values else told.cause if told else PLAIN.get(status, tr("Bu adım bu çalıştırmada çalışmadı."))
+        advice = (WRONG_VALUE,) if values else told.advice if told else ()
+        detail = told.detail if told else ""
         self.top.insertWidget(1, Pill(label, glyph, TONES.get(status, "muted"), background))
         if facts:
             self.top.insertWidget(2, muted(facts))
@@ -54,8 +54,13 @@ class ResultSheet(Sheet):
         columns, story_column = QHBoxLayout(), QVBoxLayout()
         columns.setSpacing(20)
         story_column.setSpacing(8)
-        columns.addLayout(story_column, 1)
-        self.body.addLayout(columns)
+        story = QWidget()
+        story.setLayout(story_column)
+        story_column.setContentsMargins(0, 0, 0, 0)
+        if shot:
+            story.setFixedWidth(scaled(330))
+        columns.addWidget(story, 0 if shot else 1)
+        self.body.addLayout(columns, 1)
         story_column.addWidget(self.cause_card(cause, values) if failed else text_label(cause))
         if advice:
             story_column.addSpacing(6)
@@ -69,14 +74,14 @@ class ResultSheet(Sheet):
                 story_column.addLayout(row)
         story_column.addStretch()
         if shot:
-            picture_column = QVBoxLayout()
-            picture_column.setSpacing(8)
-            self.preview = ImagePreview(scaled(330), scaled(260))
-            self.preview.show_path(shot)
-            picture_column.addWidget(self.preview)
-            picture_column.addWidget(muted(tr("O andaki görüntü, büyütmek için tıkla")))
-            picture_column.addStretch()
-            columns.addLayout(picture_column)
+            self.preview = PictureView(shot)
+            self.preview.opened.connect(lambda: show_image(self, shot, self.windowTitle()))
+            self.preview.setMinimumHeight(scaled(380))
+            columns.addWidget(self.preview, 1)
+            if self.preview.mark:
+                hint = text_label(NOTES[self.preview.mark["kind"]])
+                hint.setProperty("muted", True)
+                story_column.insertWidget(1, hint)
         row = QHBoxLayout()
         row.setSpacing(8)
         if detail:
@@ -124,7 +129,7 @@ class ResultSheet(Sheet):
         shown = self.detail.isHidden()
         self.detail.setVisible(shown)
         set_glyph(self.detail_btn, "expand" if shown else "right")
-        self.setFixedHeight(self.height() + (1 if shown else -1) * (self.detail.height() + self.body.spacing()))
+        self.fit()
 
 
 def found_values(step):

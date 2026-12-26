@@ -5,7 +5,7 @@ import copy
 from dataclasses import dataclass, field
 
 from app.projects.project import new_step
-from automation.steps import bounded_wait, wait_params
+from automation.steps import bounded_wait, tidied, wait_params
 from app.language import tr
 
 CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
@@ -132,7 +132,7 @@ class BrowserRecording:
             else:
                 locators = entry["locators"]
                 target = {"engine":"web","locator":copy.deepcopy(locators[0]),
-                          "alternatives":copy.deepcopy(locators[1:])}
+                          "alternatives":copy.deepcopy(locators[1:]), **({"place":entry["place"]} if entry.get("place") else {})}
                 if kind in TEXT_EVENTS:
                     if "selectedValues" in entry:
                         value = entry["selectedValues"]
@@ -160,7 +160,7 @@ class BrowserRecording:
                 cause = index, entry["_last"]
             delay = round(max(0, entry["_first"] - last) / 1000, 3)
             if delay >= .05:
-                output.append({**new_step("runtime.wait", params=wait_params(delay)), "measured":delay})
+                output.append(tidied({**new_step("runtime.wait", params=wait_params(delay)), "measured":delay}))
             last = max(last, entry["_last"])
             if operation not in {"web.recorded_page", "web.window"} and tab != active:
                 output.append(new_step("web.recorded_page", params={"index":tab, "url":entry.get("page_url") or entry.get("url") or ""}))
@@ -225,7 +225,7 @@ def python_script(steps, catalog):
             commands.extend(f"# {line}" for line in step.get("description", tr("Not")).splitlines())
             continue
         if isinstance(target, dict):
-            argument = ", " + variable(step.get("catalog_id") or step["id"], target, step.get("object_name"))
+            argument = ", " + variable(step.get("catalog_id") or step["id"], {key: value for key, value in target.items() if key != "place"}, step.get("object_name"))
         else:
             argument = f", {target!r}" if target else ""
         if step.get("timeout") is not None:
@@ -235,7 +235,7 @@ def python_script(steps, catalog):
             params.pop("until_next", None)
             if isinstance(until, dict):
                 owner = next(item for item in steps[index + 1:] if item.get("target") == until)
-                until = variable(owner.get("catalog_id") or owner["id"], until, owner.get("object_name"))
+                until = variable(owner.get("catalog_id") or owner["id"], {key: value for key, value in until.items() if key != "place"}, owner.get("object_name"))
             elif until:
                 until = repr(until)
             argument += f", until={until}" if until else ""
