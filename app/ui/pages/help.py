@@ -44,8 +44,8 @@ TOPICS = (
         ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
     ("tree", tr("Koşul ve tekrar"), tr("Bazı adımlar yalnız gerektiğinde, bazıları birden çok kez çalışabilir. Kod yazman gerekmez."), "tests", (
-        ("add", tr("Ekle"), tr("Adım ekle düğmesinin yanındaki oku aç, Aksiyon ekle altında Koşul ve tekrar grubundan seç. Sonra eklediğin adımlar içine girer.")),
-        ("tree", tr("Koşul"), tr("Bir nesne görünüyorsa, sayfada bir yazı varsa veya bir değer uyuyorsa içindeki adımlar çalışır. Tersi için sağ tıkla ve Değilse ekle de.")),
+        ("add", tr("Ekle"), tr("Adım ekle düğmesinin yanındaki oku aç, Aksiyon ekle altında Koşul ve tekrar grubundan seç. Sonra sağdaki İçine adım ekle veya Alttaki adımı içine al düğmesini kullan.")),
+        ("tree", tr("Koşul"), tr("Bazen çıkan bir çerez penceresi gibi, olup olmayacağını bilmediğin durumlar içindir. Sağlanırsa içindeki adımlar çalışır, sağlanmazsa test durmadan alttaki adımdan devam eder.")),
         ("refresh", tr("Tekrar"), tr("İçindeki adımlar yazdığın sayı kadar, listendeki her değer için veya bir dosyanın her satırı için çalışır.")),
         ("table", tr("Satırdaki değeri kullan"), tr("Tekrarın içindeki adımda, kutunun yanındaki tablo düğmesine bas ve sütunu seç. Her turda o satırın değeri yazılır.")),
         ("right", tr("İçeri al, dışarı çıkar"), tr("Üstteki sol ve sağ oklarla adımı bir koşulun içine alır veya dışına çıkarırsın. Sürükleyerek de olur."))),
@@ -67,7 +67,7 @@ TOPICS = (
         ("add", tr("Set oluştur"), tr("Test listesinde Ctrl ile birkaç test seç, sağ tıkla ve Seçilenlerden set oluştur de. Set, testlerini altında gösterir.")),
         ("menu", tr("Sırala"), tr("Testleri soldaki listede setin içine veya bir setten diğerine sürükle. Ctrl basılıyken test iki sette de kalır.")),
         ("run", tr("Takip et"), tr("Çalışırken kaç testin bittiğini, hangi adımda olduğunu ve başarısız olanları aynı ekranda görürsün.")),
-        ("calendar", tr("Zamanla"), tr("Koşum ekranındaki takvim düğmesiyle bir testi veya seti her gece, hafta içi veya seçtiğin günlerde çalıştır."))),
+        ("calendar", tr("Zamanla"), tr("Testler ekranında sol alttaki Zamanlı testler alanından bir testi veya seti her gece, hafta içi veya seçtiğin günlerde çalıştır."))),
      tr("Zamanlanmış koşunun Xtudio kapalıyken de başlaması için zamanlamada bu seçeneği işaretle.")),
     ("browser", tr("Tarayıcı seçimi"), tr("Xtudio kendi tarayıcı penceresini açar veya senin açık tarayıcında çalışır. Seçim Ayarlar, Bağlantı bölümündedir."), "", (
         ("save", tr("Açık kalan pencere"), tr("Test bitince pencere kapanmaz, sonraki test aynı sayfadan sürer. Kapatmak için teste Tarayıcıyı kapat adımı ekle.")),

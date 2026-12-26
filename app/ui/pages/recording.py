@@ -21,6 +21,7 @@ from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
 from app.ui.components.sheet import Sheet
 from app.ui.steps.result_strip import ResultStrip
+from app.ui.components.live_strip import LiveStrip
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.step_view import StepNames, default_timeout
@@ -103,7 +104,7 @@ class RecordingPage(StepCommands, QWidget):
         self.build_strip(layout)
         workspace = QWidget()
         frame = QVBoxLayout(workspace)
-        frame.setContentsMargins(16, 12, 16, 12)
+        frame.setContentsMargins(16, 9, 16, 12)
         self.divider = Splitter()
         frame.addWidget(self.divider)
         layout.addWidget(workspace, 1)
@@ -113,6 +114,7 @@ class RecordingPage(StepCommands, QWidget):
         self.editor.edited.connect(studio.update_guide)
         self.editor.add_requested.connect(self.add_step)
         self.editor.settings_requested.connect(studio.show_image)
+        self.bind_panel(self.editor)
         self.divider.addWidget(self.editor)
         self.record_at = None
         self.divider.setStretchFactor(0, 5)
@@ -177,6 +179,8 @@ class RecordingPage(StepCommands, QWidget):
         for control in (self.play_btn, self.stop_btn, self.menu_btn):
             row.addWidget(control)
         layout.addWidget(self.strip)
+        self.live_strip = LiveStrip()
+        layout.addWidget(self.live_strip)
 
     def build_list(self):
         panel = QFrame()
@@ -314,6 +318,7 @@ class RecordingPage(StepCommands, QWidget):
         self.editor.new_btn.setEnabled(idle)
         self.play_btn.setVisible(not self.running or self.paused)
         self.stop_btn.setVisible(self.running)
+        self.live_strip.run(self.recording or self.running and not self.paused)
         self.grid.locked = not idle
         self.update_strip()
         self.studio.inspector.update_buttons()
@@ -351,7 +356,9 @@ class RecordingPage(StepCommands, QWidget):
         current = min(current, len(self.steps) - 1)
         names, self.unused = self.step_names(), idle(self.steps)
         self.show_results_column()
-        self.grid.set_rows([self.row(step, index, names) for index, step in enumerate(self.steps)], current)
+        self.unfold(current)
+        self.grid.set_rows([*self.folded(self.row(step, index, names) for index, step in enumerate(self.steps))], current)
+        self.hide_folded()
         self.grid.set_stops(self.steps, self.index if self.paused else None)
         self.pages.setCurrentIndex(1 if self.steps else 0)
         if editor:
@@ -363,9 +370,10 @@ class RecordingPage(StepCommands, QWidget):
         row = self.grid.currentRow()
         if not 0 <= row < len(self.steps):
             self.editor.show_step(None)
-        elif not self.editor.shows(self.steps[row], row + 1):
+            return
+        self.editor.offer(self.steps, row)
+        if not self.editor.shows(self.steps[row], row + 1):
             step = self.steps[row]
-            self.editor.offer(self.steps, row)
             self.editor.show_step(step, row + 1, bool((step.get("params") or {}).get("until_next")) and not following_target(self.steps, row))
 
     def selected(self):

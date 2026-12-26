@@ -46,7 +46,7 @@ class CenteredContent(Tipped):
         role = next((color for flag, color in ROLES if self.property(flag)), None)
         if role:
             return role
-        return "muted" if self.calm() and not self.property("tool") and not (self.isChecked() or self.underMouse()) else "text"
+        return "muted" if self.calm() and not self.property("tool") and not self.property("group") and not (self.isChecked() or self.underMouse()) else "text"
 
     def content_rects(self):
         metrics = QFontMetricsF(self.font())

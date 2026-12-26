@@ -71,6 +71,11 @@
 - Kayıt sırasında tarayıcı kapatılırsa son adıma **Tarayıcıyı kapat** eklenir.
 - Çalışmayan işlemler düzeltildi: çerez ve depolama işlemleri, ekrandaki yazıya tıklama, Windows kısayolları, çift tıklama, yüzdeyle yapılan görsel karşılaştırmalar, sayı karşılaştırmaları ve programı seçenekle açma. Nesne sayfada yokken “devre dışı” veya “işaretsiz” kontrolü artık geçmez.
 - Test listesi içeriğine göre genişler, boş başlıklar gizlenir, sayılar birimiyle yazar. Menü ve küçük yazılar daha kalındır.
+- **Zamanlı testler** sol panelin altında kendi alanında durur. Birine tıklayınca bütün zamanlamalar ortada, ayarları sağda açılır; ayrı pencere kalktı. Test listesi sırası: test setleri, testler, ortak adımlar.
+- **Koşul ve tekrar** adımları ok ile açılıp kapanır, içindeki adımlar ağaç gibi içeriden başlar. Sağ paneldeki **İçine adım ekle** ve **Alttaki adımı içine al** düğmeleri içini doldurur.
+- Adım listesinin sütunları yazıya göre genişler, başlıktaki kenarından sürüklenir ve seçtiğin genişlik hatırlanır. Kenara çift tıklamak ilk hâline döndürür.
+- **Görseli kaldır** adımı boşaltır ve bütün işlemleri yeniden açar. **Görsel ayarları**ndan geldiğin adıma tek düğmeyle dönülür. Videoda görsel aranırken bağlı kameralar adıyla listelenir.
+- Kayıt yapılırken ve test koşarken üstte akan renkli bir şerit görünür.
 
 ## 0.4.3
 

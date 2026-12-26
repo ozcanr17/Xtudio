@@ -68,6 +68,10 @@ def due(plans, since, now):
 
 
 def spoken(plan):
+    return f"{days_of(plan)} {plan['time']}"
+
+
+def days_of(plan):
     days = sorted(plan.get("days", EVERY))
     if plan.get("date"):
         when = dt.date.fromisoformat(plan["date"]).strftime("%d.%m.%Y")
@@ -77,4 +81,4 @@ def spoken(plan):
         when = tr("Hafta içi her gün")
     else:
         when = ", ".join(DAYS[day] for day in days)
-    return f"{when} {plan['time']}"
+    return when

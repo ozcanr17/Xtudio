@@ -335,7 +335,7 @@ class TestPageTests(unittest.TestCase):
         self.project.save(suite, {**read_json(self.project.path(suite)), "cases": [case]})
         self.studio.refresh_project()
         listed, tree = self.studio.test_list, self.studio.test_list.tree
-        self.assertEqual([item.text(0) for item in self.studio.test_list.items()], ["Ürün arama", "Hepsi", "Ürün arama"])
+        self.assertEqual([item.text(0) for item in self.studio.test_list.items()], ["Hepsi", "Ürün arama", "Ürün arama"])
         tree.setCurrentItem(listed.groups["test_suites"].child(0))
         opened = self.studio.current_editor()
         self.assertEqual(opened.relative, suite)

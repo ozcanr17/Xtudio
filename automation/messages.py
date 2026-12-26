@@ -97,6 +97,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Windows locator requires", "Windows nesnesinin penceresi veya seçicisi eksik. Nesneyi yeniden seçin."),
     (r"Cannot move or resize this window", "Bu pencere taşınamıyor veya boyutlandırılamıyor."),
     (r"default render endpoint|Audio endpoint", "Ses çıkış aygıtı bulunamadı."),
+    (r"Could not open camera: (.*)", r"Kamera açılamadı (\1). Takılı olduğundan ve başka bir uygulamanın kullanmadığından emin ol."),
     (r"Could not open video source: (.*)", r"Video açılamadı: \1"),
     (r"expected a JSON object", "dosya beklenen biçimde değil"),
     (r"duplicate ID also in (.*)", r"aynı kimlik şurada da var: \1"),

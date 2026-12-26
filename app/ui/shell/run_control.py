@@ -14,6 +14,7 @@ from app.projects.project import read_json
 from app.projects.run_history import prune
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.editors.case_editor import CaseEditor
+from app.ui.editors.schedule_editor import ScheduleEditor
 from app.ui.editors.suite_editor import SuiteEditor
 from app.ui.components.labels import status_label
 from app.ui.components.sheet import prompt_number
@@ -26,6 +27,9 @@ class RunControl:
         if not self.project or self.is_running() or not self.save_all():
             return
         editor = self.current_editor() or self.active_case
+        if isinstance(editor, ScheduleEditor) and not partial and not report and not cases:
+            editor.run_now()
+            return
         if isinstance(editor, CaseEditor) and not partial == "cases" and not report and not cases and not editor.ready():
             self.message(tr("Kod görünümünde düzeltilmesi gereken bir satır var. Önce onu düzelt."), True)
             return

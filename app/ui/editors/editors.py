@@ -47,6 +47,9 @@ class Editor(QWidget):
         self.dirty = False
         self.changed.emit()
 
+    def commit(self):
+        return True
+
 
 class DocumentEditor(Editor):
     def __init__(self, project, relative):

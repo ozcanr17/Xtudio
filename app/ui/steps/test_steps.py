@@ -188,7 +188,9 @@ class StepsView(StepCommands, QWidget):
         current = min(current, len(self.steps) - 1)
         self.unused = idle(self.steps)
         self.show_results_column()
-        self.grid.set_rows([self.row(step, index) for index, step in enumerate(self.steps)], current)
+        self.unfold(current)
+        self.grid.set_rows([*self.folded(self.row(step, index) for index, step in enumerate(self.steps))], current)
+        self.hide_folded()
         self.grid.set_stops(self.steps, next((index for index, step in enumerate(self.steps) if step.get("id") == self.waiting), None))
         self.pages.setCurrentIndex(1 if self.steps else 0)
         self.update_bar()
@@ -205,6 +207,7 @@ class StepsView(StepCommands, QWidget):
         self.update_bar()
 
     def set_narrow(self, narrow):
+        self.grid.tree_column = 2 if narrow else 1
         self.grid.setColumnHidden(1, narrow)
         self.count.setHidden(narrow)
         self.add_btn.setText("" if narrow else tr("Adım ekle"))

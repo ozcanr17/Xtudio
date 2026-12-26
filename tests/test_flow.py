@@ -1,4 +1,5 @@
 import ast
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,16 +7,27 @@ from pathlib import Path
 from app.bootstrap import prepare
 prepare()
 
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+
 from test_feedback import StudioCase
 from unittest.mock import patch
 
 from app.projects.draft import StepList
-from app.projects.project import Project, new_id, new_step
+from app.projects.project import Project, new_id, new_step, read_json
+from app.language import tr
+from app.ui.components.theme import scaled
+from app.ui.steps.operation_form import FieldEditor
+from app.ui.steps.step_table import Cell, StepTable
+from automation.operations import registry
 from automation.flow import compared, load_rows, number, offered, value_list
 from automation.names import CodeNames
 from automation.runner import Runner
 from automation.script import generate, parse, reconcile
-from automation.steps import level_of, merged_status, orphans, settled
+from automation.steps import OTHERWISE, level_of, merged_status, orphans, settled
+
+
+VIDEO = next(item for item in registry().values() if "vision.video_find" in item.actions.values())
 
 
 def step(level, action, **params):
@@ -174,6 +186,128 @@ class FlowPageTests(StudioCase):
         messages = [(payload["params"]["message"], payload["bound"]) for command, payload in sent if command == "replay_step" and payload["action"] == "runtime.log"]
         self.assertEqual(messages, [("b", {"sira": 1}), ("a", {"sira": 2}), ("son", {})])
         self.assertEqual(set(page.results.values()), {"passed"})
+
+    def opened(self, *steps):
+        relative = self.project.create_case("Koşullu")
+        self.project.save(relative, {**read_json(self.project.path(relative)), "steps": list(steps)})
+        self.studio.resize(1400, 840)
+        self.studio.refresh_project()
+        editor = self.studio.open_editor(relative)
+        self.app.processEvents()
+        return editor
+
+    def test_a_block_is_filled_from_the_panel_and_folded_by_its_arrow(self):
+        editor = self.opened(new_step("flow.if_value", params={"left": "1", "compare": "equal", "right": "1"}), new_step("runtime.wait", params={"seconds": 1}), new_step("comment", description="son"))
+        steps, grid, panel = editor.steps, editor.steps.grid, editor.panel
+        grid.selectRow(0)
+        self.assertFalse(panel.block_box.isHidden())
+        self.assertIn(tr("içi boş"), grid.item(0, 3).text())
+        panel.take_btn.click()
+        self.assertEqual([level_of(step) for step in steps.steps], [0, 1, 0])
+        self.assertEqual(grid.currentRow(), 0)
+        self.assertIn("1", panel.block_note.text())
+        spot = QPoint(grid.columnViewportPosition(1) + scaled(14), grid.rowViewportPosition(0) + grid.rowHeight(0) // 2)
+        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=spot)
+        self.assertEqual([grid.isRowHidden(row) for row in range(3)], [False, True, False])
+        self.assertIn(tr("içinde {} adım", 1), grid.item(0, 3).text())
+        self.assertEqual(grid.target_row(grid.rowViewportPosition(0) + grid.rowHeight(0) - 2), 2)
+        QTest.keyClick(grid, Qt.Key.Key_Right)
+        self.assertFalse(grid.isRowHidden(1))
+        steps.toggle_fold(0)
+        self.assertTrue(steps.reveal(steps.steps[1]["id"]))
+        self.assertFalse(grid.isRowHidden(1))
+        grid.selectRow(0)
+        panel.inside_btn.click()
+        self.assertEqual([level_of(step) for step in steps.steps], [0, 1, 1, 0])
+        self.assertEqual(grid.currentRow(), 2)
+        grid.selectRow(0)
+        panel.otherwise_btn.click()
+        self.assertEqual(steps.steps[3]["action"], OTHERWISE)
+
+    def test_an_image_is_removed_from_a_step_and_every_operation_returns(self):
+        editor = self.opened(new_step("object.click", target="images.logo", timeout=4))
+        panel, identifier = editor.panel, editor.steps.steps[0]["id"]
+        editor.steps.grid.selectRow(0)
+        self.assertFalse(panel.drop_btn.isHidden())
+        panel.drop_btn.click()
+        self.assertTrue(panel.dirty and not panel.picker.isHidden())
+        self.assertIn("bekle", panel.operations)
+        panel.discard()
+        self.assertEqual(panel.step["target"], "images.logo")
+        panel.drop_btn.click()
+        self.assertTrue(panel.save())
+        self.assertEqual({key: editor.steps.steps[0].get(key) for key in ("id", "action", "target", "timeout")}, {"id": identifier, "action": "", "target": "", "timeout": None})
+
+    def test_image_settings_lead_back_to_the_step(self):
+        editor = self.opened(new_step("comment", description="ilk"), new_step("object.click", target="images.logo"))
+        editor.steps.grid.selectRow(1)
+        editor.panel.image_btn.click() if not editor.panel.image_btn.isHidden() else self.studio.show_image("images.logo")
+        page = self.studio.images_page
+        self.assertIs(self.studio.pages.currentWidget(), page)
+        self.assertEqual(page.back_btn.text(), tr("{}. adıma dön", 2))
+        page.back_btn.click()
+        self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
+        self.assertEqual((self.studio.current_editor(), editor.steps.grid.currentRow()), (editor, 1))
+        self.assertTrue(page.back_btn.isHidden())
+
+    def test_columns_follow_the_text_and_the_header(self):
+        grid = self.opened(new_step("runtime.wait", params={"seconds": 1})).steps.grid
+        self.addCleanup(StepTable.chosen.clear)
+        columns = [column for column in range(grid.columnCount()) if not grid.isColumnHidden(column)]
+        width = lambda: [grid.columnWidth(column) for column in columns]
+        before = width()
+        self.assertEqual(sum(before), grid.viewport().width())
+        grid.set_rows([([Cell("1"), Cell("Görünürse tıkla, bekle", "pick"), Cell("a"), Cell("b"), Cell(""), Cell("")], None)])
+        self.assertGreaterEqual(grid.columnWidth(1), grid.needs[1])
+        self.assertGreater(grid.columnWidth(1), before[1])
+        header, edge = grid.horizontalHeader(), grid.columnViewportPosition(3)
+        QTest.mousePress(header.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(edge - 1, 10))
+        QTest.mouseMove(header.viewport(), QPoint(edge + 60, 10))
+        QTest.mouseMove(header.viewport(), QPoint(edge + 99, 10))
+        QTest.mouseRelease(header.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(edge + 99, 10))
+        self.assertAlmostEqual(grid.columnViewportPosition(3), edge + 100, delta=3)
+        self.assertEqual(sum(width()), grid.viewport().width())
+        header.resizeSection(1, 5000)
+        self.assertEqual(sum(width()), grid.viewport().width())
+        saved = json.dumps(StepTable.chosen)
+        grid.reset_columns()
+        self.assertAlmostEqual(grid.columnViewportPosition(3), edge, delta=2)
+        StepTable.remember(saved)
+        StepTable.remember("bozuk")
+        self.assertEqual(json.dumps(StepTable.chosen), json.dumps({key: {str(c): float(v) for c, v in sizes.items()} for key, sizes in json.loads(saved).items()}))
+
+    def test_cameras_are_listed_by_name(self):
+        from app.ui.steps import operation_form
+        editor = FieldEditor(next(field for field in VIDEO.fields if field.param == "source"), VIDEO, project=self.project)
+        self.addCleanup(editor.deleteLater)
+        shown = []
+        for names, permitted in ((["Ön kamera", ""], True), ([], False)):
+            with patch.object(operation_form, "cameras", return_value=names), patch.object(operation_form, "allowed", return_value=permitted), \
+                    patch.object(operation_form.Menu, "exec", lambda menu, *_: shown.append(menu.actions())):
+                editor.show_cameras()
+                if names:
+                    shown[-1][1].trigger()
+        self.assertEqual([action.text() for action in shown[0]], ["Ön kamera", tr("{}. kamera", 2)])
+        self.assertEqual(editor.value(), 1)
+        self.assertEqual([action.text() for action in shown[1] if action.text()], [tr("Bağlı kamera bulunamadı"), tr("Windows kamera iznini aç…")])
+
+    def test_the_strip_flows_while_something_runs(self):
+        studio, page = self.studio, self.studio.recording_page
+        studio.go_to("tests")
+        self.assertFalse(studio.live_strip.timer.isActive())
+        with patch.object(studio, "is_running", return_value=True):
+            studio.update_actions()
+            self.assertTrue(studio.live_strip.timer.isActive())
+            studio.go_to("images")
+            self.assertTrue(studio.live_strip.isHidden())
+        studio.update_actions()
+        self.assertFalse(studio.live_strip.timer.isActive())
+        page.draft.begin(0)
+        page.update_buttons()
+        self.assertTrue(page.live_strip.timer.isActive())
+        page.draft.finish(None, 0)
+        page.update_buttons()
+        self.assertFalse(page.live_strip.timer.isActive())
 
 
 if __name__ == "__main__":

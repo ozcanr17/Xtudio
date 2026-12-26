@@ -253,6 +253,7 @@ def stylesheet(chosen=""):
     QPushButton[live="true"] {{ background: {c['success_bg']}; border-color: {c['success']}; color: {c['success']}; }}
     QPushButton[outline="true"] {{ background: {c['selection']}; color: {c['focus']}; }}
     QPushButton[quiet="true"] {{ background: transparent; border-color: transparent; color: {c['muted']}; }}
+    QPushButton[group="true"] {{ color: {c['text']}; font-weight: 600; }}
     QPushButton[quiet="true"]:hover {{ background: {c['surface']}; color: {c['text']}; }}
     QPushButton[quiet="true"][active="true"] {{ background: {c['selection']}; border-color: {c['ring']}; }}
     QPushButton[primary="true"] {{ background: {c['next']}; border-color: {c['next']}; color: {c['next_text']};

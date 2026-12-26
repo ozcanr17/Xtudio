@@ -9,7 +9,7 @@ from app.projects.image_links import image_key, lack
 from app.projects.project import new_id, new_step
 from automation.operations import free_operations, sections
 from automation.steps import (CONDITIONS, LOOPS, OTHERWISE, block_end, condition_of, expanded, is_header, level_after, level_of, nested,
-                              wait_params)
+                              owners, wait_params)
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import choose
@@ -33,7 +33,7 @@ def step_cells(step, index, names, project, status="", shot="", off=False):
     color, dim = "faint" if empty else "text", off or not step.get("enabled", True)
     level = min(level_of(step), 5)
     lost = "warning" if image_key(step) and lack(project, step) else None
-    return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim),
+    return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim, level=level, guide=level > 0),
             Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim, level=level, guide=level > 0), value_cell(step, names.value(step), project, color=color, dim=dim),
             Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""), Cell("", picture=shot))
 
@@ -42,7 +42,10 @@ class StepCommands:
     def build_grid(self, name):
         self.grid = StepTable(HEADERS, WIDTHS)
         self.grid.setAccessibleName(name)
-        self.grid.inspectable, self.grid.shot_column = True, SHOT
+        self.grid.inspectable, self.grid.shot_column, self.grid.tree_column = True, SHOT, 1
+        self.closed = set()
+        self.grid.folded.connect(self.toggle_fold)
+        self.grid.buried.connect(self.open_blocks)
         self.grid.inspected.connect(self.show_step_result)
         self.grid.opened.connect(self.open_shot)
         self.grid.setSelectionMode(self.grid.SelectionMode.ExtendedSelection)
@@ -106,6 +109,66 @@ class StepCommands:
         self.add_btn.setEnabled(free)
         self.more_btn.setEnabled(free)
         self.count.setText(tr("{} adım", len(self.steps)) if self.steps else "")
+
+    def bind_panel(self, panel):
+        panel.inside_requested.connect(self.add_inside)
+        panel.take_requested.connect(self.take_next)
+        panel.otherwise_requested.connect(lambda: self.add_otherwise(self.grid.currentRow()))
+
+    def add_inside(self):
+        if self.editable and self.settle():
+            row = self.grid.currentRow()
+            self.insert_steps([new_step("")], block_end(self.steps, row), level_of(self.steps[row]) + 1)
+
+    def take_next(self):
+        if self.editable and self.settle():
+            row = self.grid.currentRow()
+            end = block_end(self.steps, row)
+            if end < len(self.steps) and (steps := nested(self.steps, [end], 1)):
+                self.closed.discard(self.steps[row]["id"])
+                self.replace_steps(steps)
+
+    def folded(self, rows):
+        if not any(map(is_header, self.steps)):
+            yield from rows
+            return
+        for index, (cells, note) in enumerate(rows):
+            step, fold = self.steps[index], "plain"
+            if is_header(step):
+                size = block_end(self.steps, index) - index - 1
+                fold = "empty" if not size else "closed" if step["id"] in self.closed else "open"
+                told_size = tr("içi boş") if not size else tr("içinde {} adım", size)
+                cells[3].text = " · ".join(filter(None, (cells[3].text, told_size)))
+            cells[1].fold = cells[2].fold = fold
+            yield cells, note
+
+    def hide_folded(self):
+        hidden = {child for row, step in enumerate(self.steps) if step["id"] in self.closed for child in range(row + 1, block_end(self.steps, row))}
+        for row in range(self.grid.rowCount()):
+            self.grid.setRowHidden(row, row in hidden)
+
+    def unfold(self, row):
+        if 0 <= row < len(self.steps):
+            self.closed -= {self.steps[owner]["id"] for owner in owners(self.steps, row)}
+
+    def open_blocks(self, row):
+        self.unfold(row)
+        self.hide_folded()
+        for row, step in enumerate(self.steps):
+            self.grid.set_fold(row, "closed" if step["id"] in self.closed else "open")
+
+    def toggle_fold(self, row):
+        step = self.steps[row]
+        if step["id"] in self.closed:
+            self.closed.discard(step["id"])
+        else:
+            inside = range(row + 1, block_end(self.steps, row))
+            if self.grid.currentRow() in inside or set(self.grid.rows()) & set(inside):
+                if not self.settle():
+                    return
+                self.grid.selectRow(row)
+            self.closed.add(step["id"])
+        self.refresh()
 
     def step_form(self):
         return None

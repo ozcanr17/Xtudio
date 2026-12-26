@@ -75,7 +75,7 @@ FIELD_NAMES = {
     "until_next": "Sonraki nesne görünürse beklemeyi bitir", "until": "Görünmesi beklenen nesne",
     "row": "Satır", "column": "Sütun", "seconds": "Süre (sn)", "threshold": "Sinyal eşiği",
     "process": "Süreç adı veya PID", "minimum": "En az", "maximum": "En çok",
-    "region": "Ekran bölgesi", "source": "Video yolu veya kamera numarası",
+    "region": "Ekran bölgesi", "source": "Video dosyası veya kamera",
     "frames": "Ardışık kare", "movement": "Kare başına hareket (piksel)",
     "stride": "Kare adımı", "path": "Dosya yolu", "message": "Mesaj",
     "soft": "Hata olsa da devam et", "keys": "Tuşlar", "tolerance": "Tolerans",

@@ -1,7 +1,7 @@
 import datetime as dt
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from xml.etree import ElementTree
 
 from app.bootstrap import prepare
@@ -9,15 +9,15 @@ from app.bootstrap import prepare
 prepare()
 
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTime
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QPushButton
 
 from app import scheduled
 from app.projects import schedules, windows_tasks
 from app.projects.project import new_step, read_json
 from app.projects.run_history import grouped, runs
 from app.ui.components.widgets import Menu
+from app.ui.editors.schedule_editor import ScheduleEditor, switch_plan
 from app.ui.shell.workspace import IDENTITY, owner_of
 from app.ui.steps.result_strip import ResultStrip
 from automation.runner import Runner
@@ -47,7 +47,7 @@ class SetTests(StudioCase):
     def test_set_is_built_from_the_tree_and_followed_while_it_runs(self):
         editor = self.make_set()
         tree = self.studio.test_list
-        self.assertEqual([item.text(0) for item in tree.items()], ["Arama", "Fiyat kontrolü", "Gece", "Arama", "Fiyat kontrolü"])
+        self.assertEqual([item.text(0) for item in tree.items()], ["Gece", "Arama", "Fiyat kontrolü", "Arama", "Fiyat kontrolü"])
         self.assertEqual([editor.table.item(row, 1).text() for row in range(2)], ["Arama", "Fiyat kontrolü"])
         seen = []
         original = editor.mark
@@ -111,7 +111,7 @@ class SetTests(StudioCase):
             for item in tree.items():
                 tree.menu(tree.tree.visualItemRect(item).center())
         self.assertIn("Zamanla…", shown[0])
-        self.assertIn("Setten çıkar", shown[-1])
+        self.assertIn("Setten çıkar", shown[1])
         self.assertEqual(len(shown), 5)
 
     def test_tests_are_dragged_within_one_tree(self):
@@ -143,8 +143,8 @@ class SetTests(StudioCase):
         def cases(relative):
             return read_json(self.project.path(relative))["cases"]
 
-        self.assertEqual([group.text(0) for group in listed.groups.values()], ["Testler", "Ortak adımlar", "Test setleri", "Zamanlı testler"])
-        self.assertEqual((names("test_cases"), names("schedules")), (["Arama", "Fiyat kontrolü"], ["Gece koşusu"]))
+        self.assertEqual([group.text(0) for group in listed.groups.values()], ["Test setleri", "Testler", "Ortak adımlar"])
+        self.assertEqual((names("test_cases"), [plan.text(0) for plan in listed.plans.items()]), (["Arama", "Fiyat kontrolü"], ["Gece koşusu"]))
         self.assertTrue(drop(item("test_cases", 1), item("test_cases", 0), .1))
         self.assertEqual(names("test_cases"), ["Fiyat kontrolü", "Arama"])
         first, second = cases(editor.relative)
@@ -164,13 +164,14 @@ class SetTests(StudioCase):
         shown = []
         with patch.object(Menu, "exec", lambda menu, *_: shown.append([action.text() for action in menu.actions()])):
             listed.menu(QPoint(20, tree.viewport().height() - 3))
-            listed.menu(tree.visualItemRect(item("schedules", 0)).center())
+            listed.plan_menu(listed.plans.visualItemRect(listed.plans.items()[0]).center())
         self.assertEqual(shown[0], ["Yeni test", "Yeni Python testi", "Yeni ortak adımlar", "Yeni test seti", "Yeni zamanlama"])
-        self.assertEqual(shown[1][:4], ["Düzenle", "Durdur", "Şimdi çalıştır", "Sil"])
-        tree.setCurrentItem(item("schedules", 0))
-        with patch("app.ui.pages.schedule_sheet.ask", return_value=True):
-            listed.key_pressed(Qt.Key.Key_Delete)
-        self.assertEqual((schedules.load(self.project), names("schedules")), ([], []))
+        self.assertEqual(shown[1][:3], ["Durdur", "Şimdi çalıştır", "Sil"])
+        listed.plans.setCurrentItem(listed.plans.items()[0])
+        with patch("app.ui.editors.schedule_editor.ask", return_value=True):
+            listed.plan_key(Qt.Key.Key_Delete)
+        self.assertEqual((schedules.load(self.project), listed.plans.items()), ([], []))
+        self.assertFalse(listed.no_plans.isHidden())
 
 
 class ScheduleTests(StudioCase):
@@ -203,28 +204,135 @@ class ScheduleTests(StudioCase):
         self.assertEqual(len(self.studio.results_page.records), 1)
         self.assertEqual(scheduled.main(str(self.project.root), "yok"), 0)
 
+    def open_plans(self, *plans):
+        schedules.save(self.project, list(plans))
+        self.studio.refresh_project()
+        return self.studio.test_list
+
+    def test_a_schedule_opens_with_its_settings_when_it_is_clicked(self):
+        listed = self.open_plans(self.plan(), self.plan(id="iki", name="Sabah", time="07:30", days=schedules.WEEKDAYS))
+        self.studio.open_editor(self.case)
+        self.assertEqual([item.text(0) for item in listed.tree.selectedItems()], ["Arama"])
+        for row in (1, 0, 1):
+            QTest.mouseClick(listed.plans.viewport(), Qt.MouseButton.LeftButton, pos=listed.plans.visualItemRect(listed.plans.items()[row]).center())
+            page = self.studio.current_editor()
+            self.assertIsInstance(page, ScheduleEditor)
+            self.assertEqual((page.table.currentRow(), page.form.name.text()), (row, ["Gece koşusu", "Sabah"][row]))
+            self.assertEqual((listed.tree.selectedItems(), [item.text(0) for item in listed.plans.selectedItems()]), ([], [["Gece koşusu", "Sabah"][row]]))
+        self.assertEqual(page.table.item(1, 1).text(), "07:30  ·  Hafta içi her gün")
+        self.assertEqual((page.form.repeat.currentData(), page.form.time.time().toString("HH:mm")), ("weekdays", "07:30"))
+        self.assertEqual(self.studio.footer.next_btn.text(), "Şimdi çalıştır")
+        listed.tree.setCurrentItem(listed.groups["test_cases"].child(0))
+        self.assertEqual((self.studio.current_editor().relative, listed.plans.selectedItems()), (self.case, []))
+
+    def test_settings_are_saved_undone_and_kept_when_leaving(self):
+        listed = self.open_plans(self.plan(), self.plan(id="iki", name="Sabah"))
+        page = self.studio.open_schedules()
+        self.assertTrue(page.save_bar.isHidden())
+        page.form.time.setTime(QTime(5, 15))
+        self.assertFalse(page.save_bar.isHidden())
+        listed.refresh()
+        self.assertEqual(page.form.time.time(), QTime(5, 15))
+        page.discard_btn.click()
+        self.assertEqual((page.form.time.time(), page.save_bar.isHidden()), (QTime(2, 0), True))
+        page.form.time.setTime(QTime(5, 15))
+        page.save_btn.click()
+        self.assertEqual([plan["time"] for plan in schedules.load(self.project)], ["05:15", "02:00"])
+        self.assertIn("05:15", page.table.item(0, 1).text())
+        page.form.enabled.setChecked(False)
+        page.table.selectRow(1)
+        self.assertEqual([plan["enabled"] for plan in schedules.load(self.project)], [False, True])
+        self.assertEqual(listed.plans.items()[0].text(1), "Durdu")
+        page.form.repeat.setCurrentIndex(page.form.repeat.findData("days"))
+        for check in page.form.checks:
+            check.setChecked(False)
+        self.assertFalse(page.save_btn.isEnabled())
+        self.assertIn("En az bir gün", page.form.next.text())
+        page.table.selectRow(0)
+        self.assertEqual(schedules.load(self.project)[1]["days"], schedules.EVERY)
+        page.form.name.setText("Gece yarısı")
+        page.form.name.textEdited.emit("Gece yarısı")
+        self.studio.pages.setCurrentIndex(0)
+        QTest.qWait(30)
+        self.assertEqual(schedules.load(self.project)[0]["name"], "Gece yarısı")
+
+    def test_a_new_schedule_is_added_only_when_it_is_saved(self):
+        listed = self.open_plans()
+        self.assertFalse(listed.no_plans.isHidden())
+        page = self.studio.open_schedules()
+        self.assertFalse(page.blank.isHidden())
+        self.studio.open_schedules(self.case)
+        self.assertEqual((page.form.target.currentData(), page.table.rowCount(), schedules.load(self.project)), (self.case, 1, []))
+        page.discard_btn.click()
+        self.assertEqual((page.table.rowCount(), page.panel.isHidden()), (0, True))
+        self.studio.open_schedules(self.case)
+        self.studio.open_editor(self.case)
+        QTest.qWait(30)
+        self.assertEqual(schedules.load(self.project), [])
+        self.studio.open_schedules(self.case)
+        page.save_btn.click()
+        self.assertEqual([(plan["target"], plan["name"]) for plan in schedules.load(self.project)], [(self.case, "Arama")])
+        self.assertEqual((len(listed.plans.items()), listed.no_plans.isHidden()), (1, True))
+        self.studio.run()
+        self.assertEqual(self.studio.scheduler.current(self.project), page.plan()["id"])
+        self.assertEqual(page.table.item(0, 2).text(), "Çalışıyor")
+        for _ in range(500):
+            if self.studio.scheduler.active is None:
+                break
+            QTest.qWait(25)
+        self.assertEqual(page.table.item(0, 2).text(), "Geçti")
+
+    def test_a_test_dropped_on_the_area_is_ready_to_be_scheduled(self):
+        listed = self.open_plans()
+        source = listed.groups["test_cases"].child(0)
+        event = Mock(source=lambda: listed.tree)
+        for sources, accepted in (([source], True), ([source, source], False), ([], False)):
+            listed.tree.sources = sources
+            listed.plans_area.dragMoveEvent(event)
+            event.setAccepted.assert_called_with(accepted)
+        listed.tree.sources = [source]
+        listed.plans_area.dropEvent(event)
+        listed.tree.sources = []
+        QTest.qWait(30)
+        page = self.studio.current_editor()
+        self.assertEqual((page.form.target.currentData(), page.draft is not None), (self.case, True))
+
+    def test_a_schedule_of_a_deleted_test_never_moves_to_another_test(self):
+        self.open_plans(self.plan(target="test_cases/yok.json", name="Eski"))
+        page = self.studio.open_schedules()
+        self.assertIn("artık projede yok", page.form.next.text())
+        self.assertTrue(page.commit())
+        self.assertEqual(schedules.load(self.project)[0]["target"], "test_cases/yok.json")
+
+    def test_the_schedule_area_grows_with_its_content(self):
+        listed = self.open_plans()
+        self.studio.resize(1280, 720)
+        self.studio.show_tests()
+        heights = []
+        for count in (0, 1, 4, 40):
+            self.open_plans(*(self.plan(id=str(number), name=f"Koşu {number}") for number in range(count)))
+            QTest.qWait(40)
+            heights.append(listed.plans_area.height())
+        self.assertEqual(heights, sorted(heights))
+        self.assertLess(heights[2], heights[3])
+        self.assertLessEqual(heights[3], listed.height() // 2 + 4)
+        self.assertLess(heights[0], listed.height() // 6)
+
     def test_windows_is_told_only_when_it_is_asked(self):
-        from app.ui.pages.schedule_sheet import PlanSheet, ScheduleSheet, store_plan
-        sheet, told = ScheduleSheet(self.studio), []
-        self.addCleanup(sheet.deleteLater)
+        told = []
+        self.open_plans(self.plan())
+        page = self.studio.open_schedules()
         with patch.object(windows_tasks, "command", lambda *arguments: (told.append(arguments), (0, ""))[1]):
-            store_plan(self.studio, [], self.plan())
-            sheet.reread(0)
+            page.form.time.setTime(QTime(3, 0))
+            page.save_btn.click()
             self.assertEqual(told, [])
-            sheet.table.selectRow(0)
-            former = sheet.plans[0]
-            store_plan(self.studio, sheet.plans, {**former, "windows": True}, former)
-            sheet.reread(0)
+            page.form.windows.setChecked(True)
+            page.save_btn.click()
             self.assertEqual(told[-1][0], "/Create")
-            sheet.table.selectRow(0)
-            sheet.switch()
+            self.studio.test_list.on_plan(self.studio.test_list.plans.items()[0], switch_plan)
             self.assertEqual(told[-1][0], "/Delete")
         self.assertFalse(schedules.load(self.project)[0]["enabled"])
-        form = PlanSheet(self.studio, self.project, self.plan(), True)
-        form.repeat.setCurrentIndex(form.repeat.findData("weekdays"))
-        self.assertEqual(form.result_plan()["days"], schedules.WEEKDAYS)
-        QTimer.singleShot(50, lambda: next(control for control in form.findChildren(QPushButton) if control.text() == "Kaydet").click())
-        self.assertTrue(form.exec())
+        self.assertFalse(page.form.enabled.isChecked())
 
     def test_windows_document_is_complete(self):
         plan = self.plan(windows=True, wake=True, name="Gece & sabah")

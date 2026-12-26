@@ -28,6 +28,13 @@ class Scheduler(QObject):
                 self.start(plan)
         self.since = now
 
+    def current(self, project):
+        return self.active[1]["id"] if self.active and project and self.active[0].root == project.root else ""
+
+    def told(self):
+        self.studio.test_list.refresh()
+        self.studio.update_guide()
+
     def start(self, plan):
         self.waiting.append((self.studio.project, plan))
         self.follow()
@@ -42,13 +49,14 @@ class Scheduler(QObject):
         project, plan = self.active
         self.studio.footer.message(tr("Zamanlanmış koşu başladı: {}", plan["name"]))
         self.process.start(application_python(), ["-m", "app.scheduled", str(project.root), plan["id"]])
+        self.told()
 
     def finished(self, *_):
         (project, plan), self.active = self.active, None
         outcome = schedules.outcomes(project).get(plan["id"], {})
         if self.studio.project and self.studio.project.root == project.root:
             self.studio.results_page.refresh()
-            self.studio.test_list.refresh()
+            self.told()
         run = outcome.get("run", "")
         if not run:
             self.studio.footer.message(tr("Zamanlanmış koşu başlatılamadı: {}. {}", plan["name"], explain(outcome.get("message") or "")).strip(), 0, True)

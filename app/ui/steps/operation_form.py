@@ -1,12 +1,13 @@
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
 )
 
+from automation.cameras import allowed, cameras
 from automation.colors import hex_color
 from app.language import tr
 from app.projects.image_store import region_choices, screen_label
@@ -207,6 +208,9 @@ class FieldEditor(QWidget):
         elif field.kind in PATHS:
             PathCompleter(self.editor, project.root if project else None)
             row.addWidget(glyph_button("open", tr("Klasör seç") if field.kind == "folder" else tr("Dosya gezgininde seç"), self.pick_file))
+            if field.param == "source":
+                self.camera_btn = glyph_button("video", tr("Bağlı kameralardan seç"), self.show_cameras)
+                row.addWidget(self.camera_btn)
         elif field.kind == "shortcut":
             self.list_btn = glyph_button("expand", tr("Hazır kısayollardan seç"), self.show_shortcuts)
             row.addWidget(self.list_btn)
@@ -242,6 +246,24 @@ class FieldEditor(QWidget):
             self.editor.addItems(running_programs())
             self.editor.setCurrentIndex(-1)
             self.editor.setEditText(text)
+
+    def show_cameras(self):
+        menu, names = Menu(parent=self), cameras()
+        for index, name in enumerate(names):
+            label = name or tr("{}. kamera", index + 1)
+            menu.addAction(label, lambda index=index, label=label: self.use_camera(index, label))
+        if not names:
+            menu.addAction(tr("Bağlı kamera bulunamadı")).setEnabled(False)
+        if not allowed():
+            menu.addSeparator()
+            menu.addAction(tr("Windows kamera iznini aç…"), lambda: QDesktopServices.openUrl(QUrl("ms-settings:privacy-webcam")))
+        menu.exec(self.camera_btn.mapToGlobal(self.camera_btn.rect().bottomLeft()))
+
+    def use_camera(self, index, label):
+        self.editor.setText(str(index))
+        self.info.setText(tr("{} kullanılacak.", label))
+        self.info.show()
+        self.edited()
 
     def show_shortcuts(self):
         menu = Menu(parent=self)

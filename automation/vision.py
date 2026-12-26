@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import sys
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -416,10 +417,10 @@ class Vision:
         import cv2
         pattern = self.pattern(target)
         index_or_path = source if type(source) is int else str(self.project.path(source))
-        stream = cv2.VideoCapture(index_or_path)
+        stream = cv2.VideoCapture(*((source, cv2.CAP_MSMF) if type(source) is int and sys.platform == "win32" else (index_or_path,)))
         try:
             if not stream.isOpened():
-                raise AutomationError(f"Could not open video source: {source}")
+                raise AutomationError(f"Could not open {'camera' if type(source) is int else 'video source'}: {source}")
             stride = int(stride)
             if not 1 <= stride <= 120:
                 raise ValueError("Frame stride must be 1–120.")

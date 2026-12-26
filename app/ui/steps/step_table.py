@@ -1,6 +1,8 @@
+import json
+
 from PySide6.QtCore import (QEvent, QItemSelection, QItemSelectionModel, QPointF, QRect, QRectF, QSize, QVariantAnimation, Qt,
                             Signal)
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget
 
 from app.language import tr
@@ -12,17 +14,21 @@ from app.ui.components.theme import WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import table_cell
 
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
+LEVEL, FOLD, NARROW, TYPE_LIMIT = 22, 20, 56, 250
 STOP_ZONE, DIMMED, VEILED, FADE = 24, .38, .14, 170
 
 
-class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide")
+FOLDS = {"open": "expand", "closed": "right"}
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide=False):
+
+class Cell:
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold")
+
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide=False, fold=""):
         self.text, self.glyph, self.color, self.strong = str(text), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
-        self.tone, self.dim, self.level, self.guide = tone, dim, level, guide
+        self.tone, self.dim, self.level, self.guide, self.fold = tone, dim, level, guide, fold
 
     def data(self):
         return tuple(getattr(self, name) for name in self.__slots__)
@@ -62,7 +68,7 @@ class StepDelegate(SelectionDelegate):
         painter.save()
         painter.setClipRect(option.rect)
         if data:
-            cell = Cell(*data)
+            cell = view.placed(Cell(*data), index.column())
             painter.setOpacity(DIMMED if cell.dim else 1)
             (self.paint_badge if cell.badge else self.paint_cell)(painter, option.rect.adjusted(scaled(8 if index.column() else view.gutter), 0, -scaled(6), 0), blank.font, cell, palette)
             painter.setOpacity(1)
@@ -74,9 +80,13 @@ class StepDelegate(SelectionDelegate):
         if cell.guide:
             painter.setPen(QPen(QColor(palette["line"]), 1.4))
             for depth in range(cell.level):
-                x = inner.left() + depth * scaled(22) + scaled(8)
+                x = inner.left() + depth * scaled(LEVEL) + scaled(6)
                 painter.drawLine(x, inner.top(), x, inner.bottom() + 1)
-        inner.setLeft(inner.left() + cell.level * scaled(22))
+        inner.setLeft(inner.left() + cell.level * scaled(LEVEL))
+        if cell.fold:
+            if cell.fold in FOLDS:
+                draw_icon(painter, FOLDS[cell.fold], palette["text"], inner.left() - scaled(2), inner, scaled(16))
+            inner.setLeft(inner.left() + scaled(FOLD))
         if cell.swatch:
             width, height = scaled(34), scaled(18)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -161,6 +171,9 @@ class StepTable(QTableWidget):
     mark_toggled = Signal(int)
     filled = Signal()
     inspected = Signal(int)
+    folded = Signal(int)
+    buried = Signal(int)
+    chosen = {}
 
     def __init__(self, headers, widths, *, lines=1):
         super().__init__(0, len(headers))
@@ -176,6 +189,13 @@ class StepTable(QTableWidget):
         header = self.horizontalHeader()
         header.setHighlightSections(False)
         header.setSectionsClickable(False)
+        header.setMinimumSectionSize(scaled(30))
+        header.sectionResized.connect(self.resize_column)
+        header.sectionHandleDoubleClicked.connect(lambda _: self.reset_columns())
+        for column in range(len(headers)):
+            self.horizontalHeaderItem(column).setToolTip(tr("Sütunu genişletmek için kenarından sürükle. Kenarına çift tıklarsan sütunlar ilk hâline döner."))
+        self.key, self.sharing, self.tree_column = "|".join(headers), False, None
+        self.needs, self.sizes = [0] * len(headers), {}
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setFixedHeight(scaled(29))
         self.lines = lines
@@ -224,7 +244,29 @@ class StepTable(QTableWidget):
         index = self.indexAt(point)
         data = index.data(CELL) if index.isValid() else None
         inner = self.visualRect(index).adjusted(scaled(8 if index.column() else self.gutter), 0, -scaled(6), 0)
-        return (Cell(*data) if data else None), inner
+        return (self.placed(Cell(*data), index.column()) if data else None), inner
+
+    def placed(self, cell, column):
+        if self.tree_column not in (None, column):
+            cell.level, cell.guide, cell.fold = 0, False, ""
+        return cell
+
+    def set_fold(self, row, fold):
+        for column in (1, 2):
+            item = self.item(row, column)
+            cell = Cell(*item.data(CELL))
+            if cell.fold in FOLDS and cell.fold != fold:
+                cell.fold = fold
+                item.setData(CELL, cell.data())
+
+    def fold_of(self, row):
+        item = self.item(row, self.tree_column) if self.tree_column is not None and 0 <= row < self.rowCount() else None
+        return Cell(*item.data(CELL)).fold if item and item.data(CELL) else ""
+
+    def fold_at(self, point):
+        cell, inner = self.cell_at(point)
+        left = inner.left() + cell.level * scaled(LEVEL) - scaled(6) if cell else 0
+        return cell is not None and cell.fold in FOLDS and left <= point.x() < left + scaled(FOLD + 8)
 
     def badge_at(self, point):
         cell, inner = self.cell_at(point) if self.inspectable else (None, None)
@@ -296,11 +338,14 @@ class StepTable(QTableWidget):
         self.pressed_stop = mark is not None
         if self.pressed_stop:
             self.mark_toggled.emit(mark)
+        elif event.button() == Qt.MouseButton.LeftButton and self.fold_at(event.position().toPoint()):
+            self.pressed_stop = True
+            self.folded.emit(self.rowAt(event.position().toPoint().y()))
         else:
             super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
-        if self.mark_at(event.position().toPoint()) is not None:
+        if self.mark_at(event.position().toPoint()) is not None or self.fold_at(event.position().toPoint()):
             self.mousePressEvent(event)
         else:
             super().mouseDoubleClickEvent(event)
@@ -357,6 +402,8 @@ class StepTable(QTableWidget):
 
     def selectRow(self, row):
         if 0 <= row < self.rowCount():
+            if self.isRowHidden(row):
+                self.buried.emit(row)
             self.setCurrentCell(row, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
             self.select_rows(row, row)
 
@@ -368,7 +415,7 @@ class StepTable(QTableWidget):
         point = event.position().toPoint()
         self.point_at(self.rowAt(point.y()))
         self.hover_stop(None if event.buttons() else self.mark_at(point))
-        over = self.stop_hover is not None or not event.buttons() and (self.badge_at(point) or bool(self.picture_at(point)))
+        over = self.stop_hover is not None or not event.buttons() and (self.badge_at(point) or self.fold_at(point) or bool(self.picture_at(point)))
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
@@ -385,14 +432,96 @@ class StepTable(QTableWidget):
             self.inspected.emit(self.rowAt(point.y()))
 
     def fit(self):
-        header = self.horizontalHeader()
-        for column, width in enumerate(self.widths):
-            if width:
-                header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
-                self.setColumnWidth(column, width(self) if callable(width) else scaled(width))
-            else:
-                header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        self.measure()
         self.fit_rows()
+
+    def need(self, cell, column):
+        if cell.badge or cell.swatch or not (cell.text or cell.glyph):
+            return 0
+        cell = self.placed(cell, column)
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.DemiBold if cell.strong else WEIGHT)
+        width = QFontMetrics(font).horizontalAdvance(cell.text) + scaled(8 if column else self.gutter) + scaled(10)
+        width += cell.level * scaled(LEVEL) + (scaled(FOLD) if cell.fold else 0) + (scaled(26) if cell.glyph else 0)
+        return width + (scaled(44) if cell.picture and cell.beside else 0)
+
+    def measure(self):
+        for column in range(self.columnCount()):
+            title = QFontMetrics(self.font()).horizontalAdvance(self.horizontalHeaderItem(column).text()) + scaled(18)
+            cells = (item.data(CELL) for row in range(self.rowCount()) if (item := self.item(row, column)))
+            self.needs[column] = max([title, *(self.need(Cell(*data), column) for data in cells if data)])
+        self.share()
+
+    def plain_width(self, column):
+        width = self.widths[column]
+        return width(self) if callable(width) else scaled(width)
+
+    def share(self):
+        columns = [column for column in range(self.columnCount()) if not self.isColumnHidden(column)]
+        loose = [column for column in columns if not self.widths[column]]
+        if self.sharing or not loose:
+            return
+        chosen, room = self.chosen.get(self.key, {}), self.viewport().width()
+        sizes = {column: chosen.get(column) or (self.plain_width(column) if callable(self.widths[column]) else max(self.plain_width(column), min(self.needs[column], scaled(TYPE_LIMIT))))
+                 for column in columns if self.widths[column]}
+        for column in sizes:
+            extra = sizes[column] - min(sizes[column], self.plain_width(column))
+            sizes[column] -= min(extra, max(0, sum(sizes.values()) + scaled(NARROW * 2) * len(loose) - room))
+        free = max(scaled(NARROW) * len(loose), room - sum(sizes.values()))
+        if any(column in chosen for column in loose):
+            total = sum(chosen.get(column, 1) for column in loose)
+            sizes.update({column: max(scaled(NARROW), int(free * chosen.get(column, 1) / total)) for column in loose})
+        else:
+            equal = free / len(loose)
+            spare = sum(max(0, equal - self.needs[column]) for column in loose)
+            lacking = sum(max(0, self.needs[column] - equal) for column in loose)
+            given = min(spare, lacking)
+            sizes.update({column: int(equal + (given * (self.needs[column] - equal) / lacking if self.needs[column] > equal else
+                                               -given * (equal - self.needs[column]) / spare if spare else 0)) for column in loose})
+        sizes[loose[-1]] += max(0, room - sum(sizes.values()))
+        header, self.sharing = self.horizontalHeader(), True
+        for column in columns:
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed if column == columns[-1] else QHeaderView.ResizeMode.Interactive)
+            header.resizeSection(column, sizes[column])
+        self.sharing = False
+        self.sizes = sizes
+
+    def resize_column(self, column, _, width):
+        columns = [item for item in range(self.columnCount()) if not self.isColumnHidden(item)]
+        if self.sharing or column not in columns[:-1]:
+            return
+        other, chosen = columns[columns.index(column) + 1], self.chosen.setdefault(self.key, {})
+        total = self.sizes[column] + self.sizes[other]
+        width = max(scaled(NARROW), min(width, total - scaled(NARROW)))
+        chosen.update({item: self.sizes[item] for item in columns if not self.widths[item]})
+        chosen.update({column: width, other: total - width})
+        self.share()
+
+    @classmethod
+    def remember(cls, text):
+        try:
+            cls.chosen.update({key: {int(column): float(width) for column, width in sizes.items()} for key, sizes in json.loads(text or "{}").items()})
+        except (AttributeError, TypeError, ValueError):
+            return
+
+    def reset_columns(self):
+        self.chosen.pop(self.key, None)
+        self.share()
+
+    def setColumnHidden(self, column, hidden):
+        if hidden != self.isColumnHidden(column):
+            sharing, self.sharing = self.sharing, True
+            super().setColumnHidden(column, hidden)
+            self.sharing = sharing
+            self.share()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.share()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.share()
 
     def fit_rows(self):
         for row in range(self.rowCount()):
@@ -426,7 +555,7 @@ class StepTable(QTableWidget):
             self.clearSelection()
             self.setCurrentCell(-1, -1)
         self.blockSignals(False)
-        self.fit_rows()
+        self.fit()
         self.viewport().update()
         self.filled.emit()
 
@@ -441,7 +570,17 @@ class StepTable(QTableWidget):
         row = self.rowAt(y)
         if row < 0:
             return self.rowCount()
-        return row + (y > self.rowViewportPosition(row) + self.rowHeight(row) // 2)
+        if y > self.rowViewportPosition(row) + self.rowHeight(row) // 2:
+            row += 1
+            while row < self.rowCount() and self.isRowHidden(row):
+                row += 1
+        return row
+
+    def drop_indent(self):
+        above = self.drop_line - 1
+        if above < 0 or self.isRowHidden(above) or self.fold_of(above) not in ("open", "empty"):
+            return 0
+        return self.columnViewportPosition(self.tree_column) + scaled(8 + FOLD) + (Cell(*self.item(above, self.tree_column).data(CELL)).level) * scaled(LEVEL)
 
     def dragMoveEvent(self, event):
         if event.source() is not self or self.source is None or self.locked:
@@ -487,7 +626,8 @@ class StepTable(QTableWidget):
         else:
             y = self.rowViewportPosition(self.rowCount() - 1) + self.rowHeight(self.rowCount() - 1)
         painter = QPainter(self.viewport())
-        painter.fillRect(QRect(0, y - 1, self.viewport().width(), max(2, scaled(3))), QColor(colors()["focus"]))
+        left = self.drop_indent()
+        painter.fillRect(QRect(left, y - 1, self.viewport().width() - left, max(2, scaled(3))), QColor(colors()["focus"]))
         painter.end()
 
     def keyPressEvent(self, event):
@@ -496,6 +636,8 @@ class StepTable(QTableWidget):
             self.shifted.emit(-1 if event.key() == Qt.Key.Key_Up else 1)
         elif alt and event.key() in {Qt.Key.Key_Left, Qt.Key.Key_Right}:
             self.nested.emit(-1 if event.key() == Qt.Key.Key_Left else 1)
+        elif {Qt.Key.Key_Left: "open", Qt.Key.Key_Right: "closed"}.get(event.key(), " ") == self.fold_of(self.currentRow()):
+            self.folded.emit(self.currentRow())
         elif event.key() == Qt.Key.Key_Delete:
             self.removal.emit()
         elif action := next((signal for sequence, signal in (

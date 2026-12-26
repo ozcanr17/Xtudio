@@ -8,20 +8,18 @@ from app.projects import schedules
 from app.projects.project import ProjectError, placed, read_json
 from app.language import tr
 from app.ui.components.delegates import DropTree, TreeDelegate
-from app.ui.pages.schedule_sheet import edit_plan, remove_plan, schedule_one, switch_plan, targets
+from app.ui.editors.schedule_editor import SCHEDULES, remove_plan, switch_plan, targets
 from app.ui.steps.operation_form import FlowLayout
 from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import Menu, Splitter, button, glyph_button, muted
 
 ROLE = Qt.ItemDataRole.UserRole
 IDENTITY = ROLE + 1
-TESTS, SHARED_STEPS, SUITES = FOLDERS = ("test_cases", "shared_steps", "test_suites")
-PLANS = "schedules"
-GROUPS = {TESTS: (tr("Testler"), "page", tr("Tek başına çalışan testler. Bir sete eklemek için setin üstüne sürükle.")),
-          SHARED_STEPS: (tr("Ortak adımlar"), "group", tr("Birçok testte yinelenen adımlar. Bir testin başına eklemek için testin üstüne sürükle.")),
-          SUITES: (tr("Test setleri"), "set", tr("Sırayla birlikte çalışan testler. Testleri buraya sürükleyerek ekle ve sırala.")),
-          PLANS: (tr("Zamanlı testler"), "calendar", tr("Belirlediğin saatte kendiliğinden çalışır. Zamanlamak için bir testi veya seti buraya sürükle."))}
-COUNTS = {TESTS: tr("{} test"), SHARED_STEPS: tr("{} grup"), SUITES: tr("{} set"), PLANS: tr("{} zamanlama")}
+SUITES, TESTS, SHARED_STEPS = FOLDERS = ("test_suites", "test_cases", "shared_steps")
+GROUPS = {SUITES: (tr("Test setleri"), "set", tr("Sırayla birlikte çalışan testler. Testleri buraya sürükleyerek ekle ve sırala.")),
+          TESTS: (tr("Testler"), "page", tr("Tek başına çalışan testler. Bir sete eklemek için setin üstüne sürükle.")),
+          SHARED_STEPS: (tr("Ortak adımlar"), "group", tr("Birçok testte yinelenen adımlar. Bir testin başına eklemek için testin üstüne sürükle."))}
+COUNTS = {TESTS: tr("{} test"), SHARED_STEPS: tr("{} grup"), SUITES: tr("{} set")}
 STATES = {"PASS": ("check", "success"), "FAIL": ("close", "error"), "ERROR": ("close", "error"), "BLOCKED": ("close", "error"),
           "CANCELLED": ("stop", "muted"), "RUNNING": ("run", "focus"), "PAUSED": ("pause", "next")}
 
@@ -34,15 +32,11 @@ def owner_of(item):
     return item.parent().data(0, ROLE) if item.parent() and item.parent().parent() else ""
 
 
-class TestTree(DropTree):
-    __test__ = False
-    dropped = Signal(str, str, list, str, str)
+class SideTree(DropTree):
     pressed_key = Signal(int)
-    dragging = Signal()
 
     def __init__(self):
         super().__init__()
-        self.sources = []
         self.setColumnCount(2)
         self.setHeaderHidden(True)
         self.header().setStretchLastSection(False)
@@ -50,15 +44,12 @@ class TestTree(DropTree):
         self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.setProperty("inset", True)
-        self.setSelectionMode(self.SelectionMode.ExtendedSelection)
         self.setItemDelegate(TreeDelegate(self))
         self.setIndentation(scaled(15))
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setIconSize(QSize(scaled(17), scaled(17)))
         self.setExpandsOnDoubleClick(False)
-        self.setDragEnabled(True)
         self.setAcceptDrops(True)
-        self.setDragDropMode(self.DragDropMode.DragDrop)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
     def keyPressEvent(self, event):
@@ -67,6 +58,72 @@ class TestTree(DropTree):
             event.accept()
         else:
             super().keyPressEvent(event)
+
+    def add_item(self, parent, name, relative="", identifier=""):
+        item = QTreeWidgetItem(parent, [name])
+        item.setToolTip(0, name)
+        item.setData(0, ROLE, relative)
+        item.setData(0, IDENTITY, identifier)
+        return item
+
+    def pick(self, relative, items):
+        if relative and any(item.data(0, ROLE) == relative for item in self.selectedItems()):
+            return
+        with QSignalBlocker(self):
+            self.clearSelection()
+            if item := next((item for item in items if relative and item.data(0, ROLE) == relative), None):
+                self.setCurrentItem(item)
+        self.viewport().update()
+
+
+class PlanTree(SideTree):
+    def __init__(self):
+        super().__init__()
+        self.setIndentation(scaled(30))
+        self.setAcceptDrops(False)
+        self.setAccessibleName(tr("Zamanlı testler"))
+
+    def items(self):
+        return [self.topLevelItem(row) for row in range(self.topLevelItemCount())]
+
+
+class PlanArea(QFrame):
+    asked = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setAcceptDrops(True)
+
+    @staticmethod
+    def carried(event):
+        sources = getattr(event.source(), "sources", ())
+        return sources[0].data(0, ROLE) if len(sources) == 1 and folder_of(sources[0]) in {TESTS, SUITES} else ""
+
+    def dragEnterEvent(self, event):
+        event.setAccepted(bool(self.carried(event)))
+
+    def dragMoveEvent(self, event):
+        event.setAccepted(bool(self.carried(event)))
+
+    def dropEvent(self, event):
+        if relative := self.carried(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self.asked.emit(relative)
+
+
+class TestTree(SideTree):
+    __test__ = False
+    dropped = Signal(str, str, list, str, str)
+    dragging = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.sources = []
+        self.setSelectionMode(self.SelectionMode.ExtendedSelection)
+        self.setDragEnabled(True)
+        self.setDragDropMode(self.DragDropMode.DragDrop)
+        self.setAccessibleName(tr("Test setleri, testler ve ortak adımlar"))
 
     def startDrag(self, supported_actions):
         self.sources = self.selectedItems()
@@ -85,10 +142,6 @@ class TestTree(DropTree):
             return None
         rect, kind, origin = self.visualItemRect(item), folder_of(self.sources[0]), owner_of(self.sources[0])
         upper = point.y() < rect.center().y()
-        if folder_of(item) == PLANS and kind in {TESTS, SUITES} and len(self.sources) == 1:
-            return "plan", self.sources[0].data(0, ROLE), "", rect.bottom(), rect.left() + self.indentation()
-        if kind == PLANS:
-            return None
         if kind == TESTS and folder_of(item) == SUITES and item.parent():
             return "suite", item.data(0, ROLE), "", rect.bottom(), rect.left() + self.indentation()
         if kind == SHARED_STEPS and folder_of(item) == TESTS and item.parent() and not owner_of(item):
@@ -124,14 +177,14 @@ class TestTree(DropTree):
             self.dropped.emit(place, goal, [item.data(0, IDENTITY) for item in self.sources], before, "" if copying else owner_of(self.sources[0]))
 
 
-class TestList(QFrame):
+class TestList(QWidget):
     __test__ = False
-    resized = Signal()
+    refreshed = Signal()
 
     def content_width(self):
         metrics, widest = self.fontMetrics(), 0
-        for item in [*self.groups.values(), *self.items(), *(self.groups[PLANS].child(row) for row in range(self.groups[PLANS].childCount()))] if self.groups else ():
-            depth, owner = 0, item.parent()
+        for item in [*self.groups.values(), *self.items(), *self.plans.items()]:
+            depth, owner = 2 * int(item.treeWidget() is self.plans), item.parent()
             while owner:
                 depth, owner = depth + 1, owner.parent()
             aside = metrics.horizontalAdvance(item.text(1)) + scaled(14) if item.text(1) else 0
@@ -141,9 +194,16 @@ class TestList(QFrame):
     def __init__(self, studio):
         super().__init__()
         self.studio = studio
-        self.setProperty("panel", True)
         self.setMinimumWidth(150)
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(10)
+        self.tests_area, self.plans_area = QFrame(), PlanArea()
+        for panel in (self.tests_area, self.plans_area):
+            panel.setProperty("panel", True)
+        outer.addWidget(self.tests_area, 1)
+        outer.addWidget(self.plans_area)
+        layout = QVBoxLayout(self.tests_area)
         layout.setContentsMargins(1, 1, 1, 6)
         layout.setSpacing(4)
         row = QHBoxLayout()
@@ -160,8 +220,7 @@ class TestList(QFrame):
         row.addWidget(self.filter, 1)
         row.addWidget(self.add_btn)
         layout.addLayout(row)
-        self.tree, self.groups = TestTree(), {}
-        self.tree.setAccessibleName(tr("Testler, ortak adımlar, test setleri ve zamanlı testler"))
+        self.tree, self.plans, self.groups = TestTree(), PlanTree(), {}
         layout.addWidget(self.tree, 1)
         self.current, self.closed = "", set()
         self.tree.itemSelectionChanged.connect(self.chosen_changed)
@@ -169,10 +228,48 @@ class TestList(QFrame):
         self.tree.itemCollapsed.connect(lambda item: self.folded(item, True))
         self.tree.itemExpanded.connect(lambda item: self.folded(item, False))
         self.tree.itemClicked.connect(lambda item, _: item.parent() or item.setExpanded(not item.isExpanded()))
-        self.tree.itemDoubleClicked.connect(lambda item, _: self.on_plan(item, edit_plan))
         self.tree.pressed_key.connect(self.key_pressed)
         self.tree.dragging.connect(self.sift)
         self.tree.dropped.connect(lambda *drop: QTimer.singleShot(0, self, lambda: self.settle(*drop)))
+        self.build_plans()
+
+    def build_plans(self):
+        layout = QVBoxLayout(self.plans_area)
+        layout.setContentsMargins(1, 4, 1, 6)
+        layout.setSpacing(2)
+        row = QHBoxLayout()
+        row.setContentsMargins(8, 0, 8, 0)
+        row.setSpacing(6)
+        self.plans_btn = button(tr("Zamanlı testler"), lambda: self.studio.open_schedules(), quiet=True)
+        self.plans_btn.setProperty("group", True)
+        self.plans_btn.setToolTip(tr("Belirlediğin saatte kendiliğinden çalışır. Zamanlamak için bir testi veya seti buraya sürükle."))
+        self.plan_btn = glyph_button("add", tr("Yeni zamanlama"), lambda: self.studio.open_schedules(new=True))
+        self.plan_btn.setProperty("tool", True)
+        row.addWidget(self.plans_btn)
+        row.addStretch()
+        row.addWidget(self.plan_btn)
+        layout.addLayout(row)
+        self.no_plans = muted(tr("Henüz yok"))
+        self.no_plans.setContentsMargins(17, 0, 8, 4)
+        layout.addWidget(self.no_plans)
+        layout.addWidget(self.plans)
+        self.plans.itemSelectionChanged.connect(self.plan_changed)
+        self.plans.itemClicked.connect(lambda *_: self.plan_changed())
+        self.plans.customContextMenuRequested.connect(self.plan_menu)
+        self.plans.pressed_key.connect(self.plan_key)
+        self.plans_area.asked.connect(lambda relative: QTimer.singleShot(0, self, lambda: self.studio.open_schedules(relative)))
+
+    def fit_plans(self):
+        shown = [item for item in self.plans.items() if not item.isHidden()]
+        self.no_plans.setVisible(not self.plans.items())
+        self.plans.setVisible(bool(shown))
+        if shown:
+            wanted = len(shown) * self.plans.visualItemRect(shown[0]).height() + 2 * self.plans.frameWidth() + 2
+            self.plans.setFixedHeight(max(scaled(34), min(wanted, self.height() // 2 - scaled(46))))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_plans()
 
     def folded(self, item, closed):
         if not self.filter.text().strip():
@@ -180,17 +277,14 @@ class TestList(QFrame):
 
     def items(self):
         found = []
-        for group in (group for folder, group in self.groups.items() if folder != PLANS):
+        for group in self.groups.values():
             for item in map(group.child, range(group.childCount())):
                 found += [item, *map(item.child, range(item.childCount()))]
         return found
 
-    def add_item(self, parent, name, relative="", identifier=""):
-        item = QTreeWidgetItem(parent, [name])
-        item.setToolTip(0, name)
-        item.setData(0, ROLE, relative)
-        item.setData(0, IDENTITY, identifier)
-        item.setFirstColumnSpanned(not relative.startswith(PLANS))
+    def add_item(self, *place):
+        item = self.tree.add_item(*place)
+        item.setFirstColumnSpanned(True)
         return item
 
     def read(self, folder):
@@ -211,38 +305,44 @@ class TestList(QFrame):
     def refresh(self):
         project, scrolled = self.studio.project, self.tree.verticalScrollBar().value()
         self.setVisible(project is not None)
-        with QSignalBlocker(self.tree):
+        with QSignalBlocker(self.tree), QSignalBlocker(self.plans):
             self.tree.clear()
+            self.plans.clear()
             self.groups = {}
             if not project:
                 return
             rows = {folder: self.read(folder) for folder in FOLDERS}
             known = {data.get("id"): (name, relative) for name, relative, data, _ in rows[TESTS]}
-            plans, last = schedules.load(project), schedules.outcomes(project)
             for folder, (title, _, hint) in GROUPS.items():
-                size = len(plans if folder == PLANS else rows[folder])
+                size = len(rows[folder])
                 group = self.groups[folder] = QTreeWidgetItem(self.tree, [title, COUNTS[folder].format(size) if size else ""])
                 group.setFlags(Qt.ItemFlag.ItemIsEnabled)
                 group.setToolTip(0, hint)
                 group.setData(0, ROLE, folder)
                 group.setData(1, ROLE, True)
-                for name, relative, data, key in rows.get(folder, ()):
+                for name, relative, data, key in rows[folder]:
                     item = self.add_item(group, name, relative, key)
                     if folder == SUITES:
                         for identifier in data.get("cases", []):
                             if identifier in known:
                                 self.add_item(item, *known[identifier], identifier)
-            for plan in plans:
-                item = self.add_item(self.groups[PLANS], plan["name"], f"{PLANS}/{plan['id']}", plan["id"])
-                item.setText(1, plan["time"] if plan["enabled"] else tr("Durduruldu"))
-                item.setToolTip(0, "  ·  ".join((plan["name"], schedules.spoken(plan))))
-                glyph, color = STATES.get(last.get(plan["id"], {}).get("status"), ("calendar", "muted")) if plan["enabled"] else ("pause", "muted")
-                item.setIcon(0, icon(glyph, colors()[color], size=scaled(17)))
+            self.fill_plans(project)
         self.sift()
         self.show_states()
         self.select(self.current)
-        self.resized.emit()
+        self.refreshed.emit()
         self.tree.verticalScrollBar().setValue(scrolled)
+
+    def fill_plans(self, project):
+        last, active, known = schedules.outcomes(project), self.studio.scheduler.current(project), targets(project)
+        for plan in schedules.load(project):
+            item = self.plans.add_item(self.plans, plan["name"], f"{SCHEDULES}/{plan['id']}", plan["id"])
+            item.setText(1, plan["time"] if plan["enabled"] else tr("Durdu"))
+            item.setToolTip(0, "  ·  ".join((plan["name"], schedules.spoken(plan))))
+            status = "RUNNING" if plan["id"] == active else last.get(plan["id"], {}).get("status")
+            glyph, color = STATES.get(status, ("calendar", "muted")) if plan["enabled"] or plan["id"] == active else ("pause", "muted")
+            item.setIcon(0, icon(glyph, colors()[color], size=scaled(17)))
+        self.plan_btn.setEnabled(bool(known))
 
     def sift(self, *_):
         words = self.filter.text().casefold().split()
@@ -260,6 +360,9 @@ class TestList(QFrame):
                 show(group)
                 if not group.childCount():
                     group.setHidden(bool(words) or folder != TESTS and not self.tree.sources)
+        for item in self.plans.items():
+            item.setHidden(not all(word in item.text(0).casefold() for word in words))
+        self.fit_plans()
 
     def show_states(self):
         studio, palette = self.studio, colors()
@@ -279,29 +382,26 @@ class TestList(QFrame):
 
     def select(self, relative):
         self.current = relative
-        if relative and any(item.data(0, ROLE) == relative for item in self.picked()):
-            return
-        with QSignalBlocker(self.tree):
-            self.tree.clearSelection()
-            if item := next((item for item in self.items() if relative and item.data(0, ROLE) == relative), None):
-                self.tree.setCurrentItem(item)
-        self.tree.viewport().update()
+        self.tree.pick(relative, self.items())
+        self.plans.pick(relative, self.plans.items())
 
     def chosen(self):
         return list(dict.fromkeys(relative for item in self.picked() if (relative := item.data(0, ROLE))))
 
     def chosen_changed(self):
         chosen = self.chosen()
-        if len(chosen) == 1 and len(self.picked()) == 1 and not self.tree.sources and not chosen[0].startswith(PLANS):
+        if len(chosen) == 1 and len(self.picked()) == 1 and not self.tree.sources:
             self.studio.open_editor(chosen[0])
+
+    def plan_changed(self):
+        if picked := self.plans.selectedItems():
+            self.studio.open_editor(picked[0].data(0, ROLE))
 
     def settle(self, place, goal, keys, before, origin):
         studio = self.studio
         if studio.is_running():
             return
-        if place == "plan":
-            studio.open_schedules(goal)
-        elif place == "suite":
+        if place == "suite":
             studio.place_in_suite(goal, keys, before, origin)
         elif place == "start":
             shared = {key: data.get("case_id") for _, _, data, key in self.read(SHARED_STEPS)}
@@ -314,17 +414,35 @@ class TestList(QFrame):
             self.refresh()
 
     def on_plan(self, item, act):
-        if folder_of(item) == PLANS and item.parent():
-            plan = next((plan for plan in schedules.load(self.studio.project) if plan["id"] == item.data(0, IDENTITY)), None)
-            if plan:
+        if self.studio.save_all():
+            if plan := next((plan for plan in schedules.load(self.studio.project) if plan["id"] == item.data(0, IDENTITY)), None):
                 act(self.studio, plan)
+
+    def plan_key(self, key):
+        item = self.plans.selectedItems()[0]
+        if key == Qt.Key.Key_F2:
+            self.studio.open_editor(item.data(0, ROLE)).form.name.setFocus()
+        else:
+            self.on_plan(item, remove_plan)
+
+    def plan_menu(self, position):
+        item, menu = self.plans.itemAt(position), Menu(parent=self)
+        if item:
+            identifier = item.data(0, IDENTITY)
+            for label, act in ((tr("Sürdür") if item.text(1) == tr("Durdu") else tr("Durdur"), switch_plan),
+                               (tr("Şimdi çalıştır"), lambda studio, plan: studio.scheduler.current(studio.project) == identifier or studio.scheduler.start(plan)), (tr("Sil"), remove_plan)):
+                menu.addAction(label, lambda act=act: self.on_plan(item, act))
+            menu.addSeparator()
+        self.add_plan(menu)
+        menu.exec(self.plans.viewport().mapToGlobal(position))
+
+    def add_plan(self, menu):
+        menu.addAction(icon("calendar", colors()["muted"], size=scaled(17)), tr("Yeni zamanlama"),
+                       lambda: self.studio.open_schedules(new=True)).setEnabled(bool(targets(self.studio.project)))
 
     def key_pressed(self, key):
         picked = self.picked()
         if len(picked) != 1 or self.studio.is_running():
-            return
-        if folder_of(picked[0]) == PLANS:
-            self.on_plan(picked[0], edit_plan if key == Qt.Key.Key_F2 else remove_plan)
             return
         relative, owner = picked[0].data(0, ROLE), owner_of(picked[0])
         if key == Qt.Key.Key_F2:
@@ -339,7 +457,7 @@ class TestList(QFrame):
         for label, glyph, act in ((tr("Yeni test"), "page", lambda: studio.new_case()), (tr("Yeni Python testi"), "text", lambda: studio.new_case(mode="python")),
                                   (tr("Yeni ortak adımlar"), "group", lambda: studio.new_case(folder=SHARED_STEPS)), (tr("Yeni test seti"), "set", lambda: studio.new_suite())):
             menu.addAction(icon(glyph, colors()["muted"], size=scaled(17)), label, act).setEnabled(not studio.is_running())
-        menu.addAction(icon("calendar", colors()["muted"], size=scaled(17)), tr("Yeni zamanlama"), lambda: schedule_one(studio)).setEnabled(bool(targets(studio.project)))
+        self.add_plan(menu)
 
     def open_add(self):
         menu = Menu(parent=self)
@@ -351,15 +469,6 @@ class TestList(QFrame):
         studio, menu, free = self.studio, Menu(parent=self), not self.studio.is_running()
         if not item or not item.parent():
             self.fill_add(menu)
-            menu.exec(self.tree.viewport().mapToGlobal(position))
-            return
-        if folder_of(item) == PLANS:
-            for label, act in ((tr("Düzenle"), edit_plan), (tr("Sürdür") if item.text(1) == tr("Durduruldu") else tr("Durdur"), switch_plan),
-                               (tr("Şimdi çalıştır"), lambda _, plan: studio.scheduler.start(plan)), (tr("Sil"), remove_plan)):
-                menu.addAction(label, lambda act=act: self.on_plan(item, act))
-            menu.addSeparator()
-            menu.addAction(tr("Zamanlanmış koşular…"), studio.open_schedules)
-            self.fill_add(menu.addMenu(tr("Yeni ekle")))
             menu.exec(self.tree.viewport().mapToGlobal(position))
             return
         relative = item.data(0, ROLE)
@@ -409,7 +518,7 @@ class TestSplit(Splitter):
     def addWidget(self, widget):
         super().addWidget(widget)
         if isinstance(widget, TestList):
-            widget.resized.connect(self.fit)
+            widget.refreshed.connect(self.fit)
 
     def fit(self):
         listed, total = self.widget(0), self.width()

@@ -36,10 +36,12 @@ from app.ui.components.buttons import ToolButton
 from app.ui.components.delegates import RowTree
 from app.ui.components.focus import drop_stray_focus
 from app.ui.editors.editors import DocumentEditor
+from app.ui.editors.schedule_editor import SCHEDULES, ScheduleEditor
 from app.ui.editors.suite_editor import SuiteEditor
 from app.ui.editors.code_editor import NEXT
 from app.ui.shell.footer import FooterBar
 from app.ui.shell.frame import WindowCaption, make_resizable, native_frame
+from app.ui.components.live_strip import LiveStrip
 from app.ui.components.sheet import Sheet, ask, choose, notify, prompt_text
 from app.ui.shell.history import change_text, step_state
 from app.ui.steps.step_table import StepTable
@@ -53,7 +55,6 @@ from app.ui.pages.results_page import ResultsPage
 from app.ui.shell.run_control import RunControl
 from app.ui.components.theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
 from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
-from app.ui.pages.schedule_sheet import ScheduleSheet, schedule_one
 from app.ui.shell.scheduler import Scheduler
 from app.ui.shell.workspace import TestList, TestSplit, Workspace
 
@@ -137,6 +138,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.stop_timer = QTimer(self, interval=6500, singleShot=True)
         self.stop_timer.timeout.connect(self.force_stop)
         self.apply_theme()
+        StepTable.remember(self.settings.value("columns", ""))
         geometry = self.settings.value("window_geometry")
         if geometry:
             self.restoreGeometry(geometry)
@@ -201,7 +203,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.recording_page = RecordingPage(self)
         self.tests_page = Splitter(Qt.Orientation.Vertical)
         self.tests_split = TestSplit()
-        self.tests_split.setContentsMargins(16, 12, 16, 4)
+        self.tests_split.setContentsMargins(16, 9, 16, 4)
         self.tests_split.addWidget(self.test_list)
         self.tests_split.addWidget(self.tabs)
         self.tests_split.setStretchFactor(1, 1)
@@ -216,6 +218,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.inspector.resources_changed.connect(lambda: self.images_page.refresh())
         for page in (self.inspector, self.images_page, self.recording_page, self.tests_page, self.results_page, self.help_page):
             self.pages.addWidget(page)
+        self.live_strip = LiveStrip()
+        content.addWidget(self.live_strip)
         content.addWidget(self.pages, 1)
         self.footer = FooterBar(self)
         self.footer.triggered.connect(self.follow_guide)
@@ -299,6 +303,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         for steps in self.step_lists():
             steps.settle()
         self.caption.select(index)
+        self.images_page.offer_return()
         if self.pages.currentWidget() is not self.tests_page:
             self.explorer_dock.hide()
             self.properties_dock.hide()
@@ -306,8 +311,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         QTimer.singleShot(0, self, lambda: drop_stray_focus(self))
 
     def show_image(self, target):
+        back, steps = self.place(), self.shown_steps()
+        row = steps.grid.currentRow() if steps else -1
         self.images_page.show_image(target)
         self.pages.setCurrentWidget(self.images_page)
+        self.images_page.offer_return(back, row + 1)
 
     def show_tests(self):
         self.pages.setCurrentWidget(self.tests_page)
@@ -338,7 +346,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             draft=len(draft.steps), replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
             steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
-            code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor),
+            planning=isinstance(editor, ScheduleEditor), planned=isinstance(editor, ScheduleEditor) and editor.plan() is not None,
+            busy=bool(self.scheduler.current(self.project)), code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor),
             broken=editor.code.issues[0].line if isinstance(editor, CaseEditor) and editor.broken and editor.code.issues else 0,
             accept=NEXT[source.found.stage] if choosing else "", done=source.found.done if choosing else "")
 
@@ -472,6 +481,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if page == "recording":
             return self.step_place("", self.recording_page.current_id())
         editor = self.current_editor()
+        if page == "tests" and isinstance(editor, ScheduleEditor):
+            current = editor.current
+            return lambda: self.open_schedules(plan=current) is not None
         if page == "tests" and editor:
             return self.step_place(editor.relative, editor.steps.current_id() if editor.steps else "")
         if page == "results" and self.results_page.record:
@@ -608,7 +620,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             partial.append(self.action(label, callback, group=self.run_actions))
         test.addActions(partial)
         test.addSeparator()
-        test.addAction(self.action(tr("Zamanlanmış koşular…"), lambda: self.open_schedules(), glyph="calendar", group=self.project_actions))
+        test.addAction(self.action(tr("Zamanlı testler"), lambda: self.open_schedules(), glyph="calendar", group=self.project_actions))
         self.case_commands = [run, debug, partial[0], None, partial[1], partial[2], partial[4], None, inspect, self.report_action]
         tools.addActions([inspect, record])
         tools.addSeparator()
@@ -897,16 +909,22 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def open_editor(self, relative):
         if not self.project:
             return None
+        planned = relative.split("/")[0] == SCHEDULES
         for index in range(1, self.tabs.count()):
             existing = self.tabs.widget(index)
-            if existing.relative == relative:
+            if existing.relative == relative or planned and isinstance(existing, ScheduleEditor):
                 self.tabs.setCurrentIndex(index)
                 self.show_tests()
+                if planned:
+                    existing.choose(relative.partition("/")[2] or existing.current)
                 return existing
 
         def open_path():
             path = self.project.path(relative)
-            if relative.startswith(("test_cases/", "shared_steps/")) and path.suffix == ".json":
+            if planned:
+                editor = ScheduleEditor(self)
+                editor.choose(relative.partition("/")[2] or editor.current)
+            elif relative.startswith(("test_cases/", "shared_steps/")) and path.suffix == ".json":
                 editor = CaseEditor(self.project, relative, inspector=self.inspector, commands=self.case_commands)
                 editor.restore(self.run_results.get(editor.data["id"], {}), self.run_outcomes.get(editor.data["id"]))
             elif relative.startswith("test_suites/") and path.suffix == ".json":
@@ -1026,12 +1044,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return self.settings_page.save()
         if not self.save_step():
             return False
-        return self.save_editor(self.current_editor())
+        editor = self.current_editor()
+        return editor is None or editor.commit() and self.save_editor(editor)
 
     def save_all(self):
         if not all(steps.settle(True) for steps in self.step_lists()[1:]):
             return False
-        return all([self.save_editor(self.tabs.widget(index)) for index in range(1, self.tabs.count())])
+        return all([editor.commit() and self.save_editor(editor) for editor in self.editors()])
 
     def reload_editors(self, files):
         for index in range(1, self.tabs.count()):
@@ -1049,7 +1068,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         page = self.tabs.widget(index)
         if isinstance(page, CaseEditor) and not page.settle(True):
             return
-        if self.save_editor(page):
+        if page.commit() and self.save_editor(page):
             if page == self.active_case:
                 self.active_case = None
             self.tabs.removeTab(index)
@@ -1133,9 +1152,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.drop_from_suite(origin, *identifiers)
         self.change_suite(relative, lambda former: placed(former, identifiers, before))
 
-    def open_schedules(self, target=""):
-        if self.project and self.save_all():
-            schedule_one(self, target) if target else ScheduleSheet(self).exec()
+    def open_schedules(self, target="", plan="", new=False):
+        if not self.project or not self.save_all():
+            return None
+        editor = self.open_editor(f"{SCHEDULES}/{plan}" if plan else SCHEDULES)
+        if editor and (new or target):
+            editor.start_new(target)
+        return editor
 
     def run_suite(self, relative):
         if self.open_editor(relative):
@@ -1321,6 +1344,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.finish_action.setVisible(running and self.run_state == "PAUSED")
         self.report_action.setVisible(self.last_report is not None)
         self.results_page.set_running(running)
+        self.live_strip.setVisible(self.pages.currentWidget() in (self.tests_page, self.results_page))
+        self.live_strip.run(running and self.run_state != "PAUSED")
         self.show_environment()
         self.failure_label.setVisible(enabled)
         self.failure_choice.setVisible(enabled)
@@ -1486,4 +1511,5 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.recording_page.save()
         self.settings.setValue("object_dock_state", self.saveState())
         self.settings.setValue("window_geometry", self.saveGeometry())
+        self.settings.setValue("columns", json.dumps(StepTable.chosen))
         event.accept()

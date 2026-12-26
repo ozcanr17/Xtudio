@@ -12,7 +12,7 @@ from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, TYPES, USE
                                    object_operations, registry, sections, type_label)
 from automation.script import NOTE
 from automation.flow import offered
-from automation.steps import HEADERS, block_end, wait_params
+from automation.steps import CONDITIONS, HEADERS, OTHERWISE, block_end, chain_end, level_of, nested, wait_params
 from app.browser.web_recording import repaired
 from app.language import tr
 from app.ui.components.delegates import RowTree, TreeDelegate
@@ -64,6 +64,9 @@ class StepPanel(QFrame):
     add_requested = Signal()
     settings_requested = Signal(str)
     dialog_requested = Signal()
+    inside_requested = Signal()
+    take_requested = Signal()
+    otherwise_requested = Signal()
     choice_changed = Signal()
     closed = Signal()
 
@@ -72,7 +75,7 @@ class StepPanel(QFrame):
         self.setProperty("panel", True)
         self.project, self.inspector, self.only_new, self.embed = project, inspector, only_new, embed
         self.step = self.saved = None
-        self.invalid = False
+        self.invalid, self.around = False, None
         self.number, self.lonely, self.begun = 0, False, ""
         self.fresh = only_new
         self.choices, self.items = {}, {}
@@ -102,6 +105,7 @@ class StepPanel(QFrame):
         layout.setSpacing(0)
         self.build_objects(layout)
         self.build_operations(layout)
+        self.build_block(layout)
         self.build_parameters(layout)
         layout.addStretch()
         self.blank = QWidget()
@@ -159,7 +163,14 @@ class StepPanel(QFrame):
         shown.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignLeft)
         self.image_btn = button(tr("Görsel ayarları"), lambda: self.settings_requested.emit(self.choice.target), quiet=True, glyph="settings")
         self.image_btn.setToolTip(tr("Görünen adı, tıklama noktasını ve eşleşme yüzdesini Görseller ekranında değiştir."))
-        shown.addWidget(self.image_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.drop_btn = button("", self.clear_step, quiet=True, glyph="close")
+        self.drop_btn.setToolTip(tr("Adımı boşaltır, bütün işlemler yeniden seçilebilir. Vazgeç dersen eski hâline döner."))
+        tools = QHBoxLayout()
+        tools.setSpacing(4)
+        tools.addWidget(self.image_btn)
+        tools.addWidget(self.drop_btn)
+        tools.addStretch()
+        shown.addLayout(tools)
         content.addLayout(shown)
         self.capture_row = self.image_buttons(tr("Ekrandan görsel al"), self.use_image)
         content.addWidget(self.capture_row)
@@ -292,7 +303,6 @@ class StepPanel(QFrame):
         self.form = OperationForm(tail=self.timeout_box)
         self.form.changed.connect(self.show_store)
         self.form.changed.connect(self.commit)
-        self.filled = False
         content.addWidget(self.form)
         self.store_box = QWidget()
         storing = QVBoxLayout(self.store_box)
@@ -315,6 +325,55 @@ class StepPanel(QFrame):
         self.dialog_btn.setToolTip(tr("Yeniden deneme, sonucu değişkene kaydetme, açıklama ve hata davranışı"))
         extra.addWidget(self.dialog_btn, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.more_area)
+
+    def build_block(self, layout):
+        self.block_box, content, _ = section(tr("İçindeki adımlar"))
+        self.block_note = muted("")
+        self.block_note.setWordWrap(True)
+        content.addWidget(self.block_note)
+        self.inside_btn = button(tr("İçine adım ekle"), self.inside_requested.emit, outline=True, glyph="add")
+        self.take_btn = button(tr("Alttaki adımı içine al"), self.take_requested.emit, glyph="right")
+        self.otherwise_btn = button(tr("Değilse ekle"), self.otherwise_requested.emit, quiet=True, glyph="tree")
+        self.otherwise_btn.setToolTip(tr("Koşul sağlanmadığında çalışacak adımlar için ayrı bir bölüm ekler."))
+        for control in (self.inside_btn, self.take_btn):
+            content.addWidget(control)
+        content.addWidget(self.otherwise_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.block_line = line()
+        layout.addWidget(self.block_box)
+        layout.addWidget(self.block_line)
+
+    def show_block(self):
+        action = (self.step or {}).get("action")
+        shown = action in HEADERS and self.around is not None and not self.fresh
+        self.block_box.setVisible(shown)
+        self.block_line.setVisible(shown)
+        if not shown:
+            return
+        steps, row = list(self.around[0]), self.around[1]
+        steps[row] = {**self.step, "level": level_of(steps[row])}
+        end = block_end(steps, row)
+        size, condition, answered = end - row - 1, action in CONDITIONS, chain_end(steps, row) != end
+        if condition:
+            text = tr("Koşul sağlanırsa {} adım çalışır.", size) if size else tr("Şu an içi boş. Koşul sağlanırsa çalışacak adımları buraya ekle.")
+            text += " " + (tr("Sağlanmazsa “Değilse” içindeki adımlar çalışır.") if answered else tr("Sağlanmazsa test durmaz, koşulun altındaki adımdan devam eder."))
+        elif action == OTHERWISE:
+            text = tr("Koşul sağlanmazsa {} adım çalışır.", size) if size else tr("Şu an içi boş. Koşul sağlanmazsa çalışacak adımları buraya ekle.")
+        else:
+            text = tr("Her turda {} adım çalışır.", size) if size else tr("Şu an içi boş. Tekrarlanacak adımları buraya ekle.")
+        self.block_note.setText(text)
+        self.take_btn.setEnabled(end < len(steps) and nested(steps, [end], 1) is not None)
+        self.otherwise_btn.setVisible(condition and not answered)
+
+    def clear_step(self):
+        if self.fresh:
+            self.start_new()
+            return
+        self.step = {**new_step(""), **{key: self.step[key] for key in ("id", "level", "enabled", "breakpoint", "finish") if key in self.step}}
+        self.invalid = False
+        self.show_error("")
+        self.render(self.step)
+        self.show_changes()
+        self.choice_changed.emit()
 
     def build_footer(self, layout, add_label):
         self.footer = QWidget()
@@ -471,6 +530,9 @@ class StepPanel(QFrame):
         label, kind = (self.choice.label, self.choice.kind) if self.choice and self.choice.key else (tr("Nesne seçilmedi"), "")
         self.chosen.set_text(label)
         self.chosen_kind.setText(kind)
+        image = bool(self.choice) and self.choice.engine == "vision"
+        self.drop_btn.setVisible(bool(self.choice) and bool(self.choice.key))
+        self.drop_btn.setText(tr("Görseli kaldır") if image else tr("Nesneyi kaldır"))
         self.image_btn.setVisible(bool(self.choice) and self.choice.engine == "vision" and self.choice.key != "missing" and self.inspector is not None)
         self.picture.show_path(picture_of({"target": self.choice.target, SOURCE: (self.saved or {}).get(SOURCE)}, self.project) if self.choice and self.choice.engine == "vision" else "")
         name = "page" if self.choice and self.choice.url else TYPES[element_type(self.choice.entry or {})][1] if kind else "target"
@@ -502,6 +564,7 @@ class StepPanel(QFrame):
 
     def show_changes(self):
         self.save_bar.setVisible(self.dirty)
+        self.show_block()
         self.fit_footer()
         self.edited.emit()
 
@@ -527,7 +590,9 @@ class StepPanel(QFrame):
 
     def offer(self, steps, row):
         self.form.offers = offered(self.project, steps, row)
-        self.filled = block_end(steps, row) > row + 1
+        self.around = (steps, row)
+        if self.step and self.step["id"] == steps[row]["id"]:
+            self.show_block()
 
     def show_step(self, step, number=0, lonely=False):
         same = bool(step) and bool(self.saved) and self.saved["id"] == step["id"]
@@ -688,10 +753,6 @@ class StepPanel(QFrame):
                 parts.append(tr("Sonraki adımın nesnesi yok, sürenin tamamı beklenir."))
         elif str((step.get("params") or {}).get("value", "")).startswith("${env:"):
             parts.append(tr("Gizli değer kaydedilmez, çalışırken ortam değişkeninden okunur."))
-        elif step.get("action") in HEADERS:
-            parts.append(self.operation.description)
-            if not self.filled:
-                parts.append(tr("Şu an içi boş. Adım ekle dediğinde yeni adım içine girer, var olanları da sürükleyip hemen altına bırakabilirsin."))
         elif name == "sayfanin_acilmasini_bekle":
             parts.append(self.operation.description)
         return " ".join(parts)
@@ -812,6 +873,11 @@ class StepPanel(QFrame):
     def commit(self):
         if self.fresh or self.step is None:
             self.show_error("")
+            return
+        if self.operation is None and not self.step.get("action"):
+            self.invalid = False
+            self.show_error("")
+            self.show_changes()
             return
         try:
             step = self.built()

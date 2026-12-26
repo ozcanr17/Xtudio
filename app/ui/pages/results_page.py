@@ -68,7 +68,7 @@ class ResultsPage(QWidget):
         self.studio, self.records, self.shown, self.record, self.report = studio, [], [], None, None
         self.expanded, self.opened, self.lines = set(), set(), []
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 12, 16, 8)
+        outer.setContentsMargins(16, 9, 16, 8)
         split = Splitter()
         outer.addWidget(split)
         split.addWidget(self.build_list())
@@ -91,7 +91,7 @@ class ResultsPage(QWidget):
         self.count = muted("")
         top.addWidget(self.count)
         top.addStretch()
-        self.plan_btn = glyph_button("calendar", tr("Zamanlanmış koşular"), lambda: self.studio.open_schedules())
+        self.plan_btn = glyph_button("calendar", tr("Zamanlı testler"), lambda: self.studio.open_schedules())
         self.delete_btn = glyph_button("trash", tr("Seçilenleri sil"), self.remove)
         for control in (self.plan_btn, self.delete_btn):
             control.setProperty("tool", True)

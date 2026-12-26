@@ -164,6 +164,7 @@ class CaseEditor(Editor):
         self.pages.addWidget(self.code)
         self.panel = StepPanel(self.project, inspector)
         self.steps.form = self.panel
+        self.steps.bind_panel(self.panel)
         self.panel.applied.connect(self.apply_step)
         self.panel.edited.connect(self.changed.emit)
         self.panel.add_requested.connect(self.steps.add_step)
@@ -272,9 +273,10 @@ class CaseEditor(Editor):
         row = self.steps.current()
         if row is None:
             self.panel.show_step(None)
-        elif not self.panel.shows(self.steps.steps[row], row + 1):
+            return
+        self.panel.offer(self.steps.steps, row)
+        if not self.panel.shows(self.steps.steps[row], row + 1):
             step = self.steps.steps[row]
-            self.panel.offer(self.steps.steps, row)
             self.panel.show_step(step, row + 1, bool((step.get("params") or {}).get("until_next")) and not following_target(self.steps.steps, row))
 
     def apply_step(self, step):

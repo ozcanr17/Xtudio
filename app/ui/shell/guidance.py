@@ -29,6 +29,9 @@ class WorkState:
     suite: bool = False
     accept: str = ""
     broken: int = 0
+    planning: bool = False
+    planned: bool = False
+    busy: bool = False
     done: str = ""
 
 
@@ -97,6 +100,10 @@ def tests_step(state):
         return tr("Teste devam et"), "footer", "pause", "run"
     if state.running:
         return tr("Testi durdur"), "footer", "stop", "stop"
+    if state.planning:
+        if state.busy:
+            return tr("Zamanlanmış koşunun bitmesini bekle"), "", "", ""
+        return (tr("Şimdi çalıştır"), "footer", "run", "run") if state.planned else (tr("Yeni zamanlama ekle"), "", "", "")
     if not state.test:
         return tr("Bir test seç veya oluştur"), "", "", ""
     if state.accept:

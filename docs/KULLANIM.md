@@ -41,7 +41,7 @@ Alt çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını enge
 
 ### Test setleri
 
-Soldaki liste tek ağaçtır: **Testler**, **Ortak adımlar**, **Test setleri** ve **Zamanlı testler** başlıkları açılıp kapanır. Boş yere veya bir satıra sağ tıklayınca yenisi eklenir. Satırlar sürüklenerek sıralanır; test bir setin üstüne bırakılınca sete girer, setten sete taşınır (Ctrl basılıyken kopyalanır), **Zamanlı testler** üstüne bırakılınca zamanlanır. Ortak adım bir testin üstüne bırakılınca o testin başına eklenir.
+Soldaki listede **Test setleri**, **Testler** ve **Ortak adımlar** başlıkları açılıp kapanır; **Zamanlı testler** altta kendi alanında durur ve eklendikçe büyür. Boş yere veya bir satıra sağ tıklayınca yenisi eklenir. Satırlar sürüklenerek sıralanır; test bir setin üstüne bırakılınca sete girer, setten sete taşınır (Ctrl basılıyken kopyalanır), alttaki **Zamanlı testler** alanına bırakılınca zamanlanır. Ortak adım bir testin üstüne bırakılınca o testin başına eklenir.
 
 Test listesinde birkaç test seçip sağ tıklayın ve **Seçilenlerden set oluştur** deyin. Set ekranında testler sürüklenerek sıralanır, tıklanınca adımları açılır, çift tıklanınca testin kendisi açılır. Çalışırken biten test sayısı, süre ve şu anki adım görünür. **Ayarlar** sekmesinde tekrar sayısı, ortam ve ilk hatada durma seçilir.
 
@@ -67,9 +67,11 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 - **Hatada dur** testi ilk hatada bitirir, **Hatada devam et** ekran görüntüsünü alıp sonraki adıma geçer; test yine başarısız sayılır. Seçim Testler ekranının altında ve ayarlarda durur, adımın **Hata durumunda** ayarı varsa o geçerlidir.
 - Görseli projede olmayan adım listede işaretlenir ve sağ altta yazar. Görsel son açılan projelerden birinde duruyorsa aynı yerden **Eksik görselleri projeye getir** ile kopyalanır. Çalıştırmadan önce ayrıca sorulur.
 
-### Zamanlanmış koşular
+### Zamanlı testler
 
-Takvim düğmesi veya test listesindeki **Zamanla…** bir testi ya da seti her gün, hafta içi, seçilen günlerde veya bir kez çalıştırır. Normalde Xtudio açık ve proje yüklü olmalıdır; bir saatten çok geciken koşu atlanır. **Xtudio kapalıyken de çalıştır** seçilirse zamanlama Windows Görev Zamanlayıcı’ya eklenir, silinince veya durdurulunca oradan da kalkar. Zamanlama, kaydedildiği andaki tarayıcı ayarlarını kullanır.
+Sol alttaki **Zamanlı testler** alanında bir satıra tıklayınca zamanlamalar ortada, seçilenin ayarları sağda açılır. Değişiklik **Kaydet** ile işlenir, başka yere geçince de kendiliğinden kaydedilir. **Şimdi çalıştır** seçili zamanlamayı hemen başlatır. Yenisi artı düğmesiyle, **Zamanla…** ile veya testi alana sürükleyerek eklenir ve kaydedilince geçerli olur.
+
+Zamanlama bir testi ya da seti her gün, hafta içi, seçilen günlerde veya bir kez çalıştırır. Normalde Xtudio açık ve proje yüklü olmalıdır; bir saatten çok geciken koşu atlanır. **Xtudio kapalıyken de çalıştır** seçilirse zamanlama Windows Görev Zamanlayıcı’ya eklenir, silinince veya durdurulunca oradan da kalkar. Zamanlama, kaydedildiği andaki tarayıcı ayarlarını kullanır.
 
 ## Ayarlar
 
@@ -107,4 +109,4 @@ Ses kontrolündeki **Ne kadar ses yeterli?** alanı, hangi düzeyin “ses var�
 
 DOM renklerini **CSS özelliğini oku** veya **CSS özelliğini doğrula** ile okuyun. Fiziksel görüntüde **Ekran rengini oku** ve **Ekran rengini doğrula** kullanın. Bölge medyan rengi RGB olarak ölçülür. `minimum` en az benzerlik yüzdesidir ve varsayılanı 90’dır. `tolerance` verilirse kanal başına 0–255 arası fark kullanılır.
 
-**Videoda görsel bul** adımında `source` proje içi video yolu veya kamera indeksi, `frames` art arda doğrulanacak kare sayısı, `movement` ise kareden kareye kabul edilen maksimum piksel kaymasıdır. Pattern’in `strategy` alanında `color`, `gray` veya `edge`; `scales` alanında birden fazla ölçek belirleyebilirsiniz. Masaüstünde canlı bir alanı izlerken **Ekranda görsel bul** adımında aynı ardışık kare ayarlarını kullanın.
+**Videoda görsel bul** adımında `source` proje içi video yolu veya kamera indeksi (alanın yanındaki kamera düğmesi bağlı kameraları listeler), `frames` art arda doğrulanacak kare sayısı, `movement` ise kareden kareye kabul edilen maksimum piksel kaymasıdır. Pattern’in `strategy` alanında `color`, `gray` veya `edge`; `scales` alanında birden fazla ölçek belirleyebilirsiniz. Masaüstünde canlı bir alanı izlerken **Ekranda görsel bul** adımında aynı ardışık kare ayarlarını kullanın.

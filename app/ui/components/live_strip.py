@@ -4,13 +4,13 @@ from PySide6.QtWidgets import QWidget
 
 from app.ui.components.theme import colors
 
-TONES = ("success", "focus", "record", "next", "success")
+TONES = ("focus", "record", "next", "focus")
 
 
 class LiveStrip(QWidget):
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(4)
+        self.setFixedHeight(3)
         self.shift = 0
         self.timer = QTimer(self, interval=40)
         self.timer.timeout.connect(self.advance)

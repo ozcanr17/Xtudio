@@ -143,6 +143,11 @@ class ImagesPage(QWidget):
         self.found.connect(self.search_finished)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 12, 16, 8)
+        outer.setSpacing(8)
+        self.back = None
+        self.back_btn = button("", self.go_back, outline=True, glyph="left")
+        self.back_btn.hide()
+        outer.addWidget(self.back_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self.split = Splitter()
         outer.addWidget(self.split)
         self.split.addWidget(self.build_list())
@@ -458,6 +463,16 @@ class ImagesPage(QWidget):
         self.empty_lead.setText(tr("Ekrandan al düğmesine bas ve aranacak yeri çerçevele. Görseller, seçici bulunamayan yerlerde ekrandaki görüntüye bakarak tıklamanı ve kontrol etmeni sağlar.") if images else
                                 tr("Bölge, aramanın ekranın hangi kısmında yapılacağını söyler. Aynı görüntü birkaç yerde varsa doğru olanı seçmeni sağlar ve aramayı hızlandırır."))
         self.open_record(chosen.data(ROLE) if chosen else "")
+
+    def offer_return(self, back=None, number=0):
+        self.back = back
+        self.back_btn.setText(tr("{}. adıma dön", number) if number else tr("Geri dön"))
+        self.back_btn.setVisible(back is not None)
+
+    def go_back(self):
+        back = self.back
+        if back and not back():
+            self.studio.show_tests()
 
     def show_image(self, target):
         key = target.removeprefix("images.")
