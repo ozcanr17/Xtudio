@@ -28,6 +28,9 @@
 - **Test hataları** adım listesinin altında yazar ve oradan kopyalanır; alt çubuk uygulama hatalarına ve çalıştırmayı engelleyen sorunlara ayrıldı. Sonuç etiketine tıklayınca nedeni, çözüm önerisini, ekran görüntüsünü ve teknik ayrıntıyı gösteren pencere açılır.
 - Nesneler ekranında yeniden adlandırma ve silmeyi durduran `'Combo' object is not callable` hatası düzeltildi.
 - **Koşul ve tekrar** adımları kod yazmadan eklenir: nesne görünüyorsa, sayfada yazı varsa, değer uyuyorsa, değilse; belirli sayıda, listedeki her değer veya dosyadaki her satır için. İç içe kullanılabilir, kod görünümünde `if` ve `for` olarak yazılır. Okunan değer adıyla saklanıp sonraki adımlarda kullanılabilir.
+- **Hatanın kaynağı** yorumlanır: adım son geçtiği koşuyla karşılaştırılır ve sorunun sitede, sayfada, görselde, testte, bilgisayarda veya Xtudio'da olduğu öneriyle birlikte yazılır. Kesin olmayan yorum **Büyük olasılıkla** diye başlar. Kalan adımın sayfa adresi, tarayıcı hataları ve yanıt vermeyen istekleri **Teknik ayrıntı** altında saklanır.
+- **Yeri değişmiş** nesne bulunduğunda adım işaretlenir; yeni yeri yalnız onay verilince kaydedilir, eskisi yedek kalır.
+- **Kararlılık denemesi** testi arka arkaya çalıştırır ve bazen kalan adımları gösterir. **Tıkla** adımında istenirse tıkladıktan sonra sayfanın değişmesi de aranır.
 - **Test ve set ayarları**: her testin ve setin kendi tarayıcısı, penceresi (tam ekran, yarım ekran), görünürlüğü, yakınlaştırması, oturumu, hızı ve bekleme süresi olabilir. Yarım kalan test istenirse baştan denenir; tutmayan kontrol yeniden denenmez.
 - **Ekrandaki yazı** Windows'un kendi okuyucusuyla bulunur, tıklanır ve kontrol edilir; ek program gerekmez. **Görünürse tıkla** adımı bazen çıkan pencereler içindir.
 - **Nesne bulma**: yeri değişen nesne metni ve adresinden yeniden bulunur, sayfa değişirken yapılan arama hata sayılmaz, yenilenen nesne yeniden seçilir. Gizli çalışan tarayıcı görünür olanla aynı boyutta açılır.

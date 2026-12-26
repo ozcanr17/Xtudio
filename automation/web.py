@@ -15,6 +15,7 @@ from app.browser.browser_targets import page_size, placement
 from . import browser_host, highlight as marker
 from .aim import container_of
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
+from .trail import Trail
 from app.language import tr
 
 LOCATOR_KEYS = {"css", "xpath", "role", "testid", "label", "text", "id", "name", "placeholder"}
@@ -77,6 +78,21 @@ _PROOF = r"""(el, proof) => {
         (!proof.expectedPath || url && url.pathname + url.hash === proof.expectedPath);
 }"""
 _ALIKE = f"(els, proof) => els.flatMap((el, index) => el.getClientRects().length && ({_PROOF})(el, proof) ? [index] : [])"
+_ADDRESS = """el => {
+    const parts = [];
+    for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+        for (const name of ['id', 'data-testid']) {
+            const value = node.getAttribute(name);
+            if (node !== el && value && document.querySelectorAll(`[${name}=${JSON.stringify(value)}]`).length === 1)
+                return [`[${name}=${JSON.stringify(value)}]`, ...parts].join(' > ');
+        }
+        const alike = Array.from(node.parentElement?.children || []).filter(item => item.localName === node.localName);
+        parts.unshift(node.localName + (alike.length > 1 ? `:nth-of-type(${alike.indexOf(node) + 1})` : ''));
+    }
+    const path = parts.join(' > '), found = document.querySelectorAll(path);
+    return found.length === 1 && found[0] === el ? path : '';
+}"""
+CLICKS = {"click", "double_click", "right_click"}
 _READ_COLOR = """(el, key) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
@@ -162,7 +178,7 @@ class Web:
         self.headless = headless
         self.timeout = timeout
         self.config = config or {}
-        self.healed = False
+        self.healed, self.moved, self.trail = False, None, Trail()
         self.checkpoint = checkpoint
         self.driver = self.browser = self.context = self.page = None
         self.dialog_policy = self.config.get("dialogs", "dismiss")
@@ -500,6 +516,7 @@ class Web:
     def _wire(self, page):
         if page not in self._wired:
             self._wired.add(page)
+            self.trail.watch(page)
             page.on("dialog", self._dialog)
             page.on("download", self._download)
             page.on("close", lambda _: self._wired.discard(page))
@@ -931,12 +948,14 @@ class Web:
                 found = self.locator({"kind": "css", "value": f"{scope} {spec['expectedTag']}", "frames": spec.get("frames", [])})
                 alike = found.evaluate_all(_ALIKE, spec)
                 if len(alike) == 1:
-                    self.healed = True
-                    return found.nth(alike[0])
+                    self.healed, moved = True, found.nth(alike[0])
+                    place = moved.evaluate(_ADDRESS)
+                    self.moved = {**spec, "kind": "css", "value": place} if place else None
+                    return moved
         return None
 
     def _locate(self, specs, timeout):
-        self.touched, self.sought, self.healed = None, (specs, self.spot), False
+        self.touched, self.sought, self.healed, self.moved = None, (specs, self.spot), False, None
         locator = self._search(specs, timeout)
         self.touched = locator, self.active().url
         return locator
@@ -986,6 +1005,13 @@ class Web:
             time.sleep(min(0.08, delay))
         raise MissingTarget(f"Missing web target: {specs[0]}")
 
+    def wait_change(self, deadline):
+        while self.trail.silent(self):
+            self.checkpoint()
+            if time.monotonic() >= deadline:
+                raise AutomationError(tr("Tıklamadan sonra sayfada bir değişiklik olmadı."))
+            self.active().wait_for_timeout(80)
+
     def perform(self, operation, specs, *, value=None, timeout=None, highlight=None, **options):
         if highlight is None:
             highlight = self.config.get("highlight", False)
@@ -1030,6 +1056,8 @@ class Web:
             "uncheck", "press", "focus", "drag", "drag_by", "hover", "download", "wait_visible",
         }):
             locator = self._present(locator, deadline)
+        if operation in CLICKS:
+            self.trail.listen(self, locator)
         remaining = max(0.001, timeout - (time.monotonic() - started))
         delay = {"timeout": max(1, remaining * 1000)}
         simple = {
@@ -1042,6 +1070,11 @@ class Web:
             result = simple[operation](**delay)
         elif operation == "right_click":
             result = locator.click(button="right", **delay)
+        if operation in CLICKS:
+            if options.get("must_change"):
+                self.wait_change(deadline)
+        elif operation in simple:
+            pass
         elif operation == "write":
             kind = locator.get_attribute("type", **delay)
             if kind == "range":

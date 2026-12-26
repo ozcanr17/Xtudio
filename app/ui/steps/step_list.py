@@ -13,7 +13,7 @@ from automation.steps import (CONDITIONS, LOOPS, OTHERWISE, block_end, condition
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import choose
-from app.ui.steps.result_sheet import show_result
+from app.ui.steps.result_sheet import show_result, told
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, compared, decimal, kind, step_label, value_cell
 from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
@@ -261,7 +261,10 @@ class StepCommands:
         name = "  ·  ".join(part for part in dict.fromkeys((step_label(step), names.object(step))) if part)
         facts = tr("Süre: {} sn", decimal(round(event["duration"], 1))) if event.get("duration") is not None else ""
         show_result(self, name, event.get("status") or "", number=row + 1, message=event.get("message") or "",
-                    values=compared(step, event), facts=facts, shot=self.shot(step))
+                    values=compared(step, event), facts=facts, shot=self.shot(step), healed=self.healer(row, event), **told(event))
+
+    def healer(self, row, event):
+        return None
 
     def result_commands(self):
         row = self.grid.currentRow()

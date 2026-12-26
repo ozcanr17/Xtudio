@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from app.language import language, tr
 from app.projects.project import write_json, write_text
+from .diagnosis import heading
 from .labels import status_label
 
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}
@@ -77,6 +78,21 @@ def tally(steps):
     return ", ".join(f"{counts[status]} {status_label(status).lower()}" for status in STEP_ORDER if counts[status])
 
 
+def stability(report):
+    cases, troubles = report["cases"], {}
+    for case in cases:
+        if broken := next((step for step in case.get("steps") or [] if step["status"] in FAILURES), None):
+            key = broken.get("id") or broken.get("index")
+            troubles.setdefault(key, {"index": broken.get("index"), "description": broken["description"], "count": 0, "step": broken})["count"] += 1
+    passed = sum(case["status"] == "PASS" for case in cases)
+    helped = sum(case["status"] == "PASS" and bool(case.get("tried") or any(step.get("retries") for step in case.get("steps") or [])) for case in cases)
+    return {"total": len(cases), "passed": passed, "helped": helped, "troubles": sorted(troubles.values(), key=lambda item: -item["count"])}
+
+
+def stability_text(found):
+    return tr("{} denemeden {} tanesi geçti.", found["total"], found["passed"])
+
+
 def escape(value):
     return html.escape(str(value if value is not None else ""))
 
@@ -105,7 +121,9 @@ def step_row(report, directory, step, embed):
     if not note and step["status"] == "FAIL":
         note = escape(tr("Beklenen: {}. Bulunan: {}", step.get("expected"), step.get("actual")))
     shot = picture(report, directory, step["screenshot"], embed) if step.get("screenshot") else ""
+    verdict = step.get("diagnosis")
     note = f'<p class="note">{note}</p>' if note else ""
+    note += f'<p class="muted"><b>{escape(heading(verdict))}</b>. {escape(verdict["text"])}</p>' if verdict else ""
     return (f'<tr><td>{escape(step.get("index"))}</td><td>{escape(step["description"])}{note}</td><td>{badge(step["status"])}</td>'
             f'<td>{escape(step.get("duration"))}</td><td>{shot}</td></tr>')
 

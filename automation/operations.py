@@ -103,7 +103,7 @@ class Operation:
             raise ValueError(tr("{} için şunlardan birini kullanın: {}", self.field(self.selector).label, choices))
         params = dict(self.fixed)
         for field in self.fields:
-            if field.param and values.get(field.name) is not None:
+            if field.param and values.get(field.name) is not None and not (field.kind == "switch" and not values[field.name]):
                 value = field.to_param(values[field.name])
                 if value is not None:
                     params[field.param] = value
@@ -177,7 +177,9 @@ SPECIFIC = (
     Operation("odaklan", tr("Odaklan"), USE, "object.focus", topic=tr("Kullan"), description=tr("Klavye odağını nesneye taşır.")),
     Operation("tikla", tr("Tıkla"), USE, {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click"}, (
         Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=(
-            ("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")))),),
+            ("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")))),
+        Field("sayfa_degismeli", tr("Tıkladıktan sonra sayfa değişmeli"), "must_change", "switch", choices=((True, tr("Evet")), (False, tr("Hayır"))),
+              hint=tr("Hiçbir şey değişmezse adım hata verir. Böylece boşa giden tıklama hemen anlaşılır."))),
         selector="tur", topic=tr("Kullan"), description=tr("Nesneye tıklar.")),
     Operation("gorunurse_tikla", tr("Görünürse tıkla"), USE, "object.click_if_visible", (
         Field("saniye", APPEAR_LABEL, "seconds", "number", 2),), topic=tr("Kullan"), description=OPTIONAL_CLICK),

@@ -65,7 +65,7 @@ OBJECT_OPERATIONS = {
 }
 
 FIELD_NAMES = {
-    "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
+    "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "must_change": "Tıkladıktan sonra sayfa değişmeli", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
     "file": "Veri dosyası", "values": "Değerler", "count": "Kaç kez", "on_error": "Bir turda hata olursa",
     "url": "Sayfa adresi", "value": "Değer", "expected": "Beklenen değer",
     "actual": "Karşılaştırılan değer", "browser": "Tarayıcı", "endpoint": "CDP adresi",

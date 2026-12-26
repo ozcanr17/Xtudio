@@ -175,6 +175,7 @@ RESULTS = {status: (label, glyph, color, False, "", background) for status, labe
     ("RUNNING", tr("Çalışıyor"), "run", "focus", "selection"), ("PASS", tr("Geçti"), "check", "success", "success_bg"),
     ("PAUSED", tr("Bekliyor"), "pause", "next", "surface"),
     ("FAIL", tr("Başarısız"), "close", "error", "error_bg"), ("ERROR", tr("Hata"), "close", "error", "error_bg"),
+    ("HEALED", tr("Yeri değişmiş"), "warning", "next", "surface"),
     ("NOT_RUN", tr("Çalışmadı"), "minimize", "muted", "surface"), ("CANCELLED", tr("Durduruldu"), "stop", "muted", "surface"), ("SKIP", tr("Atlandı"), "minimize", "muted", "surface"),
     ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
 STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
@@ -220,6 +221,8 @@ def result_note(step, event):
         parts = [(tr("Beklenen: {}. {}: ", expected, place), "text"), (found, "strong")]
     elif status in {"FAIL", "ERROR"}:
         parts = [(explain(event.get("message") or ""), "error")]
+    elif event.get("healed"):
+        return ((tr("Nesnenin yeri değişmiş, yine de bulundu. Yeni yerini kaydetmek için Yeri değişmiş yazısına tıkla."), "warning"),)
     if parts and event.get("screenshot"):
         parts += [("   ", "text"), (tr("Ekran görüntüsünü aç"), "link")]
     return tuple(parts) or None

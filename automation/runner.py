@@ -16,6 +16,7 @@ from app.browser.web_catalog import page_label, page_name, short_text
 from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
+from .diagnosis import History, diagnose, stamp
 from .errors import AssertionFailure, AutomationError, Cancelled, Finished
 from .flow import load_rows
 from .labels import action_label
@@ -26,7 +27,10 @@ from .reporting import save_report
 from .run_profile import merged
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
+from .trail import plain, wanted_texts
 from .steps import LOOPS, Walk, bounded_wait, is_header, orphans, running, settled
+
+CLICK_ACTIONS = {"object.click", "object.double_click", "object.right_click"}
 
 
 def timestamp():
@@ -151,6 +155,7 @@ class Runner:
         self.catalog_names = catalog_names(project)
         self.case_steps = None
         self.rounds, self.step_output = [], None
+        self.history, self.case_id, self.last_click = History(self.output), "", None
         self.case_started = None
         self.case_timeout = None
         self.pause_at_case_start = 0.0
@@ -229,6 +234,7 @@ class Runner:
         result = {"id": definition.get("id"), "index": ordinal, "description": description,
                   "group": definition.get("group"), "action": action, "target": definition.get("target", ""),
                   "expected": definition.get("expected"), "started": timestamp(), "retries": []}
+        result.update(self._setting(definition))
         if self.rounds:
             result["rounds"] = list(self.rounds)
         halted = debug and definition.get("breakpoint", False)
@@ -298,8 +304,39 @@ class Runner:
         except Exception as exc:
             result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}",
                           screenshot=self._screenshot(ordinal))
+        if result["status"] in {"FAIL", "ERROR"}:
+            self._investigate(definition, result)
+        elif runtime.healing and result["status"] == "PASS":
+            result["healed"] = runtime.healing
+        if action in CLICK_ACTIONS and result["status"] == "PASS":
+            self.last_click = ordinal
         self._step_result(result, start)
         return result["status"]
+
+    def _setting(self, definition):
+        runtime, found = self.runtime, {"stamp": stamp(definition)}
+        runtime.healing = None
+        try:
+            if "web" in runtime._engines and runtime.web.page and not runtime.web.page.is_closed():
+                found["page"] = plain(runtime.web.page.url)
+            if self.on_screen:
+                screen = runtime.vision.monitors()[0]
+                found["screen"] = [screen.width, screen.height]
+        except Exception:
+            return found
+        return found
+
+    def _investigate(self, definition, result):
+        runtime, page = self.runtime, None
+        try:
+            web = runtime.web if "web" in runtime._engines else None
+            if web and web.page and not web.page.is_closed() and not self.on_screen:
+                page = web.trail.snapshot(web, wanted_texts((web.sought or ((), None))[0]) if str(definition.get("action")).startswith(("object.", "assert.", "flow.")) else ())
+                result["evidence"] = page
+            former = self.history.last_pass(self.case_id, result["id"], result.get("rounds"), self.report["cases"] if self.report else ())
+            result["diagnosis"] = diagnose(definition, runtime.redact(result), former, page, self.last_click)
+        except Exception as exc:
+            runtime.log(f"Diagnosis unavailable: {exc}")
 
     @staticmethod
     def _decision(action, output):
@@ -413,7 +450,7 @@ class Runner:
         started = time.monotonic()
         self.case_started, self.case_timeout = started, float(case.get("timeout") or 0)
         self.pause_at_case_start = self.control.pause_duration
-        self.case_steps, self.rounds = [], []
+        self.case_steps, self.rounds, self.case_id, self.last_click = [], [], case["id"], None
         result = {"id": case["id"], "case_id": case.get("case_id") or case["id"], "name": case["name"],
                   "data_index": row_index if row is not None else None, "started": timestamp(),
                   "status": "SKIP", "steps": self.case_steps}
@@ -490,6 +527,7 @@ class Runner:
         environment, variables = self._variables(suite)
         self.report = {"id": self.run_id, "root": str(self.project.root), "project": self.project.name,
                        "suite": suite.get("name"), "environment": environment, "started": timestamp(), "cases": [],
+                       **({"trial": int(repeat)} if int(repeat) > 1 else {}),
                        **({"partial": True} if selection or from_step is not None else {}),
                        **({"source": source} if (source := os.environ.get("RPA_STUDIO_RUN_SOURCE")) else {})}
         runtime = Runtime(self.project, headless=self.headless, checkpoint=self.checkpoint, emit=self._event)

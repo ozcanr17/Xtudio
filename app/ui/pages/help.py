@@ -55,7 +55,9 @@ TOPICS = (
         ("halt", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
         ("flag", tr("Testi burada bitir"), tr("Adımı seçip üstteki bayrak düğmesine bas, kaldırmak için yine aynı düğmeye bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
         ("debug", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
-        ("image", tr("Ekran görüntüsü"), tr("Geçti veya Hata yazısına tıkla. Ne olduğu, ne yapabileceğin ve o andaki ekran görüntüsü açılır."))),
+        ("image", tr("Ekran görüntüsü"), tr("Geçti veya Hata yazısına tıkla. Ne olduğu, ne yapabileceğin ve o andaki ekran görüntüsü açılır.")),
+        ("help", tr("Sorun kimde?"), tr("Hata penceresi adımı son geçtiği koşuyla karşılaştırır. Site mi değişti, test mi, yoksa bilgisayar mı, yorum olarak yazar.")),
+        ("refresh", tr("Kararlılık denemesi"), tr("Testin … menüsündedir. Testi arka arkaya çalıştırır, bazen kalan adımları gösterir."))),
      tr("En alttaki çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını engelleyen sorunları gösterir.")),
     ("set", tr("Test setleri"), tr("Birden çok testi bir araya getirip tek düğmeyle sırayla çalıştırırsın."), "tests", (
         ("add", tr("Set oluştur"), tr("Test listesinde Ctrl ile birkaç test seç, sağ tıkla ve Seçilenlerden set oluştur de. Set, testlerini altında gösterir.")),

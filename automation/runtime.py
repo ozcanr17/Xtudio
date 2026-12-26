@@ -65,7 +65,7 @@ class Runtime:
         self._libraries = {}
         self.soft_failures = []
         self.python_step = None
-        self.names = None
+        self.names = self.healing = None
         self.usual_timeout = self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
             raise ProjectError("Execution timeout must be positive.")
@@ -261,6 +261,7 @@ class Runtime:
         engine = definition["engine"]
         timeout = definition.get("timeout", self.timeout) if timeout is None else timeout
         if engine == "vision":
+            params.pop("must_change", None)
             params.setdefault("region", definition.get("region"))
             return self.vision.perform(name, definition["locator"], timeout=timeout, **params)
         if engine not in {"web", "windows"}:
@@ -268,7 +269,10 @@ class Runtime:
         binding = self.web if engine == "web" else self.windows
         if engine == "web":
             binding.spot = definition.get("place")
+            self.healing = None
             timeout = timeout if stay and self.web.context is not None else self.open_object_page(definition, timeout)
+        else:
+            params.pop("must_change", None)
         locators = [definition["locator"], *definition.get("alternatives", [])]
         if name == "highlight":
             if engine == "web":
@@ -292,7 +296,7 @@ class Runtime:
         try:
             result = binding.perform(name, locators, timeout=timeout, **params)
             if engine == "web" and binding.healed:
-                binding.healed = False
+                binding.healed, self.healing = False, binding.moved
                 self.emit({"type": "log", "level": "WARNING", "message": tr("Nesnenin sayfadaki yeri değişmiş. Metninden ve adresinden yeniden bulundu.")})
             return result
         except MissingTarget:

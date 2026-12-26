@@ -16,6 +16,11 @@ class NamedObject:
         self.source, self.details, self.private = source, details or {}, private
 
 
+def relocated(item, new):
+    others = [item["locator"], *item.get("alternatives", [])]
+    return {**item, "locator": new, "alternatives": [other for index, other in enumerate(others) if other != new and other not in others[:index]][:6]}
+
+
 def reserved_names():
     from . import __all__ as api
     from .operations import free_operations

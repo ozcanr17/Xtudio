@@ -4,18 +4,20 @@ import os
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt
+from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtWidgets import QFileDialog
 
 from app.bootstrap import application_python
 from app.browser.browser_session import apply_highlight, choice, run_options
 from app.language import tr
+from app.projects.project import read_json
 from app.projects.run_history import prune
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.editors.case_editor import CaseEditor
 from app.ui.editors.suite_editor import SuiteEditor
 from app.ui.components.labels import status_label
 from app.ui.components.sheet import prompt_number
+from app.ui.steps.result_sheet import show_stability
 from automation.messages import explain
 
 
@@ -75,6 +77,7 @@ class RunControl:
             arguments.append("--debug")
         if headless or os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1":
             arguments.append("--headless")
+        self.trial = repeat > 1
         if repeat > 1:
             arguments.extend(["--repeat", str(repeat)])
         self.buffer = b""
@@ -113,7 +116,7 @@ class RunControl:
                 self.run(report=Path(path))
 
     def repeat_run(self):
-        count, accepted = prompt_number(self, tr("Testi yinele"), tr("Kaç kez çalışsın?"), 2, 1, 1000)
+        count, accepted = prompt_number(self, tr("Kararlılık denemesi"), tr("Test arka arkaya kaç kez çalışsın?"), 10, 2, 1000)
         if accepted:
             self.run(repeat=count)
 
@@ -259,6 +262,11 @@ class RunControl:
         if failed and not shown:
             self.footer.message(tr("Çalıştırma bitti, {} test başarısız. Sonuçları açmak için tıkla.", len(failed)), 8000, place=self.open_report)
 
+    def report_stability(self):
+        report = read_json(self.last_report)
+        if report.get("trial") and report["cases"] and not self.closing and show_stability(self, report):
+            self.open_report()
+
     def finish_results(self, code):
         failed = bool(self.run_problem) or self.last_report is None and self.run_state != "Stopping"
         lines = [explain(self.run_problem)] if self.run_problem else self.console.toPlainText().strip().splitlines()
@@ -267,6 +275,8 @@ class RunControl:
         if failed:
             self.footer.message(outcome["message"], 0, True)
             outcome["message"] = ""
+        elif self.last_report and self.trial:
+            QTimer.singleShot(0, lambda: self.call(self.report_stability))
         elif self.last_report:
             self.announce_failures()
         if isinstance(self.run_target, SuiteEditor) and self.tabs.indexOf(self.run_target) >= 0:

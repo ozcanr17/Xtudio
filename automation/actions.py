@@ -74,8 +74,8 @@ ACTIONS = {
     "assert.response": Action("Assert HTTP response status", params=("url", "expected", "soft")),
 }
 for name, label, parameters, retryable in (
-    ("click", "Click", (), False), ("click_if_visible", "Click if visible", ("seconds",), False), ("double_click", "Double click", (), False),
-    ("right_click", "Right click", (), False), ("open_tab", "Open in new tab", (), False), ("hover", "Hover", (), True),
+    ("click", "Click", ("must_change",), False), ("click_if_visible", "Click if visible", ("seconds",), False), ("double_click", "Double click", ("must_change",), False),
+    ("right_click", "Right click", ("must_change",), False), ("open_tab", "Open in new tab", (), False), ("hover", "Hover", (), True),
     ("focus", "Focus", (), True), ("write", "Write", ("value",), False),
     ("append", "Append", ("value",), False), ("clear", "Clear", (), False),
     ("press", "Press key", ("value",), False), ("read_text", "Read text", (), True),

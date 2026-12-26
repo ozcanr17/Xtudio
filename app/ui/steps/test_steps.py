@@ -10,6 +10,7 @@ from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_view import TestNames, result_note
 from app.ui.components.widgets import muted
+from automation.names import relocated
 from automation.steps import idle, merged_status
 
 
@@ -103,7 +104,32 @@ class StepsView(StepCommands, QWidget):
     def row(self, step, index):
         event = self.results.get(step.get("id")) or {}
         status = self.outcome(step).get("status")
+        status = "HEALED" if status == "PASS" and event.get("healed") else status
         return step_cells(step, index, self.names, self.project, status, self.shot(step), index in self.unused), result_note(step, event) or self.lack_note(step)
+
+    def healer(self, row, event):
+        new = event.get("healed")
+        return (lambda: self.adopt_place(row, new)) if new and event.get("status") == "PASS" and self.editable else None
+
+    def adopt_place(self, row, new):
+        step = self.steps[row]
+        target = step.get("target")
+        try:
+            if isinstance(target, dict):
+                results, event = dict(self.results), self.results.pop(step["id"], {})
+                self.replace_step(row, {**step, "target": relocated(target, new)})
+                self.results = {**results, step["id"]: {key: value for key, value in event.items() if key != "healed"}}
+            else:
+                relative, item = self.project.lookup("objects", target)
+                self.project.save(relative, relocated(item, new))
+                for other in self.steps:
+                    if other.get("target") == target and other["id"] in self.results:
+                        self.results[other["id"]] = {key: value for key, value in self.results[other["id"]].items() if key != "healed"}
+        except (OSError, ValueError) as exc:
+            self.notify(str(exc), step["id"])
+            return
+        self.refresh()
+        self.notify(tr("Nesnenin yeni yeri kaydedildi. Eskisi yedek olarak duruyor."), step["id"])
 
     def refresh(self, current=None):
         if current is None:

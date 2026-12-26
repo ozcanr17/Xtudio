@@ -8,11 +8,11 @@ from app.language import tr
 from app.projects.project import read_json, slug
 from app.projects.run_history import FAILED, delete_run, export_run, grouped, runs
 from automation.messages import explain
-from automation.reporting import all_steps, moment, tally
+from automation.reporting import all_steps, moment, stability, stability_text, tally
 from app.ui.shell.footer import ElidedLabel
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import ask
-from app.ui.steps.result_sheet import found_values, show_result
+from app.ui.steps.result_sheet import found_values, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS
@@ -286,7 +286,9 @@ class ResultsPage(QWidget):
         self.title.set_text(record["name"])
         parts = [moment(report["started"]), duration(report["duration"]),
                  *([tr("Ortam: {}", report["environment"])] if report["environment"] not in {None, "", "local"} else [])]
-        if record["cases"] > 1:
+        if report.get("trial"):
+            parts.append(stability_text(stability(report)).rstrip("."))
+        elif record["cases"] > 1:
             parts.append(tr("{} test, {} başarısız", record["cases"], record["failed"]) if record["failed"] else tr("{} test", record["cases"]))
         if counts := tally([step for case in report["cases"] for step in all_steps(case)]):
             parts.append(counts)
@@ -329,7 +331,7 @@ class ResultsPage(QWidget):
             broken = next((item for item in all_steps(case) if item["status"] in FAILED), None)
             step = broken or {"description": case["name"], "status": case["status"], "message": case.get("message"), "duration": case["duration"]}
         facts = " · ".join(part for part in (case["name"], tr("Süre: {}", duration(step["duration"])) if step.get("duration") is not None else "") if part)
-        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), facts=facts,
+        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), facts=facts, **told(step),
                     shot=self.shot(step))
 
     def failure_title(self, problem):

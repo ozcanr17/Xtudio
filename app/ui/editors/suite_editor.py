@@ -15,7 +15,7 @@ from app.ui.editors.case_editor import CaseHeader
 from app.ui.editors.editors import Editor
 from app.ui.editors.run_fields import CAPTION, RunFields
 from app.ui.objects.object_panel import line, scroll_area
-from app.ui.steps.result_sheet import found_values, show_result
+from app.ui.steps.result_sheet import found_values, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, TestNames, kind
@@ -385,7 +385,7 @@ class SuiteEditor(Editor):
         state = self.progress.get(identifier) or {}
         step = step or next((item for item in state.get("steps", []) if item["status"] in FAILED), None) or {
             "description": self.title_of(identifier), "status": state.get("status", ""), "message": state.get("message", ""), "duration": state.get("duration")}
-        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step),
+        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), **told(step),
                     facts=self.title_of(identifier), shot=self.shot(step))
 
     def changed_cases(self, number):

@@ -9,7 +9,9 @@ from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button, heading, muted, set_glyph
 from app.ui.steps.step_table import Cell, StepDelegate
 from app.ui.steps.step_view import RESULTS
+from automation.diagnosis import heading as heading_of
 from automation.messages import describe
+from automation.reporting import moment, stability, stability_text
 
 FAILED = {"FAIL", "ERROR"}
 PLAIN = {"PASS": tr("Adım beklendiği gibi çalıştı."), "SKIP": tr("Bu adım atlandı. Bağlı olduğu koşul sağlanmamış, devre dışı bırakılmış ya da yalnızca bir not olabilir."),
@@ -19,6 +21,19 @@ PLAIN = {"PASS": tr("Adım beklendiği gibi çalıştı."), "SKIP": tr("Bu adım
 
 WRONG_VALUE = tr("Beklenen değeri düzelt veya sayfanın o an ne gösterdiğini ekran görüntüsünden kontrol et.")
 TONES = {status: look[2] for status, look in RESULTS.items()}
+
+
+def page_facts(evidence):
+    if not evidence or not evidence.get("url"):
+        return ()
+    status = f" (HTTP {evidence['status']})" if evidence.get("status") else ""
+    lines = [tr("Açık sayfa: {}", evidence["url"] + status), tr("Sayfa başlığı: {}", evidence["title"]) if evidence.get("title") else ""]
+    for item in evidence.get("problems", ()):
+        if item["kind"] == "request":
+            lines.append(tr("Yanıt vermeyen istek: {} ({})", item["text"], item.get("status") or item.get("reason")))
+        else:
+            lines.append(tr("Sayfadaki kod hatası: {}", item["text"]))
+    return tuple(lines)
 
 
 class Pill(QWidget):
@@ -35,14 +50,17 @@ class Pill(QWidget):
 
 
 class ResultSheet(Sheet):
-    def __init__(self, parent, name, status, *, number="", message="", values=(), facts="", shot=""):
+    def __init__(self, parent, name, status, *, number="", message="", values=(), facts="", shot="", verdict=None, evidence=None, healed=None):
         label, glyph, _, _, _, background = RESULTS.get(status, RESULTS[""])
         super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 1040 if shot else 540)
         failed = status in FAILED
         told = describe(message) if failed and message else None
         cause = tr("Değer beklenenden farklı.") if values else told.cause if told else PLAIN.get(status, tr("Bu adım bu çalıştırmada çalışmadı."))
         advice = (WRONG_VALUE,) if values else told.advice if told else ()
-        detail = told.detail if told else ""
+        verdict = verdict if failed else None
+        if verdict:
+            advice = tuple(dict.fromkeys((*verdict["advice"], *(advice if verdict["source"] == "unknown" or not verdict["advice"] else ()))))[:3]
+        detail = "\n".join(filter(None, (told.detail if told else "", *(page_facts(evidence) if failed else ()))))
         self.top.insertWidget(1, Pill(label, glyph, TONES.get(status, "muted"), background))
         if facts:
             self.top.insertWidget(2, muted(facts))
@@ -62,6 +80,17 @@ class ResultSheet(Sheet):
         columns.addWidget(story, 0 if shot else 1)
         self.body.addLayout(columns, 1)
         story_column.addWidget(self.cause_card(cause, values) if failed else text_label(cause))
+        if verdict:
+            story_column.addSpacing(6)
+            story_column.addWidget(heading(heading_of(verdict)))
+            story_column.addWidget(text_label(verdict["text"]))
+            if verdict.get("passed"):
+                story_column.addWidget(muted(tr("Son geçtiği koşu: {}", moment(verdict["passed"]))))
+        if healed:
+            story_column.addWidget(text_label(tr("Nesnenin sayfadaki yeri değişmiş. Xtudio onu yazısından ve adresinden yeniden buldu. Doğru nesneyse yeni yerini kaydet, sonraki koşular daha hızlı ve güvenilir olur.")))
+            self.heal_btn = button(tr("Yeni yerini kaydet"), lambda: (healed(), self.accept()), glyph="save")
+            self.heal_btn.setAutoDefault(False)
+            story_column.addWidget(self.heal_btn, 0, Qt.AlignmentFlag.AlignLeft)
         if advice:
             story_column.addSpacing(6)
             story_column.addWidget(heading(tr("Ne yapabilirsin?")))
@@ -94,7 +123,7 @@ class ResultSheet(Sheet):
             self.detail_btn.setAutoDefault(False)
             self.body.addWidget(self.detail)
             row.addWidget(self.detail_btn)
-        self.summary = "\n".join(part for part in (f"{self.windowTitle()}: {label}", name, facts, cause, *(f"{key}: {value}" for key, value in values), *advice, detail) if part)
+        self.summary = "\n".join(part for part in (f"{self.windowTitle()}: {label}", name, facts, cause, *(f"{key}: {value}" for key, value in values), *((heading_of(verdict), verdict["text"]) if verdict else ()), *advice, detail) if part)
         done = button(tr("Tamam"), self.accept, primary=True)
         done.setDefault(True)
         row.addStretch()
@@ -134,6 +163,53 @@ class ResultSheet(Sheet):
 
 def found_values(step):
     return ((tr("Beklenen"), str(step.get("expected"))), (tr("Bulunan"), str(step["actual"]))) if step["status"] == "FAIL" and "actual" in step else ()
+
+
+def told(step):
+    return {"verdict": step.get("diagnosis"), "evidence": step.get("evidence")}
+
+
+def show_stability(parent, report):
+    found = stability(report)
+    steady, never = found["passed"] == found["total"], not found["passed"]
+    if steady and found["helped"]:
+        text = tr("{} denemede bir adım ancak yeniden denenince geçti. Test zaman zaman kalabilir.", found["helped"])
+    elif steady:
+        text = tr("Test her seferinde geçti. Kararlı görünüyor.")
+    elif never:
+        text = tr("Test hiç geçmedi. Bu bir kararsızlık değil, düzeltilmesi gereken bir hata.")
+    else:
+        text = tr("Aynı test bazen geçiyor, bazen kalıyor. Zorlanan adımlar aşağıda.")
+    sheet = Sheet(parent, tr("Kararlılık denemesi"), 560)
+    title = text_label(stability_text(found))
+    title.setProperty("title", True)
+    sheet.body.addWidget(title)
+    sheet.body.addWidget(text_label(text))
+    for item in found["troubles"][:3]:
+        verdict = item["step"].get("diagnosis")
+        name = ": ".join(filter(None, (tr("{}. adım", item["index"]) if item["index"] else "", item["description"])))
+        values = [(tr("Sonuç"), tr("{} kez kaldı", item["count"]))]
+        if verdict and not never and verdict["source"] in {"site", "unknown"}:
+            values.extend(((tr("Neden"), tr("Bu adım bazı denemelerde geçti. Sayfa geç yükleniyor veya her açılışta farklı geliyor olabilir.")),
+                           (tr("Öneri"), tr("Adımın en çok bekleme süresini artır veya öncesine nesneyi bekleyen bir adım ekle."))))
+        elif verdict:
+            values.append((tr("Neden"), f"{heading_of(verdict)}. {verdict['text']}"))
+            if verdict["advice"]:
+                values.append((tr("Öneri"), verdict["advice"][0]))
+        sheet.body.addWidget(ResultSheet.cause_card(name, values))
+    if len(found["troubles"]) > 3:
+        sheet.body.addWidget(muted(tr("{} adım daha var. Hepsi sonuçlarda.", len(found["troubles"]) - 3)))
+    row, wants = QHBoxLayout(), []
+    done = button(tr("Tamam"), sheet.accept, primary=True)
+    done.setDefault(True)
+    row.addStretch()
+    row.addWidget(button(tr("Sonuçları aç"), lambda: (wants.append(True), sheet.accept())))
+    row.addWidget(done)
+    sheet.body.addSpacing(4)
+    sheet.body.addLayout(row)
+    done.setFocus()
+    sheet.exec()
+    return bool(wants)
 
 
 def show_result(parent, name, status, **options):

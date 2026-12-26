@@ -608,7 +608,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                                 (tr("Seçili adımları çalıştır"), lambda: self.run(partial="selection")),
                                 (tr("Seçili adımdan başlat"), lambda: self.run(partial="from")),
                                 (tr("Seçili testleri çalıştır"), lambda: self.run(partial="cases")),
-                                (tr("Testi yinele"), self.repeat_run), (tr("Başarısız testleri yinele"), self.rerun)):
+                                (tr("Kararlılık denemesi…"), self.repeat_run), (tr("Başarısız testleri yinele"), self.rerun)):
             partial.append(self.action(label, callback, group=self.run_actions))
         test.addActions(partial)
         test.addSeparator()
