@@ -1,15 +1,15 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from app.language import tr
-from app.ui.components.picture_view import NOTES, PictureView, show_image
-from app.ui.components.sheet import Sheet, copy_button, text_label
-from app.ui.components.theme import colors, scaled
+from app.ui.components.picture_view import PictureView, show_image
+from app.ui.components.sheet import SPACE, Sheet, copy_button, text_label
+from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import button, heading, muted, set_glyph
 from app.ui.steps.step_table import Cell, StepDelegate
-from app.ui.steps.step_view import RESULTS
-from automation.diagnosis import heading as heading_of
+from app.ui.steps.step_view import RESULTS, decimal
+from automation.diagnosis import heading as heading_of, shown as short_address
 from automation.messages import describe
 from automation.operations import ROLES, TYPES
 from automation.reporting import moment, stability, stability_text
@@ -50,77 +50,125 @@ class Pill(QWidget):
         painter.end()
 
 
+def quiet_default(control):
+    control.setAutoDefault(False)
+    return control
+
+
+def big_label(text):
+    label = text_label(text)
+    label.setProperty("title", True)
+    return label
+
+
+def soft(text):
+    label = text_label(text)
+    label.setProperty("muted", True)
+    return label
+
+
+def rows_of(pairs):
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(12)
+    grid.setVerticalSpacing(5)
+    grid.setColumnStretch(1, 1)
+    for row, (key, value) in enumerate(pairs):
+        grid.addWidget(muted(key), row, 0, Qt.AlignmentFlag.AlignTop)
+        grid.addWidget(text_label(value), row, 1)
+    return grid
+
+
+def group_box(title, glyph, tone="plain"):
+    frame, layout, row, mark = QFrame(), QVBoxLayout(), QHBoxLayout(), QLabel()
+    frame.setProperty("group", tone)
+    outer = QVBoxLayout(frame)
+    outer.setContentsMargins(14, 11, 14, 13)
+    outer.setSpacing(6)
+    mark.setPixmap(icon_pixmap(glyph, colors()[{"error": "error", "success": "success"}.get(tone, "muted")], scaled(16)))
+    row.setSpacing(7)
+    row.addWidget(mark)
+    row.addWidget(heading(title), 1)
+    layout.setSpacing(6)
+    outer.addLayout(row)
+    outer.addLayout(layout)
+    outer.addStretch()
+    return frame, layout
+
+
+def cause_card(cause, values):
+    frame, layout = group_box(cause, "warning", "error")
+    layout.addLayout(rows_of(values))
+    return frame
+
+
 class ResultSheet(Sheet):
-    def __init__(self, parent, name, status, *, number="", message="", values=(), facts="", shot="", verdict=None, evidence=None, inside="", repairs=(), healed=None, adopt=None, actions=()):
+    def __init__(self, parent, name, status, *, number="", message="", values=(), test="", act="", seconds=None, info=(), shot="", verdict=None, evidence=None, inside="", repairs=(), healed=None, adopt=None, actions=()):
         label, glyph, _, _, _, background = RESULTS.get(status, RESULTS[""])
-        super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 1040 if shot else 540)
+        super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 540)
         failed = status in FAILED
         told = describe(message) if failed and message else None
         cause = tr("Değer beklenenden farklı.") if values else told.cause if told else PLAIN.get(status, tr("Bu adım bu çalıştırmada çalışmadı."))
-        advice = () if values and verdict else (WRONG_VALUE,) if values else told.advice if told else ()
         verdict = verdict if failed else None
+        advice = () if values and verdict else (WRONG_VALUE,) if values else told.advice if told else ()
         if verdict:
             advice = tuple(dict.fromkeys((*verdict["advice"], *(advice if verdict["source"] == "unknown" or not verdict["advice"] else ()))))[:3]
         detail = "\n".join(filter(None, (told.detail if told else "", *(page_facts(evidence) if failed else ()))))
-        self.top.insertWidget(1, Pill(label, glyph, TONES.get(status, "muted"), background))
-        if facts:
-            self.top.insertWidget(2, muted(facts))
-        self.top.setStretch(0, 0)
-        self.top.insertStretch(self.top.count() - 1, 1)
-        title = text_label(name)
-        title.setProperty("title", True)
-        self.body.addWidget(title)
-        columns, story_column = QHBoxLayout(), QVBoxLayout()
-        columns.setSpacing(20)
-        story_column.setSpacing(8)
-        story = QWidget()
-        story.setLayout(story_column)
-        story_column.setContentsMargins(0, 0, 0, 0)
-        if shot:
-            story.setFixedWidth(scaled(330))
-        columns.addWidget(story, 0 if shot else 1)
-        self.body.addLayout(columns, 1)
-        story_column.addWidget(self.cause_card(cause, values) if failed else text_label(cause))
-        if verdict:
-            story_column.addSpacing(6)
-            story_column.addWidget(heading(heading_of(verdict)))
-            story_column.addWidget(text_label(verdict["text"]))
-            if verdict.get("passed"):
-                story_column.addWidget(muted(tr("Son geçtiği koşu: {}", moment(verdict["passed"]))))
+        took = tr("{} sn", decimal(round(seconds, 1))) if seconds is not None else ""
+        self.head(name, test, " · ".join(filter(None, (act, took))), Pill(label, glyph, TONES.get(status, "muted"), background))
+        self.story, self.preview, self.detail = QVBoxLayout(), None, None
+        self.story.setSpacing(10)
+        self.story.setContentsMargins(0, 0, 0, 0)
+        self.left = QWidget()
+        self.left.setLayout(self.story)
+        columns = QHBoxLayout()
+        columns.setSpacing(12)
+        columns.addWidget(self.left, 0 if shot else 1)
+        self.body.addLayout(columns)
+        happened = self.group(tr("Ne oldu?"), "warning" if failed else "check" if status == "PASS" else "help", "error" if failed else "success" if status == "PASS" else "plain")
         if inside:
-            story_column.insertWidget(0, muted(tr("Ortak adımların içinde: {}", inside)))
-            story_column.insertSpacing(1, 4)
+            happened.addWidget(soft(tr("Ortak adımların içinde: {}", inside)))
+        happened.addWidget(text_label(cause))
+        if values:
+            happened.addLayout(rows_of(values))
+        if verdict:
+            why = self.group(tr("Neden?"), "help")
+            why.addWidget(text_label(heading_of(verdict)))
+            why.itemAt(why.count() - 1).widget().setProperty("strong", True)
+            why.addWidget(text_label(verdict["text"]))
+            if verdict.get("passed"):
+                why.addWidget(muted(tr("Son geçtiği koşu: {}", moment(verdict["passed"]))))
         if healed:
-            story_column.addWidget(text_label(tr("Nesnenin sayfadaki yeri değişmiş. Xtudio onu yazısından ve adresinden yeniden buldu. Doğru nesneyse yeni yerini kaydet, sonraki koşular daha hızlı ve güvenilir olur.")))
-            self.heal_btn = button(tr("Yeni yerini kaydet"), lambda: (healed(), self.accept()), glyph="save")
-            self.heal_btn.setAutoDefault(False)
-            story_column.addWidget(self.heal_btn, 0, Qt.AlignmentFlag.AlignLeft)
-        if advice:
-            story_column.addSpacing(6)
-            story_column.addWidget(heading(tr("Ne yapabilirsin?")))
+            place = self.group(tr("Nesnenin yeri değişmiş"), "target")
+            place.addWidget(text_label(tr("Xtudio onu yazısından ve adresinden yeniden buldu. Doğru nesneyse yeni yerini kaydet, sonraki koşular daha hızlı ve güvenilir olur.")))
+            self.heal_btn = quiet_default(button(tr("Yeni yerini kaydet"), lambda: (healed(), self.accept()), glyph="save"))
+            place.addWidget(self.heal_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        offered = repairs if adopt else ()
+        if advice or offered:
+            fix = self.group(tr("Nasıl düzeltirim?"), "settings")
             for index, text in enumerate(advice):
-                row, mark = QHBoxLayout(), muted(f"{index + 1}." if len(advice) > 1 else "•")
-                row.setSpacing(8)
-                mark.setFixedWidth(scaled(16))
-                row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+                row = QHBoxLayout()
+                row.setSpacing(6)
+                if len(advice) > 1:
+                    place = muted(f"{index + 1}.")
+                    place.setMinimumWidth(place.fontMetrics().horizontalAdvance("0.") + 1)
+                    row.addWidget(place, 0, Qt.AlignmentFlag.AlignTop)
                 row.addWidget(text_label(text), 1)
-                story_column.addLayout(row)
-        if repairs and adopt:
-            story_column.addSpacing(6)
-            story_column.addWidget(heading(tr("Sayfadaki benzer nesneler")))
-            story_column.addWidget(muted(tr("Aradığın bunlardan biriyse seç, adım onu kullansın.")))
-            for item in repairs:
-                story_column.addLayout(self.repair_row(item, adopt))
-        story_column.addStretch()
+                fix.addLayout(row)
+            if offered:
+                fix.addSpacing(4)
+                fix.addWidget(soft(tr("Sayfada buna benzeyen var. Aradığın buysa seç:") if len(offered) == 1 else tr("Sayfada buna benzeyenler var. Aradığını seç:")))
+                for item in offered:
+                    fix.addLayout(self.repair_row(item, adopt))
+        facts = (*info, *(((tr("Süre"), took),) if took else ()))
+        if not failed and facts:
+            self.group(tr("Bilgiler"), "list").addLayout(rows_of(facts))
+        self.story.setStretch(min(1, self.story.count() - 1), 1)
         if shot:
+            frame, picture = group_box(tr("Ekran görüntüsü"), "image")
             self.preview = PictureView(shot)
-            self.preview.opened.connect(lambda: show_image(self, shot, self.windowTitle()))
-            self.preview.setMinimumHeight(scaled(380))
-            columns.addWidget(self.preview, 1)
-            if self.preview.mark:
-                hint = text_label(NOTES[self.preview.mark["kind"]])
-                hint.setProperty("muted", True)
-                story_column.insertWidget(1, hint)
+            self.preview.opened.connect(lambda: show_image(self, shot, " · ".join(filter(None, (test, self.windowTitle(), name)))))
+            picture.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignTop)
+            columns.addWidget(frame)
         row = QHBoxLayout()
         row.setSpacing(8)
         if detail:
@@ -129,54 +177,75 @@ class ResultSheet(Sheet):
             self.detail.setAccessibleName(tr("Teknik ayrıntı"))
             self.detail.setFixedHeight(scaled(110))
             self.detail.hide()
-            self.detail_btn = button(tr("Teknik ayrıntı"), self.toggle_detail, quiet=True, glyph="right")
-            self.detail_btn.setAutoDefault(False)
+            self.detail_btn = quiet_default(button(tr("Teknik ayrıntı"), self.toggle_detail, quiet=True, glyph="right"))
             self.body.addWidget(self.detail)
             row.addWidget(self.detail_btn)
-        self.summary = "\n".join(part for part in (f"{self.windowTitle()}: {label}", name, facts, cause, *(f"{key}: {value}" for key, value in values), *((heading_of(verdict), verdict["text"]) if verdict else ()), *advice, detail) if part)
+        self.summary = "\n".join(part for part in (test, f"{self.windowTitle()}: {label}", " · ".join(filter(None, (name, act, took))), cause, *(f"{key}: {value}" for key, value in values),
+                                                   *((heading_of(verdict), verdict["text"]) if verdict else ()), *advice, detail) if part)
         done = button(tr("Tamam"), self.accept, primary=True)
         done.setDefault(True)
         row.addStretch()
-        for label, callback, glyph in actions:
-            control = button(label, lambda callback=callback: (self.accept(), callback()), glyph=glyph)
-            control.setAutoDefault(False)
-            row.addWidget(control)
+        for text, callback, mark in actions:
+            row.addWidget(quiet_default(button(text, lambda callback=callback: (self.accept(), callback()), glyph=mark)))
         row.addWidget(copy_button(self.summary))
         row.addWidget(done)
         self.body.addSpacing(4)
         self.body.addLayout(row)
         done.setFocus()
 
+    def head(self, name, test, about, pill):
+        title = self.top.itemAt(0).widget()
+        title.setProperty("title", True)
+        place, what = QVBoxLayout(), QVBoxLayout()
+        self.top.removeWidget(title)
+        for column, upper, lower in ((place, muted(test) if test else None, title), (what, big_label(name), muted(about) if about else None)):
+            column.setSpacing(1)
+            for control in filter(None, (upper, lower)):
+                column.addWidget(control)
+        divider = QFrame()
+        divider.setFixedWidth(1)
+        divider.setProperty("divider", True)
+        self.top.insertLayout(0, place)
+        self.top.insertWidget(1, divider)
+        self.top.insertLayout(2, what, 1)
+        self.top.insertWidget(3, pill)
+        self.top.setSpacing(14)
+
+    def group(self, title, glyph, tone="plain"):
+        frame, layout = group_box(title, glyph, tone)
+        self.story.addWidget(frame)
+        return layout
+
+    def fit(self):
+        if self.preview:
+            self.balance((self.size() if self.covering else self.screen().availableSize()))
+        super().fit()
+
+    def balance(self, area):
+        size = self.preview.size_of
+        ratio, edges, inner = size.width() / size.height(), scaled(28), scaled(56)
+        widest = area.width() - 2 * SPACE - 40 - 12
+        tallest = area.height() - 2 * SPACE - scaled(170) - inner - (self.detail.height() if self.detail and not self.detail.isHidden() else 0)
+        best = None
+        for left in range(scaled(290), scaled(431), scaled(20)):
+            need = self.story.totalHeightForWidth(left) if self.story.hasHeightForWidth() else self.left.sizeHint().height()
+            width = min(max((need - inner) * ratio, scaled(300) if ratio >= 1 else scaled(180)), scaled(700), widest - left - edges, max(scaled(200), tallest) * ratio)
+            gap = abs(need - inner - width / ratio)
+            if best is None or gap < best[0] - 4:
+                best = gap, left, int(width)
+        _, left, width = best
+        self.left.setFixedWidth(left)
+        self.preview.setFixedSize(width, round(width / ratio))
+        self.wanted = left + 12 + width + edges + 42, 0
+
     def repair_row(self, item, adopt):
         row, name = QHBoxLayout(), text_label(f"“{item['name']}”  ·  {type_name(item['role'])}")
-        control = button(tr("Bunu kullan"), lambda: (self.accept(), adopt(item["locators"])))
-        control.setAutoDefault(False)
+        control = quiet_default(button(tr("Bunu kullan"), lambda: (self.accept(), adopt(item["locators"]))))
         control.setAccessibleName(tr("Bunu kullan: {}", item["name"]))
         row.setSpacing(8)
         row.addWidget(name, 1)
-        row.addWidget(control, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
         return row
-
-    @staticmethod
-    def cause_card(cause, values):
-        card = QFrame()
-        card.setProperty("cause", True)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(8)
-        text = text_label(cause)
-        text.setProperty("strong", True)
-        layout.addWidget(text)
-        if values:
-            grid = QGridLayout()
-            grid.setHorizontalSpacing(12)
-            grid.setVerticalSpacing(4)
-            grid.setColumnStretch(1, 1)
-            for row, (key, value) in enumerate(values):
-                grid.addWidget(muted(key), row, 0, Qt.AlignmentFlag.AlignTop)
-                grid.addWidget(text_label(value), row, 1)
-            layout.addLayout(grid)
-        return card
 
     def toggle_detail(self):
         shown = self.detail.isHidden()
@@ -187,6 +256,10 @@ class ResultSheet(Sheet):
 
 def found_values(step):
     return ((tr("Beklenen"), str(step.get("expected"))), (tr("Bulunan"), tr("Nesne bulunamadı") if step["actual"] is None else str(step["actual"]))) if step["status"] == "FAIL" and "actual" in step else ()
+
+
+def page_info(step):
+    return ((tr("Sayfa"), short_address(step["page"])),) if step.get("page") and step["page"] != "about:blank" else ()
 
 
 def type_name(role):
@@ -224,7 +297,7 @@ def show_stability(parent, report):
             values.append((tr("Neden"), f"{heading_of(verdict)}. {verdict['text']}"))
             if verdict["advice"]:
                 values.append((tr("Öneri"), verdict["advice"][0]))
-        sheet.body.addWidget(ResultSheet.cause_card(name, values))
+        sheet.body.addWidget(cause_card(name, values))
     if len(found["troubles"]) > 3:
         sheet.body.addWidget(muted(tr("{} adım daha var. Hepsi sonuçlarda.", len(found["troubles"]) - 3)))
     row, wants = QHBoxLayout(), []

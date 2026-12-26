@@ -79,7 +79,7 @@ class StepPanel(QFrame):
         self.choices, self.items = {}, {}
         self.choice = self.operation = None
         self.operations = {}
-        self.setMinimumWidth(scaled(344))
+        self.setMinimumWidth(scaled(394))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(1, 1, 1, 1)
         outer.setSpacing(0)

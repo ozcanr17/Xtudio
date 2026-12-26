@@ -48,6 +48,7 @@ class Scheduler(QObject):
         outcome = schedules.outcomes(project).get(plan["id"], {})
         if self.studio.project and self.studio.project.root == project.root:
             self.studio.results_page.refresh()
+            self.studio.test_list.refresh()
         run = outcome.get("run", "")
         if not run:
             self.studio.footer.message(tr("Zamanlanmış koşu başlatılamadı: {}. {}", plan["name"], explain(outcome.get("message") or "")).strip(), 0, True)

@@ -87,7 +87,7 @@ class FeedbackTests(StudioCase):
         self.assertFalse(steps.grid.isColumnHidden(SHOT))
         sheet, = self.sheets(lambda: click(steps.grid, self.badge(steps.grid, 0, 4)))
         self.assertIn("1. adım", sheet.windowTitle())
-        for text in ("Nesne sayfada bulunamadı", "Tıklayarak Seç", "Süre: 1,2 sn", "Missing web target"):
+        for text in ("Nesne sayfada bulunamadı", "Tıklayarak Seç", "1,2 sn", "Missing web target"):
             self.assertIn(text, sheet.summary)
         self.assertTrue(sheet.preview.path and sheet.detail.isHidden())
         copy = next(control for control in sheet.findChildren(QPushButton) if control.text() == "Kopyala")

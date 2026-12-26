@@ -1,5 +1,6 @@
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QLabel, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QBoxLayout, QGridLayout, QLabel, QWidget
 
 from app.browser.browser_session import FAILURES, PACES, SIZES, ZOOMS, choice, flag, size
 from app.browser.browser_targets import browsers
@@ -9,7 +10,7 @@ from app.ui.components.sheet import Sheet, text_label
 from app.ui.components.theme import scaled
 from app.ui.components.widgets import button, combo, heading
 
-CAPTION = scaled(170)
+CAPTION = scaled(178)
 BACKGROUND = ((False, tr("Tarayıcıyı göster")), (True, tr("Arka planda, göstermeden")))
 SESSION = ((True, tr("Temiz oturumla başla")), (False, tr("Girişleri ve çerezleri koru")))
 WAITS = tuple((seconds, tr("{} saniye", seconds)) for seconds in (5, 10, 20, 30, 60))
@@ -34,21 +35,21 @@ def groups(settings):
 class RunFields(QWidget):
     changed = Signal()
 
-    def __init__(self, settings, values):
+    def __init__(self, settings, values, wide=False):
         super().__init__()
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(8)
-        grid.setColumnMinimumWidth(0, CAPTION)
-        grid.setColumnStretch(1, 1)
-        self.fields, row = {}, 0
+        self.wide, self.fields = wide, {}
+        self.columns = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        self.columns.setContentsMargins(0, 0, 0, 0)
+        self.columns.setSpacing(scaled(14))
         for title, entries in groups(settings):
             caption = heading(title)
-            caption.setContentsMargins(0, scaled(6) if row else 0, 0, 0)
-            grid.addWidget(caption, row, 0, 1, 2)
-            for key, label, options, usual, tip in entries:
-                row += 1
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(16)
+            grid.setVerticalSpacing(8)
+            grid.setColumnMinimumWidth(0, CAPTION)
+            grid.setColumnStretch(1, 1)
+            grid.addWidget(caption, 0, 0, 1, 2)
+            for row, (key, label, options, usual, tip) in enumerate(entries, 1):
                 field = self.fields[key] = combo()
                 named = dict(options).get(usual)
                 field.addItem(tr("Genel ayar ({})", named) if named else tr("Genel ayar"), None)
@@ -69,7 +70,14 @@ class RunFields(QWidget):
                 grid.addWidget(name, row, 0)
                 grid.addWidget(field, row, 1)
                 field.currentIndexChanged.connect(lambda *_: self.changed.emit())
-            row += 1
+            self.columns.addLayout(grid, 1)
+            self.columns.setAlignment(grid, Qt.AlignmentFlag.AlignTop)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        side = self.wide and self.width() >= scaled(940)
+        self.columns.setDirection(QBoxLayout.Direction.LeftToRight if side else QBoxLayout.Direction.TopToBottom)
+        self.columns.setSpacing(scaled(32 if side else 14))
 
     def values(self):
         return {key: field.currentData() for key, field in self.fields.items() if field.currentIndex()}
@@ -85,4 +93,4 @@ class RunSheet(Sheet):
         self.body.addWidget(self.fields)
         save = button(tr("Kaydet"), self.accept, primary=True)
         save.setDefault(True)
-        self.buttons(button(tr("Gelişmiş"), lambda: (self.reject(), advanced()), quiet=True), button(tr("Vazgeç"), self.reject), save)
+        self.buttons(button(tr("Vazgeç"), self.reject), save, aside=button(tr("Gelişmiş"), lambda: (self.reject(), advanced()), quiet=True))

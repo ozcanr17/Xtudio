@@ -86,14 +86,14 @@ for name in [name for name in dir(test_flow.FlowRunTests) if name.startswith("te
 class SharedPageTests(test_feedback.StudioCase):
     def test_steps_become_shared_and_start_other_tests(self):
         editor = self.studio.open_editor(self.case)
-        self.assertTrue(self.studio.test_list.shared.isHidden())
+        self.assertEqual(self.studio.test_list.groups["shared_steps"].childCount(), 0)
         editor.steps.grid.selectRow(0)
         with patch("app.ui.steps.test_steps.prompt_text", return_value=("Hazırlık", True)):
             editor.steps.make_shared()
         first = editor.steps.steps[0]
         self.assertEqual((first["action"], len(editor.steps.steps)), ("flow.shared", 2))
         self.assertEqual((editor.steps.names.object(first), editor.steps.names.value(first)), ("Hazırlık", "1 adım"))
-        self.assertFalse(self.studio.test_list.shared.isHidden())
+        self.assertEqual(self.studio.test_list.groups["shared_steps"].childCount(), 1)
         editor.steps.undo()
         self.assertEqual([item["action"] for item in editor.steps.steps], ["runtime.log"] * 2)
         other = self.project.create_case("Diğer")

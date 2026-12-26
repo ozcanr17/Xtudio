@@ -23,7 +23,7 @@ from app.bootstrap import ROOT, application_python
 from app.browser.browser_session import CHOICES, apply_highlight, choice, flag
 from app.projects.image_links import bring, lack, resolve
 from app.projects.libraries import create_library, generate_components
-from app.projects.project import ProjectError, FOLDERS, Project, new_step, read_json, slug
+from app.projects.project import ProjectError, FOLDERS, Project, new_step, placed, read_json, slug
 
 from automation.steps import SHARED
 from automation.messages import explain
@@ -261,6 +261,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.environment.setAccessibleName(tr("Test ortamı"))
         self.environment.setMaximumWidth(170)
         bar.addWidget(self.environment)
+        self.failure_label = muted(tr("Hata olunca"))
+        bar.addWidget(self.failure_label)
         self.failure_choice = combo()
         for key, label in CHOICES["run_failure"][0]:
             self.failure_choice.addItem(label, key)
@@ -545,12 +547,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
 
     def setup_menu(self):
         file = Menu(tr("Menü"), self)
-        settings_menu = Menu(tr("Komutlar"), self)
-        view = settings_menu.addMenu(tr("Görünüm"))
-        project = settings_menu.addMenu(tr("Proje"))
-        test = settings_menu.addMenu(tr("Test"))
-        tools = settings_menu.addMenu(tr("Araçlar"))
-        edit = settings_menu.addMenu(tr("Düzenle"))
+        project, test, tools, edit, view = (Menu(title, self) for title in (tr("Proje"), tr("Test"), tr("Araçlar"), tr("Düzenle"), tr("Görünüm")))
         help = Menu(tr("Yardım"), self)
         new = self.action(tr("Yeni proje"), self.new_project, "Ctrl+Shift+N", "project")
         open_file = self.action(tr("Proje aç"), self.choose_project, "Ctrl+O", "open")
@@ -581,12 +578,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.backup_action = self.action(tr("Raporlarla yedekle"), lambda: self.export_zip(True), group=self.project_actions)
         file.addActions([self.export_project_action, self.backup_action])
         file.addSeparator()
-        libraries = file.addMenu(tr("Kütüphaneler"))
-        environments = file.addMenu(tr("Ortamlar"))
-        images = file.addMenu(tr("Görüntü kaynakları"))
-        file.addAction(self.action(tr("Projeyi doğrula"), self.validate_project, "Ctrl+Shift+V", group=self.project_actions))
-        file.addMenu(settings_menu)
-        file.addMenu(help)
+        for menu in (project, test, tools, edit, view, help):
+            file.addMenu(menu)
         file.addSeparator()
         file.addAction(self.action(tr("Projeyi kapat"), lambda: self.close_project(), group=self.project_actions))
         file.addAction(self.action(tr("Çıkış"), self.close, "Alt+F4"))
@@ -597,8 +590,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         project.addAction(self.action(tr("Proje ayarları"), lambda: self.open_editor("project.json"), group=self.project_actions))
         project.addAction(self.action(tr("Projeyi yeniden adlandır"), self.rename_project, group=self.project_actions))
         project.addAction(self.action(tr("Projeyi çoğalt"), self.duplicate_project, group=self.project_actions))
-        environments.addAction(self.action(tr("Yeni ortam"), self.new_environment, group=self.project_actions))
+        project.addAction(self.action(tr("Projeyi doğrula"), self.validate_project, "Ctrl+Shift+V", group=self.project_actions))
         project.addAction(self.action(tr("Dosyaları yenile"), self.refresh_project, "Ctrl+R", group=self.project_actions))
+        project.addSeparator()
+        project.addAction(self.action(tr("Yeni ortam"), self.new_environment, group=self.project_actions))
         test.addActions([new_case])
         test.addAction(self.action(tr("Yeni Python testi"), lambda: self.new_case(mode="python"), group=self.project_actions))
         test.addAction(self.action(tr("Yeni test seti"), self.new_suite, glyph="set", group=self.project_actions))
@@ -616,14 +611,16 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         test.addAction(self.action(tr("Zamanlanmış koşular…"), lambda: self.open_schedules(), glyph="calendar", group=self.project_actions))
         self.case_commands = [run, debug, partial[0], None, partial[1], partial[2], partial[4], None, inspect, self.report_action]
         tools.addActions([inspect, record])
+        tools.addSeparator()
         self.component_library_action = self.action(
             tr("Nesne kütüphanesi oluştur"), self.generate_library, group=self.project_actions)
-        libraries.addAction(self.action(tr("Yeni kütüphane"), self.new_library, group=self.project_actions))
-        libraries.addAction(self.component_library_action)
-        images.addAction(capture)
+        project.addAction(self.action(tr("Yeni kütüphane"), self.new_library, group=self.project_actions))
+        project.addAction(self.component_library_action)
+        tools.addAction(capture)
         for label, callback in ((tr("Ekran bölgesi seç"), lambda: self.capture_image(True)),
                                 (tr("Yeni dinamik bölge"), self.new_region), (tr("Görsel içe aktar"), self.import_image)):
-            images.addAction(self.action(label, callback, group=self.project_actions))
+            tools.addAction(self.action(label, callback, group=self.project_actions))
+        tools.addSeparator()
         tools.addAction(self.action(tr("Kayıtlı öğeleri doğrula"), self.validate_objects, group=self.project_actions))
         tools.addSeparator()
         tools.addAction(self.action(tr("Web örneğini aç"), self.open_demo_web))
@@ -1128,8 +1125,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         wanted = [read_json(self.project.path(case))["id"] for case in cases]
         self.change_suite(relative, lambda former: [*former, *(key for key in wanted if key not in former)])
 
-    def drop_from_suite(self, relative, identifier):
-        self.change_suite(relative, lambda former: [key for key in former if key != identifier])
+    def drop_from_suite(self, relative, *identifiers):
+        self.change_suite(relative, lambda former: [key for key in former if key not in identifiers])
+
+    def place_in_suite(self, relative, identifiers, before="", origin=""):
+        if origin and origin != relative:
+            self.drop_from_suite(origin, *identifiers)
+        self.change_suite(relative, lambda former: placed(former, identifiers, before))
 
     def open_schedules(self, target=""):
         if self.project and self.save_all():
@@ -1320,6 +1322,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.report_action.setVisible(self.last_report is not None)
         self.results_page.set_running(running)
         self.show_environment()
+        self.failure_label.setVisible(enabled)
         self.failure_choice.setVisible(enabled)
         self.failure_choice.setEnabled(not running)
         self.failure_choice.setCurrentIndex(self.failure_choice.findData(choice(self.settings, "run_failure")))

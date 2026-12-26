@@ -15,7 +15,7 @@ from app.ui.editors.case_editor import CaseHeader
 from app.ui.editors.editors import Editor
 from app.ui.editors.run_fields import CAPTION, RunFields
 from app.ui.objects.object_panel import line, scroll_area
-from app.ui.steps.result_sheet import found_values, show_result, told
+from app.ui.steps.result_sheet import found_values, page_info, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, TestNames, kind
@@ -73,8 +73,8 @@ class SuiteEditor(Editor):
         content.setSpacing(0)
         self.header = CaseHeader(self.data["name"], self.open_menu, lambda: None)
         content.addWidget(self.header)
-        strip = QWidget()
-        box = QVBoxLayout(strip)
+        self.strip = QWidget()
+        box = QVBoxLayout(self.strip)
         box.setContentsMargins(16, 0, 16, 12)
         box.setSpacing(8)
         self.summary = muted("")
@@ -82,14 +82,14 @@ class SuiteEditor(Editor):
         self.bar = Progress()
         box.addWidget(self.summary)
         box.addWidget(self.bar)
-        content.addWidget(strip)
+        content.addWidget(self.strip)
         content.addWidget(line())
         self.pages, self.group = QStackedWidget(), QButtonGroup(self)
         content.addWidget(self.pages, 1)
         self.pages.addWidget(self.build_tests())
         self.pages.addWidget(self.build_settings())
         for index, (label, side) in enumerate(((tr("Testler"), "first"), (tr("Ayarlar"), "last"))):
-            control = button(label, lambda _=False, index=index: self.pages.setCurrentIndex(index))
+            control = button(label, lambda _=False, index=index: self.show_page(index))
             control.setCheckable(True)
             control.setProperty("segment", side)
             control.setChecked(not index)
@@ -145,10 +145,19 @@ class SuiteEditor(Editor):
         layout.addWidget(ResultStrip(self.table, self.failure_title))
         return page
 
+    def show_page(self, index):
+        self.pages.setCurrentIndex(index)
+        self.strip.setVisible(not index)
+
     def build_settings(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(20, 16, 20, 16)
+        page, body = QWidget(), QWidget()
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(20, 16, 20, 16)
+        body.setMaximumWidth(scaled(1160))
+        outer.addWidget(body, 100)
+        outer.addStretch(1)
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         self.name = QLineEdit(self.data["name"])
         self.repeat = QSpinBox()
@@ -167,14 +176,16 @@ class SuiteEditor(Editor):
             caption.setFixedWidth(CAPTION)
             row.setSpacing(16)
             row.addWidget(caption)
+            field.setMaximumWidth(scaled(340))
             row.addWidget(field, 1)
+            row.addStretch()
             layout.addLayout(row)
         self.halt = QCheckBox(tr("Bir test başarısız olunca seti durdur"))
         self.halt.setChecked(bool(self.data.get("stop_on_failure")))
         layout.addWidget(self.halt)
         layout.addSpacing(6)
         layout.addWidget(line())
-        self.run_fields = RunFields(self.inspector.studio.settings, self.data.get("run") or {})
+        self.run_fields = RunFields(self.inspector.studio.settings, self.data.get("run") or {}, wide=True)
         layout.addWidget(self.run_fields)
         note = muted(tr("Setteki bütün testlere uygulanır. Kendi ayarı olan testte o testin ayarı geçerlidir."))
         note.setWordWrap(True)
@@ -183,8 +194,9 @@ class SuiteEditor(Editor):
         layout.addWidget(heading(tr("Gelişmiş ayarlar")))
         layout.addWidget(muted(tr("Etiketle seçim (tags), değişkenler (variables), hazırlık ve kapanış adımları (setup, teardown).")))
         self.details = CodeEdit(format_json({key: value for key, value in self.data.items() if key not in KNOWN}), "json")
-        self.details.setMinimumHeight(scaled(110))
-        layout.addWidget(self.details, 1)
+        self.details.setFixedHeight(scaled(130))
+        layout.addWidget(self.details)
+        layout.addStretch()
         self.name.textEdited.connect(self.edit)
         self.repeat.valueChanged.connect(self.edit)
         self.environment.currentIndexChanged.connect(self.edit)
@@ -386,7 +398,7 @@ class SuiteEditor(Editor):
         step = step or next((item for item in state.get("steps", []) if item["status"] in FAILED), None) or {
             "description": self.title_of(identifier), "status": state.get("status", ""), "message": state.get("message", ""), "duration": state.get("duration")}
         show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), **told(step),
-                    facts=self.title_of(identifier), shot=self.shot(step))
+                    test=self.title_of(identifier), seconds=step.get("duration"), info=page_info(step), shot=self.shot(step))
 
     def changed_cases(self, number):
         self.refresh()

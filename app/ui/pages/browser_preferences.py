@@ -204,7 +204,7 @@ class StudioPreferences(SidePage):
         self.flag(column, "web_scan_details", tr("Metinleri ve görselleri de listele"))
 
     def prompt_page(self):
-        column = self.section("warning", tr("İstemler"))
+        column = self.section("warning", tr("Uyarılar ve izinler"))
         self.choice(column, "web_dialogs", tr("Uyarı ve onay kutuları")).setToolTip(
             tr("“Bana sor” seçiliyken kutuyu tarayıcıda sen yanıtlarsın; adım süresi dolana kadar beklenir."))
         permissions = self.choice(column, "web_permissions", tr("Konum ve bildirim izinleri"))

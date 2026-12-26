@@ -13,9 +13,9 @@ from automation.steps import (CONDITIONS, LOOPS, OTHERWISE, block_end, condition
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import choose
-from app.ui.steps.result_sheet import show_result, told
+from app.ui.steps.result_sheet import page_info, show_result, told
 from app.ui.steps.step_table import Cell, StepTable, badge_width
-from app.ui.steps.step_view import RESULTS, compared, decimal, kind, step_label, value_cell
+from app.ui.steps.step_view import RESULTS, compared, kind, step_label, value_cell
 from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
 
 HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"), tr("Görüntü"))
@@ -261,10 +261,14 @@ class StepCommands:
             return
         step, names = self.steps[row], self.step_names()
         event = self.outcome(step)
-        name = "  ·  ".join(part for part in dict.fromkeys((step_label(step), names.object(step))) if part)
-        facts = tr("Süre: {} sn", decimal(round(event["duration"], 1))) if event.get("duration") is not None else ""
+        name, act = names.object(step) or step_label(step), step_label(step)
+        said = names.value(step)
+        info = (*(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
         show_result(self, name, event.get("status") or "", number=row + 1, message=event.get("message") or "",
-                    values=compared(step, event), facts=facts, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event))
+                    values=compared(step, event), test=self.test_name(), act=act if act != name else "", seconds=event.get("duration"), info=info, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event))
+
+    def test_name(self):
+        return ""
 
     def healer(self, row, event):
         return None

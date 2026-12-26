@@ -39,10 +39,35 @@ def store_plan(studio, plans, plan, former=None):
         schedules.save(project, found)
         return found
 
-    return studio.call(write)
+    plans = studio.call(write)
+    studio.test_list.refresh()
+    return plans
 
 
-def schedule_one(studio, target):
+def edit_plan(studio, plan, parent=None):
+    sheet = PlanSheet(parent or studio, studio.project, copy.deepcopy(plan), False)
+    return bool(sheet.exec() and store_plan(studio, schedules.load(studio.project), sheet.result_plan(), plan))
+
+
+def switch_plan(studio, plan, parent=None):
+    return bool(store_plan(studio, schedules.load(studio.project), {**plan, "enabled": not plan["enabled"]}, plan))
+
+
+def remove_plan(studio, plan, parent=None):
+    if not ask(parent or studio, tr("Zamanlamayı sil"), tr("“{}” zamanlaması silinsin mi? Testin kendisi ve eski sonuçları kalır.", plan["name"]), tr("Sil"), tr("Vazgeç"), danger=True):
+        return False
+
+    def write():
+        if plan["windows"]:
+            windows_tasks.unregister(plan)
+        schedules.save(studio.project, [item for item in schedules.load(studio.project) if item["id"] != plan["id"]])
+
+    studio.call(write)
+    studio.test_list.refresh()
+    return True
+
+
+def schedule_one(studio, target=""):
     sheet = PlanSheet(studio, studio.project, schedules.fresh(target), True)
     if not sheet.exec():
         return
@@ -244,30 +269,26 @@ class ScheduleSheet(Sheet):
         self.new_btn.setEnabled(bool(targets(self.project)))
         self.switch_btn.setText(tr("Durdur") if row is None or self.plans[row]["enabled"] else tr("Sürdür"))
 
-    def store(self, plan, former=None):
-        plans = store_plan(self.studio, self.plans, plan, former)
-        self.plans = plans or self.plans
-        self.refresh(next((row for row, item in enumerate(self.plans) if item["id"] == plan["id"]), 0))
-        return bool(plans)
+    def reread(self, row):
+        self.plans = schedules.load(self.project)
+        self.refresh(max(0, min(row, len(self.plans) - 1)))
+
+    def act(self, change):
+        row = self.chosen()
+        if row is not None and change(self.studio, self.plans[row], self):
+            self.reread(row)
 
     def create(self):
         sheet = PlanSheet(self, self.project, schedules.fresh(), True)
         if sheet.exec():
-            self.store(sheet.result_plan())
+            store_plan(self.studio, self.plans, sheet.result_plan())
+            self.reread(len(self.plans))
 
     def edit(self):
-        row = self.chosen()
-        if row is not None:
-            former = copy.deepcopy(self.plans[row])
-            sheet = PlanSheet(self, self.project, copy.deepcopy(former), False)
-            if sheet.exec():
-                self.store(sheet.result_plan(), former)
+        self.act(edit_plan)
 
     def switch(self):
-        row = self.chosen()
-        if row is not None:
-            former = self.plans[row]
-            self.store({**former, "enabled": not former["enabled"]}, former)
+        self.act(switch_plan)
 
     def run_now(self):
         row = self.chosen()
@@ -276,18 +297,4 @@ class ScheduleSheet(Sheet):
             self.accept()
 
     def remove(self):
-        row = self.chosen()
-        if row is None or not ask(self, tr("Zamanlamayı sil"), tr("“{}” zamanlaması silinsin mi? Testin kendisi ve eski sonuçları kalır.", self.plans[row]["name"]),
-                                  tr("Sil"), tr("Vazgeç"), danger=True):
-            return
-        former = self.plans[row]
-
-        def write():
-            if former["windows"]:
-                windows_tasks.unregister(former)
-            plans = [plan for plan in self.plans if plan is not former]
-            schedules.save(self.project, plans)
-            self.plans = plans
-
-        self.studio.call(write)
-        self.refresh(max(0, row - 1))
+        self.act(remove_plan)

@@ -50,9 +50,11 @@ class Sheet(QDialog):
         mark.setPixmap(icon_pixmap(glyph, colors()[role], scaled(18)))
         self.top.insertWidget(0, mark)
 
-    def buttons(self, *controls):
+    def buttons(self, *controls, aside=None):
         row = QHBoxLayout()
         row.setSpacing(8)
+        if aside:
+            row.addWidget(aside)
         row.addStretch()
         for control in controls:
             row.addWidget(control)

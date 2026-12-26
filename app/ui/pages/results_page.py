@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
-from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
 from app.language import tr
 from app.projects.project import read_json, slug
@@ -12,10 +12,10 @@ from automation.reporting import all_steps, moment, stability, stability_text, t
 from app.ui.shell.footer import ElidedLabel
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import ask
-from app.ui.steps.result_sheet import found_values, show_result, told
+from app.ui.steps.result_sheet import found_values, page_info, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
-from app.ui.steps.step_view import RESULTS
+from app.ui.steps.step_view import RESULTS, decimal
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import Menu, Splitter, button, clearable, combo, glyph_button, heading, muted
 
@@ -27,7 +27,7 @@ RECENT = 20
 
 def duration(value):
     whole = round(float(value))
-    return tr("{} dk {} sn", *divmod(whole, 60)) if whole >= 60 else tr("{} sn", round(float(value), 1))
+    return tr("{} dk {} sn", *divmod(whole, 60)) if whole >= 60 else tr("{} sn", decimal(round(float(value), 1)))
 
 
 def result_badge(status):
@@ -136,11 +136,11 @@ class ResultsPage(QWidget):
         holder.addWidget(self.pages)
         blank = QWidget()
         center = QVBoxLayout(blank)
-        center.setSpacing(8)
-        center.addStretch()
-        self.blank_title, self.blank_text = heading(""), muted("")
-        for label in (self.blank_title, self.blank_text):
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        center.setContentsMargins(36, 28, 36, 28)
+        center.setSpacing(10)
+        self.blank_title, self.blank_text = QLabel(), QLabel()
+        for label, look in ((self.blank_title, "hero"), (self.blank_text, "lead")):
+            label.setProperty(look, True)
             label.setWordWrap(True)
             center.addWidget(label)
         center.addStretch()
@@ -330,8 +330,7 @@ class ResultsPage(QWidget):
         if step is None:
             broken = next((item for item in all_steps(case) if item["status"] in FAILED), None)
             step = broken or {"description": case["name"], "status": case["status"], "message": case.get("message"), "duration": case["duration"]}
-        facts = " · ".join(part for part in (case["name"], tr("Süre: {}", duration(step["duration"])) if step.get("duration") is not None else "") if part)
-        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), facts=facts, **told(step),
+        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), test=case["name"], seconds=step.get("duration"), info=page_info(step), **told(step),
                     shot=self.shot(step))
 
     def failure_title(self, problem):

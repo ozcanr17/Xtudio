@@ -33,6 +33,8 @@ Alt çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını enge
 
 ### Test setleri
 
+Soldaki liste tek ağaçtır: **Testler**, **Ortak adımlar**, **Test setleri** ve **Zamanlı testler** başlıkları açılıp kapanır. Boş yere veya bir satıra sağ tıklayınca yenisi eklenir. Satırlar sürüklenerek sıralanır; test bir setin üstüne bırakılınca sete girer, setten sete taşınır (Ctrl basılıyken kopyalanır), **Zamanlı testler** üstüne bırakılınca zamanlanır. Ortak adım bir testin üstüne bırakılınca o testin başına eklenir.
+
 Test listesinde birkaç test seçip sağ tıklayın ve **Seçilenlerden set oluştur** deyin. Set ekranında testler sürüklenerek sıralanır, tıklanınca adımları açılır, çift tıklanınca testin kendisi açılır. Çalışırken biten test sayısı, süre ve şu anki adım görünür. **Ayarlar** sekmesinde tekrar sayısı, ortam ve ilk hatada durma seçilir.
 
 ## Görsel ve bölge alma
@@ -72,7 +74,7 @@ Takvim düğmesi veya test listesindeki **Zamanla…** bir testi ya da seti her 
 | Tarayıcı, siteye bildirilenler | Tercih edilen dil, açık veya koyu görünüm, geçersiz sertifikaların kabulü. |
 | Çalıştırma | Arka planda çalışma, adımlar arası bekleme, ekran görüntüsü ve saklanacak sonuç sayısı. |
 | Tarama | Görünen bölüm, site içi pencereler, iframe’ler, gizli nesneler, metin ve görseller. |
-| İstemler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
+| Uyarılar ve izinler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
 | Bağlantı | Xtudio penceresi, sizin açık tarayıcınız veya adresi yazılan CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |
 
 Tarayıcı gizli çalışırken **Bana sor** seçenekleri Vazgeç ve Reddet olarak uygulanır. İndirilen dosyalar projenin `downloads/` klasörüne, aynı ad varsa numarayla kaydedilir. Bir testteki tarayıcı açma adımı farklı bir tarayıcı seçiyorsa adımın seçimi geçerlidir. CLI bu ayarları değil, projenin `configuration/browser.json` dosyasını kullanır.

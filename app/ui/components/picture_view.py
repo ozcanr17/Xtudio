@@ -1,5 +1,6 @@
+import numpy as np
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from app.language import tr
@@ -10,9 +11,8 @@ from app.ui.components.widgets import glyph_button, muted
 from automation.aim import read_mark
 
 CLOSEST, STEP, WHEEL = 8, 1.25, 1.0015
-MARKS = {"found": ("logo", tr("İşlem yapılan yer")), "expected": ("end", tr("Burada aranıyordu"))}
-NOTES = {"found": tr("Sarı çerçeve, adımın kullandığı nesneyi gösterir."),
-         "expected": tr("Kırmızı kesik çerçeve, nesnenin aranması gereken yeri yaklaşık gösterir.")}
+CHIP, LABEL, SMALL, RINGS, CALM = 215, .014, 8, 14, 3
+MARKS = {"found": ("logo", ""), "expected": ("end", tr("Burada aranıyordu"))}
 
 
 class PictureView(QWidget):
@@ -34,6 +34,7 @@ class PictureView(QWidget):
 
     def load(self, path):
         self.path, self.mark, self.levels = path, read_mark(path), [read_pixmap(path)]
+        self.note = None
         self.zoom, self.center, self.held = 0, QPointF(), None
         self.update()
 
@@ -48,7 +49,8 @@ class PictureView(QWidget):
     @property
     def fitting(self):
         size = self.size_of
-        return min(self.width() / size.width(), self.height() / size.height(), max(1, self.actual))
+        whole = min(self.width() / size.width(), self.height() / size.height())
+        return min(whole, max(1, self.actual)) if self.free else whole
 
     @property
     def scale(self):
@@ -133,15 +135,52 @@ class PictureView(QWidget):
                 pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.drawRoundedRect(shown, 4, 4)
-        metrics = painter.fontMetrics()
-        width, height = metrics.horizontalAdvance(label) + 14, metrics.height() + 6
-        top = shown.top() - height - 5 if shown.top() - height - 5 > max(0, area.top()) else min(shown.bottom() + 5, self.height() - height - 4)
-        chip = QRectF(min(max(4, area.left() + 4, shown.left()), self.width() - width - 4), top, width, height)
+        if label:
+            self.paint_label(painter, palette, area, label, tone)
+
+    def paint_label(self, painter, palette, area, label, tone):
+        font = painter.font()
+        if self.note is None:
+            size = max(SMALL, round((area.width() * area.height()) ** .5 * LABEL))
+            font.setPixelSize(size)
+            metrics = QFontMetricsF(font)
+            self.note = size / self.scale, self.calmest((metrics.horizontalAdvance(label) + size) / self.scale, metrics.height() * 1.3 / self.scale)
+        size, spot = self.note
+        scale = self.scale
+        chip = QRectF(area.left() + spot.left() * scale, area.top() + spot.top() * scale, spot.width() * scale, spot.height() * scale)
+        font.setPixelSize(max(1, round(size * scale)))
+        painter.setFont(font)
+        shade = QColor(palette[tone]).darker(145)
+        shade.setAlpha(CHIP)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(palette["chrome"]))
-        painter.drawRoundedRect(chip, 5, 5)
-        painter.setPen(QColor(palette[tone]))
+        painter.setBrush(shade)
+        painter.drawRoundedRect(chip, chip.height() / 4, chip.height() / 4)
+        painter.setPen(QColor("#FFFFFF"))
         painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, label)
+
+    def calmest(self, width, height):
+        size, box, gap = self.size_of, self.marked(), height * .4
+        image = self.levels[0].toImage().convertToFormat(QImage.Format.Format_Grayscale8)
+        gray = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width()]
+        whole, spots = QRectF(gap, gap, size.width() - 2 * gap, size.height() - 2 * gap), []
+        for ring in range(RINGS):
+            far = gap + ring * height * .75
+            for x in (box.left(), box.right() - width, box.center().x() - width / 2):
+                spots += [(ring, x, box.bottom() + far), (ring, x, box.top() - far - height)]
+            for y in (box.center().y() - height / 2, box.top(), box.bottom() - height):
+                spots += [(ring, box.right() + far, y), (ring, box.left() - far - width, y)]
+        best = None
+        for ring, x, y in spots:
+            spot = QRectF(x, y, width, height)
+            if not whole.contains(spot):
+                continue
+            patch = gray[int(y - gap / 2):int(y + height + gap / 2) + 1, int(x - gap / 2):int(x + width + gap / 2) + 1]
+            busy = float(patch.std())
+            if busy < CALM:
+                return spot
+            if best is None or busy < best[0]:
+                best = busy, spot
+        return best[1] if best else QRectF(gap, gap, width, height)
 
     def wheelEvent(self, event):
         if not self.free:
@@ -187,6 +226,7 @@ class PictureView(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.note = None
         self.settle()
 
 

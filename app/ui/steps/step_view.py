@@ -39,6 +39,8 @@ KINDS = {
     SHARED: (tr("Ortak adımlar"), "group"), "runtime.set": (tr("Değişken"), "text"), "runtime.log": (tr("Günlük"), "text"),
     **{action: (tr("Koşul"), "tree") for action in (*CONDITIONS, OTHERWISE)}, **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
+FAMILIES = (("assert.", (tr("Kontrol"), "check")), ("vision.click_text", (tr("Tıklama"), "pick")), ("vision.", (tr("Görsel"), "image")), ("audio.", (tr("Ses"), "audio")),
+            ("windows.", (tr("Windows"), "windows")), ("web.", (tr("Tarayıcı"), "browser")), ("object.read", (tr("Okuma"), "text")))
 FIXED = {"object.click": tr("Tek tıklama"), "object.double_click": tr("Çift tıklama"), "object.right_click": tr("Sağ tıklama"),
          "object.check": tr("İşaretle"), "object.uncheck": tr("İşareti kaldır"), "object.clear": tr("Temizle")}
 SPOKEN = {"", "web.open", "web.navigate", "web.recorded_page", "runtime.wait", "comment"}
@@ -49,7 +51,7 @@ def kind(step):
     action = step.get("action", "")
     if not action:
         return tr("Boş adım"), "target"
-    return KINDS.get(action) or ((tr("Kontrol"), "check") if action.startswith("assert.") else (action_label(action), "target"))
+    return KINDS.get(action) or next((look for prefix, look in FAMILIES if action.startswith(prefix)), (action_label(action), "target"))
 
 
 def decimal(value):

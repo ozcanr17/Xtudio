@@ -83,7 +83,7 @@ class StudioTests(unittest.TestCase):
         def choose_font():
             dialog = studio.settings_page
             self.assertIs(studio.pages.currentWidget(), dialog)
-            self.assertEqual(list(dialog.sections), ["Genel", "Tarayıcı", "Çalıştırma", "Tarama", "İstemler", "Bağlantı"])
+            self.assertEqual(list(dialog.sections), ["Genel", "Tarayıcı", "Çalıştırma", "Tarama", "Uyarılar ve izinler", "Bağlantı"])
             fonts = dialog.findChild(QComboBox, "fontChoice")
             self.assertLessEqual({"Inter", "Figtree", "Source Sans 3", "Noto Sans"}, {fonts.itemText(index) for index in range(fonts.count())})
             self.assertFalse({"DM Sans", "Nunito Sans"} & {fonts.itemText(index) for index in range(fonts.count())})

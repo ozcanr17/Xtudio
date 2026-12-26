@@ -52,7 +52,7 @@ TOPICS = (
      tr("Excel tablosunu CSV olarak kaydedip kullanabilirsin.")),
     ("group", tr("Ortak adımlar"), tr("Siteyi açmak, giriş yapmak gibi her testte yinelenen adımları bir kez yaz."), "tests", (
         ("add", tr("Oluştur"), tr("Adımları seç, sağ tıkla ve Ortak adıma dönüştür’ü seç. Yerlerine tek bir adım gelir.")),
-        ("tests", tr("Testlere ekle"), tr("Soldaki listeden testleri seç, sağ tıkla ve Başına ortak adım ekle’yi seç.")),
+        ("tests", tr("Testlere ekle"), tr("Soldaki listede ortak adımı testin üstüne sürükle. Birçok teste birden eklemek için testleri seçip sağ tıkla.")),
         ("pen", tr("Değiştir"), tr("Soldaki Ortak adımlar bölümünden aç. Değişiklik onu kullanan bütün testlere yansır."))), ""),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni adım listesinin altında yazar. Metni oradan seçip kopyalayabilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
@@ -65,7 +65,7 @@ TOPICS = (
      tr("En alttaki çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını engelleyen sorunları gösterir.")),
     ("set", tr("Test setleri"), tr("Birden çok testi bir araya getirip tek düğmeyle sırayla çalıştırırsın."), "tests", (
         ("add", tr("Set oluştur"), tr("Test listesinde Ctrl ile birkaç test seç, sağ tıkla ve Seçilenlerden set oluştur de. Set, testlerini altında gösterir.")),
-        ("menu", tr("Sırala"), tr("Seti açıp testleri sürükle. Bir teste tıklayınca adımları altında açılır, çift tıklayınca testin kendisi açılır.")),
+        ("menu", tr("Sırala"), tr("Testleri soldaki listede setin içine veya bir setten diğerine sürükle. Ctrl basılıyken test iki sette de kalır.")),
         ("run", tr("Takip et"), tr("Çalışırken kaç testin bittiğini, hangi adımda olduğunu ve başarısız olanları aynı ekranda görürsün.")),
         ("calendar", tr("Zamanla"), tr("Koşum ekranındaki takvim düğmesiyle bir testi veya seti her gece, hafta içi veya seçtiğin günlerde çalıştır."))),
      tr("Zamanlanmış koşunun Xtudio kapalıyken de başlaması için zamanlamada bu seçeneği işaretle.")),

@@ -87,6 +87,12 @@ def browser_url(project, url):
         "#" + relative.fragment if relative.fragment else "")
 
 
+def placed(row, moved, before):
+    rest = [key for key in row if key not in moved]
+    place = rest.index(before) if before in rest else next((rest.index(key) for key in row[row.index(before):] if key in rest), len(rest)) if before in row else len(rest)
+    return [*rest[:place], *moved, *rest[place:]]
+
+
 class Project:
     def __init__(self, root):
         root = Path(root).expanduser().resolve()
@@ -143,6 +149,12 @@ class Project:
         updated = {**self.metadata, "name": name.strip()}
         self.save("project.json", updated)
         self.metadata = updated
+
+    def arrange(self, order):
+        updated = {**self.metadata, "order": order}
+        self.save("project.json", updated)
+        self.metadata = updated
+        return True
 
     def documents(self, folder):
         base = self.path(folder)

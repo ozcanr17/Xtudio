@@ -206,6 +206,7 @@ class StepsView(StepCommands, QWidget):
 
     def set_narrow(self, narrow):
         self.grid.setColumnHidden(1, narrow)
+        self.count.setHidden(narrow)
         self.add_btn.setText("" if narrow else tr("Adım ekle"))
 
     def selected_changed(self):

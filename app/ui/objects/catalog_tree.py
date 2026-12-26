@@ -1,18 +1,17 @@
 """Object hierarchy with explicit drop feedback and row-level updates."""
-from PySide6.QtCore import QPoint, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QColor, QDrag, QPainter, QPen
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QAbstractItemView, QTreeWidgetItem
 
 from app.language import tr
-from app.ui.components.delegates import RowTree, TreeDelegate
-from app.ui.components.theme import colors, scaled
+from app.ui.components.delegates import DropTree, TreeDelegate
 
 NODE = Qt.ItemDataRole.UserRole
 GLYPH = NODE + 5
 MOVES = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "outdent", Qt.Key.Key_Right: "indent"}
 
 
-class CatalogTree(RowTree):
+class CatalogTree(DropTree):
     moved = Signal(str, str, str)
     renamed = Signal(str, str)
     removal = Signal(str)
@@ -132,10 +131,6 @@ class CatalogTree(RowTree):
         self.source_id = None
         self.clear_line()
 
-    def clear_line(self):
-        self.drop_line = None
-        self.viewport().update()
-
     def drop_target(self, event):
         if event.source() is not self or not self.source_id:
             return None
@@ -175,10 +170,6 @@ class CatalogTree(RowTree):
             event.ignore()
         self.viewport().update()
 
-    def dragLeaveEvent(self, event):
-        self.clear_line()
-        super().dragLeaveEvent(event)
-
     def dropEvent(self, event):
         target = self.drop_target(event)
         self.clear_line()
@@ -188,15 +179,3 @@ class CatalogTree(RowTree):
             self.moved.emit(self.source_id, *target[:2])
         else:
             event.ignore()
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if self.drop_line:
-            y, left = self.drop_line
-            painter = QPainter(self.viewport())
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(QPen(QColor(colors()["next"]), scaled(3)))
-            painter.drawLine(left, y, self.viewport().width() - 8, y)
-            painter.setBrush(QColor(colors()["panel"]))
-            painter.drawEllipse(QPoint(left + 2, y), scaled(4), scaled(4))
-            painter.end()

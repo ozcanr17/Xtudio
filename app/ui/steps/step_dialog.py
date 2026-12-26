@@ -5,13 +5,13 @@ import copy
 import math
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QCheckBox, QFormLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from app.projects.project import new_step
 from automation.actions import ACTIONS
 from app.language import tr
 from app.ui.components.labels import action_label, field_label
-from automation.operations import REQUIRED
+from automation.operations import REQUIRED, registry
 from app.ui.components.sheet import Sheet
 from app.ui.components.widgets import button, combo, heading, muted, scalar, text_value
 
@@ -57,6 +57,11 @@ def target_options(project, kind):
 FAILURES = (None, "stop", "continue")
 
 
+def options_of(action, name):
+    fields = (field for operation in registry().values() if action in operation.actions.values() for field in operation.fields if field.param == name)
+    return next(([(label, value) for _, label, value in field.choices] for field in fields if field.choices and field.kind in {"choice", "switch"}), [])
+
+
 class StepDialog(Sheet):
     def __init__(self, project, original, parent, *, preferred_action="", preferred_target=""):
         super().__init__(parent, tr("Adımı düzenle") if original else tr("Adım ekle"), 560, 540)
@@ -75,6 +80,7 @@ class StepDialog(Sheet):
         self.action.lineEdit().setPlaceholderText(tr("İşlem ara veya listeden seç"))
         controls.addRow(tr("İşlem grubu"), self.category)
         controls.addRow(tr("İşlem"), self.action)
+        controls.setContentsMargins(0, 0, 8, 0)
         layout.addLayout(controls)
         self.forms = [controls]
 
@@ -119,6 +125,8 @@ class StepDialog(Sheet):
             advanced_form.addRow(field)
             self.advanced_values[key] = field
         self.forms += [self.form, naming, advanced_form]
+        for form in self.forms:
+            form.setHorizontalSpacing(12)
         contents.addWidget(self.advanced)
         contents.addStretch()
         self.advanced.hide()
@@ -207,6 +215,15 @@ class StepDialog(Sheet):
                 self.fields[name] = value
                 self.form.addRow(field_label(name, key), value)
                 continue
+            options = options_of(key, name)
+            if options and (name not in params or any(value == params[name] and type(value) is type(params[name]) for _, value in options)):
+                value = combo()
+                for label, wanted in (*(() if name in REQUIRED.get(key, ()) else ((tr("Varsayılan"), None),)), *options):
+                    value.addItem(label, wanted)
+                value.setCurrentIndex(max(0, next((index for index in range(value.count()) if name in params and value.itemData(index) == params[name]), 0)))
+                self.fields[name] = value
+                self.form.addRow(field_label(name, key), value)
+                continue
             value = QLineEdit(text_value(params.get(name, "")))
             value.setPlaceholderText(tr("Gerekli") if name in REQUIRED.get(key, ()) else tr("İsteğe bağlı"))
             if key == "object.write" and "password" in str(previous.get("target", "")).lower():
@@ -219,7 +236,7 @@ class StepDialog(Sheet):
                   if (item := form.itemAt(row, QFormLayout.ItemRole.LabelRole)) and item.widget()]
         width = max(label.sizeHint().width() for label in labels)
         for label in labels:
-            label.setMinimumWidth(width)
+            label.setFixedWidth(width)
 
     def confirm(self):
         key = self.action.currentData()
@@ -242,9 +259,10 @@ class StepDialog(Sheet):
                 self.target.setFocus()
                 return
         for name, field in self.fields.items():
-            text = field.currentData() if key == "object.select" and name == "by" else field.text()
-            if text:
-                params[name] = field_value(key, name, text)
+            listed = isinstance(field, QComboBox)
+            text = field.currentData() if listed else field.text()
+            if text not in {None, ""}:
+                params[name] = text if listed else field_value(key, name, text)
             elif name in REQUIRED.get(key, ()) and not (name == "value" and key in {"object.write", "object.append"}):
                 self.feedback.setText(tr("{} alanını doldurun.", field_label(name, key)))
                 field.setFocus()

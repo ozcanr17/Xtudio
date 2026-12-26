@@ -1,4 +1,4 @@
-from PySide6.QtCore import QEvent, QPersistentModelIndex, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPersistentModelIndex, QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget
 
@@ -35,7 +35,9 @@ class RowTree(QTreeWidget):
     def drawRow(self, painter, option, index):
         if self.selectionModel().isSelected(index):
             paint_selection(painter, QRect(0, option.rect.top(), self.viewport().width(), option.rect.height()), self)
-        super().drawRow(painter, option, index)
+        plain = QStyleOptionViewItem(option)
+        plain.state &= ~QStyle.StateFlag.State_MouseOver
+        super().drawRow(painter, plain, index)
 
     def drawBranches(self, painter, rect, index):
         if self.selectionModel().isSelected(index) and rect.width() > 0:
@@ -52,6 +54,30 @@ class RowTree(QTreeWidget):
             self.lineage.append(QPersistentModelIndex(above))
             above = above.parent()
         self.viewport().update()
+
+
+class DropTree(RowTree):
+    drop_line = None
+
+    def clear_line(self):
+        self.drop_line = None
+        self.viewport().update()
+
+    def dragLeaveEvent(self, event):
+        self.clear_line()
+        super().dragLeaveEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.drop_line:
+            y, left = self.drop_line
+            painter = QPainter(self.viewport())
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor(colors()["next"]), scaled(3)))
+            painter.drawLine(left, y, self.viewport().width() - 8, y)
+            painter.setBrush(QColor(colors()["panel"]))
+            painter.drawEllipse(QPoint(left + 2, y), scaled(4), scaled(4))
+            painter.end()
 
 
 class SelectionDelegate(QStyledItemDelegate):

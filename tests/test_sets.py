@@ -9,7 +9,7 @@ from app.bootstrap import prepare
 prepare()
 
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton
 
@@ -18,6 +18,7 @@ from app.projects import schedules, windows_tasks
 from app.projects.project import new_step, read_json
 from app.projects.run_history import grouped, runs
 from app.ui.components.widgets import Menu
+from app.ui.shell.workspace import IDENTITY, owner_of
 from app.ui.steps.result_strip import ResultStrip
 from automation.runner import Runner
 from test_feedback import StudioCase
@@ -108,11 +109,68 @@ class SetTests(StudioCase):
         tree = self.studio.test_list
         with patch.object(Menu, "exec", lambda menu, *_: shown.append([action.text() for action in menu.actions()])):
             for item in tree.items():
-                owner = item.treeWidget()
-                tree.menu(owner, owner.visualItemRect(item).center())
+                tree.menu(tree.tree.visualItemRect(item).center())
         self.assertIn("Zamanla…", shown[0])
         self.assertIn("Setten çıkar", shown[-1])
         self.assertEqual(len(shown), 5)
+
+    def test_tests_are_dragged_within_one_tree(self):
+        editor = self.make_set()
+        tree, listed = self.studio.test_list.tree, self.studio.test_list
+        day = self.project.create_suite("Gündüz")
+        shared = self.project.create_case("Hazırlık", folder="shared_steps")
+        schedules.save(self.project, [schedules.fresh(self.case, "Gece koşusu")])
+        self.studio.refresh_project()
+
+        def item(folder, *path):
+            found = listed.groups[folder]
+            for index in path:
+                found = found.child(index)
+            return found
+
+        def drop(source, target, share):
+            rect = tree.visualItemRect(target)
+            tree.sources = [source]
+            aimed = tree.target_at(QPoint(rect.center().x(), rect.top() + round(rect.height() * share)))
+            tree.sources = []
+            if aimed:
+                listed.settle(*aimed[:2], [source.data(0, IDENTITY)], aimed[2], owner_of(source))
+            return bool(aimed)
+
+        def names(folder):
+            return [item(folder, row).text(0) for row in range(listed.groups[folder].childCount())]
+
+        def cases(relative):
+            return read_json(self.project.path(relative))["cases"]
+
+        self.assertEqual([group.text(0) for group in listed.groups.values()], ["Testler", "Ortak adımlar", "Test setleri", "Zamanlı testler"])
+        self.assertEqual((names("test_cases"), names("schedules")), (["Arama", "Fiyat kontrolü"], ["Gece koşusu"]))
+        self.assertTrue(drop(item("test_cases", 1), item("test_cases", 0), .1))
+        self.assertEqual(names("test_cases"), ["Fiyat kontrolü", "Arama"])
+        first, second = cases(editor.relative)
+        self.assertTrue(drop(item("test_suites", 0, 1), item("test_suites", 0, 0), .1))
+        self.assertEqual(cases(editor.relative), [second, first])
+        self.assertTrue(drop(item("test_suites", 0, 0), item("test_suites", 1), .5))
+        self.assertEqual((cases(editor.relative), cases(day)), ([first], [second]))
+        self.assertTrue(drop(item("test_cases", 1), item("test_suites", 1), .5))
+        self.assertEqual((cases(editor.relative), cases(day)), ([first], [second, first]))
+        self.assertTrue(drop(item("shared_steps", 0), item("test_cases", 1), .5))
+        self.assertEqual(read_json(self.project.path(self.case))["steps"][0]["params"], {"shared": read_json(self.project.path(shared))["case_id"]})
+        self.assertFalse(drop(item("test_suites", 0), item("test_cases", 0), .5))
+        listed.filter.setText("fiyat")
+        self.assertTrue(item("test_cases", 1).isHidden())
+        self.assertFalse(item("test_cases", 0).isHidden())
+        listed.filter.clear()
+        shown = []
+        with patch.object(Menu, "exec", lambda menu, *_: shown.append([action.text() for action in menu.actions()])):
+            listed.menu(QPoint(20, tree.viewport().height() - 3))
+            listed.menu(tree.visualItemRect(item("schedules", 0)).center())
+        self.assertEqual(shown[0], ["Yeni test", "Yeni Python testi", "Yeni ortak adımlar", "Yeni test seti", "Yeni zamanlama"])
+        self.assertEqual(shown[1][:4], ["Düzenle", "Durdur", "Şimdi çalıştır", "Sil"])
+        tree.setCurrentItem(item("schedules", 0))
+        with patch("app.ui.pages.schedule_sheet.ask", return_value=True):
+            listed.key_pressed(Qt.Key.Key_Delete)
+        self.assertEqual((schedules.load(self.project), names("schedules")), ([], []))
 
 
 class ScheduleTests(StudioCase):
@@ -146,15 +204,17 @@ class ScheduleTests(StudioCase):
         self.assertEqual(scheduled.main(str(self.project.root), "yok"), 0)
 
     def test_windows_is_told_only_when_it_is_asked(self):
-        from app.ui.pages.schedule_sheet import PlanSheet, ScheduleSheet
+        from app.ui.pages.schedule_sheet import PlanSheet, ScheduleSheet, store_plan
         sheet, told = ScheduleSheet(self.studio), []
         self.addCleanup(sheet.deleteLater)
         with patch.object(windows_tasks, "command", lambda *arguments: (told.append(arguments), (0, ""))[1]):
-            sheet.store(self.plan())
+            store_plan(self.studio, [], self.plan())
+            sheet.reread(0)
             self.assertEqual(told, [])
             sheet.table.selectRow(0)
             former = sheet.plans[0]
-            sheet.store({**former, "windows": True}, former)
+            store_plan(self.studio, sheet.plans, {**former, "windows": True}, former)
+            sheet.reread(0)
             self.assertEqual(told[-1][0], "/Create")
             sheet.table.selectRow(0)
             sheet.switch()

@@ -27,6 +27,9 @@
 - **Kayıt** pencereyi büyütmeyi, sayfa yakınlaştırmasını ve sekme kapatmayı da adım olarak yazar.
 - **Test hataları** adım listesinin altında yazar ve oradan kopyalanır; alt çubuk uygulama hatalarına ve çalıştırmayı engelleyen sorunlara ayrıldı. Sonuç etiketine tıklayınca nedeni, çözüm önerisini, ekran görüntüsünü ve teknik ayrıntıyı gösteren pencere açılır.
 - Nesneler ekranında yeniden adlandırma ve silmeyi durduran `'Combo' object is not callable` hatası düzeltildi.
+- **Sonuç penceresi** yeniden düzenlendi: solda ne olduğu, nedeni ve çözümü, sağda ekran görüntüsü. İşaretin yazısı görüntünün boş bir yerine, her zaman aynı küçük oranda yazılır; geçen adımda yalnız çerçeve görünür.
+- **Test listesi** tek ağaç oldu: testler, ortak adımlar, test setleri ve zamanlı testler. Sağ tıkla eklenir, sürükleyerek sıralanır, setler arasında taşınır ve zamanlanır.
+- **Yerleşim** sadeleşti: set ayarları iki sütunda, menüler en çok iki katlı, boş sayfalar aynı düzende.
 - **Koşul ve tekrar** adımları kod yazmadan eklenir: nesne görünüyorsa, sayfada yazı varsa, değer uyuyorsa, değilse; belirli sayıda, listedeki her değer veya dosyadaki her satır için. İç içe kullanılabilir, kod görünümünde `if` ve `for` olarak yazılır. Okunan değer adıyla saklanıp sonraki adımlarda kullanılabilir.
 - **Hatanın kaynağı** yorumlanır: adım son geçtiği koşuyla karşılaştırılır ve sorunun sitede, sayfada, görselde, testte, bilgisayarda veya Xtudio'da olduğu öneriyle birlikte yazılır. Kesin olmayan yorum **Büyük olasılıkla** diye başlar. Kalan adımın sayfa adresi, tarayıcı hataları ve yanıt vermeyen istekleri **Teknik ayrıntı** altında saklanır.
 - **Yeri değişmiş** nesne bulunduğunda adım işaretlenir; yeni yeri yalnız onay verilince kaydedilir, eskisi yedek kalır.

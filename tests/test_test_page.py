@@ -334,14 +334,14 @@ class TestPageTests(unittest.TestCase):
         suite = self.project.create_suite("Hepsi")
         self.project.save(suite, {**read_json(self.project.path(suite)), "cases": [case]})
         self.studio.refresh_project()
-        items, sets = self.studio.test_list.list, self.studio.test_list.sets
+        listed, tree = self.studio.test_list, self.studio.test_list.tree
         self.assertEqual([item.text(0) for item in self.studio.test_list.items()], ["Ürün arama", "Hepsi", "Ürün arama"])
-        sets.setCurrentItem(sets.topLevelItem(0))
+        tree.setCurrentItem(listed.groups["test_suites"].child(0))
         opened = self.studio.current_editor()
         self.assertEqual(opened.relative, suite)
         self.run_test()
         self.assertEqual("Geçti", opened.table.item(0, 3).text(), self.studio.console.toPlainText() + self.studio.execution_log.toPlainText())
-        items.setCurrentItem(items.topLevelItem(0))
+        tree.setCurrentItem(listed.groups["test_cases"].child(0))
         self.assertIs(self.studio.current_editor(), self.editor)
         self.assertEqual(self.editor.header.badge.text(), "5 adımın hepsi geçti")
         self.studio.resize(820, 520)

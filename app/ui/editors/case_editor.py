@@ -143,6 +143,7 @@ class CaseEditor(Editor):
 
     def build_steps(self, inspector):
         self.steps = StepsView(self.project, self.data.setdefault("steps", []), inspector)
+        self.steps.test_name = lambda: self.data["name"]
         self.pages.addWidget(self.steps)
         self.code = CodeView()
         self.code.synced.connect(self.code_synced)
@@ -479,7 +480,7 @@ class CaseEditor(Editor):
 
     def fit_steps(self):
         if self.steps:
-            QTimer.singleShot(0, self, lambda: self.steps.set_narrow(self.steps.width() < scaled(500)))
+            QTimer.singleShot(0, self, lambda: self.steps.set_narrow(self.steps.width() < scaled(560)))
 
 
     def toggle_panel(self):
