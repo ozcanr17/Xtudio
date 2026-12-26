@@ -28,7 +28,7 @@ class ClassificationTests(unittest.TestCase):
         groups = {key: [item.name for item in items] for key, _, _, items in sections(free_operations())}
         self.assertEqual(groups["browser"][:2], ["tarayici_ac", "tarayiciyi_kapat"])
         self.assertIn("sayfada_yaziyi_kontrol_et", groups["check"])
-        self.assertEqual(sum(map(len, groups.values())), len(free_operations()))
+        self.assertEqual(sorted({name for names in groups.values() for name in names}), sorted(item.name for item in free_operations()))
 
 
 class HistoryTests(unittest.TestCase):

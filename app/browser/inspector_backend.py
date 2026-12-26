@@ -187,17 +187,17 @@ class InspectorWorker:
                 self.replay_runtime.variables.pop(name, None)
             self.replay_runtime.variables.update(payload.get("bound", {}))
             try:
-                result = self.replay_runtime.action(payload["action"], payload.get("target", ""),
-                                                    payload.get("params", {}), payload.get("timeout"))
+                given = payload["action"], payload.get("target", ""), payload.get("params", {}), payload.get("timeout")
+                met, result, why = self.replay_runtime.meets(*given) if payload.get("condition") else (True, self.replay_runtime.action(*given), "")
             except Exception:
                 if payload.get("shots") != "never":
                     self.shoot(payload)
                 raise
-            if payload.get("store"):
-                self.replay_runtime.variables[payload["store"]] = result
+            if payload.get("store") and met:
+                self.replay_runtime.keep(payload["store"], result)
             if payload.get("shots") == "all":
                 self.shoot(payload)
-            return result
+            return {"met": met, "why": why} if payload.get("condition") else self.replay_runtime.redact(result) if payload.get("store") else result
         if command == "replay_visible":
             return bool(self.replay_runtime and self.replay_runtime.visible_now(payload["target"]))
         if command == "web_close":

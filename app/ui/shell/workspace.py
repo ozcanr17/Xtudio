@@ -197,12 +197,16 @@ class TestList(QWidget):
         self.setMinimumWidth(150)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(10)
+        self.split = Splitter(Qt.Orientation.Vertical)
+        self.split.setHandleWidth(10)
+        self.wanted = studio.settings.value("plans_height", 0, type=int)
         self.tests_area, self.plans_area = QFrame(), PlanArea()
         for panel in (self.tests_area, self.plans_area):
             panel.setProperty("panel", True)
-        outer.addWidget(self.tests_area, 1)
-        outer.addWidget(self.plans_area)
+            self.split.addWidget(panel)
+        self.split.setStretchFactor(0, 1)
+        self.split.splitterMoved.connect(self.plans_resized)
+        outer.addWidget(self.split)
         layout = QVBoxLayout(self.tests_area)
         layout.setContentsMargins(1, 1, 1, 6)
         layout.setSpacing(4)
@@ -235,10 +239,10 @@ class TestList(QWidget):
 
     def build_plans(self):
         layout = QVBoxLayout(self.plans_area)
-        layout.setContentsMargins(1, 4, 1, 6)
-        layout.setSpacing(2)
+        layout.setContentsMargins(1, 9, 1, 10)
+        layout.setSpacing(6)
         row = QHBoxLayout()
-        row.setContentsMargins(8, 0, 8, 0)
+        row.setContentsMargins(6, 0, 8, 0)
         row.setSpacing(6)
         self.plans_btn = button(tr("Zamanlı testler"), lambda: self.studio.open_schedules(), quiet=True)
         self.plans_btn.setProperty("group", True)
@@ -249,10 +253,12 @@ class TestList(QWidget):
         row.addStretch()
         row.addWidget(self.plan_btn)
         layout.addLayout(row)
-        self.no_plans = muted(tr("Henüz yok"))
-        self.no_plans.setContentsMargins(17, 0, 8, 4)
-        layout.addWidget(self.no_plans)
-        layout.addWidget(self.plans)
+        self.no_plans = muted(tr("Bir testi buraya sürükle veya + ile zamanla."))
+        self.no_plans.setWordWrap(True)
+        self.no_plans.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.no_plans.setContentsMargins(17, 0, 12, 0)
+        layout.addWidget(self.no_plans, 1)
+        layout.addWidget(self.plans, 1)
         self.plans.itemSelectionChanged.connect(self.plan_changed)
         self.plans.itemClicked.connect(lambda *_: self.plan_changed())
         self.plans.customContextMenuRequested.connect(self.plan_menu)
@@ -263,9 +269,17 @@ class TestList(QWidget):
         shown = [item for item in self.plans.items() if not item.isHidden()]
         self.no_plans.setVisible(not self.plans.items())
         self.plans.setVisible(bool(shown))
-        if shown:
-            wanted = len(shown) * self.plans.visualItemRect(shown[0]).height() + 2 * self.plans.frameWidth() + 2
-            self.plans.setFixedHeight(max(scaled(34), min(wanted, self.height() // 2 - scaled(46))))
+        row = self.plans.visualItemRect(shown[0]).height() if shown else 0
+        around = self.plans_area.layout().contentsMargins()
+        head = around.top() + around.bottom() + self.plan_btn.sizeHint().height() + self.plans_area.layout().spacing()
+        inner = max(2, len(shown)) * row + 12 if shown else self.no_plans.heightForWidth(max(120, self.width() - 4)) + 6
+        self.plans_area.setMinimumHeight(head + min(inner, 2 * row + 12 if shown else inner))
+        height = max(self.plans_area.minimumHeight(), self.wanted or min(head + inner, self.height() * 2 // 5))
+        self.split.setSizes([max(0, self.height() - height - self.split.handleWidth()), height])
+
+    def plans_resized(self, *_):
+        self.wanted = self.split.sizes()[1]
+        self.studio.settings.setValue("plans_height", self.wanted)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

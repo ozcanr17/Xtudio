@@ -7,6 +7,10 @@ class MissingTarget(AutomationError):
     """The requested object was not found."""
 
 
+class NoPage(AutomationError):
+    pass
+
+
 class AmbiguousTarget(AutomationError):
     """More than one candidate matched a single-target operation."""
 

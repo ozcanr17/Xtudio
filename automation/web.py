@@ -15,7 +15,7 @@ from app.browser.browser_targets import page_size, placement
 from . import browser_host, highlight as marker
 from .aim import container_of
 from .keys import page_keys
-from .errors import AmbiguousTarget, AutomationError, MissingTarget
+from .errors import AmbiguousTarget, AutomationError, MissingTarget, NoPage
 from .trail import Trail
 from app.language import tr
 
@@ -627,7 +627,7 @@ class Web:
             pages = self.pages
             self.page = pages[-1] if pages else None
         if self.page is None or self.page.is_closed():
-            raise AutomationError("No active page. Open a browser or switch to an available tab.")
+            raise NoPage("No active page. Open a browser or switch to an available tab.")
         return self.page
 
     def navigate(self, url):

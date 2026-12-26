@@ -12,8 +12,10 @@ prepare()
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent, QPixmap
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
+from app.projects import schedules
 from app.projects.project import Project, new_step
 from app.ui.components.widgets import Menu
 from app.ui.steps.result_sheet import ResultSheet
@@ -68,6 +70,41 @@ class StudioCase(unittest.TestCase):
 
 
 class FeedbackTests(StudioCase):
+    def test_saving_always_answers(self):
+        caption, footer = self.studio.caption, self.studio.footer
+        self.assertEqual((caption.project.text(), caption.project.icon().isNull(), caption.saved.text()), ("Deneme", True, ""))
+        editor = self.studio.open_editor(self.case)
+        for _ in range(2):
+            footer.message("x")
+            caption.saved.clear()
+            self.assertTrue(self.studio.save_current())
+            self.assertEqual((footer.note.full, footer.level, caption.saved.text()), ("Kaydedildi: Arama", "success", "✓ Kaydedildi"))
+        self.studio.settings.setValue("autosave", False)
+        editor.edit()
+        self.assertEqual((caption.saved.text(), caption.saved_timer.isActive()), ("Kaydedilmedi", False))
+        with patch.object(editor, "save", side_effect=OSError("dolu")), patch.object(self.studio, "message"):
+            self.assertFalse(self.studio.save_current())
+        self.assertEqual(caption.saved.text(), "Kaydedilemedi")
+        self.studio.save_everything()
+        self.assertEqual((footer.note.full, caption.saved.text()), ("Kaydedildi: Deneme", "✓ Kaydedildi"))
+        self.studio.go_to("recording")
+        self.studio.save_current()
+        self.assertEqual(footer.note.full, "Kaydedildi: Kayıt taslağı")
+
+    def test_scheduled_area_keeps_room_and_the_chosen_height(self):
+        listed = self.studio.test_list
+        schedules.save(self.project, [{**schedules.fresh(self.case, "Gece"), "id": "a"}])
+        self.studio.refresh_project()
+        QTest.qWait(50)
+        row = listed.plans.visualItemRect(listed.plans.items()[0])
+        self.assertGreater(listed.plans.viewport().height(), 2 * row.height())
+        total = sum(listed.split.sizes())
+        listed.split.setSizes([total - 300, 300])
+        listed.plans_resized()
+        self.studio.resize(1300, 860)
+        QTest.qWait(50)
+        self.assertEqual((listed.split.sizes()[1], self.studio.settings.value("plans_height", type=int)), (300, 300))
+
     def test_no_widget_hides_the_window_function(self):
         for widget in self.studio.findChildren(QWidget):
             self.assertIs(widget.window(), widget.window())

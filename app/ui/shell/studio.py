@@ -583,7 +583,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.recents.aboutToShow.connect(self.recent_menu)
         file.addAction(self.action(tr("Örnek projeyi aç"), self.demo_project))
         file.addSeparator()
-        file.addActions([save, self.action(tr("Tümünü kaydet"), self.save_all, "Ctrl+Shift+S", group=self.project_actions)])
+        file.addActions([save, self.action(tr("Tümünü kaydet"), self.save_everything, "Ctrl+Shift+S", group=self.project_actions)])
         file.addSeparator()
         file.addAction(self.action(tr("ZIP içe aktar"), self.import_zip))
         self.export_project_action = self.action(tr("ZIP olarak dışa aktar"), self.export_zip, group=self.project_actions)
@@ -743,6 +743,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 return
             dialog.accept()
             self.open_project(project.root, alone)
+            if self.project and self.project.root == project.root:
+                self.footer.message(tr("Proje oluşturuldu: {}", self.project.name), level="success")
 
         create_btn = button(tr("Projeyi oluştur"), create, primary=True)
         create_btn.setDefault(True)
@@ -966,6 +968,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if editor.dirty:
             self.forget_results(editor)
             self.autosave.start()
+            if not self.settings.value("autosave", True, type=bool):
+                self.caption.show_saving("waiting")
         self.update_guide()
 
     def current_editor(self):
@@ -1000,6 +1004,12 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if hasattr(self, "worker"):
             self.update_actions()
 
+    def saved(self, name=""):
+        waiting = any(editor.dirty for editor in self.editors())
+        self.caption.show_saving("waiting" if waiting else "saved")
+        if name:
+            self.footer.message(tr("Kaydedildi: ") + name, level="success")
+
     def save_editor(self, editor, quiet=False):
         if editor is None or not editor.dirty:
             return True
@@ -1011,10 +1021,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 self.project.metadata = Project(self.project.root).metadata
                 self.caption.set_project(self.project.name)
                 self.setWindowTitle(f"{self.project.name}  ·  Xtudio")
-            if not quiet:
-                self.message(tr("Kaydedildi: ") + self.display_title(editor))
+            self.saved("" if quiet else self.display_title(editor))
             return True
         except INVALID_ERRORS as exc:
+            self.caption.show_saving("failed")
             self.footer.message(f"{editor.relative}: {exc}", 5000, True, self.step_place(editor.relative, ""))
             if not quiet:
                 self.message(exc, True)
@@ -1044,8 +1054,22 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return self.settings_page.save()
         if not self.save_step():
             return False
-        editor = self.current_editor()
-        return editor is None or editor.commit() and self.save_editor(editor)
+        editor, page = self.current_editor(), self.pages.currentWidget()
+        if editor:
+            if not editor.commit():
+                return False
+            if editor.dirty:
+                return self.save_editor(editor)
+        if page is self.recording_page and not page.save():
+            self.caption.show_saving("failed")
+            return False
+        if self.project:
+            self.saved(tr("Kayıt taslağı") if page is self.recording_page else self.display_title(editor) if editor and page is self.tests_page else self.project.name)
+        return True
+
+    def save_everything(self):
+        if self.save_all() and self.recording_page.save():
+            self.saved(self.project.name)
 
     def save_all(self):
         if not all(steps.settle(True) for steps in self.step_lists()[1:]):

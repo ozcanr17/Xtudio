@@ -1,3 +1,4 @@
+import os
 import tempfile
 import time
 import unittest
@@ -229,6 +230,7 @@ class ImagesPageTests(unittest.TestCase):
     def test_marks_cover_the_match_and_leave_no_window_behind(self):
         import threading
         import win32gui
+        import win32process
         from automation.geometry import Region
         screen = max(QApplication.screens(), key=lambda item: item.geometry().x())
         corner = screen.geometry().topLeft() + QPoint(500, 300)
@@ -243,7 +245,8 @@ class ImagesPageTests(unittest.TestCase):
         self.assertNotEqual(seen[0].name(), before.name())
         self.assertEqual(seen[1].getRgb()[:3], highlight.shade(.5))
         found = []
-        win32gui.EnumWindows(lambda window, _: found.append(window) if win32gui.GetClassName(window).startswith(highlight.CLASS) else None, None)
+        win32gui.EnumWindows(lambda window, _: found.append(window) if win32gui.GetClassName(window).startswith(highlight.CLASS)
+                             and win32process.GetWindowThreadProcessId(window)[1] == os.getpid() else None, None)
         self.assertEqual(found, [])
 
     def test_help_history_and_messages_stay_inside_the_window(self):

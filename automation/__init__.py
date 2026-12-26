@@ -102,9 +102,11 @@ def log(message):
     current().log(message)
 
 
-def action(name: str, target="", *, timeout: float | None = None, **params):
+def action(name: str, target="", *, timeout: float | None = None, condition: bool = False, **params):
     """Call any registered action from a Python test."""
     runtime = current()
+    if condition:
+        return runtime.meets(name, target, params, timeout)[0]
     result = runtime.action(name, target, params, timeout)
     return runtime.looping(name, params, result) if name in LOOPS else result
 

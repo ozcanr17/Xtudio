@@ -7,15 +7,17 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 from app.language import tr
 from app.projects.image_links import image_key, lack
 from app.projects.project import new_id, new_step
+from automation.flow import strangers
+from automation.messages import explain
 from automation.operations import free_operations, sections
-from automation.steps import (CONDITIONS, LOOPS, OTHERWISE, block_end, condition_of, expanded, is_header, level_after, level_of, nested,
+from automation.steps import (LOOPS, OTHERWISE, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, nested,
                               owners, wait_params)
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import choose
 from app.ui.steps.result_sheet import page_info, show_result, told
 from app.ui.steps.step_table import Cell, StepTable, badge_width
-from app.ui.steps.step_view import RESULTS, compared, kind, step_label, value_cell
+from app.ui.steps.step_view import RESULTS, compared, kind, read_value, shown_status, step_label, value_cell
 from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
 
 HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"), tr("Görüntü"))
@@ -27,14 +29,14 @@ MARKS = {
 }
 
 
-def step_cells(step, index, names, project, status="", shot="", off=False):
+def step_cells(step, index, names, project, status="", shot="", off=False, found=""):
     label, glyph = kind(step)
     empty = not step.get("action")
     color, dim = "faint" if empty else "text", off or not step.get("enabled", True)
     level = min(level_of(step), 5)
     lost = "warning" if image_key(step) and lack(project, step) else None
     return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim, level=level, guide=level > 0),
-            Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim, level=level, guide=level > 0), value_cell(step, names.value(step), project, color=color, dim=dim),
+            Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim, level=level, guide=level > 0), value_cell(step, f"→  {found}" if found else names.value(step), project, color=color, dim=dim),
             Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""), Cell("", picture=shot))
 
 
@@ -43,7 +45,7 @@ class StepCommands:
         self.grid = StepTable(HEADERS, WIDTHS)
         self.grid.setAccessibleName(name)
         self.grid.inspectable, self.grid.shot_column, self.grid.tree_column = True, SHOT, 1
-        self.closed = set()
+        self.closed, self.strange = set(), {}
         self.grid.folded.connect(self.toggle_fold)
         self.grid.buried.connect(self.open_blocks)
         self.grid.inspected.connect(self.show_step_result)
@@ -66,7 +68,8 @@ class StepCommands:
         row = QHBoxLayout(bar)
         row.setContentsMargins(15, 8, 10, 8)
         row.setSpacing(4)
-        row.addWidget(heading(title))
+        self.bar_title = heading(title)
+        row.addWidget(self.bar_title)
         row.addSpacing(6)
         self.count = muted("")
         row.addWidget(self.count)
@@ -88,9 +91,30 @@ class StepCommands:
         self.add_btn.setToolTip(tr("Seçili adımın altına boş bir adım ekler. Ne yapacağını sağdaki panelden seçersin."))
         self.more_btn = glyph_button("expand", tr("Diğer ekleme seçenekleri"), self.open_add_menu)
         self.more_btn.setProperty("tool", True)
+        self.when_btn = button(tr("Koşul ekle"), self.add_condition, glyph="tree")
+        self.when_btn.setToolTip(tr("Eğer şu olursa bunları, olmazsa şunları yap. Tıklama, görsel arama, kontrol: her işlem koşul olabilir."))
+        row.addWidget(self.when_btn)
+        row.addSpacing(4)
         row.addWidget(self.add_btn)
         row.addWidget(self.more_btn)
+        self.bar = bar
         return bar
+
+    def fit_bar(self):
+        row = self.bar.layout()
+        for condition, action, counted, titled in ((tr("Koşul ekle"), tr("Adım ekle"), True, True), (tr("Koşul"), tr("Adım"), True, True),
+                                                   (tr("Koşul"), tr("Adım"), False, True), (tr("Koşul"), tr("Adım"), False, False), ("", "", False, False)):
+            self.when_btn.setText(condition)
+            self.add_btn.setText(action)
+            self.count.setVisible(counted)
+            self.bar_title.setVisible(titled)
+            shown = [item for item in map(row.itemAt, range(row.count())) if item.spacerItem() or not item.widget().isHidden()]
+            if sum(item.widget().sizeHint().width() + row.spacing() if item.widget() else item.sizeHint().width() + row.spacing() for item in shown) + 25 <= self.width():
+                break
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_bar()
 
     def update_bar(self):
         rows, free = self.grid.rows(), self.editable
@@ -101,6 +125,7 @@ class StepCommands:
         for control, change in ((self.out_btn, -1), (self.in_btn, 1)):
             control.setVisible(blocks)
             control.setEnabled(free and blocks and nested(self.steps, rows, change) is not None)
+        self.fit_bar()
         for control, key in ((self.pause_btn, "breakpoint"), (self.end_btn, "finish")):
             marked = self.marked(key)
             control.setEnabled(self.can_mark(key))
@@ -108,17 +133,29 @@ class StepCommands:
             set_flag(control, "active", marked)
         self.add_btn.setEnabled(free)
         self.more_btn.setEnabled(free)
+        self.when_btn.setEnabled(free)
         self.count.setText(tr("{} adım", len(self.steps)) if self.steps else "")
 
     def bind_panel(self, panel):
         panel.inside_requested.connect(self.add_inside)
         panel.take_requested.connect(self.take_next)
+        panel.read_requested.connect(self.read_first)
         panel.otherwise_requested.connect(lambda: self.add_otherwise(self.grid.currentRow()))
 
     def add_inside(self):
         if self.editable and self.settle():
             row = self.grid.currentRow()
             self.insert_steps([new_step("")], block_end(self.steps, row), level_of(self.steps[row]) + 1)
+
+    def read_first(self):
+        if not self.editable:
+            return
+        form, row = self.step_form(), self.grid.currentRow()
+        if form and form.dirty and not form.save():
+            form.discard()
+        self.insert_steps([new_step("")], row, level_of(self.steps[row]) + (self.steps[row].get("action") == OTHERWISE))
+        if form and form.step and not form.step.get("action"):
+            form.choose("metni_oku")
 
     def take_next(self):
         if self.editable and self.settle():
@@ -248,8 +285,26 @@ class StepCommands:
             self.update_bar()
 
     def add_otherwise(self, row):
+        if not self.editable or not self.settle():
+            return
+        end, level = block_end(self.steps, row), level_of(self.steps[row])
+        if chain_end(self.steps, row) != end:
+            self.closed.discard(self.steps[end]["id"])
+            self.insert_steps([new_step("")], chain_end(self.steps, row), level + 1)
+            return
+        inner = new_step("")
+        self.insert_steps([new_step(OTHERWISE), {**inner, "level": 1}], end, level)
+        self.grid.selectRow(self.place_of(inner["id"]))
+
+    def add_condition(self, *_):
+        self.put(new_step("", condition=True))
+
+    def enclose(self):
         if self.editable and self.settle():
-            self.insert_steps([new_step(OTHERWISE)], block_end(self.steps, row), level_of(self.steps[row]))
+            head = new_step("", condition=True)
+            if steps := enclosed(self.steps, self.grid.rows(), head):
+                self.replace_steps(steps)
+                self.grid.selectRow(self.place_of(head["id"]))
 
     def rows_to_delete(self):
         rows = self.grid.rows()
@@ -326,8 +381,10 @@ class StepCommands:
         event = self.outcome(step)
         name, act = names.object(step) or step_label(step), step_label(step)
         said = names.value(step)
-        info = (*(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
-        show_result(self, name, event.get("status") or "", number=row + 1, message=event.get("message") or "",
+        why = ((tr("Neden"), explain(event["why"])),) if event.get("why") else ()
+        found = ((tr("Değişken"), read_value(step, event)),) if read_value(step, event) else ()
+        info = (*why, *found, *(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
+        show_result(self, name, shown_status(event), number=row + 1, message=event.get("message") or "",
                     values=compared(step, event), test=self.test_name(), act=act if act != name else "", seconds=event.get("duration"), info=info, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event))
 
     def test_name(self):
@@ -367,14 +424,21 @@ class StepCommands:
     def lacking(self):
         return [(index, text) for index, step in enumerate(self.steps) if (text := lack(self.step_project(), step))]
 
+    def find_strangers(self, known=()):
+        found = strangers(self.step_project(), self.steps, known)
+        self.strange = {self.steps[row]["id"]: name for row, name in found.items()}
+
     def lack_note(self, step):
         text = lack(self.step_project(), step)
+        if not text and (name := self.strange.get(step["id"])):
+            text = tr("“{}” değişkenine bu adımdan önce değer verilmiyor. Önce onu okuyan veya atayan bir adım ekle.", name)
         return ((text, "warning"),) if text else None
 
     def fill_add_menu(self, menu, free=True):
         chosen = bool(self.grid.rows())
         entries = ((tr("Altına adım ekle") if chosen else tr("Adım ekle"), self.add_step, "add", False),
                    (tr("Üstüne adım ekle"), self.add_step, "up", True),
+                   (tr("Altına koşul ekle") if chosen else tr("Koşul ekle"), self.add_condition, "tree", False),
                    (tr("Altına bekleme ekle") if chosen else tr("Bekleme ekle"), self.add_wait, "clock", False),
                    (tr("Altına not ekle") if chosen else tr("Not ekle"), self.add_note, "text", False))
         for label, callback, glyph, above in entries:
@@ -454,8 +518,11 @@ class StepCommands:
         more.setEnabled(free)
         self.fill_add_menu(more, free)
         self.add_action_menu(menu, free)
-        if chosen and step.get("action") in CONDITIONS and condition_of(self.steps, rows[0]) == rows[0]:
-            menu.addAction(self.action_icon("tree"), tr("Değilse ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
+        if chosen and is_condition(step):
+            menu.addAction(self.action_icon("tree"), tr("Sağlanırsa: adım ekle"), self.add_inside).setEnabled(free)
+            menu.addAction(self.action_icon("tree"), tr("Değilse: adım ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
+        elif chosen and step.get("action") != OTHERWISE:
+            menu.addAction(self.action_icon("tree"), tr("Bir koşula bağla"), self.enclose).setEnabled(free and enclosed(self.steps, rows, step) is not None)
         menu.addSeparator()
         for label, callback, enabled, *keys in (
                 *self.run_commands(), (None, None, None),

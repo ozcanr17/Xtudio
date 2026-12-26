@@ -2,7 +2,7 @@ import copy
 
 from app.language import tr
 from app.projects.project import new_id, new_step, read_json, write_json
-from automation.steps import inserted, level_after, moved, settled, shifted, tidied, without
+from automation.steps import inserted, level_after, moved, replaced, settled, shifted, tidied, without
 
 LIMIT = 100
 
@@ -67,7 +67,7 @@ class StepList:
 
     def update(self, index, step):
         self.remember(step["id"])
-        self.steps = settled([*self.steps[:index], step, *self.steps[index + 1:]])
+        self.steps = replaced(self.steps, index, step)
 
 
 class Draft(StepList):

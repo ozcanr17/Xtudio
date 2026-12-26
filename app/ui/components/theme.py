@@ -10,13 +10,13 @@ from PySide6.QtSvg import QSvgRenderer
 COLORS = {
     "next": "#F3C875", "next_hover": "#F8D794", "next_text": "#2B2110", "record": "#F4A592", "record_hover": "#F9BBAC", "record_text": "#3A1710",
     "chrome": "#1A1D26", "bg": "#20232D", "panel": "#282C38", "surface": "#333846", "hover": "#3C4252", "input": "#1F222C", "line": "#373C4B",
-    "text": "#E8EBF2", "muted": "#C0C7D6", "faint": "#8E96A8", "focus": "#A9C0FA", "ring": "#5F7199", "selection": "#38435F",
+    "text": "#E8EBF2", "muted": "#CBD2E0", "faint": "#98A1B3", "focus": "#A9C0FA", "ring": "#5F7199", "selection": "#38435F",
     "error": "#F4A592", "error_bg": "#4A3136", "end": "#F2696B", "end_bg": "#5B2529", "success": "#96D9B6", "success_bg": "#28443B", "logo": "#F3C875", "string": "#F3C875",
 }
 RADIUS = 7
 DENSITY = .86
 FONT_SIZE = 14
-WEIGHT = QFont.Weight.Medium
+WEIGHT, STRONG = QFont.Weight.DemiBold, QFont.Weight.Bold
 PLATFORM = ("-platform", "windows:fontengine=freetype")
 FONT_FAMILIES = ("Figtree", "Noto Sans")
 FONT_CHOICES = (("Figtree", "Figtree"), ("Inter", "Inter"), ("Roboto", "Roboto"),
@@ -135,7 +135,7 @@ def stylesheet(chosen=""):
     QWidget#studioCaption, QWidget#studioFooter {{ background: {c['chrome']}; }}
     QWidget[bar="true"] {{ border-bottom: 1px solid {c['line']}; }}
     QToolButton {{ padding: 0 8px; min-height: {control - 2}px; border: 1px solid transparent; border-radius: {RADIUS}px;
-        background: transparent; color: {c['muted']}; font-weight: 500; }}
+        background: transparent; color: {c['muted']}; font-weight: {int(WEIGHT)}; }}
     QToolButton:hover {{ background: {c['surface']}; color: {c['text']}; }}
     QToolButton:checked {{ background: {c['selection']}; border-color: {c['focus']}; color: {c['text']}; }}
     QToolButton::menu-indicator {{ image: none; width: 0; }}
@@ -144,8 +144,9 @@ def stylesheet(chosen=""):
     QToolButton[captionClose="true"]:hover {{ background: {c['error_bg']}; }}
     QToolButton[nav="true"] {{ min-height: 26px; max-height: 26px; padding: 0 13px; margin: 6px 2px; border: 1px solid transparent; }}
     QToolButton[nav="true"]:hover {{ background: {c['panel']}; }}
-    QToolButton[nav="true"]:checked {{ background: {c['selection']}; border-color: transparent; font-weight: 600; }}
-    QToolButton#projectName {{ font-size: {small}px; min-height: 24px; }}
+    QToolButton[nav="true"]:checked {{ background: {c['selection']}; border-color: transparent; font-weight: 700; }}
+    QToolButton#projectName {{ min-height: 24px; padding-top: 1px; color: {c['text']}; font-weight: {int(STRONG)}; }}
+    QLabel#savedNote {{ font-size: {small}px; }}
     QToolButton:focus {{ border: 1px solid {c['focus']}; }}
     QToolButton[captionButton="true"]:focus {{ border: 1px solid {c['ring']}; }}
     QToolButton[nav="true"]:focus {{ border-color: {c['focus']}; }}
@@ -213,7 +214,7 @@ def stylesheet(chosen=""):
     QWidget[badge="success"] {{ background: {c['success_bg']}; border-radius: 4px; }}
     QWidget[badge="error"] {{ background: {c['error_bg']}; border-radius: 4px; }}
     QWidget[badge="running"] {{ background: {c['selection']}; border-radius: 4px; }}
-    QLabel[badge="success"], QLabel[badge="error"], QLabel[badge="muted"], QLabel[badge="running"] {{ padding: 3px 9px; font-weight: 500; }}
+    QLabel[badge="success"], QLabel[badge="error"], QLabel[badge="muted"], QLabel[badge="running"] {{ padding: 3px 9px; font-weight: {int(WEIGHT)}; }}
     QLabel#caseTitle {{ font-size: {size + 3}px; font-weight: 700; }}
     QPushButton[segment="first"] {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
     QPushButton[segment="last"] {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
@@ -227,7 +228,7 @@ def stylesheet(chosen=""):
     #completionPopup QTreeWidget::item {{ min-height: {control - 1}px; padding: 0 10px; }}
     QPlainTextEdit[flat="true"] {{ border: 0; border-radius: 0; }}
     QWidget[badge="muted"] {{ background: {c['surface']}; border-radius: 4px; }}
-    QLabel[number="true"] {{ background: {c['surface']}; color: {c['muted']}; border-radius: 5px; font-weight: 600; }}
+    QLabel[number="true"] {{ background: {c['surface']}; color: {c['muted']}; border-radius: 5px; font-weight: 700; }}
     QLabel[number="true"][current="true"] {{ background: {c['selection']}; color: {c['focus']}; }}
     QLabel[lead="true"] {{ color: {c['muted']}; font-size: {size + 1}px; }}
     QPushButton[disclosure="true"] {{ text-align: left; min-height: 32px; border-radius: 0; color: {c['text']}; }}
@@ -246,20 +247,20 @@ def stylesheet(chosen=""):
     QTabBar::tab:hover {{ background: {c['panel']}; }}
     QTabBar::tab:selected {{ color: {c['text']}; background: {c['selection']}; }}
     QPushButton {{ border: 1px solid transparent; border-radius: {RADIUS}px; background: {c['surface']};
-        min-height: {control}px; padding: 0 11px; font-weight: 500; }}
+        min-height: {control}px; padding: 0 11px; font-weight: {int(WEIGHT)}; }}
     QPushButton:hover, QFrame[card="true"] QPushButton:hover {{ background: {c['hover']}; }}
     QFrame[card="true"] QPushButton:hover {{ border-color: {c['ring']}; }}
     QPushButton:checked, QPushButton[active="true"] {{ background: {c['selection']}; border-color: {c['ring']}; }}
     QPushButton[live="true"] {{ background: {c['success_bg']}; border-color: {c['success']}; color: {c['success']}; }}
     QPushButton[outline="true"] {{ background: {c['selection']}; color: {c['focus']}; }}
     QPushButton[quiet="true"] {{ background: transparent; border-color: transparent; color: {c['muted']}; }}
-    QPushButton[group="true"] {{ color: {c['text']}; font-weight: 600; }}
+    QPushButton[group="true"] {{ color: {c['text']}; font-weight: 700; }}
     QPushButton[quiet="true"]:hover {{ background: {c['surface']}; color: {c['text']}; }}
     QPushButton[quiet="true"][active="true"] {{ background: {c['selection']}; border-color: {c['ring']}; }}
     QPushButton[primary="true"] {{ background: {c['next']}; border-color: {c['next']}; color: {c['next_text']};
-        font-weight: 600; }}
+        font-weight: 700; }}
     QPushButton[record="true"] {{ background: {c['record']}; border-color: {c['record']}; color: {c['record_text']};
-        font-weight: 600; }}
+        font-weight: 700; }}
     QPushButton[primary="true"]:hover {{ background: {c['next_hover']}; border-color: {c['next_hover']}; }}
     QPushButton[record="true"]:hover {{ background: {c['record_hover']}; border-color: {c['record_hover']}; }}
     QPushButton:disabled {{ color: {c['faint']}; background: {c['panel']}; border: 1px solid {c['line']}; }}
@@ -277,11 +278,11 @@ def stylesheet(chosen=""):
     QCheckBox:disabled {{ color: {c['muted']}; }}
     QCheckBox::indicator:disabled {{ background: transparent; border: 1px solid {c['line']}; }}
     QCheckBox:focus {{ color: {c['focus']}; }}
-    QLabel[heading="true"] {{ font-size: {size}px; font-weight: 600; }}
+    QLabel[heading="true"] {{ font-size: {size}px; font-weight: 700; }}
     QLabel#objectTitle, QLabel[title="true"] {{ font-size: {size + 5}px; font-weight: 700; }}
     QLabel[hero="true"] {{ font-size: {size + 9}px; font-weight: 700; }}
-    QLabel[brand="true"] {{ font-size: {size + 1}px; font-weight: 600; }}
-    QLabel[stage="true"], QLabel[strong="true"] {{ font-weight: 500; }}
+    QLabel[brand="true"] {{ font-size: {size + 1}px; font-weight: 700; }}
+    QLabel[stage="true"], QLabel[strong="true"] {{ font-weight: {int(WEIGHT)}; }}
     QLabel[error="true"] {{ color: {c['error']}; }}
     QLabel[muted="true"] {{ color: {c['muted']}; font-size: {small}px; }}
     QScrollArea, QScrollArea > QWidget > QWidget[scrollBody="true"] {{ background: transparent; border: 0; }}

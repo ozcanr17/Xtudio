@@ -15,7 +15,7 @@ from app.projects.image_links import stamp
 from app.projects.project import write_text
 from app.browser.web_recording import python_script
 from automation.messages import explain
-from automation.steps import Walk, bounded_wait, following_target, idle, merged_status, orphans, running, settled
+from automation.steps import Walk, bounded_wait, following_target, idle, is_condition, merged_status, orphans, running, settled
 from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
@@ -24,11 +24,11 @@ from app.ui.steps.result_strip import ResultStrip
 from app.ui.components.live_strip import LiveStrip
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_panel import StepPanel
-from app.ui.steps.step_view import StepNames, default_timeout
+from app.ui.steps.step_view import StepNames, default_timeout, read_value
 from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, muted, set_flag
 
 SHOTS = "draft_shots"
-STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
+STATUS = {"running": "RUNNING", "passed": "PASS", "met": "MET", "unmet": "UNMET", "error": "ERROR", "skipped": "SKIP"}
 
 
 def draft_path(settings, project=None):
@@ -85,7 +85,7 @@ class RecordingPage(StepCommands, QWidget):
         self.studio = studio
         self.draft, self.drafts, self.adopting = Draft(), {}, False
         self.path = draft_path(studio.settings, studio.project)
-        self.results, self.notes, self.raw, self.times, self.shots = {}, {}, {}, {}, {}
+        self.results, self.reads, self.notes, self.raw, self.times, self.shots = {}, {}, {}, {}, {}, {}
         self.running = self.queued = self.paused = False
         self.snapshot = []
         self.index = 0
@@ -324,7 +324,7 @@ class RecordingPage(StepCommands, QWidget):
         self.studio.inspector.update_buttons()
 
     def forget_results(self):
-        for store in (self.results, self.notes, self.raw, self.times, self.shots):
+        for store in (self.results, self.reads, self.notes, self.raw, self.times, self.shots):
             store.clear()
         for image in (self.path.parent / SHOTS).glob("*.png"):
             try:
@@ -336,7 +336,7 @@ class RecordingPage(StepCommands, QWidget):
         status = STATUS.get(self.results.get(step["id"])) if step.get("enabled", True) else "SKIP" if self.results else "DISABLED"
         if not status and self.paused and 0 <= self.index < len(self.snapshot) and self.snapshot[self.index]["id"] == step["id"]:
             status = "PAUSED"
-        return {"status": status, "message": self.raw.get(step["id"], ""), "duration": self.times.get(step["id"])}
+        return {"status": status, "message": self.raw.get(step["id"], ""), "duration": self.times.get(step["id"]), **({"actual": self.reads[step["id"]]} if step["id"] in self.reads else {})}
 
     def shot(self, step):
         return self.shots.get(step["id"], "")
@@ -348,13 +348,14 @@ class RecordingPage(StepCommands, QWidget):
 
     def row(self, step, index, names):
         note = self.notes.get(step["id"])
-        return step_cells(step, index, names, self.studio.project, self.outcome(step)["status"], self.shot(step), index in self.unused), ((note, "error"),) if note else self.lack_note(step)
+        return step_cells(step, index, names, self.studio.project, self.outcome(step)["status"], self.shot(step), index in self.unused, read_value(step, self.outcome(step))), ((note, "error"),) if note else self.lack_note(step)
 
     def refresh(self, current=None, *, editor=True):
         if current is None:
             current = self.grid.currentRow()
         current = min(current, len(self.steps) - 1)
         names, self.unused = self.step_names(), idle(self.steps)
+        self.find_strangers()
         self.show_results_column()
         self.unfold(current)
         self.grid.set_rows([*self.folded(self.row(step, index, names) for index, step in enumerate(self.steps))], current)
@@ -567,7 +568,7 @@ class RecordingPage(StepCommands, QWidget):
         action = step["action"]
         if not live or action in {"web.open", "comment"} or not step.get("enabled", True):
             self.settle_result(step, "passed" if live and action == "web.open" else "skipped")
-            self.reply = ("", "") if live else None
+            self.reply = (is_condition(step), "") if live else None
             self.ended = live and bool(step.get("finish"))
             self.timer.start(0)
             return
@@ -615,7 +616,11 @@ class RecordingPage(StepCommands, QWidget):
             return
         self.wait_end = self.wait_target = None
         step = self.snapshot[self.index - 1]
-        self.settle_result(step, "passed")
+        if is_condition(step):
+            output = output["met"] if isinstance(output, dict) and "met" in output else output is not False
+        self.settle_result(step, ("met" if output else "unmet") if is_condition(step) else "passed")
+        if step.get("store") and not is_condition(step):
+            self.reads[step["id"]] = output
         self.times[step["id"]] = time.monotonic() - self.step_started
         self.reply, self.ended = (output, ""), bool(step.get("finish"))
         self.collect_shot(step)

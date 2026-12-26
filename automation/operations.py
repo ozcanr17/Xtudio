@@ -58,7 +58,7 @@ READS = {**dict.fromkeys(("web.url", "web.title", "vision.color", "vision.ocr", 
                           "vision.video_find", "audio.signal", "audio.web_signal", "library.call", "object.read_attribute", "object.read_css",
                           "object.bounds", "object.media_state", "object.media_signal", "object.exists", "object.visible", "object.enabled",
                           "object.checked", "object.selected", "object.row_count")),
-         "windows.window": ("islem", ("bounds", "exists")), "windows.clipboard": ("islem", ("read",)),
+         **dict.fromkeys(("data.part", "data.calculate", "data.make")), "windows.window": ("islem", ("bounds", "exists")), "windows.clipboard": ("islem", ("read",)),
          "web.tab": ("islem", ("list",)), "web.storage": ("islem", ("read",))}
 SHORTCUTS = tuple((name, shown_keys(name)) for name in (
     "Enter", "Tab", "Escape", "Space", "Control+A", "Control+C", "Control+V", "Control+X", "Control+Z", "Control+S", "Alt+Tab", "Alt+F4",
@@ -76,6 +76,7 @@ HEARD = (("caliyor", tr("Ses var"), True), ("sessiz", tr("Ses yok"), False))
 ALIKE = {"label": tr("En az benzerlik (%)"), "kind": "number", "default": 95}
 PLACE_HINT = tr("Örnek: 0, 600")
 DETAILS = {
+    ("runtime.set", "name"): {"hint": tr("Örnek: kullanici_adi")}, ("runtime.set", "value"): {"label": tr("Değeri")},
     ("windows.window", "x"): {"label": tr("Soldan uzaklık (piksel)"), "when": {"islem": ("move",)}},
     ("windows.window", "y"): {"label": tr("Üstten uzaklık (piksel)"), "when": {"islem": ("move",)}},
     ("windows.window", "width"): {"label": tr("Genişlik (piksel)"), "when": {"islem": ("resize",)}},
@@ -235,7 +236,7 @@ COMPARE = (("esit", tr("Eşitse"), "equal"), ("esit_degil", tr("Eşit değilse")
            ("icermez", tr("İçermiyorsa"), "lacks"), ("buyuk", tr("Büyükse"), "greater"), ("kucuk", tr("Küçükse"), "less"),
            ("bos", tr("Boşsa"), "empty"), ("dolu", tr("Boş değilse"), "filled"))
 SPECIFIC = (
-    Operation("gorunuyorsa", tr("Nesne görünüyorsa"), USE, "flow.if_visible", (
+    Operation("gorunuyorsa", tr("Nesne veya görsel görünüyorsa"), USE, "flow.if_visible", (
         SEEN, Field("saniye", APPEAR_LABEL, "seconds", "number", 2)), topic=tr("Koşul"), description=IF_VISIBLE),
     Operation("sayfada_yazi_varsa", tr("Sayfada yazı varsa"), USE, "flow.if_text", (
         Field("yazi", tr("Aranan yazı"), "expected", required=True),
@@ -247,6 +248,29 @@ SPECIFIC = (
         Field("beklenen", tr("Şu değerle"), "right", blank=True, default="", when={"karsilastirma": tuple(key for key, *_ in COMPARE if key not in {"bos", "dolu"})})), topic=tr("Koşul"), description=IF_VISIBLE),
     Operation("degilse", tr("Değilse"), USE, "flow.else", topic=tr("Koşul"),
               description=tr("Üstündeki koşul sağlanmazsa içindeki adımlar çalışır.")),
+    Operation("yazinin_bir_bolumunu_al", tr("Yazının bir bölümünü al"), USE, "data.part", (
+        Field("yazi", tr("Hangi yazıdan?"), "text", required=True, blank=True, hint="${yazi}"),
+        Field("alinacak", tr("Ne alınsın?"), "how", "choice", "sayi", choices=(
+            ("sayi", tr("İçindeki sayı"), "number"), ("sonrasi", tr("Bir yazıdan sonrası"), "after"), ("oncesi", tr("Bir yazıdan öncesi"), "before"),
+            ("arasi", tr("İki yazının arası"), "between"), ("kelime", tr("Bir kelime"), "word"), ("satir", tr("Bir satır"), "line"))),
+        Field("isaret", tr("Hangi yazı?"), "mark", required=True, hint=tr("Örnek: Toplam:"), when={"alinacak": ("sonrasi", "oncesi", "arasi")}),
+        Field("bitis", tr("Nereye kadar?"), "end", required=True, hint=tr("Örnek: TL"), when={"alinacak": ("arasi",)}),
+        Field("sira", tr("Kaçıncı? (sondan saymak için -1)"), "index", "number", 1, when={"alinacak": ("kelime", "satir")})), topic=READING,
+        description=tr("Okunan bir yazının yalnız istediğin parçasını alır. Örnek: “Toplam: 1.249 TL” yazısından 1249.")),
+    Operation("hesapla", tr("Hesapla"), USE, "data.calculate", (
+        Field("sol", tr("Birinci sayı"), "left", required=True, hint="${fiyat}"),
+        Field("isaret", tr("İşlem"), "sign", "choice", "topla", choices=(
+            ("topla", tr("Topla (+)"), "add"), ("cikar", tr("Çıkar (−)"), "subtract"), ("carp", tr("Çarp (×)"), "multiply"), ("bol", tr("Böl (÷)"), "divide"))),
+        Field("sag", tr("İkinci sayı"), "right", required=True, hint="${adet}")), topic=READING,
+        description=tr("İki sayıyla işlem yapar. Örnek: fiyat × adet, sonra sepetteki toplamla karşılaştır.")),
+    Operation("deger_uret", tr("Değer üret"), USE, "data.make", (
+        Field("tur", tr("Ne üretilsin?"), "kind", "choice", "sayi", choices=(
+            ("sayi", tr("Rastgele sayı"), "number"), ("yazi", tr("Rastgele yazı"), "text"), ("eposta", tr("Rastgele e-posta"), "email"),
+            ("tarih", tr("Tarih"), "date"), ("saat", tr("Şu anki saat"), "time"))),
+        Field("uzunluk", tr("Kaç karakter?"), "length", "number", 6, when={"tur": ("sayi", "yazi", "eposta")}),
+        Field("gun", tr("Kaç gün sonra? (0 bugün, -1 dün)"), "days", "number", 0, when={"tur": ("tarih",)}),
+        Field("bicim", tr("Yazılışı"), "form", "choice", "nokta", choices=(("nokta", "31.12.2026"), ("cizgi", "2026-12-31"), ("egik", "31/12/2026")), when={"tur": ("tarih",)})),
+        topic=READING, description=tr("Her çalıştırmada yeni bir değer verir. Aynı kullanıcı adıyla ikinci kez kayıt olamama gibi sorunları önler.")),
     Operation("dosyadaki_her_satir_icin", tr("Dosyadaki her satır için"), USE, "flow.each_row", (
         Field("dosya", tr("Veri dosyası (CSV, JSON, TXT)"), "file", "file", required=True), ROUND_ERROR,
         Field("ad", tr("Satırın adı"), "name", "advanced", "satir")), topic=tr("Tekrar"),
@@ -343,7 +367,7 @@ SPECIFIC = (
             ("label", tr("Görünen ad")), ("value", tr("Değer")), ("index", tr("Sıra"))))), topic=tr("Kullan"),
         description=tr("Listeden bir seçenek seçer.")),
     Operation("secili_degeri_oku", tr("Seçili değeri oku"), USE, "object.read_value", topic=tr("Oku"), description=tr("Seçili değeri okur.")),
-    Operation("secenekleri_oku", tr("Seçenekleri oku"), USE, "object.options", topic=tr("Oku"), description=tr("Listedeki seçenekleri okur.")),
+    Operation("secenekleri_oku", tr("Seçenekleri oku"), USE, "object.options", topic=READING, description=tr("Listedeki seçenekleri okur.")),
     Operation("gorseli_kaydet", tr("Görseli kaydet"), USE, "object.screenshot", (
         Field("dosya", tr("Dosya adı"), "value", "save", "screenshots/gorsel.png", required=True),), topic=tr("Kullan"),
         description=tr("Nesnenin görüntüsünü projeye kaydeder.")),
@@ -449,13 +473,14 @@ IMAGE_OPERATIONS = (
 )
 SECTIONS = {
     "browser": (tr("Tarayıcı"), "browser"), "page": (tr("Sayfa ve sekme"), "page"), "object": (tr("Nesne"), "target"), "check": (tr("Kontrol"), "check"),
-    "shared": (tr("Ortak adımlar"), "group"), "wait": (tr("Bekleme"), "clock"), "logic": (tr("Koşul ve tekrar"), "tree"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
-    "sound": (tr("Ses"), "audio"), "flow": (tr("Değişken ve kütüphane"), "group"),
+    "value": (tr("Değişken: oku, sakla, hesapla"), "variable"), "shared": (tr("Ortak adımlar"), "group"), "wait": (tr("Bekleme"), "clock"), "logic": (tr("Koşul ve tekrar"), "tree"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
+    "sound": (tr("Ses"), "audio"), "library": (tr("Kütüphane"), "group"),
 }
-FAMILIES = {"shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "flow": ("runtime.", "library.")}
+FAMILIES = {"shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "value": ("runtime.", "data."), "library": ("library.",)}
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",
            "tarayici_iletisim_kutusunu_yonet", "tarayici_depolamasini_yonet", "cerezleri_temizle")
 WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_yazi_gorunmesini_bekle", "gorseli_bekle", "gorselin_kaybolmasini_bekle"}
+READERS = ("metni_oku", "degeri_oku", "secili_degeri_oku", "hucreyi_oku", "ekrandaki_yaziyi_oku", "sayfa_adresini_oku", "sayfa_basligini_oku")
 IMAGE_NAMES = {operation.name for operation in IMAGE_OPERATIONS}
 TYPES = {
     "metin_alani": (tr("Metin alanı"), "textbox"), "dugme": (tr("Düğme"), "button"), "baglanti": (tr("Bağlantı"), "link"),
@@ -617,13 +642,15 @@ def section_of(operation):
         return "check"
     if operation.name in BROWSER:
         return "browser"
-    return next((key for key, prefixes in FAMILIES.items() if action.startswith(prefixes)), "flow")
+    return next((key for key, prefixes in FAMILIES.items() if action.startswith(prefixes)), "value")
 
 
 def sections(operations):
     found = {key: [] for key in SECTIONS}
     for operation in operations:
         found[section_of(operation)].append(operation)
+    named = {operation.name: operation for operation in operations}
+    found["value"] = [*(named[name] for name in READERS if name in named), *found["value"]]
     found["browser"].sort(key=lambda item: BROWSER.index(item.name))
     return [(key, *SECTIONS[key], items) for key, items in found.items() if items]
 

@@ -5,7 +5,7 @@ import copy
 from dataclasses import dataclass, field
 
 from app.projects.project import new_step
-from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_header, level_of, loop_name, tidied, wait_params
+from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, tidied, wait_params
 from app.language import tr
 
 CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
@@ -239,6 +239,8 @@ def python_script(steps, catalog):
             argument = f", {target!r}" if target else ""
         if step.get("timeout") is not None:
             argument += f", timeout={step['timeout']!r}"
+        if is_condition(step) and operation not in CONDITIONS:
+            argument += ", condition=True"
         if operation == "runtime.wait":
             until = params.pop("until", None)
             params.pop("until_next", None)
@@ -249,7 +251,7 @@ def python_script(steps, catalog):
                 until = repr(until)
             argument += f", until={until}" if until else ""
         call = f"action({operation!r}{argument}" + (f", **{params!r}" if params else "") + ")"
-        call = f"if {call}:" if operation in CONDITIONS else "else:" if operation == OTHERWISE else f"for {loop_name(operation, params)} in {call}:" if operation in LOOPS else call
+        call = f"if {call}:" if is_condition(step) else "else:" if operation == OTHERWISE else f"for {loop_name(operation, params)} in {call}:" if operation in LOOPS else call
         commands.append("    " * level + call)
         waiting = level + 1 if is_header(step) else 0
     if waiting:

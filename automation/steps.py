@@ -8,6 +8,9 @@ LOOPS = {"flow.each_row": "satir", "flow.each_value": "deger", "flow.repeat": "s
 OTHERWISE = "flow.else"
 SHARED = "flow.shared"
 HEADERS = {*CONDITIONS, *LOOPS, OTHERWISE}
+PLAIN = {*LOOPS, OTHERWISE, "comment"}
+CONDITION_SECONDS = 5
+BRIEF = ("object.", "assert.", "vision.")
 
 
 def loop_name(action, params):
@@ -15,8 +18,17 @@ def loop_name(action, params):
     return name if name.isidentifier() and not iskeyword(name) else LOOPS[action]
 
 
+def is_condition(step):
+    action = step.get("action")
+    return action in CONDITIONS or bool(step.get("condition")) and action not in PLAIN
+
+
 def is_header(step):
-    return step.get("action") in HEADERS
+    return step.get("action") in HEADERS or is_condition(step)
+
+
+def patience(step, default):
+    return min(default, CONDITION_SECONDS) if is_condition(step) and str(step.get("action")).startswith(BRIEF) else default
 
 
 def level_of(step):
@@ -41,7 +53,7 @@ def block_end(steps, index):
 
 def chain_end(steps, index):
     end = block_end(steps, index)
-    if steps[index].get("action") in CONDITIONS and end < len(steps) and steps[end].get("action") == OTHERWISE and level_of(steps[end]) == level_of(steps[index]):
+    if is_condition(steps[index]) and end < len(steps) and steps[end].get("action") == OTHERWISE and level_of(steps[end]) == level_of(steps[index]):
         return block_end(steps, end)
     return end
 
@@ -57,7 +69,7 @@ def settled(steps):
         opened = [entry for entry in opened if entry[0] < level]
         result.append(leveled(step, level))
         if is_header(step):
-            opened.append([level, step["action"] in CONDITIONS])
+            opened.append([level, is_condition(step)])
     return result
 
 
@@ -65,10 +77,10 @@ def orphans(steps):
     result, former = set(), {}
     for index, step in enumerate(steps):
         level = level_of(step)
-        if step.get("action") == OTHERWISE and former.get(level) not in CONDITIONS:
+        if step.get("action") == OTHERWISE and not former.get(level):
             result.add(index)
         former = {key: value for key, value in former.items() if key < level}
-        former[level] = step.get("action")
+        former[level] = is_condition(step)
     return result
 
 
@@ -151,14 +163,14 @@ class Walk:
 
 
 def merged_status(former, status, repeated):
-    order = ("SKIP", "PASS", "RUNNING", "CANCELLED", "FAIL", "ERROR")
+    order = ("SKIP", "UNMET", "PASS", "MET", "RUNNING", "CANCELLED", "FAIL", "ERROR")
     return former if repeated and former in order and former != "RUNNING" and order.index(former) > order.index(status) else status
 
 
 def without(steps, rows):
     result, gone = list(steps), set(rows)
     for row in sorted(rows, reverse=True):
-        if row in gone and is_header(steps[row]) and steps[row]["action"] in CONDITIONS:
+        if row in gone and is_condition(steps[row]):
             end = block_end(steps, row)
             if chain_end(steps, row) != end:
                 gone.add(end)
@@ -214,10 +226,26 @@ def inserted(steps, index, new, level=None):
     return settled([*steps[:index], *shifted(new, level), *steps[index:]])
 
 
+def replaced(steps, row, step):
+    end, result = block_end(steps, row), [*steps[:row], step, *steps[row + 1:]]
+    if is_condition(steps[row]) and not is_condition(step) and chain_end(steps, row) != end:
+        result = without(result, [end])
+    return settled(result)
+
+
+def enclosed(steps, rows, head):
+    taken = expanded(steps, rows)
+    if not taken or taken != list(range(taken[0], taken[-1] + 1)) or steps[taken[0]].get("action") == OTHERWISE:
+        return None
+    first, last = taken[0], taken[-1] + 1
+    level = level_of(steps[first])
+    return settled([*steps[:first], leveled(head, level), *shifted(steps[first:last], level + 1), *steps[last:]])
+
+
 def condition_of(steps, index):
     if not 0 <= index < len(steps):
         return None
-    chain = [row for row in (index, *owners(steps, index)) if steps[row].get("action") in CONDITIONS]
+    chain = [row for row in (index, *owners(steps, index)) if is_condition(steps[row])]
     return next((row for row in chain if chain_end(steps, row) == block_end(steps, row)), None)
 
 

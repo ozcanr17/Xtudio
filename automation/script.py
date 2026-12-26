@@ -8,7 +8,7 @@ import tokenize
 from .actions import ACTIONS
 from .inspection import ascii_key
 from app.language import tr
-from .steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, is_header, level_after, level_of, leveled, loop_name, orphans
+from .steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, PLAIN, is_condition, is_header, level_after, level_of, leveled, loop_name, orphans
 from .operations import IMAGE_NAMES, STATE, USE, Field, Operation, describe_step, registry
 
 HIDDEN = "\0gizli"
@@ -20,7 +20,7 @@ NOTE = Operation("not_ekle", tr("Not ekle"), USE, "comment", (Field("metin", tr(
                  topic=tr("Not"), description=tr("Teste bir not ekler. Not çalıştırılmaz."))
 EMPTY = "bos_adim"
 HEADER_NAMES = {operation.name for operation in registry().values() if set(operation.actions.values()) & HEADERS}
-COMMON = ("zaman_asimi", "etkin", "kaydet", "devam_et")
+COMMON = ("zaman_asimi", "etkin", "kaydet", "devam_et", "kosul")
 STATES = {key.upper(): key for key, _, _ in registry()[STATE].fields[0].choices}
 UNSUPPORTED = (
     ((ast.For, ast.While, ast.AsyncFor), tr("Döngü adım listesinde gösterilemez.")),
@@ -110,6 +110,8 @@ def finish(action, params, common):
         if not isinstance(common["kaydet"], str) or not common["kaydet"]:
             raise ScriptError(tr("kaydet için bir değişken adı yaz."))
         spec["store"] = common["kaydet"]
+    if common.get("kosul"):
+        spec["condition"] = True
     if common.get("devam_et"):
         if not action.startswith("assert."):
             raise ScriptError(tr("devam_et yalnızca kontrol işlemlerinde kullanılır."))
@@ -127,6 +129,8 @@ def common_arguments(step):
         result.append(f"kaydet={literal(step['store'])}")
     if (step.get("params") or {}).get("soft"):
         result.append("devam_et=True")
+    if step.get("condition") and is_condition(step) and step.get("action") not in CONDITIONS:
+        result.append("kosul=True")
     return result
 
 
@@ -146,7 +150,7 @@ def arguments(operation, values):
 
 def render(step, names):
     text, action = render_call(step, names), step.get("action")
-    if action in CONDITIONS:
+    if is_condition(step):
         return f"if {text}:"
     if action in LOOPS:
         return f"for {loop_name(action, step.get('params'))} in {text}:"
@@ -161,7 +165,7 @@ def render_call(step, names):
             return "# " + text
         return f"not_ekle({', '.join([literal(text), *common_arguments({'enabled': step.get('enabled', True)})])})"
     if not action:
-        return f"{EMPTY}({', '.join(common_arguments({'enabled': step.get('enabled', True)}))})"
+        return f"{EMPTY}({', '.join(common_arguments({key: step[key] for key in ('enabled', 'condition') if key in step}))})"
     name = names.name_of(step) if target else None
     if name and names.objects[name].private and action in WRITES and not str(params.get("value", "")).startswith("${"):
         params["value"] = HIDDEN
@@ -284,7 +288,7 @@ def interpret(node, names):
             _, params, common = bind(NOTE, args, kwargs)
             return {"action": "comment", "params": {}, "description": str(params["description"]), "enabled": common.get("etkin", True)}, ""
         if name == EMPTY:
-            return {"action": "", "params": {}, "enabled": kwargs.get("etkin", True)}, ""
+            return {"action": "", "params": {}, "enabled": kwargs.get("etkin", True), **({"condition": True} if kwargs.get("kosul") else {})}, ""
         operation = registry().get(name)
         if operation is None or operation.target_kind == "object":
             raise ScriptError(tr("“{}” bir test işlemi değil. Python testine dönüştürürsen kendi fonksiyonlarını kullanabilirsin.", name)
@@ -316,11 +320,13 @@ def header(node, names):
     try:
         spec, target = interpret(ast.copy_location(ast.Expr(call), node), names)
     except ScriptError:
-        if (dotted(call.func) or "").rpartition(".")[2] in HEADER_NAMES:
+        if (dotted(call.func) or "").rpartition(".")[2] in {*registry(), "action"}:
             raise
         return None
-    if spec["action"] not in (LOOPS if looping else {*CONDITIONS, OTHERWISE}):
+    if looping and spec["action"] not in LOOPS or not looping and spec["action"] in {*LOOPS, "comment"}:
         return None
+    if spec["action"] not in {*CONDITIONS, *PLAIN}:
+        spec["condition"] = True
     if looping:
         wanted = loop_name(spec["action"], spec["params"])
         if not isinstance(node.target, ast.Name) or node.target.id != wanted:
@@ -337,7 +343,7 @@ def walk_body(nodes, names, level, lines, result, issues):
         try:
             found = header(node, names) if isinstance(node, (ast.If, ast.For)) else None
             spec, target = found or interpret(node, names)
-            if found is None and spec["action"] in HEADERS:
+            if found is None and (spec["action"] in HEADERS or spec.get("condition")):
                 raise ScriptError(tr("Koşulu “if …:”, tekrarı “for … in …:” satırıyla yaz."))
         except ScriptError as exc:
             issues.append(Issue(node.lineno, str(exc), exc.convertible))
@@ -426,7 +432,7 @@ def updated(old, statement, new_id):
         if before is None or old.get("action") not in WRITES:
             raise ScriptError(tr("Gizli değer yalnızca kendi adımında kalabilir. Yeni satırda \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeni kullan."))
         spec["params"]["value"] = before
-    for key in ("timeout", "store"):
+    for key in ("timeout", "store", "condition"):
         step.pop(key, None)
     step.update(spec)
     return step, target

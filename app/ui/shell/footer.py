@@ -141,7 +141,7 @@ class FooterBar(QWidget):
         if self.guide:
             set_glyph(self.next_btn, self.guide.glyph or "arrow")
 
-    def message(self, text, duration=4800, error=False, place=None, detail=""):
+    def message(self, text, duration=4800, error=False, place=None, detail="", level="info"):
         if not text:
             return
         former = next((item for item in self.past if (item.text, item.error) == (text, error)), None)
@@ -150,7 +150,7 @@ class FooterBar(QWidget):
         notice = Notice(text, error, place or self.locate(), former.count + 1 if former else 1, detail)
         self.past.appendleft(notice)
         self.summarize()
-        self.show_note(text, "error" if error else "info", notice)
+        self.show_note(text, "error" if error else level, notice)
         self.held = not duration
         self.clear_timer.start(duration) if duration else self.clear_timer.stop()
 

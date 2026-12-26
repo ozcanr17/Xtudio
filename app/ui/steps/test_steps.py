@@ -8,7 +8,7 @@ from app.ui.objects.object_panel import line
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_list import StepCommands, step_cells
-from app.ui.steps.step_view import TestNames, result_note, shared_names
+from app.ui.steps.step_view import TestNames, read_value, result_note, shared_names, shown_status
 from app.ui.components.sheet import prompt_text
 from app.ui.components.widgets import muted
 from automation.names import relocated
@@ -23,8 +23,9 @@ class StepsView(StepCommands, QWidget):
     shared_opened = Signal(str)
     shared_made = Signal(str)
 
-    def __init__(self, project, steps, inspector=None):
+    def __init__(self, project, steps, inspector=None, known=()):
         super().__init__()
+        self.known = known
         self.project, self.inspector = project, inspector
         self.model = StepList(steps)
         self.results = {}
@@ -107,8 +108,9 @@ class StepsView(StepCommands, QWidget):
     def row(self, step, index):
         event = self.results.get(step.get("id")) or {}
         status = self.outcome(step).get("status")
-        status = "HEALED" if status == "PASS" and event.get("healed") else status
-        return step_cells(step, index, self.names, self.project, status, self.shot(step), index in self.unused), result_note(step, event) or self.lack_note(step)
+        if status == "PASS":
+            status = "HEALED" if event.get("healed") else shown_status(event)
+        return step_cells(step, index, self.names, self.project, status, self.shot(step), index in self.unused, read_value(step, event)), result_note(step, event) or self.lack_note(step)
 
     def healer(self, row, event):
         new = event.get("healed")
@@ -187,6 +189,8 @@ class StepsView(StepCommands, QWidget):
             current = -1 if chosen is None else chosen
         current = min(current, len(self.steps) - 1)
         self.unused = idle(self.steps)
+        if not self.locked and self.known is not None:
+            self.find_strangers(self.known)
         self.show_results_column()
         self.unfold(current)
         self.grid.set_rows([*self.folded(self.row(step, index) for index, step in enumerate(self.steps))], current)
@@ -209,8 +213,7 @@ class StepsView(StepCommands, QWidget):
     def set_narrow(self, narrow):
         self.grid.tree_column = 2 if narrow else 1
         self.grid.setColumnHidden(1, narrow)
-        self.count.setHidden(narrow)
-        self.add_btn.setText("" if narrow else tr("Adım ekle"))
+        self.fit_bar()
 
     def selected_changed(self):
         if self.guarded():

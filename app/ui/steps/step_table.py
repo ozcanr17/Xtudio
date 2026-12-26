@@ -10,7 +10,7 @@ from app.ui.components.delegates import SelectionDelegate
 from app.ui.components.picture_view import show_image
 from app.ui.components.preview import framed, thumbnail
 from app.ui.components.placement import offer_tip, show_tip
-from app.ui.components.theme import WEIGHT, colors, draw_icon, scaled
+from app.ui.components.theme import STRONG, WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import table_cell
 
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
@@ -110,7 +110,7 @@ class StepDelegate(SelectionDelegate):
         y = inner.center().y() - height * len(lines) // 2 + 1
         for text, color, strong in lines:
             line = QFont(font)
-            line.setWeight(QFont.Weight.DemiBold if strong else WEIGHT)
+            line.setWeight(STRONG if strong else WEIGHT)
             painter.setFont(line)
             painter.setPen(QColor(palette[color]))
             text = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, inner.width())
@@ -440,7 +440,7 @@ class StepTable(QTableWidget):
             return 0
         cell = self.placed(cell, column)
         font = QFont(self.font())
-        font.setWeight(QFont.Weight.DemiBold if cell.strong else WEIGHT)
+        font.setWeight(STRONG if cell.strong else WEIGHT)
         width = QFontMetrics(font).horizontalAdvance(cell.text) + scaled(8 if column else self.gutter) + scaled(10)
         width += cell.level * scaled(LEVEL) + (scaled(FOLD) if cell.fold else 0) + (scaled(26) if cell.glyph else 0)
         return width + (scaled(44) if cell.picture and cell.beside else 0)

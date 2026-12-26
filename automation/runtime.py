@@ -14,20 +14,22 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from app.projects.project import ProjectError, browser_url, read_json
+from . import values as made
 from .actions import ACTIONS
 from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
-from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget
+from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget, NoPage
 from .flow import compared, number, rounds
 from .operations import IMAGE_TIMEOUT, WINDOW_VALUES, is_image
 from .run_profile import browser_config
 from .screen_text import contains
-from .steps import SHARED, loop_name
+from .steps import CONDITIONS, SHARED, loop_name, patience
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
 _REFERENCE = re.compile(r"\$\{([\w.:-]+)}")
-_SECRET_WORDS = re.compile(r"secret|password|(?:^|[_.-])pwd(?:$|[_.-])|token|credential|api[_-]?key", re.I)
+MISTAKES = (Cancelled, ProjectError, NoPage, AttributeError, NameError, TypeError, ImportError)
+_SECRET_WORDS = re.compile(r"secret|password|(?:^|[_.-])pwd(?:$|[_.-])|token|credential|api[_-]?key|parola|[sş]ifre", re.I)
 
 
 def current():
@@ -71,6 +73,7 @@ class Runtime:
         self.soft_failures = []
         self.python_step = None
         self.names = self.healing = self.include = None
+        self.staying = False
         self.usual_timeout = self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
             raise ProjectError("Execution timeout must be positive.")
@@ -165,6 +168,11 @@ class Runtime:
             return f"<image {value.shape}>"
         return self.redact(str(value))
 
+    def keep(self, name, value):
+        self.variables[name] = value
+        if _SECRET_WORDS.search(name):
+            self.secrets.update(item for item in string_values(value) if item)
+
     def lookup_variable(self, key):
         if key.startswith("env:"):
             name = key.removeprefix("env:")
@@ -246,6 +254,26 @@ class Runtime:
             raise ProjectError(tr("Tekrarın adında yalnız harf, rakam ve alt çizgi olabilir: {}", params["name"]))
         return rounds(self.project, name, params)
 
+    def meets(self, action, target="", params=None, timeout=None):
+        if action in CONDITIONS:
+            output = self.action(action, target, params, timeout)
+            return bool(output), output, ""
+        usual = IMAGE_TIMEOUT if is_image(target) else self.timeout
+        limit = patience({"action": action, "condition": True}, usual) if timeout is None else timeout
+        former, self.staying = self.staying, True
+        try:
+            output = self.action(action, target, {key: value for key, value in (params or {}).items() if key != "soft"}, limit)
+        except MISTAKES:
+            raise
+        except Exception as exc:
+            if isinstance(exc, ValueError) and action != "library.call":
+                raise
+            return False, None, str(exc)
+        finally:
+            self.staying = former
+        refused = output is False or isinstance(output, dict) and (output.get("passed") is False or output.get("active") is False)
+        return not refused, output, ""
+
     def looping(self, action, params, items):
         name = loop_name(action, params)
         for item in items:
@@ -262,7 +290,7 @@ class Runtime:
     def operate(self, name, target, *, timeout=None, stay=False, **params):
         if name == "click_if_visible":
             return self.click_if_visible(target, timeout=timeout, **params)
-        definition = self.resolve(target)
+        definition, stay = self.resolve(target), stay or self.staying
         engine = definition["engine"]
         timeout = definition.get("timeout", self.timeout) if timeout is None else timeout
         if engine == "vision":
@@ -612,6 +640,8 @@ class Runtime:
             return self.include(params["shared"])
         if domain == "flow":
             return self.decide(name, target, params)
+        if domain == "data":
+            return getattr(made, name)(**params)
         if domain == "library":
             return self.library(target, **params)
         if name == "log":

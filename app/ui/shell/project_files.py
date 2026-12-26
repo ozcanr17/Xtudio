@@ -28,6 +28,7 @@ class ProjectFiles:
                 self.inspector.resources_changed.emit()
                 self.caption.set_project(self.project.name)
                 self.setWindowTitle(f"{self.project.name}  ·  Xtudio")
+                self.footer.message(tr("Projenin yeni adı: {}", self.project.name), level="success")
             self.call(rename)
 
     def duplicate_project(self):

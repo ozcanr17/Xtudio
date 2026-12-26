@@ -185,7 +185,7 @@ class FlowPageTests(StudioCase):
         self.assertFalse(page.running)
         messages = [(payload["params"]["message"], payload["bound"]) for command, payload in sent if command == "replay_step" and payload["action"] == "runtime.log"]
         self.assertEqual(messages, [("b", {"sira": 1}), ("a", {"sira": 2}), ("son", {})])
-        self.assertEqual(set(page.results.values()), {"passed"})
+        self.assertEqual(set(page.results.values()), {"passed", "met"})
 
     def opened(self, *steps):
         relative = self.project.create_case("Koşullu")

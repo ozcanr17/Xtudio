@@ -30,7 +30,7 @@ from .run_profile import merged
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
 from .trail import object_state, plain, wanted_texts
-from .steps import LOOPS, SHARED, Walk, bounded_wait, is_header, orphans, running, settled
+from .steps import LOOPS, SHARED, Walk, bounded_wait, is_condition, is_header, orphans, running, settled
 
 REPAIRABLE = {"site", "test", "unknown", "slow"}
 GRACE, CLOSE = 4, 85
@@ -211,6 +211,8 @@ class Runner:
         self._event({"type": "step_end", **safe})
 
     def _spoken(self, definition):
+        if definition.get("condition"):
+            return tr("Koşul: {}", self._spoken({key: value for key, value in definition.items() if key != "condition"}))
         if definition.get("description"):
             return definition["description"]
         operation, _ = describe_step(definition)
@@ -310,12 +312,15 @@ class Runner:
             before = dict(runtime.variables)
             runtime.variables.update(_dict(definition.get("variables", {}), "Step variables"))
             capture = definition.get("store")
-            output = None
+            output, conditional = None, is_condition(definition)
             try:
                 for attempt in range(retries + 1):
                     try:
-                        output = runtime.action(action, definition.get("target", ""),
-                                                definition.get("params"), definition.get("timeout") or self.case_timeout or None)
+                        given = action, definition.get("target", ""), definition.get("params")
+                        if conditional:
+                            result["met"], output, why = runtime.meets(*given, definition.get("timeout"))
+                        else:
+                            output = runtime.action(*given, definition.get("timeout") or self.case_timeout or None)
                         self.checkpoint()
                         break
                     except (Cancelled, KeyboardInterrupt):
@@ -325,14 +330,17 @@ class Runner:
                             raise
                         result["retries"].append({"attempt": attempt + 1, "message": str(exc)})
                         self.checkpoint()
-                if action == "runtime.set":
+                if action == "runtime.set" and result.get("met") is not False:
                     variable = runtime.expand(definition["params"]["name"])
                     before[variable] = runtime.variables[variable]
             finally:
                 runtime.variables = dict(runtime.variables) if action == SHARED else before
-            if capture:
-                runtime.variables[capture] = output
-            if isinstance(output, dict) and {"expected", "actual", "passed"} <= output.keys():
+            if capture and result.get("met") is not False:
+                runtime.keep(capture, output)
+            if conditional:
+                self.step_output = result["met"]
+                result.update(status="PASS", actual=tr("Koşul sağlandı") if result["met"] else tr("Koşul sağlanmadı"), **({"why": why} if why else {}))
+            elif isinstance(output, dict) and {"expected", "actual", "passed"} <= output.keys():
                 result.update(expected=output["expected"], actual=output["actual"],
                               status="PASS" if output["passed"] else "FAIL")
                 if result["status"] == "FAIL":
@@ -420,7 +428,7 @@ class Runner:
             return tr("{} adım", output)
         if action in LOOPS:
             return tr("{} tur", len(output))
-        return tr("Koşul sağlandı") if output else tr("Koşul sağlanmadı")
+        return tr("Koşul sağlanmadığı için çalıştı")
 
     @contextmanager
     def _python_step(self, description):

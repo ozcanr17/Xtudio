@@ -23,7 +23,7 @@ ACTION_NAMES = {
     "vision.compare": "Görselleri karşılaştır", "library.call": "Kütüphane işlevini çalıştır",
     "flow.if_visible": "Nesne görünüyorsa", "flow.if_text": "Sayfada yazı varsa", "flow.if_value": "Değer uyuyorsa", "flow.else": "Değilse",
     "flow.shared": "Ortak adımları çalıştır", "flow.each_row": "Dosyadaki her satır için", "flow.each_value": "Listedeki her değer için", "flow.repeat": "Tekrarla",
-    "runtime.set": "Değişken ata", "runtime.log": "İşlem günlüğüne yaz",
+    "runtime.set": "Değişken ata", "data.part": "Yazının bir bölümünü al", "data.calculate": "Hesapla", "data.make": "Değer üret", "runtime.log": "İşlem günlüğüne yaz",
     "runtime.wait": "Bekle", "comment": "Not ekle",
     "assert.equal": "Değerlerin eşitliğini doğrula", "assert.text": "Öğe metnini doğrula",
     "assert.text_contains": "Metnin bir bölümünü doğrula", "assert.visible": "Öğenin göründüğünü doğrula",
@@ -65,6 +65,7 @@ OBJECT_OPERATIONS = {
 }
 
 FIELD_NAMES = {
+    "how": "Ne alınsın?", "mark": "Hangi yazı?", "end": "Nereye kadar?", "sign": "İşlem", "kind": "Ne üretilsin?", "length": "Kaç karakter?", "days": "Kaç gün sonra? (0 bugün, -1 dün)", "form": "Yazılışı",
     "exact": "Pencere adı eşleşmesi", "to_x": "Bırakılacak yatay", "to_y": "Bırakılacak dikey", "amount": "Miktar",
     "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "must_change": "Tıkladıktan sonra sayfa değişmeli", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
     "shared": "Ortak adımlar", "file": "Veri dosyası", "values": "Değerler", "count": "Kaç kez", "on_error": "Bir turda hata olursa",

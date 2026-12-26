@@ -3,7 +3,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget
 
 from app.ui.components.placement import offer_tip
-from app.ui.components.theme import RADIUS, WEIGHT, colors, draw_icon, icon, scaled
+from app.ui.components.theme import RADIUS, STRONG, WEIGHT, colors, draw_icon, icon, scaled
 
 
 def paint_brackets(painter, rect, color):
@@ -121,7 +121,7 @@ class TreeDelegate(SelectionDelegate):
             for role in (QPalette.ColorRole.Text, QPalette.ColorRole.HighlightedText):
                 option.palette.setColor(role, QColor(palette["muted"]))
             return
-        option.font.setWeight(QFont.Weight.DemiBold if group else WEIGHT)
+        option.font.setWeight(STRONG if group else WEIGHT)
         inside = index in getattr(option.widget, "lineage", ())
         if inside:
             option.palette.setColor(QPalette.ColorRole.Text, QColor(palette["focus"]))

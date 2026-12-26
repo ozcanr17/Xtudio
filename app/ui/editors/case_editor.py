@@ -153,7 +153,8 @@ class CaseEditor(Editor):
         self.add_view(tr("Kod"), 0)
 
     def build_steps(self, inspector):
-        self.steps = StepsView(self.project, self.data.setdefault("steps", []), inspector)
+        self.steps = StepsView(self.project, self.data.setdefault("steps", []), inspector,
+                               None if self.relative.startswith("shared_steps/") else (*(self.data.get("variables") or {}), *(self.data.get("parameters") or {})))
         self.steps.test_name = lambda: self.data["name"]
         self.pages.addWidget(self.steps)
         self.code = CodeView()

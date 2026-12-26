@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWi
 
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_selection
-from app.ui.components.theme import RADIUS, WEIGHT, colors, draw_icon, scaled
+from app.ui.components.theme import RADIUS, STRONG, WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import clearable
 from automation.operations import SECTIONS, section_of
 
@@ -15,7 +15,7 @@ GLYPHS = {
     "tikla": "pick", "gorsele_tikla": "pick", "yaz": "textbox", "gorsele_yaz": "textbox", "temizle": "close", "sec": "combobox",
     "sayfaya_git": "arrow", "yeni_sekme_ac": "tabs", "sekmeye_gec": "tabs", "sekmeyi_kapat": "tabs", "yeni_sekmede_ac": "tabs",
     "tusa_bas": "keyboard", "tus_gonder": "keyboard", "sayfayi_yenile": "refresh", "onceki_sayfaya_don": "undo",
-    "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text",
+    "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text", "secili_degeri_oku": "text", "hucreyi_oku": "table", "ekrandaki_yaziyi_oku": "image", "islem_gunlugune_yaz": "text",
     "adresi_oku": "link", "dosya_yukle": "upload", "dosya_indir": "download", "isaretle": "check", "oynat": "run", "duraklat": "pause",
 }
 
@@ -70,7 +70,7 @@ class RowDelegate(SelectionDelegate):
             painter.drawText(inner, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                              painter.fontMetrics().elidedText(row.side, Qt.TextElideMode.ElideRight, width))
             inner.setRight(inner.right() - width - scaled(8))
-        font.setWeight(QFont.Weight.Bold if row.kind == BACK else WEIGHT)
+        font.setWeight(STRONG if row.kind == BACK else WEIGHT)
         painter.setFont(font)
         painter.setPen(QColor(palette["text"]))
         painter.drawText(inner, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,

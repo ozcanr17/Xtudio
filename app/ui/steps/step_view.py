@@ -10,7 +10,7 @@ from automation.labels import action_label
 from automation.messages import explain
 from automation.names import record_name
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
-from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, SHARED
+from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, SHARED, is_condition, patience
 
 from app.language import tr
 from app.projects.image_links import picture_for
@@ -37,7 +37,7 @@ KINDS = {
     "web.zoom": (tr("Tarayıcı"), "browser"), "web.viewport": (tr("Tarayıcı"), "browser"), "web.dialog": (tr("Tarayıcı"), "browser"),
     "web.storage": (tr("Tarayıcı"), "browser"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
-    SHARED: (tr("Ortak adımlar"), "group"), "runtime.set": (tr("Değişken"), "text"), "runtime.log": (tr("Günlük"), "text"),
+    SHARED: (tr("Ortak adımlar"), "group"), **{action: (tr("Değişken"), "variable") for action in ("runtime.set", "data.part", "data.calculate", "data.make")}, "runtime.log": (tr("Günlük"), "text"),
     **{action: (tr("Koşul"), "tree") for action in (*CONDITIONS, OTHERWISE)}, **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
 FAMILIES = (("assert.", (tr("Kontrol"), "check")), ("vision.click_text", (tr("Tıklama"), "pick")), ("vision.", (tr("Görsel"), "image")), ("audio.", (tr("Ses"), "audio")),
@@ -50,6 +50,8 @@ BROWSERS = {"chrome": "Chrome", "msedge": "Edge"}
 
 def kind(step):
     action = step.get("action", "")
+    if is_condition(step):
+        return KINDS[OTHERWISE]
     if not action:
         return tr("Boş adım"), "target"
     return KINDS.get(action) or next((look for prefix, look in FAMILIES if action.startswith(prefix)), (action_label(action), "target"))
@@ -92,6 +94,14 @@ def flow_text(action, params):
 
 
 def value_text(step, default=10):
+    if step.get("store"):
+        plain = value_text({key: value for key, value in step.items() if key != "store"}, default)
+        if step.get("target"):
+            return f"{plain or step_label(step)}  →  {step['store']}"
+        return f"→  {step['store']}" + (f"  ·  {plain}" if plain and plain != step_label(step) else "")
+    if step.get("condition") and step.get("action") and step["action"] not in HEADERS:
+        plain, label = value_text({**step, "condition": False}, patience(step, default)), step_label(step)
+        return plain if step["action"] in FIXED or plain and not step.get("target") or plain.startswith(label) else f"{label}: {plain}" if plain else label
     action, params = step.get("action", ""), step.get("params") or {}
     if not action:
         return tr("Sağdaki panelden seç")
@@ -181,6 +191,7 @@ def value_cell(step, text, project=None, **style):
 
 RESULTS = {status: (label, glyph, color, False, "", background) for status, label, glyph, color, background in (
     ("RUNNING", tr("Çalışıyor"), "run", "focus", "selection"), ("PASS", tr("Geçti"), "check", "success", "success_bg"),
+    ("MET", tr("Sağlandı"), "check", "success", "success_bg"), ("UNMET", tr("Sağlanmadı"), "minimize", "muted", "surface"),
     ("PAUSED", tr("Bekliyor"), "pause", "next", "surface"),
     ("FAIL", tr("Başarısız"), "close", "error", "error_bg"), ("ERROR", tr("Hata"), "close", "error", "error_bg"),
     ("HEALED", tr("Yeri değişmiş"), "warning", "next", "surface"),
@@ -188,9 +199,14 @@ RESULTS = {status: (label, glyph, color, False, "", background) for status, labe
     ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
 STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
 STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
-UNTIMED = {*HEADERS, SHARED, "runtime.wait", "runtime.set", "runtime.log", "comment", "library.call", "assert.equal", "assert.range", "assert.audio", "audio.signal",
+UNTIMED = {*HEADERS, SHARED, "runtime.wait", "runtime.set", "data.part", "data.calculate", "data.make", "runtime.log", "comment", "library.call", "assert.equal", "assert.range", "assert.audio", "audio.signal",
            "windows.launch", "windows.keyboard", "windows.mouse", "windows.clipboard", "vision.color", "vision.ocr", "vision.find_all", "vision.screenshot", "vision.compare",
            "web.close", "web.url", "web.title", "web.zoom", "web.window", "web.press", "web.dialog", "web.storage", "web.scroll_to", "web.viewport"}
+
+
+def shown_status(event):
+    status = event.get("status") or ""
+    return status if status != "PASS" or "met" not in event else "MET" if event["met"] else "UNMET"
 
 
 def step_label(step):
@@ -212,6 +228,12 @@ def actual_text(step, actual):
     if name == "object_image" and isinstance(actual, (int, float)):
         return tr("%{} benzer", decimal(actual))
     return text_value(actual) or tr("Boş")
+
+
+def read_value(step, event):
+    if event.get("status") != "PASS" or not step.get("store") or "actual" not in event or "met" in event:
+        return ""
+    return f"{step['store']} = {short_text(text_value(event['actual']).replace(chr(10), ' '), 90) or tr('boş')}"
 
 
 def compared(step, event):

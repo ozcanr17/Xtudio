@@ -5,9 +5,10 @@ import re
 from app.language import tr
 from app.projects.project import ProjectError, read_json
 from .screen_text import folded
-from .steps import LOOPS, loop_name, owners
+from .steps import LOOPS, SHARED, loop_name, owners
 
 LIMIT = 10_000
+REFERENCE = re.compile(r"\$\{([\w.:-]+)}")
 THOUSANDS = re.compile(r"[-+]?\d{1,3}(?:[.,]\d{3})+")
 
 
@@ -65,8 +66,65 @@ def offered(project, steps, index):
             result += [(tr("Satırdan: {}", key), f"${{{name}.{key}}}") for key in found]
         else:
             result.append(({"flow.each_row": tr("Sıradaki satır"), "flow.each_value": tr("Sıradaki değer")}.get(step["action"]) or tr("Kaçıncı tur"), f"${{{name}}}"))
-    stored = dict.fromkeys(step["store"] for step in steps[:index] if step.get("store"))
-    return result + [(tr("Saklanan: {}", name), f"${{{name}}}") for name in stored]
+    stored = dict.fromkeys(name for step in steps[:index] for name in assigned(project, step))
+    return result + [(name, f"${{{name}}}") for name in [*reversed(stored), *(name for name in project_names(project) if name not in stored)]]
+
+
+def assigned(project, step, seen=()):
+    params = step.get("params") or {}
+    if step.get("store"):
+        yield step["store"]
+    if step.get("action") == "runtime.set" and params.get("name"):
+        yield str(params["name"])
+    key = params.get("shared")
+    if project and step.get("action") == SHARED and key not in seen:
+        for _, data in project.catalog("shared_steps"):
+            if data.get("case_id") == key:
+                for inner in data.get("steps", []):
+                    yield from assigned(project, inner, (*seen, key))
+
+
+def project_names(project):
+    if project is None:
+        return []
+    names = dict.fromkeys(project.metadata.get("variables") or {})
+    for _, suite in project.catalog("test_suites"):
+        names.update(dict.fromkeys(suite.get("variables") or {}))
+    for file in (project.path("variables/global.json"), *sorted(project.path("variables/environments").glob("*.json"))):
+        try:
+            names.update(dict.fromkeys(read_json(file)))
+        except (OSError, ValueError, TypeError):
+            continue
+    return list(names)
+
+
+def references(value):
+    if isinstance(value, str):
+        yield from REFERENCE.findall(value)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from references(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from references(item)
+
+
+def strangers(project, steps, known=()):
+    result, names = {}, None
+    for index, step in enumerate(steps):
+        if not step.get("enabled", True):
+            continue
+        for name in references(step.get("params")):
+            root = name.partition(".")[0]
+            if name.startswith("env:") or root in {"data", "data_index"}:
+                continue
+            if names is None:
+                names = {*project_names(project), *known}
+            inside = {loop_name(steps[row]["action"], steps[row].get("params")) for row in owners(steps, index) if steps[row].get("action") in LOOPS}
+            before = {given for former in steps[:index] for given in (*assigned(project, former), *(former.get("variables") or {}))}
+            if not {name, root} & (names | inside | before | set(step.get("variables") or {})):
+                result.setdefault(index, name)
+    return result
 
 
 def value_list(values):

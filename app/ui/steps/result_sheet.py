@@ -15,7 +15,7 @@ from automation.operations import ROLES, TYPES
 from automation.reporting import moment, stability, stability_text
 
 FAILED = {"FAIL", "ERROR"}
-PLAIN = {"PASS": tr("Adım beklendiği gibi çalıştı."), "SKIP": tr("Bu adım atlandı. Bağlı olduğu koşul sağlanmamış, devre dışı bırakılmış ya da yalnızca bir not olabilir."),
+PLAIN = {"PASS": tr("Adım beklendiği gibi çalıştı."), "MET": tr("Koşul sağlandı, içindeki adımlar çalıştı."), "UNMET": tr("Koşul sağlanmadı. Bu bir hata değil: test, varsa “Değilse” adımlarıyla, yoksa alttaki adımla sürdü."), "SKIP": tr("Bu adım atlandı. Bağlı olduğu koşul sağlanmamış, devre dışı bırakılmış ya da yalnızca bir not olabilir."),
          "DISABLED": tr("Bu adım devre dışı, test onu atlar."), "CANCELLED": tr("Test bu adımdayken durduruldu."),
          "RUNNING": tr("Bu adım şu an çalışıyor."), "PAUSED": tr("Test bu adımdan önce bekliyor. Devam et deyince sürer.")}
 
@@ -124,7 +124,7 @@ class ResultSheet(Sheet):
         columns.setSpacing(12)
         columns.addWidget(self.left, 0 if shot else 1)
         self.body.addLayout(columns)
-        happened = self.group(tr("Ne oldu?"), "warning" if failed else "check" if status == "PASS" else "help", "error" if failed else "success" if status == "PASS" else "plain")
+        happened = self.group(tr("Ne oldu?"), "warning" if failed else "check" if status in {"PASS", "MET"} else "help", "error" if failed else "success" if status in {"PASS", "MET"} else "plain")
         if inside:
             happened.addWidget(soft(tr("Ortak adımların içinde: {}", inside)))
         happened.addWidget(text_label(cause))

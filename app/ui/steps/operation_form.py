@@ -18,13 +18,14 @@ from app.ui.components.color_picker import pick_screen_color, pick_screen_point
 from app.ui.components.key_field import KeyField
 from app.ui.components.path_field import PathCompleter, browse, into_project
 from app.ui.components.sheet import prompt_color
-from app.ui.components.theme import colors
+from app.ui.components.theme import colors, icon
 from app.ui.components.widgets import Menu, button, combo, glyph_button, muted, scalar, text_value
 
 REFERENCE = re.compile(r"\$\{[^}]+\}")
 TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula", "css_ozelligini_dogrula"}
 
 
+UNOFFERED = {"name", "shared"}
 PATHS = {"file", "reference", "save", "program", "folder"}
 WIDE = {"color", *PATHS}
 RARE = {"endpoint", "profile"}
@@ -151,9 +152,10 @@ class FlowLayout(QLayout):
 
 class FieldEditor(QWidget):
     changed = Signal()
+    reading = Signal()
     located = Signal(int, int)
 
-    def __init__(self, field, operation, *, options=(), secret=False, project=None, capture=None, offers=()):
+    def __init__(self, field, operation, *, options=(), secret=False, project=None, capture=None, offers=None):
         super().__init__()
         self.field, self.operation, self.project = field, operation, project
         layout = QVBoxLayout(self)
@@ -214,8 +216,9 @@ class FieldEditor(QWidget):
         elif field.kind == "shortcut":
             self.list_btn = glyph_button("expand", tr("Hazır kısayollardan seç"), self.show_shortcuts)
             row.addWidget(self.list_btn)
-        elif offers and not secret and isinstance(self.editor, QLineEdit) and field.kind != "advanced":
-            self.offer_btn = glyph_button("table", tr("Satırdan veya saklanan değerlerden birini ekle"), lambda: self.show_offers(offers))
+        elif offers is not None and not secret and field.kind != "advanced" and field.param not in UNOFFERED and (
+                isinstance(self.editor, QLineEdit) or field.kind in {"editable", "options"}):
+            self.offer_btn = glyph_button("variable", tr("Değişken ekle: önceki adımların okuduğu değeri burada kullan"), lambda: self.show_offers(offers))
             row.addWidget(self.offer_btn)
         if field.kind == "reference" and capture:
             layout.addWidget(button(tr("Şu anki hâlini referans yap"), capture), 0, Qt.AlignmentFlag.AlignLeft)
@@ -287,11 +290,15 @@ class FieldEditor(QWidget):
     def show_offers(self, offers):
         menu = Menu(parent=self)
         for label, reference in offers:
-            menu.addAction(label, lambda reference=reference: self.insert(reference))
+            menu.addAction(icon("variable", colors()["muted"]), label, lambda reference=reference: self.insert(reference))
+        if not offers:
+            menu.addAction(tr("Henüz değişken yok")).setEnabled(False)
+        menu.addSeparator()
+        menu.addAction(icon("add", colors()["muted"]), tr("Önce bir yazı oku ve sakla…"), self.reading.emit)
         menu.exec(self.offer_btn.mapToGlobal(self.offer_btn.rect().bottomLeft()))
 
     def insert(self, reference):
-        self.editor.insert(reference)
+        (self.editor if isinstance(self.editor, QLineEdit) else self.editor.lineEdit()).insert(reference)
         self.edited()
         self.editor.setFocus()
 
@@ -450,6 +457,7 @@ class FieldEditor(QWidget):
 
 class OperationForm(QWidget):
     changed = Signal()
+    reading = Signal()
 
     def __init__(self, columns=1, tail=None):
         super().__init__()
@@ -457,7 +465,7 @@ class OperationForm(QWidget):
         self.tail = tail
         self.columns = columns
         self.fields = {}
-        self.extra, self.offers = {}, ()
+        self.extra, self.offers = {}, None
         self.body = QGridLayout(self)
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setVerticalSpacing(13)
@@ -489,6 +497,7 @@ class OperationForm(QWidget):
             editor.setParent(self)
             editor.set(shown.get(field.name))
             editor.changed.connect(self.field_changed)
+            editor.reading.connect(self.reading)
             editor.located.connect(lambda x, y, param=field.param: self.locate(param, x, y))
             self.fields[field.name] = editor
         self.extra = {key: value for key, value in supplied.items() if key not in self.fields}
