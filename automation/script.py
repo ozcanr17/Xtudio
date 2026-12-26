@@ -8,6 +8,7 @@ import tokenize
 from .actions import ACTIONS
 from .inspection import ascii_key
 from app.language import tr
+from .steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, is_header, level_after, level_of, leveled, loop_name, orphans
 from .operations import IMAGE_NAMES, STATE, USE, Field, Operation, describe_step, registry
 
 HIDDEN = "\0gizli"
@@ -18,6 +19,7 @@ PAGE_OPEN = Operation("ac", tr("Sayfayı aç"), USE, "web.navigate", (Field("url
 NOTE = Operation("not_ekle", tr("Not ekle"), USE, "comment", (Field("metin", tr("Not"), "description", required=True, blank=True),),
                  topic=tr("Not"), description=tr("Teste bir not ekler. Not çalıştırılmaz."))
 EMPTY = "bos_adim"
+HEADER_NAMES = {operation.name for operation in registry().values() if set(operation.actions.values()) & HEADERS}
 COMMON = ("zaman_asimi", "etkin", "kaydet", "devam_et")
 STATES = {key.upper(): key for key, _, _ in registry()[STATE].fields[0].choices}
 UNSUPPORTED = (
@@ -46,10 +48,10 @@ class Issue:
 
 
 class Statement:
-    __slots__ = ("line", "spec", "target")
+    __slots__ = ("line", "spec", "target", "level")
 
-    def __init__(self, line, spec, target=None):
-        self.line, self.spec, self.target = line, spec, target
+    def __init__(self, line, spec, target=None, level=0):
+        self.line, self.spec, self.target, self.level = line, spec, target, level
 
 
 def literal(value):
@@ -143,6 +145,15 @@ def arguments(operation, values):
 
 
 def render(step, names):
+    text, action = render_call(step, names), step.get("action")
+    if action in CONDITIONS:
+        return f"if {text}:"
+    if action in LOOPS:
+        return f"for {loop_name(action, step.get('params'))} in {text}:"
+    return "else:" if action == OTHERWISE else text
+
+
+def render_call(step, names):
     action, params, target = step["action"], dict(step.get("params") or {}), step.get("target") or ""
     if action == "comment":
         text = step.get("description") or ""
@@ -184,9 +195,20 @@ def function_name(name):
 
 
 def generate(name, steps, names):
-    body = [render(step, names) for step in steps]
-    if not any(not line.startswith("#") for line in body):
-        body.append("pass")
+    body, waiting, lost = [], 0, orphans(steps)
+    for index, step in enumerate(steps):
+        level = level_of(step)
+        if waiting > level:
+            body.append("    " * waiting + "pass")
+            waiting = 0
+        text = f"if {render_call(step, names)}:" if index in lost else render(step, names)
+        body.append("    " * level + text)
+        if is_header(step):
+            waiting = level + 1
+        elif not text.startswith("#"):
+            waiting = 0
+    if waiting or not any(not line.lstrip().startswith("#") for line in body):
+        body.append("    " * waiting + "pass")
     return "\n".join([f"def {function_name(name)}():", *("    " + line for line in body)]) + "\n"
 
 
@@ -286,12 +308,67 @@ def interpret(node, names):
     return spec, target
 
 
+def header(node, names):
+    looping = isinstance(node, ast.For)
+    call = node.iter if looping else node.test
+    if not isinstance(call, ast.Call):
+        return None
+    try:
+        spec, target = interpret(ast.copy_location(ast.Expr(call), node), names)
+    except ScriptError:
+        if (dotted(call.func) or "").rpartition(".")[2] in HEADER_NAMES:
+            raise
+        return None
+    if spec["action"] not in (LOOPS if looping else {*CONDITIONS, OTHERWISE}):
+        return None
+    if looping:
+        wanted = loop_name(spec["action"], spec["params"])
+        if not isinstance(node.target, ast.Name) or node.target.id != wanted:
+            raise ScriptError(tr("Döngünün adı “{}” olmalı. Başka bir ad için işleme ad=\"…\" yaz.", wanted))
+        if node.orelse:
+            raise ScriptError(tr("Tekrarın altında “else” kullanılamaz."))
+    return spec, target
+
+
+def walk_body(nodes, names, level, lines, result, issues):
+    for node in nodes:
+        if isinstance(node, ast.Pass):
+            continue
+        try:
+            found = header(node, names) if isinstance(node, (ast.If, ast.For)) else None
+            spec, target = found or interpret(node, names)
+            if found is None and spec["action"] in HEADERS:
+                raise ScriptError(tr("Koşulu “if …:”, tekrarı “for … in …:” satırıyla yaz."))
+        except ScriptError as exc:
+            issues.append(Issue(node.lineno, str(exc), exc.convertible))
+            continue
+        result.append(Statement(node.lineno, spec, target, level))
+        if found is None:
+            continue
+        walk_body(node.body, names, level + 1, lines, result, issues)
+        if node.orelse:
+            first = node.orelse[0].lineno
+            line = next((row for row in range(first, node.body[-1].end_lineno, -1) if lines[row - 1].lstrip().startswith(("else", "elif"))), first)
+            result.append(Statement(line, {"action": OTHERWISE, "params": {}, "enabled": True}, "", level))
+            walk_body(node.orelse, names, level + 1, lines, result, issues)
+
+
+def place_comments(statements):
+    former = []
+    for index, item in enumerate(statements):
+        if item.spec["action"] == "comment" and item.target is None:
+            following = next((other for other in statements[index + 1:] if other.target is not None), None)
+            least = following.level + (following.spec["action"] == OTHERWISE) if following else 0
+            item.level = max(least, min(item.level, level_after(former, index)))
+        former.append({"action": item.spec["action"], "level": item.level})
+
+
 def comments(source):
     lines, own, inline = source.splitlines(), [], []
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT:
             before = lines[token.start[0] - 1][:token.start[1]]
-            (inline if before.strip() else own).append((token.start[0], token.string[1:].strip()))
+            (inline if before.strip() else own).append((token.start[0], token.string[1:].strip(), token.start[1]))
     return own, inline
 
 
@@ -307,8 +384,7 @@ def parse(source, names):
         own, inline = comments(source)
     except (SyntaxError, ValueError, RecursionError, tokenize.TokenError) as exc:
         return [], [Issue(getattr(exc, "lineno", None) or 1, syntax_message(exc))]
-    issues = [Issue(line, tr("Satır sonundaki not adımda saklanamaz. Notu kendi satırına taşı.")) for line, _ in inline]
-    result = [Statement(line, {"action": "comment", "params": {}, "description": text, "enabled": True}) for line, text in own]
+    issues = [Issue(line, tr("Satır sonundaki not adımda saklanamaz. Notu kendi satırına taşı.")) for line, *_ in inline]
     body, opened = [], False
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and not opened:
@@ -318,15 +394,13 @@ def parse(source, names):
             body += node.body
         elif not (isinstance(node, ast.ImportFrom) and node.module == "automation"):
             body.append(node)
-    for node in body:
-        if isinstance(node, ast.Pass):
-            continue
-        try:
-            spec, target = interpret(node, names)
-            result.append(Statement(node.lineno, spec, target))
-        except ScriptError as exc:
-            issues.append(Issue(node.lineno, str(exc), exc.convertible))
-    return sorted(result, key=lambda item: item.line), sorted(issues, key=lambda item: item.line)
+    left = body[0].col_offset if body else 0
+    result = [Statement(line, {"action": "comment", "params": {}, "description": text, "enabled": True}, None, max(0, column - left) // 4)
+              for line, text, column in own]
+    walk_body(body, names, 0, source.splitlines(), result, issues)
+    result.sort(key=lambda item: item.line)
+    place_comments(result)
+    return result, sorted(issues, key=lambda item: item.line)
 
 
 def target_name(statement):
@@ -338,7 +412,9 @@ def signature(statement):
 
 
 def step_statement(step, names):
-    statements, issues = parse(render(step, names) + "\n", names)
+    if step.get("action") == OTHERWISE:
+        return Statement(0, {"action": OTHERWISE, "params": {}, "enabled": True}, "")
+    statements, issues = parse(render(step, names) + ("\n    pass\n" if is_header(step) else "\n"), names)
     return statements[0] if len(statements) == 1 and not issues else Statement(0, {"action": step["action"], "opaque": step["id"]})
 
 
@@ -419,7 +495,8 @@ def reconcile(steps, statements, names, new_id, save, removed=None):
             result[index] = (step, old, target)
     for old in free:
         removed.setdefault(old_keys[old], []).append(steps[old])
-    return [attach(*item, names, save) if isinstance(item, tuple) else item for item in result]
+    made = [attach(*item, names, save) if isinstance(item, tuple) else item for item in result]
+    return [leveled(step, statement.level) for step, statement in zip(made, statements)]
 
 
 class IssueError(ValueError):

@@ -2,7 +2,7 @@ import copy
 
 from app.language import tr
 from app.projects.project import new_id, new_step, read_json, write_json
-from automation.steps import tidied
+from automation.steps import inserted, level_after, moved, settled, shifted, tidied, without
 
 LIMIT = 100
 
@@ -45,37 +45,39 @@ class StepList:
 
     def insert(self, index, step):
         self.remember()
-        self.steps.insert(index, step)
+        self.steps = settled([*self.steps[:index], step, *self.steps[index:]])
 
-    def insert_all(self, index, steps):
+    def insert_all(self, index, steps, level=None):
         self.remember()
-        self.steps[index:index] = steps
+        self.steps = inserted(self.steps, index, steps, level)
 
     def remove(self, *rows):
         self.remember()
-        for row in sorted(rows, reverse=True):
-            self.steps.pop(row)
+        self.steps = without(self.steps, rows)
 
     def move(self, source, target):
         if source == target or not (0 <= source < len(self.steps) and 0 <= target < len(self.steps)):
             return False
+        steps = moved(self.steps, source, target)
+        if steps is None or steps == self.steps:
+            return False
         self.remember()
-        self.steps.insert(target, self.steps.pop(source))
+        self.steps = steps
         return True
 
     def update(self, index, step):
         self.remember(step["id"])
-        self.steps[index] = step
+        self.steps = settled([*self.steps[:index], step, *self.steps[index + 1:]])
 
 
 class Draft(StepList):
-    __slots__ = ("transferred", "base", "end", "tabs", "tab")
+    __slots__ = ("transferred", "base", "end", "tabs", "tab", "level")
 
     def __init__(self, steps=()):
         super().__init__(steps)
         self.transferred = False
         self.base = self.end = None
-        self.tabs, self.tab = None, 0
+        self.tabs, self.tab, self.level = None, 0, 0
 
     def remember(self, editing=None):
         super().remember(editing)
@@ -109,13 +111,14 @@ class Draft(StepList):
     def begin(self, at=None):
         self.remember()
         self.base = self.end = len(self.steps) if at is None else at
+        self.level = 0 if at is None else level_after(self.steps, at)
 
     def record(self, steps):
         previous = self.steps[self.base:self.end]
         for old, step in zip(previous, steps):
             if old["action"] == step["action"]:
                 step["id"] = old["id"]
-        self.steps[self.base:self.end] = steps
+        self.steps[self.base:self.end] = shifted(steps, self.level)
         self.end = self.base + len(steps)
 
     def finish(self, tabs, tab):

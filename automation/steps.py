@@ -1,7 +1,228 @@
 import math
+from keyword import iskeyword
 
 SKIPPED = {"comment"}
 WAIT_SECONDS = 5
+CONDITIONS = {"flow.if_visible", "flow.if_text", "flow.if_value"}
+LOOPS = {"flow.each_row": "satir", "flow.each_value": "deger", "flow.repeat": "sira"}
+OTHERWISE = "flow.else"
+HEADERS = {*CONDITIONS, *LOOPS, OTHERWISE}
+
+
+def loop_name(action, params):
+    name = str((params or {}).get("name") or "")
+    return name if name.isidentifier() and not iskeyword(name) else LOOPS[action]
+
+
+def is_header(step):
+    return step.get("action") in HEADERS
+
+
+def level_of(step):
+    return step.get("level") or 0
+
+
+def leveled(step, level):
+    if level_of(step) == level:
+        return step
+    result = {key: value for key, value in step.items() if key != "level"}
+    return {**result, "level": level} if level else result
+
+
+def level_after(steps, index):
+    return level_of(steps[index - 1]) + is_header(steps[index - 1]) if index > 0 else 0
+
+
+def block_end(steps, index):
+    level = level_of(steps[index])
+    return next((row for row in range(index + 1, len(steps)) if level_of(steps[row]) <= level), len(steps)) if is_header(steps[index]) else index + 1
+
+
+def chain_end(steps, index):
+    end = block_end(steps, index)
+    if steps[index].get("action") in CONDITIONS and end < len(steps) and steps[end].get("action") == OTHERWISE and level_of(steps[end]) == level_of(steps[index]):
+        return block_end(steps, end)
+    return end
+
+
+def settled(steps):
+    result, opened = [], []
+    for step in steps:
+        wanted, level = max(0, level_of(step)), min(max(0, level_of(step)), level_after(result, len(result)))
+        if step.get("action") == OTHERWISE:
+            if (owner := next((entry for entry in reversed(opened) if entry[1] and entry[0] <= wanted), None)) is not None:
+                level, owner[1] = owner[0], False
+                opened = [entry for entry in opened if entry[0] < level]
+        opened = [entry for entry in opened if entry[0] < level]
+        result.append(leveled(step, level))
+        if is_header(step):
+            opened.append([level, step["action"] in CONDITIONS])
+    return result
+
+
+def orphans(steps):
+    result, former = set(), {}
+    for index, step in enumerate(steps):
+        level = level_of(step)
+        if step.get("action") == OTHERWISE and former.get(level) not in CONDITIONS:
+            result.add(index)
+        former = {key: value for key, value in former.items() if key < level}
+        former[level] = step.get("action")
+    return result
+
+
+def owners(steps, index):
+    result, level = [], level_of(steps[index])
+    for row in range(index - 1, -1, -1):
+        if level_of(steps[row]) < level:
+            level = level_of(steps[row])
+            result.append(row)
+    return result
+
+
+def running(steps, selection=(), from_step=None):
+    loops = lambda index: [row for row in owners(steps, index) if steps[row].get("action") in LOOPS]
+    if from_step is not None:
+        return set(range(min([from_step, *loops(from_step)]), len(steps)))
+    return {row for index in selection for row in (index, *loops(index))} if selection else set(range(len(steps)))
+
+
+class Walk:
+    __slots__ = ("steps", "active", "rounds", "bound")
+
+    def __init__(self, steps, active):
+        self.steps, self.active, self.rounds, self.bound = steps, active, [], {}
+
+    @property
+    def repeated(self):
+        return any(number > 1 for number in self.rounds)
+
+    def skip(self, first, last):
+        for index in range(first, last):
+            if index in self.active:
+                yield index, False
+
+    def visits(self, index=0, last=None):
+        former, last = None, len(self.steps) if last is None else last
+        while index < last:
+            step, end = self.steps[index], block_end(self.steps, index)
+            action, decided, former = step.get("action"), former, None
+            if index not in self.active:
+                if is_header(step) and (yield from self.visits(index + 1, end)):
+                    return True
+            elif action == OTHERWISE and decided is not False or is_header(step) and not step.get("enabled", True):
+                former = True if action != OTHERWISE else None
+                yield from self.skip(index, end)
+            else:
+                output, failure = yield index, True
+                if failure == "stop":
+                    return True
+                if action in LOOPS and not failure:
+                    if (yield from self.repeat(step, index, end, output)):
+                        return True
+                elif is_header(step):
+                    former = bool(failure or output)
+                    if output and not failure:
+                        if (yield from self.visits(index + 1, end)):
+                            return True
+                    else:
+                        yield from self.skip(index + 1, end)
+            index = end
+        return False
+
+    def repeat(self, step, index, end, items):
+        params = step.get("params") or {}
+        name = loop_name(step["action"], params)
+        before = self.bound.get(name)
+        if not items:
+            yield from self.skip(index + 1, end)
+        for number, item in enumerate(items or (), 1):
+            self.bound[name] = item
+            self.rounds.append(number)
+            broken = yield from self.visits(index + 1, end)
+            self.rounds.pop()
+            if broken and params.get("on_error") != "next":
+                return True
+        self.bound.pop(name, None)
+        if before is not None:
+            self.bound[name] = before
+        return False
+
+
+def merged_status(former, status, repeated):
+    order = ("SKIP", "PASS", "RUNNING", "CANCELLED", "FAIL", "ERROR")
+    return former if repeated and former in order and former != "RUNNING" and order.index(former) > order.index(status) else status
+
+
+def without(steps, rows):
+    result, gone = list(steps), set(rows)
+    for row in sorted(rows, reverse=True):
+        if row in gone and is_header(steps[row]) and steps[row]["action"] in CONDITIONS:
+            end = block_end(steps, row)
+            if chain_end(steps, row) != end:
+                gone.add(end)
+    for row in gone:
+        for child in range(row + 1, block_end(steps, row)):
+            result[child] = leveled(result[child], max(0, level_of(result[child]) - 1))
+    return settled([step for index, step in enumerate(result) if index not in gone])
+
+
+def shifted(steps, base):
+    lowest = min(map(level_of, steps), default=0)
+    return [leveled(step, level_of(step) - lowest + base) for step in steps]
+
+
+def moved(steps, source, target):
+    size = chain_end(steps, source) - source
+    line = target + (target > source)
+    if source < line <= source + size:
+        line = source + size + 1
+    if line > len(steps):
+        return None
+    block, rest = steps[source:source + size], [*steps[:source], *steps[source + size:]]
+    place = line if line <= source else line - size
+    lowest = level_of(rest[place]) + (rest[place].get("action") == OTHERWISE) if place < len(rest) else 0
+    inside, own = level_after(rest, place), level_of(block[0])
+    base = inside if place and is_header(rest[place - 1]) else max(lowest, min(own, inside))
+    return settled([*rest[:place], *shifted(block, base), *rest[place:]])
+
+
+def expanded(steps, rows):
+    return sorted({child for row in rows for child in range(row, chain_end(steps, row))})
+
+
+def nested(steps, rows, change):
+    taken = expanded(steps, rows)
+    if not taken or taken != list(range(taken[0], taken[-1] + 1)) or steps[taken[0]].get("action") == OTHERWISE:
+        return None
+    first, last = taken[0], taken[-1] + 1
+    block, level = steps[first:last], level_of(steps[first])
+    if change > 0:
+        result = settled([*steps[:first], *shifted(block, level + 1), *steps[last:]])
+        return result if level_of(result[first]) > level else None
+    parent = next(iter(owners(steps, first)), None)
+    if parent is None:
+        return None
+    end = chain_end(steps, parent)
+    return settled([*steps[:first], *steps[last:end], *shifted(block, level_of(steps[parent])), *steps[end:]])
+
+
+def inserted(steps, index, new, level=None):
+    if level is None:
+        level = level_after(steps, index) if index < len(steps) or index and is_header(steps[index - 1]) else 0
+    return settled([*steps[:index], *shifted(new, level), *steps[index:]])
+
+
+def condition_of(steps, index):
+    if not 0 <= index < len(steps):
+        return None
+    chain = [row for row in (index, *owners(steps, index)) if steps[row].get("action") in CONDITIONS]
+    return next((row for row in chain if chain_end(steps, row) == block_end(steps, row)), None)
+
+
+def idle(steps):
+    return {child for row, step in enumerate(steps) if is_header(step) and not step.get("enabled", True)
+            for child in range(row + 1, block_end(steps, row))}
 
 
 def wait_params(seconds=WAIT_SECONDS):

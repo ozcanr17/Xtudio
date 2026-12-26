@@ -43,6 +43,13 @@ TOPICS = (
         ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
         ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
+    ("tree", tr("Koşul ve tekrar"), tr("Bazı adımlar yalnız gerektiğinde, bazıları birden çok kez çalışabilir. Kod yazman gerekmez."), "tests", (
+        ("add", tr("Ekle"), tr("Adım ekle düğmesinin yanındaki oku aç, Aksiyon ekle altında Koşul ve tekrar grubundan seç. Sonra eklediğin adımlar içine girer.")),
+        ("tree", tr("Koşul"), tr("Bir nesne görünüyorsa, sayfada bir yazı varsa veya bir değer uyuyorsa içindeki adımlar çalışır. Tersi için sağ tıkla ve Değilse ekle de.")),
+        ("refresh", tr("Tekrar"), tr("İçindeki adımlar yazdığın sayı kadar, listendeki her değer için veya bir dosyanın her satırı için çalışır.")),
+        ("table", tr("Satırdaki değeri kullan"), tr("Tekrarın içindeki adımda, kutunun yanındaki tablo düğmesine bas ve sütunu seç. Her turda o satırın değeri yazılır.")),
+        ("right", tr("İçeri al, dışarı çıkar"), tr("Üstteki sol ve sağ oklarla adımı bir koşulun içine alır veya dışına çıkarırsın. Sürükleyerek de olur."))),
+     tr("Excel tablosunu CSV olarak kaydedip kullanabilirsin.")),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni adım listesinin altında yazar. Metni oradan seçip kopyalayabilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
         ("halt", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
@@ -69,7 +76,7 @@ TOPICS = (
     ("text", tr("Kod görünümü"), tr("Aynı test Türkçe kod olarak da görünür. İki görünüm birbirini izler."), "tests", (
         ("text", tr("Yazmaya başla"), tr("Birkaç harf yaz, önerilerden seç. Önce nesne, sonra işlem, sonra değer gelir.")),
         ("warning", tr("Yanlış satır"), tr("Düzeltilmesi gereken satır işaretlenir. Adımlar bu sırada son geçerli hâlinde bekler.")),
-        ("copy", tr("Python testine dönüştür"), tr("Döngü ve koşul gerekiyorsa testin Python kopyasını oluştur. Adım testi olduğu gibi kalır."))), ""),
+        ("copy", tr("Python testine dönüştür"), tr("Adım listesine sığmayan kod gerekiyorsa testin Python kopyasını oluştur. Adım testi olduğu gibi kalır."))), ""),
     ("project", tr("Proje ve dosyalar"), tr("Proje sıradan bir klasördür. Kopyalayabilir, yedekleyebilir veya ekiple paylaşabilirsin."), "", (
         ("group", "test_cases, test_suites", tr("Testlerin ve test setlerin.")),
         ("object", "objects", tr("Kaydedilen web ve Windows nesneleri.")),

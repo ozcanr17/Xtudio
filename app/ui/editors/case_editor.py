@@ -262,6 +262,7 @@ class CaseEditor(Editor):
             self.panel.show_step(None)
         elif not self.panel.shows(self.steps.steps[row], row + 1):
             step = self.steps.steps[row]
+            self.panel.offer(self.steps.steps, row)
             self.panel.show_step(step, row + 1, bool((step.get("params") or {}).get("until_next")) and not following_target(self.steps.steps, row))
 
     def apply_step(self, step):

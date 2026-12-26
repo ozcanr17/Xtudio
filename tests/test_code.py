@@ -154,7 +154,8 @@ class CodeTests(unittest.TestCase):
         completer = Completer(names)
         for name in ("ana_sayfa.ara_dugmesi", "sonuclar.siralama", "ana_sayfa.arama_alani"):
             for item in completer.complete(name + ".").items:
-                line = f"{name.rpartition('.')[0]}.{item.example}"
+                owner, header = name.rpartition(".")[0], item.example.startswith("if ")
+                line = f"if {owner}.{item.example[3:]}\n    pass" if header else f"{owner}.{item.example}"
                 with self.subTest(line):
                     messages = [issue.message for issue in parse(line, names)[1]]
                     self.assertEqual([message for message in messages if "alanını doldurun" not in message], [])

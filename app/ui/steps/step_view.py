@@ -9,6 +9,7 @@ from automation.labels import action_label
 from automation.messages import explain
 from automation.names import record_name
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
+from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE
 
 from app.language import tr
 from app.projects.image_links import picture_for
@@ -36,6 +37,7 @@ KINDS = {
     "web.storage": (tr("Tarayıcı"), "browser"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
     "runtime.set": (tr("Değişken"), "text"), "runtime.log": (tr("Günlük"), "text"),
+    **{action: (tr("Koşul"), "tree") for action in (*CONDITIONS, OTHERWISE)}, **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
 FIXED = {"object.click": tr("Tek tıklama"), "object.double_click": tr("Çift tıklama"), "object.right_click": tr("Sağ tıklama"),
          "object.check": tr("İşaretle"), "object.uncheck": tr("İşareti kaldır"), "object.clear": tr("Temizle")}
@@ -67,10 +69,31 @@ def longest(step, default):
     return tr("en çok {} sn", decimal(seconds))
 
 
+SIGNS = {"equal": "=", "different": "≠", "contains": tr("içerir"), "lacks": tr("içermez"), "greater": ">", "less": "<", "empty": tr("boş"), "filled": tr("boş değil")}
+
+
+def flow_text(action, params):
+    if action == "flow.if_visible":
+        return tr("Görünüyorsa") if params.get("visible", True) else tr("Görünmüyorsa")
+    if action == "flow.if_text":
+        return tr("“{}” varsa", params.get("expected", "")) if params.get("present", True) else tr("“{}” yoksa", params.get("expected", ""))
+    if action == "flow.if_value":
+        compare = params.get("compare", "equal")
+        right = "" if compare in {"empty", "filled"} else text_value(params.get("right", "")) or tr("boş")
+        return " ".join(part for part in (text_value(params.get("left", "")), SIGNS.get(compare, compare), right) if part)
+    if action == "flow.each_row":
+        return Path(str(params.get("file", ""))).name
+    if action == "flow.each_value":
+        return text_value(params.get("values", "")).replace("\n", ", ")
+    return tr("{} kez", text_value(params.get("count", ""))) if action == "flow.repeat" else ""
+
+
 def value_text(step, default=10):
     action, params = step.get("action", ""), step.get("params") or {}
     if not action:
         return tr("Sağdaki panelden seç")
+    if action in HEADERS:
+        return flow_text(action, params)
     if action in PAGES:
         return f"{PAGES[action]}, {longest(step, default)}"
     if is_image(step.get("target")):
@@ -156,7 +179,7 @@ RESULTS = {status: (label, glyph, color, False, "", background) for status, labe
     ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
 STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
 STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
-UNTIMED = {"runtime.wait", "runtime.set", "runtime.log", "comment"}
+UNTIMED = {*HEADERS, "runtime.wait", "runtime.set", "runtime.log", "comment"}
 
 
 def step_label(step):

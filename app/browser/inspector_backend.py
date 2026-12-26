@@ -183,6 +183,9 @@ class InspectorWorker:
         if command == "replay_step":
             if self.replay_runtime is None:
                 raise ValueError(tr("Önce taslağı başlatın."))
+            for name in payload.get("unbound", ()):
+                self.replay_runtime.variables.pop(name, None)
+            self.replay_runtime.variables.update(payload.get("bound", {}))
             try:
                 result = self.replay_runtime.action(payload["action"], payload.get("target", ""),
                                                     payload.get("params", {}), payload.get("timeout"))
@@ -190,6 +193,8 @@ class InspectorWorker:
                 if payload.get("shots") != "never":
                     self.shoot(payload)
                 raise
+            if payload.get("store"):
+                self.replay_runtime.variables[payload["store"]] = result
             if payload.get("shots") == "all":
                 self.shoot(payload)
             return result

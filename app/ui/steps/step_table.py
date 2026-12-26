@@ -16,13 +16,13 @@ STOP_ZONE, DIMMED, VEILED, FADE = 24, .38, .14, 170
 
 
 class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level")
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide=False):
         self.text, self.glyph, self.color, self.strong = str(text), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
-        self.tone, self.dim, self.level = tone, dim, level
+        self.tone, self.dim, self.level, self.guide = tone, dim, level, guide
 
     def data(self):
         return tuple(getattr(self, name) for name in self.__slots__)
@@ -71,6 +71,11 @@ class StepDelegate(SelectionDelegate):
     @staticmethod
     def paint_cell(painter, inner, font, cell, palette):
         painter.setFont(font)
+        if cell.guide:
+            painter.setPen(QPen(QColor(palette["line"]), 1.4))
+            for depth in range(cell.level):
+                x = inner.left() + depth * scaled(22) + scaled(8)
+                painter.drawLine(x, inner.top(), x, inner.bottom() + 1)
         inner.setLeft(inner.left() + cell.level * scaled(22))
         if cell.swatch:
             width, height = scaled(34), scaled(18)
@@ -147,6 +152,7 @@ def badge_width(labels):
 class StepTable(QTableWidget):
     moved = Signal(int, int)
     shifted = Signal(int)
+    nested = Signal(int)
     removal = Signal()
     opened = Signal(int)
     copied = Signal()
@@ -488,6 +494,8 @@ class StepTable(QTableWidget):
         alt = event.modifiers() == Qt.KeyboardModifier.AltModifier
         if alt and event.key() in {Qt.Key.Key_Up, Qt.Key.Key_Down}:
             self.shifted.emit(-1 if event.key() == Qt.Key.Key_Up else 1)
+        elif alt and event.key() in {Qt.Key.Key_Left, Qt.Key.Key_Right}:
+            self.nested.emit(-1 if event.key() == Qt.Key.Key_Left else 1)
         elif event.key() == Qt.Key.Key_Delete:
             self.removal.emit()
         elif action := next((signal for sequence, signal in (

@@ -21,11 +21,12 @@ FAMILIES = (
     (tr("Tüm işlemler"), ()),
     (tr("Nesne işlemleri"), "object."), (tr("Tarayıcı"), "web."), (tr("Doğrulama"), "assert."),
     (tr("Windows"), "windows."), (tr("Görsel ve video"), "vision."), (tr("Ses"), "audio."),
+    (tr("Koşul ve tekrar"), "flow."),
     (tr("Kütüphane ve akış"), ("library.call", "runtime.set", "runtime.wait", "runtime.log", "comment")),
 )
 TEXT_FIELDS = {
     "url", "browser", "text", "message", "operation", "direction", "policy", "path", "executable",
-    "keys", "by", "region", "destination", "lang", "area", "reference", "endpoint", "profile", "name",
+    "keys", "by", "compare", "file", "values", "on_error", "region", "destination", "lang", "area", "reference", "endpoint", "profile", "name",
 }
 
 

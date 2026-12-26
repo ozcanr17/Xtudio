@@ -2,7 +2,8 @@ import re
 
 from automation.inspection import ascii_key
 from automation.operations import free_operations, object_operations, registry, type_label
-from automation.script import NOTE, PAGE_OPEN, field_literal, literal
+from automation.steps import LOOPS, OTHERWISE
+from automation.script import HEADER_NAMES, NOTE, PAGE_OPEN, field_literal, literal
 from app.language import tr
 
 STAGES = (tr("Nesne"), tr("İşlem"), tr("Parametre"))
@@ -58,6 +59,11 @@ def open_call(line):
     return call, quote, stack
 
 
+def headed(operation, text):
+    action = next(iter(operation.actions.values()))
+    return text if operation.name not in HEADER_NAMES else f"for {LOOPS[action]} in {text}:" if action in LOOPS else f"if {text}:"
+
+
 def ranked(items, wanted):
     scored = []
     for item, texts in items:
@@ -91,7 +97,7 @@ class Completer:
         if found:
             return Completion(1, self.operations(found, last) + items, start)
         if not owner:
-            items += self.free(last)
+            items += self.free(last, not line[:start].strip())
         elif owner in self.names.pages or items:
             items += ranked([(self.page_open(owner), ("ac", PAGE_OPEN.label))], fold(last))
         return Completion(0, items, start)
@@ -133,11 +139,14 @@ class Completer:
 
     def operation(self, item, path, found=None):
         first = next((self.example(item, field, found)[0] for field in item.fields if field.required or field.name == "beklenen"), "")
-        return Suggestion(item.name, item.topic, item.label, item.description, f"{path}({first})", item.name + "(")
+        return Suggestion(item.name, item.topic, item.label, item.description, headed(item, f"{path}({first})"), item.name + "(")
 
-    def free(self, last):
+    def free(self, last, opening=False):
         wanted = fold(last)
-        items = ranked([(self.operation(item, item.name), (item.name, item.label)) for item in (*free_operations(), NOTE)], wanted)
+        items = ranked([(self.operation(item, item.name), (item.name, item.label)) for item in (*free_operations(), NOTE) if OTHERWISE not in item.actions.values()], wanted)
+        for item in items if opening else ():
+            if item.text in HEADER_NAMES:
+                item.insert = headed(registry()[item.text], item.insert).removesuffix(":")
         words = [(Suggestion(word, "Python", word, tr("Python testlerinde kullanılabilir."), word, word), (word,)) for word in self.words]
         return items + (ranked(words, wanted) if wanted else [])
 

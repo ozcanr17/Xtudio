@@ -15,7 +15,7 @@ from app.projects.image_links import stamp
 from app.projects.project import write_text
 from app.browser.web_recording import python_script
 from automation.messages import explain
-from automation.steps import bounded_wait, following_target
+from automation.steps import Walk, bounded_wait, following_target, idle, merged_status, orphans, running, settled
 from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
@@ -343,13 +343,13 @@ class RecordingPage(StepCommands, QWidget):
 
     def row(self, step, index, names):
         note = self.notes.get(step["id"])
-        return step_cells(step, index, names, self.studio.project, self.outcome(step)["status"], self.shot(step)), ((note, "error"),) if note else self.lack_note(step)
+        return step_cells(step, index, names, self.studio.project, self.outcome(step)["status"], self.shot(step), index in self.unused), ((note, "error"),) if note else self.lack_note(step)
 
     def refresh(self, current=None, *, editor=True):
         if current is None:
             current = self.grid.currentRow()
         current = min(current, len(self.steps) - 1)
-        names = self.step_names()
+        names, self.unused = self.step_names(), idle(self.steps)
         self.show_results_column()
         self.grid.set_rows([self.row(step, index, names) for index, step in enumerate(self.steps)], current)
         self.grid.set_stops(self.steps, self.index if self.paused else None)
@@ -365,6 +365,7 @@ class RecordingPage(StepCommands, QWidget):
             self.editor.show_step(None)
         elif not self.editor.shows(self.steps[row], row + 1):
             step = self.steps[row]
+            self.editor.offer(self.steps, row)
             self.editor.show_step(step, row + 1, bool((step.get("params") or {}).get("until_next")) and not following_target(self.steps, row))
 
     def selected(self):
@@ -407,7 +408,7 @@ class RecordingPage(StepCommands, QWidget):
         self.draft.update(row, step)
         self.mutate(self.grid.currentRow())
 
-    def insert_steps(self, steps, index=None):
+    def insert_steps(self, steps, index=None, level=None):
         inspector = self.studio.inspector
         if not steps or not self.editable or not self.settle():
             return
@@ -415,14 +416,14 @@ class RecordingPage(StepCommands, QWidget):
             self.append_step(steps[0], inspector.browser_channel or inspector.browser.currentData(), inspector.replay_url(inspector.connected_url))
             return
         index = self.insertion_row() if index is None else index
-        self.draft.insert_all(index, steps)
+        self.draft.insert_all(index, steps, level)
         self.mutate(index)
         self.grid.select_rows(index, index + len(steps) - 1)
         self.show_editor()
         self.update_bar()
 
-    def delete(self):
-        rows = self.grid.rows()
+    def delete(self, rows=None):
+        rows = rows or self.rows_to_delete()
         if self.editable and rows and self.drop_edits(rows):
             self.draft.remove(*rows)
             self.mutate(min(rows[0], len(self.steps) - 1))
@@ -437,8 +438,10 @@ class RecordingPage(StepCommands, QWidget):
         return (*self.result_commands(), (tr("Buradan sonrasına kaydet"), self.record_here, self.editable and self.grid.rows()),)
 
     def drag(self, source, target):
-        if self.editable and self.settle() and self.draft.move(source, target):
-            self.mutate(target)
+        if self.editable and self.settle() and 0 <= source < len(self.steps):
+            identifier = self.steps[source]["id"]
+            if self.draft.move(source, target):
+                self.mutate(self.place_of(identifier))
 
     def clear(self):
         if self.steps and self.editable:
@@ -504,11 +507,19 @@ class RecordingPage(StepCommands, QWidget):
             self.selected()
             self.show_notice(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra oynat.", empty[0] + 1))
             return
+        if lost := sorted(index for index in orphans(self.steps) if self.steps[index].get("enabled", True)):
+            self.queued = False
+            self.grid.selectRow(lost[0])
+            self.show_notice(tr("{}. adımdaki “Değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
+            return
         self.queued = False
         if not self.studio.images_ready(self):
             return
         self.go_on = choice(self.studio.settings, "run_failure") == "continue"
-        self.snapshot = copy.deepcopy(self.steps)
+        self.snapshot = settled(copy.deepcopy(self.steps))
+        self.walk = Walk(self.snapshot, running(self.snapshot))
+        self.visits, self.reply, self.upcoming, self.bound = self.walk.visits(), None, None, {}
+        self.broken = self.ended = False
         self.running = True
         self.index = 0
         self.wait_end = None
@@ -531,26 +542,28 @@ class RecordingPage(StepCommands, QWidget):
     def advance(self, resumed=False):
         if not self.running or self.paused:
             return
-        ended = 0 < self.index < len(self.snapshot) and self.snapshot[self.index - 1].get("finish")
-        if failed := list(self.results.values()).count("error"):
-            if ended or self.index >= len(self.snapshot):
-                self.completed(tr("Taslak sonuna kadar çalıştı, {} adım hata verdi.", failed))
-                return
-        if ended or self.index >= len(self.snapshot):
-            self.completed(tr("Taslak {}. adımda bitti, sonraki adımlar çalışmadı.", self.index) if ended else tr("Taslak başarıyla çalıştı."))
+        if not resumed:
+            self.upcoming = None if self.ended else self.next_visit()
+        if self.upcoming is None:
+            failed, early = list(self.results.values()).count("error"), self.ended and self.index < len(self.snapshot)
+            self.completed("" if self.broken else tr("Taslak sonuna kadar çalıştı, {} adım hata verdi.", failed) if failed else
+                           tr("Taslak {}. adımda bitti, sonraki adımlar çalışmadı.", self.index) if early else tr("Taslak başarıyla çalıştı."))
             return
-        step = bounded_wait(self.snapshot, self.index)
-        if step.get("breakpoint") and not resumed:
-            self.paused = True
-            self.refresh(self.index)
+        row, live = self.upcoming
+        step, self.broken = bounded_wait(self.snapshot, row), False
+        if live and step.get("breakpoint") and not resumed:
+            self.index, self.paused = row, True
+            self.refresh(row)
             return
-        self.index += 1
+        self.index = row + 1
         action = step["action"]
-        if action in {"web.open", "comment"} or not step.get("enabled", True):
-            self.results[step["id"]] = "passed" if action == "web.open" else "skipped"
+        if not live or action in {"web.open", "comment"} or not step.get("enabled", True):
+            self.settle_result(step, "passed" if live and action == "web.open" else "skipped")
+            self.reply = ("", "") if live else None
+            self.ended = live and bool(step.get("finish"))
             self.timer.start(0)
             return
-        self.results[step["id"]] = "running"
+        self.settle_result(step, "running")
         self.step_started = time.monotonic()
         self.refresh(self.index - 1)
         if action == "runtime.wait":
@@ -559,8 +572,23 @@ class RecordingPage(StepCommands, QWidget):
             self.tick()
             return
         options = run_options(self.studio.settings)
-        self.studio.inspector.send("replay_step", {**step, "shots": options["screenshots"], "shot_area": options["shot_area"],
+        bound = {name: value for name, value in self.walk.bound.items()}
+        unbound, self.bound = [name for name in self.bound if name not in bound], bound
+        self.studio.inspector.send("replay_step", {**step, "bound": bound, "unbound": unbound, "shots": options["screenshots"], "shot_area": options["shot_area"],
                                                    "shot": str(self.path.parent / SHOTS / f"{step['id']}.png")})
+
+    def next_visit(self):
+        try:
+            return self.visits.send(self.reply)
+        except StopIteration:
+            return None
+        finally:
+            self.reply = None
+
+    def settle_result(self, step, state):
+        former = STATUS.get(self.results.get(step["id"]))
+        if merged_status(former, STATUS[state], self.walk.repeated) == STATUS[state]:
+            self.results[step["id"]] = state
 
     def tick(self):
         if self.wait_end is None:
@@ -574,12 +602,14 @@ class RecordingPage(StepCommands, QWidget):
         else:
             self.timer.start(max(1, round(remaining * 1000)))
 
-    def finish_step(self):
+    def finish_step(self, output=None):
         if not self.running:
             return
         self.wait_end = self.wait_target = None
         step = self.snapshot[self.index - 1]
-        self.results[step["id"]], self.times[step["id"]] = "passed", time.monotonic() - self.step_started
+        self.settle_result(step, "passed")
+        self.times[step["id"]] = time.monotonic() - self.step_started
+        self.reply, self.ended = (output, ""), bool(step.get("finish"))
         self.collect_shot(step)
         self.refresh(self.index - 1)
         self.timer.start(0)
@@ -592,7 +622,7 @@ class RecordingPage(StepCommands, QWidget):
         elif command == "replay_visible" and not value:
             self.timer.start(max(1, min(80, round((self.wait_end - time.monotonic()) * 1000))))
         else:
-            self.finish_step()
+            self.finish_step(value)
 
     def error(self, message):
         if not self.running:
@@ -604,11 +634,12 @@ class RecordingPage(StepCommands, QWidget):
             self.raw[step["id"]], self.times[step["id"]] = str(message), time.monotonic() - self.step_started
             self.collect_shot(step)
             if step.get("on_failure", "continue" if self.go_on else "stop") == "continue":
-                self.wait_end = self.wait_target = None
-                self.refresh(self.index - 1)
-                self.timer.start(0)
-                return
-            self.completed("")
+                self.reply, self.ended = (None, "continue"), bool(step.get("finish"))
+            else:
+                self.reply, self.broken = (None, "stop"), True
+            self.wait_end = self.wait_target = None
+            self.refresh(self.index - 1)
+            self.advance() if self.broken else self.timer.start(0)
         else:
             self.completed(reason)
 

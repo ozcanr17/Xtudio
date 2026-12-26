@@ -11,7 +11,8 @@ from app.projects.image_links import SOURCE, image_key
 from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, TYPES, USE, describe_step, element_type, free_operations,
                                    object_operations, registry, sections, type_label)
 from automation.script import NOTE
-from automation.steps import wait_params
+from automation.flow import offered
+from automation.steps import HEADERS, block_end, wait_params
 from app.browser.web_recording import repaired
 from app.language import tr
 from app.ui.components.delegates import RowTree, TreeDelegate
@@ -29,6 +30,7 @@ from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import button, combo, glyph_button, heading, muted, set_flag, set_glyph
 
 ROLE = Qt.ItemDataRole.UserRole
+READING = tr("Oku")
 FREE = ("tikla", "yaz", "sayfaya_git", "bekle", "sayfada_yaziyi_kontrol_et", "durumu_kontrol_et", "tarayici_ac")
 IMAGE_TWINS = {"tikla": "gorsele_tikla", "yaz": "gorsele_yaz", "uzerine_gel": "gorselin_uzerine_gel", "durumu_kontrol_et": "gorseli_kontrol_et",
                "gorunmesini_bekle": "gorseli_bekle"}
@@ -288,7 +290,20 @@ class StepPanel(QFrame):
         timing.addWidget(self.timeout)
         self.form = OperationForm(tail=self.timeout_box)
         self.form.changed.connect(self.commit)
+        self.filled = False
         content.addWidget(self.form)
+        self.store_box = QWidget()
+        storing = QVBoxLayout(self.store_box)
+        storing.setContentsMargins(0, 0, 0, 0)
+        storing.setSpacing(5)
+        storing.addWidget(muted(tr("Okunan değeri şu adla sakla")))
+        self.store = QLineEdit()
+        self.store.setAccessibleName(tr("Okunan değeri şu adla sakla"))
+        self.store.setPlaceholderText(tr("Örnek: fiyat"))
+        explain_with(self.store, tr("Sakladığın değeri sonraki adımlarda ve koşullarda kullanabilirsin. Boş bırakırsan değer saklanmaz."))
+        self.store.textEdited.connect(lambda *_: self.commit())
+        storing.addWidget(self.store)
+        content.addWidget(self.store_box)
         layout.addWidget(box)
         layout.addWidget(line())
         self.more_area = QWidget()
@@ -508,6 +523,10 @@ class StepPanel(QFrame):
             self.project = project
             self.refresh()
 
+    def offer(self, steps, row):
+        self.form.offers = offered(self.project, steps, row)
+        self.filled = block_end(steps, row) > row + 1
+
     def show_step(self, step, number=0, lonely=False):
         same = bool(step) and bool(self.saved) and self.saved["id"] == step["id"]
         self.fresh, self.saved, self.invalid, self.number, self.lonely = False, copy.deepcopy(step), False, number, lonely
@@ -538,6 +557,7 @@ class StepPanel(QFrame):
         if operation and operation.target_kind in TARGETS:
             self.fill_targets(operation.target_kind, step.get("target") or "")
         self.timeout.setText("" if step.get("timeout") is None else decimal(step["timeout"]))
+        self.store.setText(step.get("store") or "")
 
     def start_new(self):
         self.fresh, self.step, self.saved, self.invalid = True, None, None, False
@@ -551,6 +571,7 @@ class StepPanel(QFrame):
         self.add_btn.show()
         self.choice = self.choices[""]
         self.timeout.clear()
+        self.store.clear()
         self.show_choice()
         self.choice_changed.emit()
 
@@ -620,7 +641,8 @@ class StepPanel(QFrame):
             self.fill_targets(kind)
         actions = set(operation.actions.values()) if operation else {self.step["action"]} if self.step else set()
         self.timeout_box.setVisible(bool(actions - {""}) and not actions & UNTIMED)
-        self.settings_box.setVisible(kind in TARGETS or bool(self.form.fields) or not self.timeout_box.isHidden())
+        self.store_box.setVisible(operation is not None and operation.topic == READING)
+        self.settings_box.setVisible(not self.store_box.isHidden() or kind in TARGETS or bool(self.form.fields) or not self.timeout_box.isHidden())
         self.timeout.setPlaceholderText(decimal(IMAGE_TIMEOUT if self.choice.engine == "vision" else default_timeout(self.project)))
         self.note.setText(self.advice())
         self.note.setVisible(bool(self.note.text()))
@@ -648,6 +670,10 @@ class StepPanel(QFrame):
                 parts.append(tr("Sonraki adımın nesnesi yok, sürenin tamamı beklenir."))
         elif str((step.get("params") or {}).get("value", "")).startswith("${env:"):
             parts.append(tr("Gizli değer kaydedilmez, çalışırken ortam değişkeninden okunur."))
+        elif step.get("action") in HEADERS:
+            parts.append(self.operation.description)
+            if not self.filled:
+                parts.append(tr("Şu an içi boş. Adım ekle dediğinde yeni adım içine girer, var olanları da sürükleyip hemen altına bırakabilirsin."))
         elif name == "sayfanin_acilmasini_bekle":
             parts.append(self.operation.description)
         return " ".join(parts)
@@ -755,6 +781,12 @@ class StepPanel(QFrame):
         step.pop("timeout", None)
         if timeout is not None:
             step["timeout"] = timeout
+        if not self.store_box.isHidden():
+            step.pop("store", None)
+            if name := self.store.text().strip():
+                if not name.isidentifier():
+                    raise ValueError(tr("Adda yalnız harf, rakam ve alt çizgi kullan. Örnek: toplam_fiyat"))
+                step["store"] = name
         if step.get("page_title") and params.get("url") != (self.step.get("params") or {}).get("url"):
             del step["page_title"]
         if self.embed and self.operation.target_kind == "object" and not kept:

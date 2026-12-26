@@ -15,7 +15,7 @@ from app.ui.components.color_picker import pick_screen_color
 from app.ui.components.path_field import PathCompleter, browse, into_project
 from app.ui.components.sheet import prompt_color
 from app.ui.components.theme import colors
-from app.ui.components.widgets import button, combo, glyph_button, muted, scalar, text_value
+from app.ui.components.widgets import Menu, button, combo, glyph_button, muted, scalar, text_value
 
 REFERENCE = re.compile(r"\$\{[^}]+\}")
 TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula", "css_ozelligini_dogrula"}
@@ -139,7 +139,7 @@ class FlowLayout(QLayout):
 class FieldEditor(QWidget):
     changed = Signal()
 
-    def __init__(self, field, operation, *, options=(), secret=False, project=None, capture=None):
+    def __init__(self, field, operation, *, options=(), secret=False, project=None, capture=None, offers=()):
         super().__init__()
         self.field, self.operation, self.project = field, operation, project
         layout = QVBoxLayout(self)
@@ -188,6 +188,9 @@ class FieldEditor(QWidget):
         elif field.kind in PATHS:
             PathCompleter(self.editor, project.root if project else None)
             row.addWidget(glyph_button("open", tr("Klasör seç") if field.kind == "folder" else tr("Dosya gezgininde seç"), self.pick_file))
+        elif offers and not secret and isinstance(self.editor, QLineEdit) and field.kind != "advanced":
+            self.offer_btn = glyph_button("table", tr("Satırdan veya saklanan değerlerden birini ekle"), lambda: self.show_offers(offers))
+            row.addWidget(self.offer_btn)
         if field.kind == "reference" and capture:
             layout.addWidget(button(tr("Şu anki hâlini referans yap"), capture), 0, Qt.AlignmentFlag.AlignLeft)
         if field.param == "region" or field.kind == "reference" and not capture and operation.target_kind != "object":
@@ -205,6 +208,17 @@ class FieldEditor(QWidget):
         self.error.setWordWrap(True)
         self.error.hide()
         layout.addWidget(self.error)
+
+    def show_offers(self, offers):
+        menu = Menu(parent=self)
+        for label, reference in offers:
+            menu.addAction(label, lambda reference=reference: self.insert(reference))
+        menu.exec(self.offer_btn.mapToGlobal(self.offer_btn.rect().bottomLeft()))
+
+    def insert(self, reference):
+        self.editor.insert(reference)
+        self.edited()
+        self.editor.setFocus()
 
     def edited(self):
         self.show_error("")
@@ -351,7 +365,7 @@ class OperationForm(QWidget):
         self.tail = tail
         self.columns = columns
         self.fields = {}
-        self.extra = {}
+        self.extra, self.offers = {}, ()
         self.body = QGridLayout(self)
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setVerticalSpacing(13)
@@ -378,7 +392,7 @@ class OperationForm(QWidget):
             if field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied or field.param in RARE and not supplied.get(field.name):
                 continue
             editor = FieldEditor(field, operation, options=options if field.kind == "options" else (), secret=secret,
-                                 project=project, capture=capture)
+                                 project=project, capture=capture, offers=self.offers)
             editor.set(shown.get(field.name))
             editor.changed.connect(self.changed)
             self.fields[field.name] = editor

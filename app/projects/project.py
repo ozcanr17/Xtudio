@@ -357,6 +357,7 @@ class Project:
 
     def validate(self):
         from automation.actions import ACTIONS
+        from automation.steps import orphans
         issues = []
         seen = {}
         for folder in AUTHORING_FOLDERS:
@@ -379,6 +380,7 @@ class Project:
                         for case in data.get("cases", []):
                             self.lookup("test_cases", case)
                     if folder == "test_cases":
+                        issues += [tr("{}: {}. adımdaki “Değilse” bir koşulun hemen altında olmalı", relative, index + 1) for index in sorted(orphans(data.get("steps", [])))]
                         for step in data.get("steps", []):
                             action = ACTIONS.get(step.get("action"))
                             if step.get("action") == "comment":

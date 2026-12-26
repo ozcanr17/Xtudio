@@ -2,6 +2,7 @@ from .errors import AutomationError
 from app.language import tr
 from .names import CodeNames
 from .operations import free_operations, registry
+from .steps import LOOPS
 from .script import EMPTY, NOTE, PAGE_OPEN, STATES, ScriptError, bind, finish
 
 Durum = type("Durum", (), STATES)
@@ -17,13 +18,13 @@ def execute(label, spec, target):
     from .runtime import current
     runtime = current()
     if not spec["enabled"] or spec["action"] == "comment":
-        return None
+        return () if spec["action"] in LOOPS else None
 
     def run():
         result = runtime.action(spec["action"], target, spec["params"], spec.get("timeout"))
         if "store" in spec:
             runtime.variables[spec["store"]] = result
-        return result
+        return runtime.looping(spec["action"], spec["params"], result) if spec["action"] in LOOPS else result
 
     if runtime.python_step is None:
         return run()

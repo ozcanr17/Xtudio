@@ -21,6 +21,8 @@ ACTION_NAMES = {
     "vision.screenshot": "Ekran görüntüsü al", "vision.ocr": "Ekrandaki yazıyı oku",
     "vision.find_text": "Ekranda yazı bul", "vision.wait_text": "Ekranda yazı görünmesini bekle", "vision.click_text": "Ekrandaki yazıya tıkla",
     "vision.compare": "Görselleri karşılaştır", "library.call": "Kütüphane işlevini çalıştır",
+    "flow.if_visible": "Nesne görünüyorsa", "flow.if_text": "Sayfada yazı varsa", "flow.if_value": "Değer uyuyorsa", "flow.else": "Değilse",
+    "flow.each_row": "Dosyadaki her satır için", "flow.each_value": "Listedeki her değer için", "flow.repeat": "Tekrarla",
     "runtime.set": "Değişken ata", "runtime.log": "İşlem günlüğüne yaz",
     "runtime.wait": "Bekle", "comment": "Not ekle",
     "assert.equal": "Değerlerin eşitliğini doğrula", "assert.text": "Öğe metnini doğrula",
@@ -63,6 +65,8 @@ OBJECT_OPERATIONS = {
 }
 
 FIELD_NAMES = {
+    "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
+    "file": "Veri dosyası", "values": "Değerler", "count": "Kaç kez", "on_error": "Bir turda hata olursa",
     "url": "Sayfa adresi", "value": "Değer", "expected": "Beklenen değer",
     "actual": "Karşılaştırılan değer", "browser": "Tarayıcı", "endpoint": "CDP adresi",
     "profile": "Tarayıcı profili", "offline": "Çevrimdışı", "operation": "İşlem",

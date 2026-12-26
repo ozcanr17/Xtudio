@@ -18,9 +18,11 @@ from .actions import ACTIONS
 from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget
+from .flow import compared, rounds
 from .operations import IMAGE_TIMEOUT, is_image
 from .run_profile import browser_config
 from .screen_text import folded
+from .steps import loop_name
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
@@ -216,13 +218,39 @@ class Runtime:
             raise MissingTarget(tr("Nesnenin sayfasını açarken işlem süresi doldu."))
         return remaining
 
-    def click_if_visible(self, target, *, timeout=None, seconds=2, **params):
+    def appears(self, target, seconds, wanted=True, **params):
         try:
-            self.operate("wait_visible", target, timeout=float(seconds), stay=True, **params)
+            self.operate("wait_visible" if wanted else "wait_hidden", target, timeout=max(.05, float(seconds)), stay=True, **params)
         except Exception as exc:
             if isinstance(exc, MissingTarget) or type(exc).__name__ == "TimeoutError":
                 return False
             raise
+        return True
+
+    def decide(self, name, target, params):
+        if name == "if_visible":
+            return self.appears(target, params.pop("seconds", 2), params.pop("visible", True), **params)
+        if name == "if_text":
+            wanted, present = str(params["expected"]), params.get("present", True)
+            return (wanted in self._until(float(params.get("seconds", 2)), lambda _: self.web.page_text(), lambda text: (wanted in text) == present)) == present
+        if name == "if_value":
+            return compared(params["left"], params.get("compare", "equal"), params.get("right", ""))
+        if name == "else":
+            return True
+        if not str(params.get("name") or "x").isidentifier():
+            raise ProjectError(tr("Tekrarın adında yalnız harf, rakam ve alt çizgi olabilir: {}", params["name"]))
+        return rounds(self.project, name, params)
+
+    def looping(self, action, params, items):
+        name = loop_name(action, params)
+        for item in items:
+            self.variables[name] = item
+            yield item
+        self.variables.pop(name, None)
+
+    def click_if_visible(self, target, *, timeout=None, seconds=2, **params):
+        if not self.appears(target, seconds, **params):
+            return False
         self.operate("click", target, timeout=timeout, stay=True, **params)
         return True
 
@@ -554,6 +582,8 @@ class Runtime:
             if name == "launch" and str(params["executable"]).startswith("project:"):
                 params["executable"] = str(self.project.path(params["executable"].removeprefix("project:")))
             return getattr(self.windows, name)(**params)
+        if domain == "flow":
+            return self.decide(name, target, params)
         if domain == "library":
             return self.library(target, **params)
         if name == "log":

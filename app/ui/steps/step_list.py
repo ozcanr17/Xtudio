@@ -8,9 +8,11 @@ from app.language import tr
 from app.projects.image_links import image_key, lack
 from app.projects.project import new_id, new_step
 from automation.operations import free_operations, sections
-from automation.steps import wait_params
+from automation.steps import (CONDITIONS, LOOPS, OTHERWISE, block_end, condition_of, expanded, is_header, level_after, level_of, nested,
+                              wait_params)
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
+from app.ui.components.sheet import choose
 from app.ui.steps.result_sheet import show_result
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, compared, decimal, kind, step_label, value_cell
@@ -25,13 +27,14 @@ MARKS = {
 }
 
 
-def step_cells(step, index, names, project, status="", shot=""):
+def step_cells(step, index, names, project, status="", shot="", off=False):
     label, glyph = kind(step)
     empty = not step.get("action")
-    color, dim = "faint" if empty else "text", not step.get("enabled", True)
+    color, dim = "faint" if empty else "text", off or not step.get("enabled", True)
+    level = min(level_of(step), 5)
     lost = "warning" if image_key(step) and lack(project, step) else None
     return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim),
-            Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim), value_cell(step, names.value(step), project, color=color, dim=dim),
+            Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim, level=level, guide=level > 0), value_cell(step, names.value(step), project, color=color, dim=dim),
             Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""), Cell("", picture=shot))
 
 
@@ -45,6 +48,7 @@ class StepCommands:
         self.grid.setSelectionMode(self.grid.SelectionMode.ExtendedSelection)
         self.grid.moved.connect(self.drag)
         self.grid.shifted.connect(self.move)
+        self.grid.nested.connect(self.nest)
         self.grid.removal.connect(self.delete)
         self.grid.copied.connect(self.copy)
         self.grid.cut.connect(self.cut)
@@ -66,10 +70,12 @@ class StepCommands:
         row.addStretch()
         self.up_btn = glyph_button("up", tr("Yukarı taşı"), lambda: self.move(-1))
         self.down_btn = glyph_button("down", tr("Aşağı taşı"), lambda: self.move(1))
+        self.out_btn = glyph_button("left", tr("Dışarı çıkar: adımı içinde olduğu koşulun veya tekrarın altına alır (Alt+Sol)"), lambda: self.nest(-1))
+        self.in_btn = glyph_button("right", tr("İçeri al: adımı üstündeki koşulun veya tekrarın içine alır (Alt+Sağ)"), lambda: self.nest(1))
         self.delete_btn = glyph_button("trash", tr("Adımı sil"), self.delete)
         self.pause_btn, self.end_btn = (glyph_button(glyph, MARKS[key][0], lambda _=False, key=key: self.toggle_mark(key, self.mark_row()))
                                         for glyph, key in (("halt", "breakpoint"), ("flag", "finish")))
-        for control in (self.pause_btn, self.end_btn, self.up_btn, self.down_btn, self.delete_btn):
+        for control in (self.pause_btn, self.end_btn, self.out_btn, self.in_btn, self.up_btn, self.down_btn, self.delete_btn):
             control.setProperty("tool", True)
             row.addWidget(control)
             if control is self.end_btn:
@@ -88,6 +94,10 @@ class StepCommands:
         self.up_btn.setEnabled(free and bool(rows) and rows[0] > 0)
         self.down_btn.setEnabled(free and bool(rows) and rows[-1] < len(self.steps) - 1)
         self.delete_btn.setEnabled(free and bool(rows))
+        blocks = any(map(is_header, self.steps))
+        for control, change in ((self.out_btn, -1), (self.in_btn, 1)):
+            control.setVisible(blocks)
+            control.setEnabled(free and blocks and nested(self.steps, rows, change) is not None)
         for control, key in ((self.pause_btn, "breakpoint"), (self.end_btn, "finish")):
             marked = self.marked(key)
             control.setEnabled(self.can_mark(key))
@@ -156,23 +166,59 @@ class StepCommands:
         rows = self.grid.rows()
         return len(self.steps) if not rows else rows[0] if above else rows[-1] + 1
 
+    def put(self, step, above=False):
+        rows = self.grid.rows()
+        row = self.insertion_row(above)
+        level = None if not rows else level_of(self.steps[row]) + (self.steps[row].get("action") == OTHERWISE) if above else level_after(self.steps, row)
+        self.insert_steps([step], row, level)
+
+    def nest(self, change):
+        rows = self.grid.rows()
+        if not self.editable or not rows or not self.settle():
+            return
+        if steps := nested(self.steps, rows, change):
+            chosen = {self.steps[row]["id"] for row in rows}
+            self.replace_steps(steps)
+            places = [row for row, step in enumerate(self.steps) if step["id"] in chosen]
+            self.grid.selectRow(places[0])
+            self.grid.select_rows(places[0], places[-1])
+            self.update_bar()
+
+    def add_otherwise(self, row):
+        if self.editable and self.settle():
+            self.insert_steps([new_step(OTHERWISE)], block_end(self.steps, row), level_of(self.steps[row]))
+
+    def rows_to_delete(self):
+        rows = self.grid.rows()
+        whole = expanded(self.steps, rows)
+        if not rows or not self.editable or whole == rows:
+            return rows
+        kinds = {self.steps[row]["action"] for row in rows}
+        looping, count = bool(kinds & set(LOOPS)), len(whole) - len(rows)
+        answer = choose(self, tr("Adımı sil"), tr("Bu tekrarın içinde {} adım var. Onlar da silinsin mi?", count) if looping else
+                        tr("Bu koşula bağlı {} adım var. Onlar da silinsin mi?", count),
+                        (("whole", tr("Hepsini sil")), ("only", tr("Yalnız bu adımı sil")), ("", tr("Vazgeç"))),
+                        detail=tr("Yalnız bu adımı silersen içindeki adımlar listede kalır ve koşulsuz, bir kez çalışır."), glyph="warning", role="logo")
+        return whole if answer == "whole" else rows if answer == "only" else []
+
     def add_step(self, above=False):
-        self.insert_steps([new_step("")], self.insertion_row(above))
+        self.put(new_step(""), above)
 
     def add_wait(self, above=False):
-        self.insert_steps([new_step("runtime.wait", params=wait_params())], self.insertion_row(above))
+        self.put(new_step("runtime.wait", params=wait_params()), above)
 
     def add_note(self, above=False):
-        self.insert_steps([new_step("comment", description=tr("Not"))], self.insertion_row(above))
+        self.put(new_step("comment", description=tr("Not")), above)
 
     def duplicate(self):
         if not self.settle():
             return
-        rows = self.grid.rows()
-        self.insert_steps([{**copy.deepcopy(self.steps[row]), "id": new_id()} for row in rows])
+        rows = expanded(self.steps, self.grid.rows())
+        if rows:
+            self.insert_steps([{**copy.deepcopy(self.steps[row]), "id": new_id()} for row in rows], rows[-1] + 1, min(level_of(self.steps[row]) for row in rows))
 
     def copy(self):
-        names, rows = self.step_names(), self.grid.rows()
+        names, rows = self.step_names(), expanded(self.steps, self.grid.rows())
         if rows and self.settle():
             copy_steps([self.steps[row] for row in rows],
                        [f"{row + 1}. {kind(self.steps[row])[0]}: {names.object(self.steps[row])}" for row in rows], self.step_project())
@@ -181,14 +227,18 @@ class StepCommands:
     def cut(self):
         if self.grid.rows() and self.editable and self.settle():
             self.copy()
-            self.delete()
+            self.delete(expanded(self.steps, self.grid.rows()))
 
     def paste(self):
-        self.insert_steps(pasted_steps(self.paste_project()))
+        steps = pasted_steps(self.paste_project())
+        self.insert_steps(steps, None, level_after(self.steps, self.insertion_row()) if self.grid.rows() else None)
 
     def move(self, direction):
         row = self.grid.currentRow()
         self.drag(row, row + direction)
+
+    def place_of(self, identifier):
+        return next((index for index, step in enumerate(self.steps) if step["id"] == identifier), -1)
 
     def toggle(self, key, row=None):
         row = self.grid.currentRow() if row is None else row
@@ -266,8 +316,15 @@ class StepCommands:
             ready = operation.target_kind == ""
         except ValueError:
             ready = False
+        if ready and action == OTHERWISE:
+            row = condition_of(self.steps, self.grid.currentRow() if self.grid.rows() else -1)
+            if row is None:
+                self.notify(tr("“Değilse” bir koşula eklenir. Önce listeden bir koşul veya içindeki bir adımı seç."))
+            else:
+                self.add_otherwise(row)
+            return
         if ready:
-            self.insert_steps([new_step(action, params=params)], self.insertion_row())
+            self.put(new_step(action, params=params))
             return
         self.add_step()
         form = self.step_form()
@@ -312,14 +369,18 @@ class StepCommands:
         more.setEnabled(free)
         self.fill_add_menu(more, free)
         self.add_action_menu(menu, free)
+        if chosen and step.get("action") in CONDITIONS and condition_of(self.steps, rows[0]) == rows[0]:
+            menu.addAction(self.action_icon("tree"), tr("Değilse ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
         menu.addSeparator()
         for label, callback, enabled, *keys in (
                 *self.run_commands(), (None, None, None),
                 (tr("Kopyala"), self.copy, chosen, "Ctrl+C"), (tr("Kes"), self.cut, chosen and free, "Ctrl+X"),
                 (tr("Yapıştır"), self.paste, free and can_paste(), "Ctrl+V"), (tr("Çoğalt"), self.duplicate, chosen and free),
                 (None, None, None),
-                (tr("Adımı etkinleştir") if step.get("enabled") is False else tr("Adımı devre dışı bırak"), lambda: self.toggle("enabled", rows[0]), chosen and free),
+                (tr("Adımı etkinleştir") if step.get("enabled") is False else tr("Adımı devre dışı bırak"), lambda: self.toggle("enabled", rows[0]), chosen and free and step.get("action") != OTHERWISE),
                 (MARKS["breakpoint"][2 if self.marked("breakpoint") else 1], lambda: self.toggle_mark("breakpoint", self.mark_row()), self.can_mark("breakpoint")),
+                *(((None, None, None), (tr("İçeri al"), lambda: self.nest(1), self.in_btn.isEnabled(), "Alt+Right"),
+                   (tr("Dışarı çıkar"), lambda: self.nest(-1), self.out_btn.isEnabled(), "Alt+Left")) if any(map(is_header, self.steps)) else ()),
                 (None, None, None), (tr("Sil"), self.delete, chosen and free, "Delete")):
             if label is None:
                 menu.addSeparator()

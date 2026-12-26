@@ -10,6 +10,7 @@ from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_view import TestNames, result_note
 from app.ui.components.widgets import muted
+from automation.steps import idle, merged_status
 
 
 class StepsView(StepCommands, QWidget):
@@ -102,13 +103,14 @@ class StepsView(StepCommands, QWidget):
     def row(self, step, index):
         event = self.results.get(step.get("id")) or {}
         status = self.outcome(step).get("status")
-        return step_cells(step, index, self.names, self.project, status, self.shot(step)), result_note(step, event) or self.lack_note(step)
+        return step_cells(step, index, self.names, self.project, status, self.shot(step), index in self.unused), result_note(step, event) or self.lack_note(step)
 
     def refresh(self, current=None):
         if current is None:
             chosen = self.current()
             current = -1 if chosen is None else chosen
         current = min(current, len(self.steps) - 1)
+        self.unused = idle(self.steps)
         self.show_results_column()
         self.grid.set_rows([self.row(step, index) for index, step in enumerate(self.steps)], current)
         self.grid.set_stops(self.steps, next((index for index, step in enumerate(self.steps) if step.get("id") == self.waiting), None))
@@ -176,10 +178,10 @@ class StepsView(StepCommands, QWidget):
     def add(self, definition=None, position=None):
         self.insert_steps([definition or new_step("")], position)
 
-    def insert_steps(self, steps, index=None):
+    def insert_steps(self, steps, index=None, level=None):
         if steps and not self.locked and self.settle():
             first = self.insertion_row() if index is None else index
-            self.model.insert_all(first, steps)
+            self.model.insert_all(first, steps, level)
             self.refresh_targets()
             self.mutated(first)
             self.grid.select_rows(first, first + len(steps) - 1)
@@ -188,15 +190,17 @@ class StepsView(StepCommands, QWidget):
     def append_steps(self, steps):
         self.insert_steps(steps, len(self.steps))
 
-    def delete(self):
-        rows = self.selected()
+    def delete(self, rows=None):
+        rows = rows or self.rows_to_delete()
         if rows and not self.locked and self.drop_edits(rows):
             self.model.remove(*rows)
             self.mutated(min(rows[0], len(self.steps) - 1))
 
     def drag(self, source, target):
-        if not self.locked and self.settle() and self.model.move(source, target):
-            self.mutated(target)
+        if not self.locked and self.settle() and 0 <= source < len(self.steps):
+            identifier = self.steps[source]["id"]
+            if self.model.move(source, target):
+                self.mutated(self.place_of(identifier))
 
     def wait_at(self, step_id):
         self.waiting = step_id
@@ -222,10 +226,14 @@ class StepsView(StepCommands, QWidget):
     def mark(self, event):
         row = next((index for index, step in enumerate(self.steps) if step.get("id") == event.get("id")), None)
         if row is not None:
-            self.results[event["id"]] = event
+            former = self.results.get(event["id"]) or {}
+            status = merged_status(former.get("status"), event["status"], any(number > 1 for number in event.get("rounds") or ()))
+            if status == event["status"]:
+                self.results[event["id"]] = event
             self.refresh(row if event["status"] == "RUNNING" or event["status"] in {"FAIL", "ERROR"} else None)
 
     def counts(self):
-        states = [self.results.get(step.get("id"), {}).get("status", "") for step in self.steps
-                  if step.get("enabled", True) and step["action"] != "comment"]
+        unused = idle(self.steps)
+        states = [status for index, step in enumerate(self.steps) if step.get("enabled", True) and step["action"] != "comment" and index not in unused
+                  and (status := self.results.get(step.get("id"), {}).get("status", "")) != "SKIP"]
         return len(states), states.count("PASS"), states.count("FAIL") + states.count("ERROR")

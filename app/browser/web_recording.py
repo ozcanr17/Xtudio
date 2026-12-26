@@ -5,7 +5,7 @@ import copy
 from dataclasses import dataclass, field
 
 from app.projects.project import new_step
-from automation.steps import bounded_wait, tidied, wait_params
+from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_header, level_of, loop_name, tidied, wait_params
 from app.language import tr
 
 CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
@@ -215,14 +215,19 @@ def python_script(steps, catalog):
             lines.append(f"{alias} = {source!r}")
         return variables[key]
 
+    waiting, unused = 0, idle(steps)
     for index, step in enumerate(steps):
-        if not step.get("enabled", True):
+        level = level_of(step)
+        if waiting > level:
+            commands.append("    " * waiting + "pass")
+            waiting = 0
+        if not step.get("enabled", True) or index in unused:
             continue
         step = bounded_wait(steps, index)
         operation, params = step["action"], dict(step.get("params", {}))
         target = step.get("target") or ""
         if operation == "comment":
-            commands.extend(f"# {line}" for line in step.get("description", tr("Not")).splitlines())
+            commands.extend("    " * level + f"# {line}" for line in step.get("description", tr("Not")).splitlines())
             continue
         if isinstance(target, dict):
             argument = ", " + variable(step.get("catalog_id") or step["id"], {key: value for key, value in target.items() if key != "place"}, step.get("object_name"))
@@ -239,5 +244,10 @@ def python_script(steps, catalog):
             elif until:
                 until = repr(until)
             argument += f", until={until}" if until else ""
-        commands.append(f"action({operation!r}{argument}" + (f", **{params!r}" if params else "") + ")")
+        call = f"action({operation!r}{argument}" + (f", **{params!r}" if params else "") + ")"
+        call = f"if {call}:" if operation in CONDITIONS else "else:" if operation == OTHERWISE else f"for {loop_name(operation, params)} in {call}:" if operation in LOOPS else call
+        commands.append("    " * level + call)
+        waiting = level + 1 if is_header(step) else 0
+    if waiting:
+        commands.append("    " * waiting + "pass")
     return "\n".join([*lines, "", *commands]) + "\n"

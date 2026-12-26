@@ -1,7 +1,6 @@
 """Case, suite, debugger and data-driven execution."""
 from __future__ import annotations
 
-import csv
 import json
 import os
 import runpy
@@ -18,6 +17,7 @@ from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
 from .errors import AssertionFailure, AutomationError, Cancelled, Finished
+from .flow import load_rows
 from .labels import action_label
 from .messages import explain
 from .names import catalog_names, record_name
@@ -26,7 +26,7 @@ from .reporting import save_report
 from .run_profile import merged
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
-from .steps import bounded_wait
+from .steps import LOOPS, Walk, bounded_wait, is_header, orphans, running, settled
 
 
 def timestamp():
@@ -116,21 +116,6 @@ def _dict(data, name):
     return data
 
 
-def _load_data(project, path):
-    if not path:
-        return [None]
-    file = project.path(path)
-    if file.suffix.lower() == ".json":
-        source = read_json(file)
-        return source if isinstance(source, list) else [source]
-    if file.suffix.lower() == ".csv":
-        with file.open(encoding="utf-8-sig", newline="") as stream:
-            return list(csv.DictReader(stream))
-    if file.suffix.lower() == ".txt":
-        return file.read_text(encoding="utf-8-sig").splitlines()
-    raise ProjectError("Test data must be JSON, CSV or TXT.")
-
-
 def _suite_cases(project, suite):
     listed = suite.get("cases", [])
     tags = set(suite.get("tags", []))
@@ -165,6 +150,7 @@ class Runner:
         self.runtime = None
         self.catalog_names = catalog_names(project)
         self.case_steps = None
+        self.rounds, self.step_output = [], None
         self.case_started = None
         self.case_timeout = None
         self.pause_at_case_start = 0.0
@@ -230,17 +216,21 @@ class Runner:
         wanted = self.options.get("screenshots", "failure")
         if wanted == "never" or passed and wanted != "all" or not self.runtime.config("execution").get("screenshot_on_failure", True):
             return None
-        relative = f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{ordinal}.png"
+        relative = f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{'_'.join(map(str, (ordinal, *self.rounds)))}.png"
         return self.runtime.screenshot_failure(relative, screen=self.on_screen or self.options.get("shot_area") == "screen")
 
     def _step(self, definition, ordinal, *, debug=False):
         runtime = self.runtime
         action = definition.get("action", "")
         self.on_screen = self._on_screen(definition)
-        description = self._spoken(definition)
+        description, self.step_output = self._spoken(definition), None
+        if self.rounds:
+            description += tr(" ({}. tur)", " / ".join(map(str, self.rounds)))
         result = {"id": definition.get("id"), "index": ordinal, "description": description,
                   "group": definition.get("group"), "action": action, "target": definition.get("target", ""),
                   "expected": definition.get("expected"), "started": timestamp(), "retries": []}
+        if self.rounds:
+            result["rounds"] = list(self.rounds)
         halted = debug and definition.get("breakpoint", False)
         if halted:
             self.control.checkpoint(breakpoint=definition.get("id") or True)
@@ -292,7 +282,8 @@ class Runner:
                 if result["status"] == "FAIL":
                     result["screenshot"] = self._screenshot(ordinal)
             else:
-                result.update(status="PASS", actual=output)
+                self.step_output = output
+                result.update(status="PASS", actual=self._decision(action, output) if is_header(definition) else output)
             if result["status"] == "PASS" and (shot := self._screenshot(ordinal, passed=True)):
                 result["screenshot"] = shot
             if pause := self.options.get("pause"):
@@ -309,6 +300,12 @@ class Runner:
                           screenshot=self._screenshot(ordinal))
         self._step_result(result, start)
         return result["status"]
+
+    @staticmethod
+    def _decision(action, output):
+        if action in LOOPS:
+            return tr("{} tur", len(output))
+        return tr("Koşul sağlandı") if output else tr("Koşul sağlanmadı")
 
     @contextmanager
     def _python_step(self, description):
@@ -370,6 +367,36 @@ class Runner:
             tried = [*tried, result["message"]]
             self._event({"type": "log", "level": "WARNING", "message": tr("“{}” yarım kaldı, baştan deneniyor: {}", case["name"], explain(result["message"]))})
 
+    def _walk(self, case, steps, active, partial, waiting):
+        if lost := sorted(index for index in orphans(steps) & active if steps[index].get("enabled", True)):
+            raise ProjectError(tr("{}. adımdaki “Değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
+        walk, reply, bound = Walk(steps, active), None, {}
+        visits, self.rounds = walk.visits(), walk.rounds
+        while True:
+            try:
+                index, live = visits.send(reply)
+            except StopIteration:
+                return
+            for name in bound.keys() - walk.bound.keys():
+                self.runtime.variables.pop(name, None)
+            bound = dict(walk.bound)
+            self.runtime.variables.update(bound)
+            definition, reply = steps[index], None
+            status = self._step(bounded_wait(steps, index) if live else {**definition, "enabled": False}, index + 1, debug=self.debug)
+            if index in waiting:
+                waiting.remove(index)
+            if not live:
+                continue
+            failure = ""
+            if status == "CANCELLED":
+                return
+            if status in {"FAIL", "ERROR"}:
+                policy = definition.get("on_failure", case.get("failure_policy", self.options.get("on_failure", "stop")))
+                failure = "continue" if policy == "continue" or (definition.get("params") or {}).get("soft", False) else "stop"
+            if definition.get("finish") and not partial and failure != "stop":
+                return
+            reply = self.step_output, failure
+
     def hidden(self, profile):
         return self.headless or profile.get("background", self.usual_options.get("background", False))
 
@@ -386,7 +413,7 @@ class Runner:
         started = time.monotonic()
         self.case_started, self.case_timeout = started, float(case.get("timeout") or 0)
         self.pause_at_case_start = self.control.pause_duration
-        self.case_steps = []
+        self.case_steps, self.rounds = [], []
         result = {"id": case["id"], "case_id": case.get("case_id") or case["id"], "name": case["name"],
                   "data_index": row_index if row is not None else None, "started": timestamp(),
                   "status": "SKIP", "steps": self.case_steps}
@@ -408,19 +435,10 @@ class Runner:
                 finally:
                     sys.path.remove(root)
             elif mode == "steps":
-                chosen = set(selection or ())
-                waiting = [index for index in range(len(case.get("steps", [])))
-                           if not (chosen and index not in chosen or from_step is not None and index < from_step)]
-                for index in waiting.copy():
-                    definition = case["steps"][index]
-                    status = self._step(bounded_wait(case["steps"], index), index + 1, debug=self.debug)
-                    waiting.remove(index)
-                    failure = definition.get("on_failure", case.get("failure_policy", self.options.get("on_failure", "stop")))
-                    if status == "CANCELLED" or (status in {"FAIL", "ERROR"} and failure != "continue"
-                                                and not definition.get("params", {}).get("soft", False)):
-                        break
-                    if definition.get("finish") and not chosen:
-                        break
+                steps = settled(case.get("steps", []))
+                active = running(steps, selection or (), from_step)
+                waiting = sorted(active)
+                self._walk(case, steps, active, bool(selection), waiting)
             else:
                 raise ProjectError(f"Invalid test case mode: {mode}")
         except Finished:
@@ -497,7 +515,7 @@ class Runner:
                         if self.control.stopped:
                             halted = True
                             break
-                        dataset = _load_data(self.project, case.get("data"))
+                        dataset = load_rows(self.project, case["data"]) if case.get("data") else [None]
                         for row_index, row in enumerate(dataset):
                             result = self._attempts(suite, case, variables, row, row_index, selection, from_step)
                             self.report["cases"].append(result)

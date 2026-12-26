@@ -8,6 +8,7 @@ from .errors import AutomationError, AssertionFailure
 from .geometry import Region
 from .objects import Durum, nesne
 from .runtime import current
+from .steps import LOOPS
 from .vision import Pattern, Match
 from .windows import Window
 
@@ -103,7 +104,9 @@ def log(message):
 
 def action(name: str, target="", *, timeout: float | None = None, **params):
     """Call any registered action from a Python test."""
-    return current().action(name, target, params, timeout)
+    runtime = current()
+    result = runtime.action(name, target, params, timeout)
+    return runtime.looping(name, params, result) if name in LOOPS else result
 
 
 def library(name: str, *args, **kwargs):

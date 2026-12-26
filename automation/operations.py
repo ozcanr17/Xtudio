@@ -18,6 +18,7 @@ REQUIRED = {
     "object.upload": ("value",), "object.download": ("value",), "object.screenshot": ("value",),
     "object.scroll": ("value",), "object.scroll_element_to": ("point",), "object.cell": ("row", "column"),
     "object.media_seek": ("seconds",), "object.media_volume": ("percent",),
+    "flow.if_text": ("expected",), "flow.if_value": ("left",), "flow.each_row": ("file",), "flow.each_value": ("values",), "flow.repeat": ("count",),
     "runtime.wait": ("seconds",), "runtime.set": ("name", "value"), "runtime.log": ("message",),
     "assert.equal": ("expected", "actual"), "assert.range": ("minimum", "maximum", "actual"),
     "assert.text": ("expected",), "assert.text_contains": ("expected",), "assert.value": ("expected",),
@@ -130,7 +131,38 @@ KEYBOARD = tuple((name, tr(label)) for name, label in (
 APPEAR_LABEL = tr("En çok kaç saniye beklensin?")
 OPTIONAL_CLICK = tr("Görünürse tıklar, görünmezse hata vermeden sonraki adıma geçer. Bazen çıkan pencereler için uygundur.")
 MATCH = (("icerir", tr("İçerir")), ("esit", tr("Eşittir")))
+SEEN = Field("beklenen", tr("Koşul"), "visible", "choice", "gorunuyor", choices=(("gorunuyor", tr("Görünüyorsa"), True), ("gorunmuyor", tr("Görünmüyorsa"), False)))
+IF_VISIBLE = tr("İçindeki adımlar yalnız koşul sağlanırsa çalışır. Sağlanmazsa atlanır, test hata vermez.")
+ROUND_ERROR = Field("hata_olursa", tr("Bir turda hata olursa"), "on_error", "choice", "dur", choices=(
+    ("dur", tr("Testi durdur"), "stop"), ("sonraki", tr("Sonraki turla sürdür"), "next")))
+COMPARE = (("esit", tr("Eşitse"), "equal"), ("esit_degil", tr("Eşit değilse"), "different"), ("icerir", tr("İçeriyorsa"), "contains"),
+           ("icermez", tr("İçermiyorsa"), "lacks"), ("buyuk", tr("Büyükse"), "greater"), ("kucuk", tr("Küçükse"), "less"),
+           ("bos", tr("Boşsa"), "empty"), ("dolu", tr("Boş değilse"), "filled"))
 SPECIFIC = (
+    Operation("gorunuyorsa", tr("Nesne görünüyorsa"), USE, "flow.if_visible", (
+        SEEN, Field("saniye", APPEAR_LABEL, "seconds", "number", 2)), topic=tr("Koşul"), description=IF_VISIBLE),
+    Operation("sayfada_yazi_varsa", tr("Sayfada yazı varsa"), USE, "flow.if_text", (
+        Field("yazi", tr("Aranan yazı"), "expected", required=True),
+        Field("beklenen", tr("Koşul"), "present", "choice", "var", choices=(("var", tr("Sayfada varsa"), True), ("yok", tr("Sayfada yoksa"), False))),
+        Field("saniye", APPEAR_LABEL, "seconds", "number", 2)), topic=tr("Koşul"), description=IF_VISIBLE),
+    Operation("deger_uyuyorsa", tr("Değer uyuyorsa"), USE, "flow.if_value", (
+        Field("deger", tr("Karşılaştırılacak değer"), "left", required=True, blank=True, hint="${adet}"),
+        Field("karsilastirma", tr("Koşul"), "compare", "choice", "esit", choices=COMPARE),
+        Field("beklenen", tr("Şu değerle"), "right", blank=True, default="")), topic=tr("Koşul"), description=IF_VISIBLE),
+    Operation("degilse", tr("Değilse"), USE, "flow.else", topic=tr("Koşul"),
+              description=tr("Üstündeki koşul sağlanmazsa içindeki adımlar çalışır.")),
+    Operation("dosyadaki_her_satir_icin", tr("Dosyadaki her satır için"), USE, "flow.each_row", (
+        Field("dosya", tr("Veri dosyası (CSV, JSON, TXT)"), "file", "file", required=True), ROUND_ERROR,
+        Field("ad", tr("Satırın adı"), "name", "advanced", "satir")), topic=tr("Tekrar"),
+        description=tr("İçindeki adımları dosyadaki her satır için bir kez çalıştırır.")),
+    Operation("listedeki_her_deger_icin", tr("Listedeki her değer için"), USE, "flow.each_value", (
+        Field("degerler", tr("Değerler"), "values", required=True, hint=tr("kalem, defter, silgi")), ROUND_ERROR,
+        Field("ad", tr("Değerin adı"), "name", "advanced", "deger")), topic=tr("Tekrar"),
+        description=tr("İçindeki adımları yazdığın her değer için bir kez çalıştırır.")),
+    Operation("tekrarla", tr("Tekrarla"), USE, "flow.repeat", (
+        Field("kac_kez", tr("Kaç kez"), "count", "number", 2, required=True), ROUND_ERROR,
+        Field("ad", tr("Sıranın adı"), "name", "advanced", "sira")), topic=tr("Tekrar"),
+        description=tr("İçindeki adımları yazdığın sayı kadar çalıştırır.")),
     Operation("yaz", tr("Yaz"), USE, {True: "object.write", False: "object.append"}, (
         Field("deger", tr("Yeni değer"), "value", required=True, blank=True),
         Field("once_temizle", tr("Önce alanı temizle"), kind="choice", default=True, choices=YES_NO)),
@@ -295,6 +327,8 @@ IMAGE_OPERATIONS = (
         selector="tur", topic=tr("Görsel"), description=tr("Görseli ekranda bulur ve tıklama noktasına tıklar.")),
     Operation("gorsel_gorunurse_tikla", tr("Görünürse tıkla"), USE, "object.click_if_visible", (
         Field("saniye", APPEAR_LABEL, "seconds", "number", 2), *MATCHING), topic=tr("Görsel"), description=OPTIONAL_CLICK),
+    Operation("gorsel_gorunuyorsa", tr("Görsel görünüyorsa"), USE, "flow.if_visible", (
+        SEEN, Field("saniye", APPEAR_LABEL, "seconds", "number", 2), *MATCHING), topic=tr("Koşul"), description=IF_VISIBLE),
     Operation("gorsele_yaz", tr("Tıkla ve yaz"), USE, "object.write", (
         Field("deger", tr("Yazılacak metin"), "value", required=True, blank=True), *MATCHING), topic=tr("Görsel"),
         description=tr("Görseli bulur, tıklar ve metni klavyeden yazar.")),
@@ -314,10 +348,10 @@ IMAGE_OPERATIONS = (
 )
 SECTIONS = {
     "browser": (tr("Tarayıcı"), "browser"), "page": (tr("Sayfa ve sekme"), "page"), "object": (tr("Nesne"), "target"), "check": (tr("Kontrol"), "check"),
-    "wait": (tr("Bekleme"), "clock"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
+    "wait": (tr("Bekleme"), "clock"), "logic": (tr("Koşul ve tekrar"), "tree"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
     "sound": (tr("Ses"), "audio"), "flow": (tr("Değişken ve kütüphane"), "group"),
 }
-FAMILIES = {"page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "flow": ("runtime.", "library.")}
+FAMILIES = {"logic": ("flow.",), "page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "flow": ("runtime.", "library.")}
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",
            "tarayici_iletisim_kutusunu_yonet", "tarayici_depolamasini_yonet", "cerezleri_temizle")
 WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_yazi_gorunmesini_bekle", "gorseli_bekle", "gorselin_kaybolmasini_bekle"}
