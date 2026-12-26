@@ -235,7 +235,7 @@ class ObjectActions:
         self.picking_for = None if active else panel
         self.picking_page = self.studio.pages.currentWidget()
         if active == (self.mode == "pick"):
-            self.request_capture("pick")
+            self.request_capture("pick", None if active else panel.place())
         self.picking_changed.emit()
         self.check_picking()
 

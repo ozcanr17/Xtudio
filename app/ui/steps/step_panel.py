@@ -1,5 +1,6 @@
 import copy
 import re
+from collections import namedtuple
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor
@@ -9,7 +10,7 @@ from PySide6.QtWidgets import (
 
 from app.projects.project import new_step, read_json
 from app.browser.web_catalog import display_name
-from app.projects.sites import current_site, site_of
+from app.projects.sites import current_site, filled, page_at, site_of, values_of
 from app.projects.image_links import SOURCE, image_key
 from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, READERS, READING, TYPES, USE, describe_step, element_type, free_operations,
                                    object_operations, registry, sections, type_label)
@@ -43,6 +44,9 @@ TARGETS = {"pattern": tr("Görsel"), "function": tr("Kütüphane işlevi"), "win
 NAMED = {"web.url": "adres", "web.title": "baslik", "vision.ocr": "ekran_yazisi", "data.part": "parca", "data.calculate": "sonuc", "data.make": "uretilen"}
 BY_CLICK, CHANGE, CLOSE = tr("Tıklayarak"), tr("Değiştir"), tr("Kapat")
 NEW, NUMBERED = tr("Yeni adım ekle"), tr("{}. adım")
+
+
+Place = namedtuple("Place", "url near tested")
 
 
 class Choice:
@@ -93,7 +97,7 @@ class StepPanel(QFrame):
         self.setProperty("panel", True)
         self.project, self.inspector, self.only_new, self.embed = project, inspector, only_new, embed
         self.step = self.saved = None
-        self.invalid, self.around = False, None
+        self.invalid, self.around, self.travelled = False, None, None
         self.number, self.lonely, self.begun = 0, False, ""
         self.fresh, self.when = only_new, False
         self.choices, self.items, self.captions = {}, {}, []
@@ -168,8 +172,8 @@ class StepPanel(QFrame):
         ways.setSpacing(6)
         self.pick_btn = way_button("pick", BY_CLICK, tr("Tıklayarak seç: tarayıcıda bir öğeye tıkla. Yeni adımda işlem kendiliğinden eklenir."), self.pick)
         self.list_btn = way_button("list", tr("Listeden"), tr("Listeden seç: kayıtlı nesnelerden veya görsellerden birini kullan."), self.toggle_list)
-        self.capture_btn = way_button("capture", tr("Ekrandan"), tr("Ekrandan görsel al: ekran donar, aranacak parçayı çerçevelersin."), lambda: self.use_image(self.inspector.studio.take_pattern()))
-        self.file_btn = way_button("open", tr("Dosyadan"), tr("Dosyadan seç: bilgisayarındaki bir görseli kullan. Adım onu ekranda arar."), lambda: self.use_image(self.inspector.studio.choose_pattern()))
+        self.capture_btn = way_button("capture", tr("Ekrandan"), tr("Ekrandan görsel al: ekran donar, aranacak parçayı çerçevelersin."), lambda: self.use_image(self.inspector.studio.take_pattern(*self.lost_image())))
+        self.file_btn = way_button("open", tr("Dosyadan"), tr("Dosyadan seç: bilgisayarındaki bir görseli kullan. Adım onu ekranda arar."), lambda: self.use_image(self.inspector.studio.choose_pattern(*self.lost_image())))
         for control in (self.pick_btn, self.list_btn, self.capture_btn, self.file_btn):
             control.setVisible(control is self.list_btn or self.inspector is not None)
             ways.addWidget(control)
@@ -268,9 +272,16 @@ class StepPanel(QFrame):
         self.refresh()
         return "images." + read_json(self.project.path(relative))["key"]
 
+    def lost_image(self):
+        lost = self.choice and self.choice.key == "missing" and image_key({"target": self.choice.target})
+        return (self.choice.label, lost) if lost else ()
+
     def use_image(self, relative):
         if key := self.adopt(relative):
-            self.choose_object(self.choices[key])
+            if self.choice is self.choices[key] or self.step and self.step.get("target") == key:
+                self.show_step(self.saved, self.number, self.lonely)
+            else:
+                self.choose_object(self.choices[key])
 
     def use_pattern(self, relative):
         if key := self.adopt(relative):
@@ -308,9 +319,6 @@ class StepPanel(QFrame):
         self.current_btn = change_button(lambda: self.unfold(not self.choosing), tr("Bu adımda yapılacak işlemi değiştir"))
         row.addWidget(self.current_btn)
         content.addWidget(self.current_box)
-        for label, control in ((self.current, self.current_btn), (self.chosen, self.object_btn)):
-            label.setCursor(Qt.CursorShape.PointingHandCursor)
-            label.clicked.connect(control.click)
         self.picker = OperationPicker()
         self.picker.chosen.connect(self.choose)
         self.picker.dismissed.connect(lambda: self.unfold(False))
@@ -696,6 +704,18 @@ class StepPanel(QFrame):
         if self.project is not project:
             self.project = project
             self.refresh()
+
+    def place(self):
+        if not self.around:
+            return None
+        steps, row = self.around
+        objects = {key: choice.entry.get("page_url") for key, choice in self.choices.items() if choice.entry}
+        objects |= {alias: objects.get(key) for alias, key in self.aliases.items()}
+        tested = self.travelled is not None
+        seen, ran, case = self.travelled() if tested else ((), "", None)
+        near = row > 0 and steps[row - 1]["id"] == ran if tested else all(step.get("action") == "web.close" for step in steps[row + 1:])
+        url = page_at(self.project, steps, row, objects, seen, start=((case or {}).get("run") or {}).get("start", ""))
+        return Place(filled(url, values_of(self.project, case)) if self.project else url, near, tested)
 
     def offer(self, steps, row):
         self.form.offers = offered(self.project, steps, row)

@@ -26,7 +26,7 @@ def parse_color(text):
         if not all(0 <= channel <= 255 for channel in channels):
             raise ValueError
     except ValueError:
-        raise ValueError(tr("Rengi #1A1E2A veya rgb(26, 30, 42) biçiminde yazın: {}", text)) from None
+        raise ValueError(tr("Rengi #1A1E2A veya rgb(26, 30, 42) biçiminde yaz: {}", text)) from None
     return tuple(round(channel) for channel in channels)
 
 

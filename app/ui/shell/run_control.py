@@ -34,11 +34,12 @@ class RunControl:
             self.message(tr("Kod görünümünde düzeltilmesi gereken bir satır var. Önce onu düzelt."), True)
             return
         empty = editor.steps.empty_steps() if isinstance(editor, CaseEditor) and editor.steps and partial != "cases" and not report and not cases else []
-        if empty:
+        halted = bool(empty) and any(step.get("breakpoint") and step.get("enabled", True) for step in editor.steps.steps[:empty[0] + 1])
+        if empty and not halted:
             self.show_tests()
             editor.show_view(0)
             editor.steps.refuse_empty()
-            self.footer.message(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra çalıştır.", empty[0] + 1), 8000, place=self.step_place(editor.relative, editor.steps.steps[empty[0]]["id"]), level="warning")
+            self.footer.message(tr("{}. adım boş. Ne yapacağını seç, sil veya oraya kadar çalıştırmak için üstüne durak koy.", empty[0] + 1), 10000, place=self.step_place(editor.relative, editor.steps.steps[empty[0]]["id"]), level="warning")
             return
         checked = isinstance(editor, CaseEditor) and editor.steps and partial != "cases" and not report and not cases
         if checked and not self.images_ready(editor.steps) or not self.save_all():
@@ -72,12 +73,14 @@ class RunControl:
                     for row in chosen:
                         arguments.extend(["--step", str(row + 1)])
         else:
-            self.message(tr("Çalıştırmak için Testler bölümünden bir test veya test seti açın."))
+            self.message(tr("Çalıştırmak için Testler bölümünden bir test veya test seti aç."))
             return
         if self.environment.currentText() != "local" or not isinstance(editor, SuiteEditor):
             arguments.extend(["--environment", self.environment.currentText()])
         if debug:
             arguments.append("--debug")
+        if halted:
+            arguments.append("--until-empty")
         if headless or os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1":
             arguments.append("--headless")
         self.trial = repeat > 1
@@ -87,9 +90,13 @@ class RunControl:
         self.execution_log.clear()
         self.console.clear()
         self.results.clear()
-        self.last_report, self.run_problem = None, ""
+        self.last_report, self.run_problem, self.run_empty = None, "", ""
         self.footer.release()
         self.run_cases, self.run_failures, self.run_case = {}, {}, ""
+        self.inspector.leave_test()
+        for other in self.editors():
+            if isinstance(other, CaseEditor) and other.steps:
+                other.steps.last = ""
         self.run_target = None if report or cases or partial == "cases" else editor
         if self.run_target:
             self.run_target.begin()
@@ -99,7 +106,8 @@ class RunControl:
         self.state_label.setText(tr("Başlatılıyor"))
         self.task_started = time.monotonic()
         environment = self.worker.processEnvironment()
-        environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps(browser_session_options(self, "test")))
+        session = browser_session_options(self, "test")
+        environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps({**session, **({"keep_open": session["open_folder"]} if halted else {})}))
         for name, value in apply_highlight(self.settings).items():
             environment.insert(name, value)
         environment.insert("RPA_STUDIO_RUN_OPTIONS", json.dumps(run_options(self.settings)))
@@ -201,7 +209,7 @@ class RunControl:
             self.results.addItem(tr("{}   {}   ·   {} sn", status, event['name'], event['duration']))
         elif kind == "finished":
             self.last_report = Path(event["report"])
-            self.run_problem = event.get("message", "")
+            self.run_problem, self.run_empty = event.get("message", ""), event.get("empty", "")
             status = status_label(event["status"])
             self.results.addItem(tr("{}   {} test   ·   {} sn", status, event['cases'], event['duration']))
             self.state_label.setText(status)
@@ -280,6 +288,8 @@ class RunControl:
             outcome["message"] = ""
         elif self.last_report and self.trial:
             QTimer.singleShot(0, lambda: self.call(self.report_stability))
+        elif self.run_empty:
+            QTimer.singleShot(0, self.fill_here)
         elif self.last_report:
             self.announce_failures()
         if isinstance(self.run_target, SuiteEditor) and self.tabs.indexOf(self.run_target) >= 0:
@@ -287,6 +297,12 @@ class RunControl:
         for editor in self.editors():
             if isinstance(editor, CaseEditor) and editor.running:
                 editor.finish(self.run_outcomes.get(editor.data["id"]) if self.run_cases.get(editor.data["id"]) else outcome)
+
+    def fill_here(self):
+        editor = self.run_target
+        if not isinstance(editor, CaseEditor) or self.tabs.indexOf(editor) < 0 or not editor.steps.reveal(self.run_empty):
+            return
+        self.footer.message(tr("{}. adıma kadar çalıştı, sayfa açık duruyor. Sağdaki panelden ne yapılacağını seç.", editor.steps.grid.currentRow() + 1), 0)
 
     def forget_results(self, editor):
         if isinstance(editor, CaseEditor) and not editor.running and editor.outcome is None:

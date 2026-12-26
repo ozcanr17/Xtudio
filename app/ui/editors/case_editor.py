@@ -23,7 +23,7 @@ from app.ui.objects.object_panel import line
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.test_steps import StepsView
 from app.ui.components.theme import colors, scaled
-from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, format_json, glyph_button, set_flag
+from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, format_json, glyph_button, least_width, set_flag
 
 NEVER, STALE = tr("Henüz çalışmadı"), tr("Son değişiklikten sonra çalışmadı")
 BROKEN = (tr("Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. "
@@ -64,8 +64,9 @@ class CaseHeader(QWidget):
         self.panel_btn = button(tr("Adımı düzenle"), panel)
         self.panel_btn.hide()
         row.addWidget(self.panel_btn)
-        self.settings_btn = glyph_button("settings", tr("Test ayarları"), settings or menu)
-        self.settings_btn.setProperty("tool", True)
+        self.settings_label = tr("Test ayarları")
+        self.settings_btn = button(self.settings_label, settings or menu, glyph="settings")
+        self.settings_btn.setAccessibleName(self.settings_label)
         self.settings_btn.setVisible(settings is not None)
         row.addWidget(self.settings_btn)
         self.menu_btn = glyph_button("more", tr("Test seçenekleri"), menu)
@@ -80,12 +81,21 @@ class CaseHeader(QWidget):
         self.badge.show_status(text, kind)
         self.arrange()
 
+    def show_settings_count(self, count):
+        self.settings_label = tr("Test ayarları") + (f" · {count}" if count else "")
+        self.settings_btn.setToolTip(tr("{} ayar bu teste özel", count) if count else tr("Tarayıcı, ekran, boyut, açılış adresi gibi ayarları yalnız bu test için değiştir"))
+        self.arrange()
+
     def arrange(self):
         row = self.layout()
+        self.settings_btn.setText(self.settings_label)
+        if row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180)) > self.width():
+            self.settings_btn.setText("")
         needed = row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180))
         if self.badge.isHidden():
             needed += self.badge.sizeHint().width() + row.spacing()
         self.badge.setVisible(self.width() >= needed)
+        self.setMinimumWidth(least_width(row, {self.title: scaled(56), self.badge: 0, self.settings_btn: self.menu_btn.sizeHint().width()}))
 
 
 class CaseEditor(Editor):
@@ -155,6 +165,7 @@ class CaseEditor(Editor):
     def build_steps(self, inspector):
         self.steps = StepsView(self.project, self.data.setdefault("steps", []), inspector,
                                None if self.relative.startswith("shared_steps/") else (*(self.data.get("variables") or {}), *(self.data.get("parameters") or {})))
+        self.steps.own = self.data.get("case_id", "")
         self.steps.test_name = lambda: self.data["name"]
         self.pages.addWidget(self.steps)
         self.code = CodeView()
@@ -166,6 +177,7 @@ class CaseEditor(Editor):
         self.panel = StepPanel(self.project, inspector)
         self.steps.form = self.panel
         self.steps.bind_panel(self.panel)
+        self.panel.travelled = lambda: (self.steps.pages_seen, self.steps.last, self.data)
         self.panel.applied.connect(self.apply_step)
         self.panel.edited.connect(self.changed.emit)
         self.panel.add_requested.connect(self.steps.add_step)
@@ -234,7 +246,7 @@ class CaseEditor(Editor):
         self.arrange()
         self.changed.emit()
 
-    def edit_settings(self):
+    def edit_settings(self, advanced=False):
         try:
             details = json.loads(self.details.toPlainText())
         except ValueError:
@@ -242,11 +254,11 @@ class CaseEditor(Editor):
             return
         if self.locked or not self.studio:
             return
-        sheet = RunSheet(self, self.studio.settings, self.data["name"], details.get("run") or {}, self.show_settings)
+        given = details.pop("run", None) or {}
+        sheet = RunSheet(self, self.studio.settings, self.data["name"], given, details, self.project, advanced)
         if sheet.exec():
-            details.pop("run", None)
             values = sheet.fields.values()
-            self.details.setPlainText(format_json({**details, **({"run": values} if values else {})}))
+            self.details.setPlainText(format_json({**sheet.details, **({"run": values} if values else {})}))
             self.show_run_note()
 
     def show_run_note(self):
@@ -254,9 +266,7 @@ class CaseEditor(Editor):
             count = len(json.loads(self.details.toPlainText()).get("run") or {})
         except (ValueError, AttributeError):
             return
-        text = tr("Test ayarları") + (tr(", {} özel ayar", count) if count else "")
-        self.header.settings_btn.setToolTip(text)
-        set_flag(self.header.settings_btn, "active", bool(count))
+        self.header.show_settings_count(count)
 
     def show_settings(self):
         self.show_view(self.pages.indexOf(self.details))
@@ -510,8 +520,8 @@ class CaseEditor(Editor):
         for action in self.commands:
             menu.addAction(action) if action else menu.addSeparator()
         menu.addSeparator()
-        menu.addAction(tr("Test ayarları"), self.edit_settings)
-        menu.addAction(tr("Gelişmiş ayarlar"), self.show_settings)
+        menu.addAction(tr("Test ayarları"), lambda: self.edit_settings())
+        menu.addAction(tr("Gelişmiş ayarlar"), lambda: self.edit_settings(True))
         if self.steps:
             menu.addAction(tr("Python testine dönüştür"), self.convert).setEnabled(bool(self.steps.steps) and not self.locked and self.relative.startswith("test_cases/"))
         menu.exec(self.header.menu_btn.mapToGlobal(self.header.menu_btn.rect().bottomLeft()))

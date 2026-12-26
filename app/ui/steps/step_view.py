@@ -317,7 +317,7 @@ def default_timeout(project):
 
 
 def shared_names(project):
-    return {data["case_id"]: (data["name"], len(data.get("steps", []))) for _, data in project.catalog("shared_steps")} if project else {}
+    return {data["case_id"]: (data["name"], len(data.get("steps", [])), data.get("steps", [])) for _, data in project.catalog("shared_steps")} if project else {}
 
 
 class TestNames(StepNames):

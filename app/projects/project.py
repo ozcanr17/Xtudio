@@ -246,7 +246,7 @@ class Project:
         aliases = [alias for alias in dict.fromkeys([*item.get("aliases", []), before]) if alias and alias != key]
         self.save(relative, {**item, "key": key, "name": key, "aliases": aliases})
 
-    def import_image(self, source, name=None):
+    def import_image(self, source, name=None, key=""):
         from automation.geometry import SCALES
         source = Path(source)
         if source.suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp", ".webp"}:
@@ -255,7 +255,7 @@ class Project:
         relative = self.allocate("images", name, source.suffix.lower())
         shutil.copyfile(source, self.path(relative))
         try:
-            pattern = self.allocate("images", name)
+            pattern = self.allocate("images", key or name)
             self.save(pattern, {"id": new_id(), "key": Path(pattern).stem, "name": name,
                                 "file": relative, "similarity": 0.95, "scales": list(SCALES)})
         except Exception:
@@ -337,10 +337,10 @@ class Project:
             new.rename(old)
             raise
 
-    def delete(self, relative):
+    def delete(self, relative, used=False):
         if relative == "project.json":
             raise ProjectError("Cannot delete the project manifest.")
-        usages = sorted({path for path, _, _ in self.search(relative, references=True)})
+        usages = () if used else sorted({path for path, _, _ in self.search(relative, references=True)})
         if usages:
             raise ProjectError(f"Resource still in use: {', '.join(usages)}")
         self.path(relative).unlink()

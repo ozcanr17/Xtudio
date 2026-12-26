@@ -255,7 +255,7 @@ class StepDialog(Sheet):
         if not key:
             return
         if self.action.currentText() != self.action.itemText(self.action.currentIndex()):
-            self.feedback.setText(tr("Listeden bir işlem seçin."))
+            self.feedback.setText(tr("Listeden bir işlem seç."))
             self.action.setFocus()
             return
         step = copy.deepcopy(self.original) if self.original is not None else new_step(key)
@@ -263,7 +263,7 @@ class StepDialog(Sheet):
         if self.target:
             target = self.chosen_target()
             if not target:
-                self.feedback.setText(tr("Bu işlem için bir hedef seçin."))
+                self.feedback.setText(tr("Bu işlem için bir hedef seç."))
                 self.target.setFocus()
                 return
         params = {}
@@ -293,7 +293,7 @@ class StepDialog(Sheet):
                         or (name == "timeout" and value <= 0)
                         or (name == "retries" and (type(value) is not int or not 0 <= value <= 20))):
                     self.advanced_switch.setChecked(True)
-                    self.feedback.setText(tr("Pozitif bir süre ve 0–20 arasında tam sayı yeniden deneme girin."))
+                    self.feedback.setText(tr("Pozitif bir süre ve 0–20 arasında tam sayı yeniden deneme gir."))
                     field.setFocus()
                     return
                 step[name] = value

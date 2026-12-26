@@ -479,9 +479,9 @@ class WebCatalog:
             return self._without_variable(node)
         parts = name.strip().split(".")
         if any(not part or ascii_key(part, "x") != part for part in parts):
-            raise ProjectError(tr("Değişken adında küçük harf, rakam ve alt çizgi kullanın. Ad bir harfle başlamalıdır."))
+            raise ProjectError(tr("Değişken adında küçük harf, rakam ve alt çizgi kullan. Ad bir harfle başlamalıdır."))
         if len(parts) == 1 and name.strip() in reserved_names():
-            raise ProjectError(tr("{} adı Studio işlevlerine ayrılmış. Başka bir ad yazın.", name.strip()))
+            raise ProjectError(tr("{} adı Xtudio işlevlerine ayrılmış. Başka bir ad yaz.", name.strip()))
         name, old = ".".join(parts), node.get("variable") or ""
         changes = [(node, old, name)]
         if self.is_group(node) and not old:
@@ -546,7 +546,7 @@ class WebCatalog:
     @classmethod
     def from_document(cls, data, convert_url=lambda url: url):
         if not isinstance(data, dict) or data.get("version") not in {1, VERSION} or not isinstance(data.get("entries"), list):
-            raise ProjectError(tr("Geçerli bir Web Kataloğu dosyası seçin."))
+            raise ProjectError(tr("Geçerli bir Web Kataloğu dosyası seç."))
         catalog = cls()
         catalog.rename(str(data.get("name", "")))
         ids = set()

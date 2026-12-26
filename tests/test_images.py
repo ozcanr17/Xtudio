@@ -14,7 +14,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
 from app.projects.image_store import delete_image, save_region, search_screen, usages
-from app.projects.project import Project, ProjectError, new_id, new_step, read_json
+from app.projects.uses import used_steps, without_steps
+from app.projects.project import Project, new_id, new_step, read_json
 from automation import highlight
 from automation.inspection import ascii_key
 from automation.names import CodeNames
@@ -70,13 +71,13 @@ class ImageStepTests(unittest.TestCase):
             self.assertTrue(vision.perform("exists", self.target, similarity=50))
             self.assertEqual(vision.perform("exists", self.target, similarity=100), False)
 
-    def test_used_images_are_kept_and_unused_files_are_removed(self):
+    def test_used_images_can_be_deleted_with_or_without_their_steps(self):
         case = self.project.create_case("Arama")
         self.project.save(case, {**read_json(self.project.path(case)), "steps": [new_step("object.click", self.target)]})
         self.assertEqual(usages(self.project, self.relative), [case])
-        with self.assertRaises(ProjectError):
-            delete_image(self.project, self.relative, self.record)
-        self.project.save(case, {**read_json(self.project.path(case)), "steps": []})
+        used = used_steps(self.project, self.relative)
+        self.assertEqual(used, {case: [0]})
+        self.assertEqual(without_steps(self.project, used)[case]["steps"], [])
         delete_image(self.project, self.relative, self.record)
         self.assertFalse(self.project.path(self.record["file"]).exists())
 
@@ -215,9 +216,9 @@ class ImagesPageTests(unittest.TestCase):
         self.assertEqual(case.steps.grid.item(0, 2).text(), "Sepet simgesi")
         case.show_view(1)
         self.assertIn("gorsel.image_1.gorseli_kontrol_et(eslesme=88)", case.code.editor.toPlainText())
-        with patch("app.ui.shell.studio.notify") as warned:
+        with patch("app.ui.pages.images_page.choose", return_value=None) as asked:
             page.delete()
-        self.assertEqual((warned.call_count, page.list.count()), (1, 1))
+        self.assertEqual((asked.call_count, page.list.count()), (1, 1))
         self.studio.recording_page.clear()
 
     def test_regions_follow_the_window_and_screens_stay_selectable(self):

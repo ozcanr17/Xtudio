@@ -21,9 +21,10 @@ from PySide6.QtWidgets import (
 
 from app.bootstrap import ROOT, application_python
 from app.browser.browser_session import CHOICES, apply_highlight, choice, flag
-from app.projects.image_links import bring, lack, resolve
+from app.projects.image_links import bring, image_key, lack, resolve
 from app.projects.libraries import create_library, generate_components
 from app.projects.project import ProjectError, FOLDERS, Project, new_step, placed, read_json, slug
+from app.projects.uses import used_steps, without_steps
 
 from automation.steps import SHARED
 from automation.messages import explain
@@ -390,11 +391,18 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         steps = self.shown_steps() if self.pages.currentWidget() in (self.recording_page, self.tests_page) else None
         found = self.found_images(steps) if steps and steps.editable else []
         if not found:
-            return ()
+            return ((tr("Görseli ekrandan yeniden al"), lambda: self.restore_image(steps)),) if self.lost_step(steps) else ()
         if self.project is None:
             return tuple((tr("“{}” projesini aç", name), lambda root=root: self.open_project(root, True))
                          for root, name in {str(origin.root): origin.name for _, (origin, *_) in found}.items())
         return ((tr("Eksik görselleri projeye getir"), lambda: self.fetch_images(steps)),)
+
+    def lost_step(self, steps):
+        return next((step for row, _ in steps.lacking() if image_key(step := steps.steps[row])), None) if steps and self.project and steps.editable else None
+
+    def restore_image(self, steps):
+        if step := self.lost_step(steps):
+            self.take_pattern(step.get("object_name") or image_key(step).replace("_", " "), image_key(step))
 
     def fetch_images(self, steps):
         found = self.found_images(steps)
@@ -698,7 +706,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         return text.strip() if accepted else ""
 
     def choose_project(self):
-        folder = QFileDialog.getExistingDirectory(self, tr("Açılacak proje klasörünü seçin"))
+        folder = QFileDialog.getExistingDirectory(self, tr("Açılacak proje klasörünü seç"))
         if folder:
             self.open_project(folder)
 
@@ -717,7 +725,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         destination.addWidget(directory, 1)
 
         def browse():
-            folder = QFileDialog.getExistingDirectory(dialog, tr("Projeyi kaydedeceğiniz klasörü seçin"), directory.text())
+            folder = QFileDialog.getExistingDirectory(dialog, tr("Projeyi kaydedeceğin klasörü seç"), directory.text())
             if folder:
                 directory.setText(folder)
 
@@ -735,7 +743,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         def create():
             try:
                 if not directory.text().strip():
-                    raise ValueError(tr("Projeyi kaydedeceğiniz klasörü seçin."))
+                    raise ValueError(tr("Projeyi kaydedeceğin klasörü seç."))
                 title = name.text().strip()
                 project = Project.create(Path(directory.text().strip()) / slug(title), title)
             except INVALID_ERRORS as exc:
@@ -1133,21 +1141,28 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         ready = {relative: data for relative, data in documents.items() if data.get("mode", "steps") == "steps" and not data.get("code_draft")
                  and not any(step.get("action") == SHARED and (step.get("params") or {}).get("shared") == key for step in data.get("steps", []))}
 
-        def update():
-            for relative, data in ready.items():
-                self.project.save(relative, {**data, "steps": [new_step(SHARED, params={"shared": key}), *data.get("steps", [])]})
-            return True
-
-        if self.call(update):
-            current = self.current_editor().relative if self.current_editor() else ""
-            for index in range(self.tabs.count() - 1, 0, -1):
-                if self.tabs.widget(index).relative in ready:
-                    self.close_editor(index)
-            self.refresh_project()
-            if current in ready:
-                self.open_editor(current)
+        if self.rewrite({relative: {**data, "steps": [new_step(SHARED, params={"shared": key}), *data.get("steps", [])]} for relative, data in ready.items()}):
             skipped = len(cases) - len(ready)
             self.footer.message(tr("{} testin başına eklendi.", len(ready)) + (tr(" {} test atlandı, zaten kullanıyor veya Python testi.", skipped) if skipped else ""), 8000)
+
+    def rewrite(self, documents):
+        def update():
+            for relative, data in documents.items():
+                self.project.save(relative, data)
+            return True
+
+        if not self.call(update):
+            return False
+        current = self.current_editor().relative if self.current_editor() else ""
+        for index in range(self.tabs.count() - 1, 0, -1):
+            if self.tabs.widget(index).relative in documents:
+                self.close_editor(index)
+        self.refresh_project()
+        if current in documents:
+            page = self.pages.currentWidget()
+            self.open_editor(current)
+            self.pages.setCurrentWidget(page)
+        return True
 
     def change_suite(self, relative, change):
         if not self.save_all():
@@ -1313,6 +1328,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         elif operation == "delete":
             name = self.title_of(relative)
             users = sorted({path for path, _, _ in project.search(relative, references=True)})
+            if relative.startswith("shared_steps/") and users:
+                self.delete_shared(relative, name)
+                return
             if any(not path.startswith("test_suites/") for path in users):
                 notify(self, tr("Silinemedi"), tr("“{}” başka yerlerde kullanılıyor. Önce oralardan kaldır.", name), detail="\n".join(map(self.title_of, users)))
                 return
@@ -1338,6 +1356,18 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.refresh_project()
             if target:
                 self.open_editor(target)
+
+    def delete_shared(self, relative, name):
+        used = used_steps(self.project, relative)
+        if not ask(self, tr("Sil"), tr("“{}” {} testte kullanılıyor. Silersen o testlerden de çıkar.", name, len(used)), tr("Yine de sil"), tr("Vazgeç"),
+                   detail="\n".join((*map(self.title_of, used), "", tr("Bu işlem geri alınamaz."))), danger=True):
+            return
+        for index in range(self.tabs.count() - 1, 0, -1):
+            if self.tabs.widget(index).relative == relative:
+                self.close_editor(index)
+        if self.rewrite(without_steps(self.project, used)):
+            self.call(lambda: self.project.delete(relative))
+            self.refresh_project()
 
     def eventFilter(self, watched, event):
         if hasattr(self, "tree") and watched == self.tree.viewport() and self.project:
@@ -1428,7 +1458,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def ensure_project_for_objects(self):
         if self.project:
             return True
-        answer = choose(self, tr("Nesneyi projeye kaydet"), tr("Nesneleri veya test adımlarını kaydetmek için bir proje seçin."),
+        answer = choose(self, tr("Nesneyi projeye kaydet"), tr("Nesneleri veya test adımlarını kaydetmek için bir proje seç."),
                         (("create", tr("Yeni proje")), ("open", tr("Proje aç")), ("", tr("Vazgeç"))), glyph="project")
         if answer == "create":
             self.new_project()
@@ -1525,7 +1555,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             event.ignore()
             return
         if not self.inspector.shutdown():
-            self.message(tr("Nesne taraması henüz kapanmadı. Birkaç saniye sonra tekrar kapatın."), True)
+            self.message(tr("Nesne taraması henüz kapanmadı. Birkaç saniye sonra tekrar kapat."), True)
             event.ignore()
             return
         if self.demo_desktop and self.demo_desktop.state() != QProcess.ProcessState.NotRunning:

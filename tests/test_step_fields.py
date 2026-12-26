@@ -77,6 +77,17 @@ class StepFieldTests(test_feedback.StudioCase):
             self.assertEqual(editor.header.title.text(), editor.header.title.full, width)
             self.assertEqual(not editor.header.badge.isHidden(), status, width)
 
+    def test_every_window_width_settles(self):
+        editor = self.open_steps(new_step("runtime.log", params={"message": "a"}))
+        for width in (1000, 1100, 1040, 960, 900, 1400):
+            self.studio.resize(width, 700)
+            QTest.qWait(400)
+            seen = set()
+            for _ in range(30):
+                QTest.qWait(10)
+                seen.add((*editor.split.sizes(), editor.header.settings_btn.text(), editor.steps.add_btn.text(), editor.header.title.text()))
+            self.assertEqual(len(seen), 1, (width, seen))
+
     def test_a_shortcut_is_pressed_instead_of_typed(self):
         editor = self.open_steps(new_step("windows.keyboard", params={"keys": "Enter"}))
         editor.steps.grid.selectRow(0)

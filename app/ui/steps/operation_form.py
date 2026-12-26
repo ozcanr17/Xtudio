@@ -16,6 +16,8 @@ from automation.vision import monitor_number
 from automation.windows import Windows
 from app.ui.components.color_picker import pick_screen_color, pick_screen_point
 from app.ui.components.key_field import KeyField
+from app.projects.sites import offered_addresses
+from app.ui.components.address_field import AddressCompleter
 from app.ui.components.path_field import PathCompleter, browse, into_project
 from app.ui.components.sheet import prompt_color
 from app.ui.components.theme import colors, icon
@@ -196,6 +198,8 @@ class FieldEditor(QWidget):
             if secret and field.param == "value":
                 self.editor.setEchoMode(QLineEdit.EchoMode.Password)
             self.editor.textEdited.connect(lambda *_: self.edited())
+            if field.param == "url" and project:
+                AddressCompleter(self.editor, lambda: offered_addresses(project)).activated.connect(self.use_address)
         self.editor.setAccessibleName(field.label)
         caption.setBuddy(self.editor)
         row.addWidget(self.editor, 1)
@@ -241,6 +245,10 @@ class FieldEditor(QWidget):
         self.error.setWordWrap(True)
         self.error.hide()
         layout.addWidget(self.error)
+
+    def use_address(self, url):
+        self.editor.setText(url)
+        self.edited()
 
     def fill_programs(self):
         text = self.editor.currentText()

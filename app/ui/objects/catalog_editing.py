@@ -11,7 +11,7 @@ from automation.operations import TYPES, element_type
 from app.language import tr
 from app.ui.objects.catalog_tree import NODE
 from app.ui.components.sheet import ask, prompt_text
-from app.ui.components.widgets import Menu, table_cell
+from app.ui.components.widgets import Menu, show_fold, table_cell
 
 KINDS = {"site": tr("Site"), "page": tr("Sayfa"), "frame": tr("Çerçeve"), "dialog": tr("Site içi pencere"), "window": tr("Pencere"), "group": tr("Grup")}
 GLYPHS = {"site": "site", "page": "page", "frame": "frame", "dialog": "dialog", "window": "dialog"}
@@ -93,8 +93,8 @@ class CatalogEditing:
         table = menu.addAction(tr("Tablo görünümü"), self.toggle_results_view)
         table.setCheckable(True)
         table.setChecked(self.table_view)
-        add(tr("Dalları genişlet"), self.navigation.expandAll)
-        add(tr("Dalları daralt"), self.navigation.collapseAll)
+        add(tr("Dalları genişlet"), lambda: self.spread(True))
+        add(tr("Dalları daralt"), lambda: self.spread(False))
         menu.addSeparator()
         add(tr("Nesneyi projeye kaydet"), self.save_selected, self.selection() is not None)
         add(tr("Katalog adını değiştir…"), self.rename_catalog)
@@ -225,6 +225,21 @@ class CatalogEditing:
             return self.catalog.shown_name(node), KINDS.get(kind, tr("Grup")), node.get("variable") or "", GLYPHS.get(kind, "group"), True
         return display_name(node), self.item_type(node), node["variable"], TYPES[element_type(node)][1], False
 
+    def branches(self):
+        return [item for item in self.navigation.nodes.values() if item.childCount()]
+
+    def fold_all(self):
+        self.spread(not any(item.isExpanded() for item in self.branches()))
+
+    def spread(self, opened):
+        for item in self.branches():
+            item.setExpanded(opened)
+        self.update_fold()
+
+    def update_fold(self, *_):
+        branches = self.branches()
+        show_fold(self.fold_btn, any(item.isExpanded() for item in branches), bool(branches))
+
     def rebuild_catalog(self, selected_id=None):
         previous = self.node() if self.entries else None
         selected_id = selected_id or (previous["id"] if previous else None)
@@ -263,4 +278,5 @@ class CatalogEditing:
         self.rebuild_roles()
         self.filter_rows(self.filter.text())
         self.selected()
+        self.update_fold()
         scrollbar.setValue(scroll)

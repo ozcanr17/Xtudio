@@ -32,7 +32,7 @@ TOPICS = (
      tr("Küçük ve ayırt edici bir parça seç. Değişen yazıları ve boş arka planı çerçevenin dışında bırak.")),
     ("recording", tr("Kayıt"), tr("Tarayıcıda yaptıkların adım adım yazılır. Taslak proje olmadan da saklanır."), "recording", (
         ("record", tr("Kaydet"), tr("Kayıt sürerken yaptığın her işlem listeye eklenir. Şifreler kaydedilmez.")),
-        ("site", tr("Birden çok site"), tr("Kaydın başlayacağı adresi üstteki alana yaz. Projede kullandığın siteler alanın okunda birikir, oradan seçebilirsin. Kayıt sürerken başka bir siteye geçersen o da adım olur.")),
+        ("site", tr("Birden çok site"), tr("Kaydın başlayacağı adresi üstteki alana yaz. Alana tıklayınca daha önce açtığın adresler çıkar, yazdıkça süzülür. Kayıt sürerken başka bir siteye geçersen o da adım olur.")),
         ("add", tr("Araya kaydet"), tr("Bir adıma sağ tıkla ve Buradan sonrasına kaydet de. Yeni işlemler tam oraya girer.")),
         ("clock", tr("Beklemeler"), tr("Her adım kendi nesnesini zaten bekler, bu yüzden kayda ara bekleme yazılmaz. Yalnız adres değiştirme veya sekme kapatma gibi nesnesi olmayan bir işlemden önce beklediysen süre adım olarak eklenir.")),
         ("arrow", tr("Teste aktar"), tr("Taslağı yeni bir teste veya var olan bir testin sonuna ekler."))), ""),
@@ -53,11 +53,13 @@ TOPICS = (
      tr("Excel tablosunu CSV olarak kaydedip kullanabilirsin.")),
     ("group", tr("Ortak adımlar"), tr("Siteyi açmak, giriş yapmak gibi her testte yinelenen adımları bir kez yaz."), "tests", (
         ("add", tr("Oluştur"), tr("Adımları seç, sağ tıkla ve Ortak adıma dönüştür’ü seç. Yerlerine tek bir adım gelir.")),
-        ("tests", tr("Testlere ekle"), tr("Soldaki listede ortak adımı testin üstüne sürükle. Birçok teste birden eklemek için testleri seçip sağ tıkla.")),
+        ("tests", tr("Testlere ekle"), tr("Soldaki listeden açık testin adımları arasına sürükle. Birçok teste birden eklemek için testleri seçip sağ tıkla.")),
+        ("right", tr("İçine bak"), tr("Adımın solundaki oka basınca içindeki adımlar altında açılır. Orada yalnız okunur.")),
         ("pen", tr("Değiştir"), tr("Soldaki Ortak adımlar bölümünden aç. Değişiklik onu kullanan bütün testlere yansır."))), ""),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni adım listesinin altında yazar. Metni oradan seçip kopyalayabilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
         ("halt", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
+        ("target", tr("Yarım testi sürdür"), tr("Boş adımın üstüne durak koyup testi çalıştır. Test oraya kadar gelir, sayfa açık kalır, boş adımın nesnesini o sayfada tıklayarak seçersin.")),
         ("flag", tr("Testi burada bitir"), tr("Adımı seçip üstteki bayrak düğmesine bas, kaldırmak için yine aynı düğmeye bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
         ("debug", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
         ("image", tr("Ekran görüntüsü"), tr("Geçti veya Hata yazısına tıkla. Ne olduğu, ne yapabileceğin ve o andaki ekran görüntüsü açılır.")),
@@ -72,6 +74,7 @@ TOPICS = (
      tr("Zamanlanmış koşunun Xtudio kapalıyken de başlaması için zamanlamada bu seçeneği işaretle.")),
     ("browser", tr("Tarayıcı seçimi"), tr("Xtudio kendi tarayıcı penceresini açar veya senin açık tarayıcında çalışır. Seçim Ayarlar, Bağlantı bölümündedir."), "", (
         ("save", tr("Açık kalan pencere"), tr("Test bitince pencere kapanmaz, sonraki test aynı sayfadan sürer. Kapatmak için teste Tarayıcıyı kapat adımı ekle.")),
+        ("settings", tr("Teste özel"), tr("Testin üstündeki Test ayarları düğmesinden tarayıcı, ekran, boyut, koyu görünüm ve açılış adresi yalnız o test için değişir.")),
         ("site", tr("Kendi tarayıcın"), tr("Girişlerin ve eklentilerin hazır olur. Tarayıcı her bağlantıda senden izin ister.")),
         ("settings", tr("Girişleri hatırla"), tr("Xtudio penceresinde yaptığın girişler kalsın istiyorsan Ayarlar, Tarayıcı bölümünde temiz oturumla başlamayı kapat."))), ""),
     ("results", tr("Koşum"), tr("Her çalıştırma saklanır. Ne zaman, hangi adımda, neden başarısız olduğunu sonradan da görürsün."), "results", (

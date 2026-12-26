@@ -11,14 +11,14 @@ from app.ui.components.delegates import DropTree, TreeDelegate
 from app.ui.editors.schedule_editor import SCHEDULES, remove_plan, switch_plan, targets
 from app.ui.steps.operation_form import FlowLayout
 from app.ui.components.theme import colors, icon, scaled
-from app.ui.components.widgets import Menu, Splitter, button, glyph_button, muted
+from app.ui.components.widgets import Menu, Splitter, button, glyph_button, muted, show_fold
 
 ROLE = Qt.ItemDataRole.UserRole
 IDENTITY = ROLE + 1
 SUITES, TESTS, SHARED_STEPS = FOLDERS = ("test_suites", "test_cases", "shared_steps")
 GROUPS = {SUITES: (tr("Test setleri"), "set", tr("Sırayla birlikte çalışan testler. Testleri buraya sürükleyerek ekle ve sırala.")),
           TESTS: (tr("Testler"), "page", tr("Tek başına çalışan testler. Bir sete eklemek için setin üstüne sürükle.")),
-          SHARED_STEPS: (tr("Ortak adımlar"), "group", tr("Birçok testte yinelenen adımlar. Bir testin başına eklemek için testin üstüne sürükle."))}
+          SHARED_STEPS: (tr("Ortak adımlar"), "group", tr("Birçok testte yinelenen adımlar. Açık testin adımları arasına sürükle. Listedeki bir testin üstüne bırakırsan başına eklenir."))}
 COUNTS = {TESTS: tr("{} test"), SHARED_STEPS: tr("{} grup"), SUITES: tr("{} set")}
 STATES = {"PASS": ("check", "success"), "FAIL": ("close", "error"), "ERROR": ("close", "error"), "BLOCKED": ("close", "error"),
           "CANCELLED": ("stop", "muted"), "RUNNING": ("run", "focus"), "PAUSED": ("pause", "next")}
@@ -116,17 +116,31 @@ class TestTree(SideTree):
     __test__ = False
     dropped = Signal(str, str, list, str, str)
     dragging = Signal()
+    released, dragged = Signal(), Signal()
 
     def __init__(self):
         super().__init__()
-        self.sources = []
+        self.sources, self.pressing, self.keys = [], False, {}
         self.setSelectionMode(self.SelectionMode.ExtendedSelection)
         self.setDragEnabled(True)
         self.setDragDropMode(self.DragDropMode.DragDrop)
         self.setAccessibleName(tr("Test setleri, testler ve ortak adımlar"))
 
+    def shared_keys(self):
+        return [self.keys[key] for item in self.sources if (key := item.data(0, IDENTITY)) in self.keys] if self.sources and folder_of(self.sources[0]) == SHARED_STEPS else []
+
+    def mousePressEvent(self, event):
+        self.pressing = event.button() == Qt.MouseButton.LeftButton
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if self.pressing:
+            self.pressing = False
+            self.released.emit()
+
     def startDrag(self, supported_actions):
-        self.sources = self.selectedItems()
+        self.sources, self.pressing = self.selectedItems(), False
         if self.sources and len({(folder_of(item), owner_of(item)) for item in self.sources}) == 1:
             self.dragging.emit()
             drag = QDrag(self)
@@ -134,6 +148,7 @@ class TestTree(SideTree):
             drag.exec(Qt.DropAction.CopyAction | Qt.DropAction.MoveAction, Qt.DropAction.MoveAction)
         self.sources = []
         self.dragging.emit()
+        self.dragged.emit()
         self.clear_line()
 
     def target_at(self, point):
@@ -221,13 +236,18 @@ class TestList(QWidget):
         self.filter.textChanged.connect(self.sift)
         self.add_btn = glyph_button("add", tr("Yeni test, ortak adım veya set"), self.open_add)
         self.add_btn.setProperty("tool", True)
+        self.fold_btn = glyph_button("close_all", tr("Hepsini kapat"), self.fold_all)
+        self.fold_btn.setProperty("tool", True)
         row.addWidget(self.filter, 1)
+        row.addWidget(self.fold_btn)
         row.addWidget(self.add_btn)
         layout.addLayout(row)
         self.tree, self.plans, self.groups = TestTree(), PlanTree(), {}
         layout.addWidget(self.tree, 1)
         self.current, self.closed = "", set()
         self.tree.itemSelectionChanged.connect(self.chosen_changed)
+        self.tree.released.connect(self.chosen_changed)
+        self.tree.dragged.connect(lambda: self.select(self.current))
         self.tree.customContextMenuRequested.connect(self.menu)
         self.tree.itemCollapsed.connect(lambda item: self.folded(item, True))
         self.tree.itemExpanded.connect(lambda item: self.folded(item, False))
@@ -288,6 +308,20 @@ class TestList(QWidget):
     def folded(self, item, closed):
         if not self.filter.text().strip():
             (self.closed.add if closed else self.closed.discard)(item.data(0, ROLE))
+            self.show_fold()
+
+    def branches(self):
+        return [item for item in (*self.groups.values(), *self.items()) if item.childCount()]
+
+    def fold_all(self):
+        opened = any(item.isExpanded() for item in self.branches())
+        self.closed = {item.data(0, ROLE) for item in self.branches()} if opened else set()
+        self.sift()
+
+    def show_fold(self):
+        branches = self.branches()
+        opened = any(item.isExpanded() for item in branches)
+        show_fold(self.fold_btn, opened, bool(branches) and not self.filter.text().strip())
 
     def items(self):
         found = []
@@ -326,6 +360,7 @@ class TestList(QWidget):
             if not project:
                 return
             rows = {folder: self.read(folder) for folder in FOLDERS}
+            self.tree.keys = {key: data.get("case_id") for _, _, data, key in rows[SHARED_STEPS]}
             known = {data.get("id"): (name, relative) for name, relative, data, _ in rows[TESTS]}
             for folder, (title, _, hint) in GROUPS.items():
                 size = len(rows[folder])
@@ -374,6 +409,7 @@ class TestList(QWidget):
                 show(group)
                 if not group.childCount():
                     group.setHidden(bool(words) or folder != TESTS and not self.tree.sources)
+        self.show_fold()
         for item in self.plans.items():
             item.setHidden(not all(word in item.text(0).casefold() for word in words))
         self.fit_plans()
@@ -404,7 +440,7 @@ class TestList(QWidget):
 
     def chosen_changed(self):
         chosen = self.chosen()
-        if len(chosen) == 1 and len(self.picked()) == 1 and not self.tree.sources:
+        if len(chosen) == 1 and len(self.picked()) == 1 and not self.tree.sources and not self.tree.pressing:
             self.studio.open_editor(chosen[0])
 
     def plan_changed(self):
@@ -418,9 +454,8 @@ class TestList(QWidget):
         if place == "suite":
             studio.place_in_suite(goal, keys, before, origin)
         elif place == "start":
-            shared = {key: data.get("case_id") for _, _, data, key in self.read(SHARED_STEPS)}
             for key in reversed(keys):
-                studio.prepend_shared([goal], shared[key])
+                studio.prepend_shared([goal], self.tree.keys[key])
         elif studio.save_all():
             rows = {folder: [row[3] for row in self.read(folder)] for folder in FOLDERS}
             rows[goal] = placed(rows[goal], keys, before)

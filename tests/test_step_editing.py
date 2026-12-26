@@ -109,6 +109,10 @@ class StepEditingTests(unittest.TestCase):
         inspector.connected, inspector.pending = True, False
         with patch.object(inspector, "write_request"):
             control.click()
+            if inspector.pending_command == "web_open":
+                inspector.received("web_open", {"url": "https://a.test/", "guest": False})
+                inspector.pending = False
+                QTest.qWait(20)
             self.assertEqual(inspector.pending_command, "mode")
             inspector.received("mode", {"mode": "pick", "url": "https://a.test/"})
             self.assertEqual(control.text(), "Bırak")

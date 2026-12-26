@@ -460,7 +460,7 @@ class Runtime:
         expected = hex_color(expected)
         matches = color_test(expected, tolerance, minimum)
         if self.resolve(target)["engine"] != "web":
-            raise AutomationError(tr("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullanın."))
+            raise AutomationError(tr("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullan."))
         actual = self._until(timeout, lambda remaining: self.operate("read_color", target, timeout=remaining, value=value),
                              matches)
         if matches(actual):
@@ -475,7 +475,7 @@ class Runtime:
             raise ValueError(tr("En az benzerlik 0 ile 100 arasında olmalıdır."))
         path = self.project.path(reference)
         if not path.is_file():
-            raise AutomationError(tr("Referans görsel yok. Önce nesnenin şu anki hâlini referans yapın."))
+            raise AutomationError(tr("Referans görsel yok. Önce nesnenin şu anki hâlini referans yap."))
         origin = _bgr(read_image(path))
         size = lambda image: tr("{} × {} px", image.shape[1], image.shape[0])
         options = {"highlight": False} if self.resolve(target)["engine"] == "web" else {}
@@ -595,8 +595,13 @@ class Runtime:
                 self.secrets.add(str(params["value"]))
             return self.operate(name, target, timeout=timeout, **params)
         if domain == "web":
-            if name == "open" and params.get("profile"):
-                params["profile"] = self.project.path(params["profile"])
+            if name == "open":
+                if params.get("profile"):
+                    params["profile"] = self.project.path(params["profile"])
+                opened = self.web.open(**params)
+                if self.profile.get("start"):
+                    self.web.navigate(browser_url(self.project, str(self.expand(self.profile["start"]))))
+                return opened
             if name == "url":
                 return self.web.active().url
             if name == "title":
@@ -605,7 +610,7 @@ class Runtime:
                 params["path"] = self.project.path(params["path"])
             if name in {"navigate", "recorded_page", "tab"} and params.get("url"):
                 params["url"] = browser_url(self.project, params["url"])
-            if name != "open" and self.web.context is not None:
+            if self.web.context is not None:
                 self.web.context.set_default_timeout(timeout * 1000)
                 if name == "recorded_page":
                     params["timeout"] = timeout

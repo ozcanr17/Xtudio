@@ -74,7 +74,7 @@ def session(settings, kind, data_folder, downloads):
     clean = flag(settings, "web_clean_session")
     folder = Path(data_folder) / "browser"
     connect = choice(settings, "web_connect")
-    return {"connect": connect, "endpoint": settings.value("web_endpoint", "") if connect == "address" else "",
+    return {"connect": connect, "open_folder": str(folder / "open"), "endpoint": settings.value("web_endpoint", "") if connect == "address" else "",
             "keep_open": str(folder / "open") if kind == "test" and flag(settings, "web_keep_open") else "",
             "browser": settings.value("web_browser", "chrome"), "screen": screen(settings), "size": size(settings),
             "zoom": int(choice(settings, "web_zoom")), "locale": choice(settings, "web_locale"),

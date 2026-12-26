@@ -186,6 +186,9 @@ def stylesheet(chosen=""):
     QComboBox QLineEdit {{ border: 0; padding: 0; background: transparent; }}
     QComboBox {{ combobox-popup: 0; }}
     QComboBoxPrivateContainer {{ background: transparent; border: 0; }}
+    QListView#addresses {{ background: {c['panel']}; border: 1px solid {c['ring']}; border-radius: 10px; padding: 5px; outline: 0; }}
+    QListView#addresses::item {{ min-height: 28px; padding: 0 8px; border-radius: 5px; }}
+    QListView#addresses::item:selected, QListView#addresses::item:hover {{ background: {c['selection']}; color: {c['text']}; }}
     QComboBox QAbstractItemView::item {{ min-height: 28px; padding: 0 8px; border-radius: 5px; }}
     QComboBox QAbstractItemView::item:selected {{ background: {c['selection']}; color: {c['text']}; }}
     QComboBox QAbstractItemView {{ background: {c['panel']}; border: 1px solid {c['ring']}; border-radius: 10px; padding: 5px; outline: 0;

@@ -17,11 +17,10 @@ from PySide6.QtWidgets import (
 from app.browser.browser_session import apply_highlight, choice, flag, scan_options
 from app.browser.browser_targets import browsers
 from app.projects.project import browser_url, read_json
-from app.projects.sites import addresses, first_address, remember
+from app.projects.sites import first_address, offered_addresses, remember, typed_address
 from app.bootstrap import ROOT
-from app.browser.web_catalog import WebCatalog, page_name
+from app.browser.web_catalog import WebCatalog, page_label
 from app.browser.web_recording import BrowserRecording
-from automation.inspection import brief
 from automation.messages import explain
 from automation.operations import type_label
 from app.language import tr
@@ -33,10 +32,10 @@ from app.ui.objects.object_panel import ObjectPanel
 from app.ui.components.theme import scaled
 from app.ui.components.address_field import AddressField
 from app.ui.components.live_strip import LiveStrip
-from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, muted, set_flag, set_glyph, table
+from app.ui.components.widgets import Splitter, button, combo, glyph_button, muted, set_flag, set_glyph, table
 
 
-QUIET = {"poll", "info"}
+QUIET, WATCH = {"poll", "info", "alive"}, 1200
 
 
 class StatusText:
@@ -94,7 +93,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.test_empty = False
         self.test_name = ""
         self.demo_url = self.startup = self.start_url = ""
-        self.address_asked = False
+        self.address_asked = self.guest = self.leading = self.strayed = False
+        self.led = ""
         self.worker = QProcess(self)
         self.worker.setWorkingDirectory(str(ROOT))
         self.worker.readyReadStandardOutput.connect(self.read_responses)
@@ -103,6 +103,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.worker.errorOccurred.connect(self.worker_error)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
+        self.watcher = QTimer(self, interval=WATCH)
+        self.watcher.timeout.connect(self.watch)
+        self.watcher.start()
         self.catalog_timer = QTimer(self, singleShot=True, interval=350)
         self.catalog_timer.timeout.connect(self.persist_catalog)
         self.setup_workflow()
@@ -129,7 +132,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         row = QHBoxLayout(desktop)
         row.setContentsMargins(0, 0, 0, 0)
         self.window_choice = combo(editable=True)
-        self.window_choice.lineEdit().setPlaceholderText(tr("Pencere seçin veya başlığını yazın"))
+        self.window_choice.lineEdit().setPlaceholderText(tr("Pencere seç veya başlığını yaz"))
         self.window_choice.setAccessibleName(tr("Windows hedef penceresi"))
         self.window_choice.currentTextChanged.connect(self.change_window)
         self.window_choice.activated.connect(self.scan)
@@ -140,7 +143,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         browser = QWidget()
         row = QHBoxLayout(browser)
         row.setContentsMargins(0, 0, 0, 0)
-        self.url = AddressField(lambda: addresses(self.project), tr("Web sayfasının adresi"))
+        self.url = AddressField(lambda: offered_addresses(self.project), tr("Web sayfasının adresi"))
         self.url.asked.connect(self.ask_address)
         self.url.returnPressed.connect(self.open_browser)
         self.browser = combo()
@@ -151,11 +154,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.endpoint = QLineEdit()
         self.endpoint.setPlaceholderText(tr("Yerel CDP adresi, isteğe bağlı"))
         row.addWidget(self.url, 1)
-        self.open_btn = button(tr("Aç"), self.open_browser, glyph="arrow")
+        self.open_btn = button(tr("Aç"), self.toggle_browser, glyph="arrow")
         row.addWidget(self.open_btn)
-        self.tab_btn = glyph_button("tabs", tr("Çalışılacak tarayıcı sekmesini seç"), lambda: self.send("tabs"))
-        self.tab_btn.setToolTip(tr("Açık sekmeleri göster, başka sekmeye geç veya yeni sekme aç"))
-        row.addWidget(self.tab_btn)
         self.sources.addWidget(browser)
         self.engine_choice.setCurrentIndex(1)
         self.sources.setCurrentIndex(1)
@@ -177,12 +177,13 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         for hidden in (self.browser, self.endpoint):
             hidden.setParent(self)
             hidden.hide()
-        self.endpoint.textChanged.connect(lambda text: self.open_btn.setText(tr("Bağlan") if text.strip() else tr("Aç")))
+        self.endpoint.textChanged.connect(self.update_buttons)
+        self.url.textChanged.connect(self.update_buttons)
 
         self.record_btn = button(tr("Kaydı başlat"), lambda: self.studio.capture_objects("record"))
         self.record_btn.setToolTip(tr("Tarayıcıda yaptıklarını adım adım kaydet · Ctrl+Shift+R"))
         self.live_btn.setToolTip(tr("Hedefte değişen nesneleri canlı izler · Ctrl+2"))
-        self.pick_btn.setToolTip(tr("Hedefte tıkladığınız nesneyi seçer · Ctrl+1"))
+        self.pick_btn.setToolTip(tr("Hedefte tıkladığın nesneyi seçer · Ctrl+1"))
         self.collect_btn.setToolTip(tr("Sen durdurana kadar sayfada tıkladığın her nesneyi listeye ekler. Düğmeye gerçekten basmak için Ctrl ile tıkla, bitirmek için Esc · Ctrl+3"))
 
         self.divider = Splitter()
@@ -204,6 +205,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         search.setContentsMargins(3, 0, 3, 0)
         search.addWidget(self.filter, 8)
         search.addWidget(self.role_filter, 5)
+        self.fold_btn = glyph_button("close_all", tr("Hepsini kapat"), self.fold_all)
+        self.fold_btn.setProperty("tool", True)
+        search.addWidget(self.fold_btn)
         listing.addWidget(self.search_row)
         self.result_pages = QStackedWidget()
         empty = QFrame()
@@ -219,6 +223,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         empty_layout.addStretch()
         self.result_pages.addWidget(empty)
         self.navigation = CatalogTree()
+        self.navigation.itemExpanded.connect(self.update_fold)
+        self.navigation.itemCollapsed.connect(self.update_fold)
         self.navigation.header().hide()
         self.navigation.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.navigation.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -378,18 +384,58 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def ask_address(self, url):
         self.address_asked = True
         self.url.show_address(url)
-
-    def follow_address(self, url):
-        if url and not self.address_asked and not url.startswith("about:"):
-            self.url.show_address(url)
-
-    def return_address(self):
-        if not self.address_asked and self.start_url:
-            self.url.show_address(self.start_url)
+        self.update_buttons()
 
     def begin_afresh(self):
         if self.start_url:
             self.ask_address(self.start_url)
+
+    def lead_to(self, place):
+        if self.busy() or self.guest and self.connected and place.near:
+            return False
+        folder = browser_session_options(self.studio, "test")["open_folder"] if place.tested else ""
+        if not place.url and not (place.near and folder):
+            return False
+        url = browser_url(self.project, place.url) if self.project else place.url
+        self.led, self.leading, self.strayed, stay = url, True, place.tested, url == self.led or place.near
+        self.timer.stop()
+        self.mode, self.capture_after_open = "", "pick"
+        was, self.connected = self.connected and not self.guest, False
+        self.status.setText(tr("Adımın sayfasına gidiliyor: {}", page_label(url)) if url else tr("Testin açık bıraktığı sayfaya geçiliyor…"))
+        self.send("web_open", {"url": url, "stay": was, "browser": self.browser.currentData(), "endpoint": self.endpoint.text().strip() or None,
+                               "session": browser_session_options(self.studio, "tarama"), "lead": {"folder": folder, "near": place.near, "stay": stay}})
+        self.update_buttons()
+        return True
+
+    def leave_test(self):
+        if self.guest:
+            self.guest = self.connected = False
+            self.timer.stop()
+            self.mode = ""
+            self.send("web_leave")
+
+    def watch(self):
+        idle = self.engine == "web" and self.connected and not self.mode and not self.pending and not self.studio.recording_page.running
+        if idle and self.worker.state() == QProcess.ProcessState.Running:
+            self.send("alive")
+
+    def lost_browser(self):
+        self.timer.stop()
+        self.mode = ""
+        self.connected = self.guest = self.strayed = False
+
+    def toggle_browser(self):
+        if not self.closable():
+            self.open_browser()
+        elif not self.busy():
+            self.timer.stop()
+            self.mode = ""
+            self.live_after_pick = False
+            self.send("web_close")
+            self.update_buttons()
+
+    def closable(self):
+        return self.connected and not self.elsewhere()
 
     def elsewhere(self):
         return self.engine == "web" and self.connected and self.address_asked and bool(self.url.text().strip())
@@ -428,7 +474,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def engine(self):
         return "windows" if self.engine_choice.currentIndex() == 0 else "web"
 
-    def request_capture(self, mode):
+    def request_capture(self, mode, place=None):
         if mode == "collect" and self.engine != "web":
             self.status.setText(tr("Çoklu seçim web sayfalarında çalışır."))
             return
@@ -441,9 +487,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         if mode == "record" and self.engine != "web":
             self.engine_choice.setCurrentIndex(1)
             if self.pending:
-                self.status.setText(tr("Web hedefini açıp Kayıt’a tıklayın."))
+                self.status.setText(tr("Web hedefini açıp Kayıt’a tıkla."))
                 return
-        if self.engine == "web" and (not self.connected or self.elsewhere()):
+        if self.engine == "web" and place and self.lead_to(place):
+            return
+        away = mode == "record" and (self.guest or self.strayed)
+        if self.engine == "web" and (not self.connected or self.elsewhere() or away):
             self.capture_after_open = mode
             if self.url.text().strip() or self.endpoint.text().strip():
                 self.open_browser()
@@ -460,27 +509,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.set_mode("pick")
             return
         if self.engine == "windows" and mode == "record" and not self.window_choice.currentText().strip():
-            self.status.setText(tr("Kayıt için önce hedef pencereyi seçin."))
+            self.status.setText(tr("Kayıt için önce hedef pencereyi seç."))
             self.window_choice.setFocus()
             self.refresh_windows()
             return
         self.live_after_pick = False
         self.set_mode(mode)
-
-    def show_tabs(self, tabs):
-        menu = Menu(parent=self)
-        for index, tab in enumerate(tabs):
-            action = menu.addAction(brief(page_name(tab["title"] or tab["url"], tab["url"])), lambda index=index: self.send("switch_tab", index))
-            action.setCheckable(True)
-            action.setChecked(tab["current"])
-            action.setToolTip(tab["url"])
-        menu.addSeparator()
-        menu.addAction(tr("Yeni sekme aç"), self.open_tab)
-        menu.exec(self.tab_btn.mapToGlobal(self.tab_btn.rect().bottomLeft()))
-
-    def open_tab(self):
-        text = self.url.text().strip()
-        self.send("open_tab", QUrl.fromUserInput(text).toString() if text else "about:blank")
 
     def halt(self):
         self.live_after_pick = False
@@ -544,7 +578,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def worker_finished(self, *_):
         if not self.shutting_down:
             self.connected = False
-            self.received("error", tr("Hedef bağlantısı kapandı. Yeniden bağlanmak için hedefi açın veya yenileyin."))
+            self.received("error", tr("Hedef bağlantısı kapandı. Yeniden bağlanmak için hedefi aç veya yenile."))
             self.check_picking()
 
     def worker_error(self, error):
@@ -592,7 +626,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
 
     def open_browser(self, *_):
         if self.mode == "record":
-            self.status.setText(tr("Yeni tarayıcı açmadan önce kaydı durdurun."))
+            self.status.setText(tr("Yeni tarayıcı açmadan önce kaydı durdur."))
             return
         if self.busy():
             return
@@ -600,14 +634,14 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         endpoint = self.endpoint.text().strip()
         if not url and not endpoint:
             self.capture_after_open = ""
-            self.status.setText(tr("Açılacak web sayfasının adresini girin."))
+            self.status.setText(tr("Açılacak web sayfasının adresini gir."))
             self.url.setFocus()
             return
         if url:
-            url = QUrl.fromUserInput(url).toString()
+            url = QUrl.fromUserInput(typed_address(url)).toString()
         self.timer.stop()
         self.mode = ""
-        stay, self.connected = self.connected, False
+        stay, self.connected = self.connected and not self.guest, False
         if self.engine != "web":
             self.clear()
         self.start_at(url)
@@ -619,7 +653,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
 
     def scan(self, *_):
         if self.engine == "windows" and not self.window_choice.currentText().strip():
-            self.status.setText(tr("Tarama için listeden bir pencere seçin."))
+            self.status.setText(tr("Tarama için listeden bir pencere seç."))
             self.refresh_windows()
             return
         if self.engine == "web" and (not self.connected or self.elsewhere()):
@@ -713,6 +747,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.update_buttons()
                 return
             purpose, self.run_purpose = self.run_purpose, ""
+            if requested == "web_open":
+                self.guest = self.leading = False
             if requested not in QUIET:
                 self.capture_after_open = ""
             if requested in {"run", "act"} and self.panel.entry:
@@ -727,9 +763,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         elif command == "web_open":
             self.connected = True
             self.browser_channel = self.browser.currentData()
-            self.connected_url = value
-            self.start_url = self.start_url or value
-            if self.project:
+            address, self.guest = (value["url"], value["guest"]) if isinstance(value, dict) else (value, False)
+            self.connected_url = address
+            leading, self.leading = self.leading, False
+            self.start_url = self.start_url or address
+            self.strayed = leading and self.strayed
+            if self.project and not leading:
                 self.studio.call(lambda: remember(self.project, self.replay_url(self.start_url)))
             self.set_test_context(self.test_name, self.test_empty)
             capture, self.capture_after_open = self.capture_after_open, ""
@@ -738,7 +777,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             elif capture:
                 self.set_mode(capture)
             else:
-                self.status.setText(tr("Sayfa açıldı. Tara, Canlı Tarama, Tıklayarak Seç veya Kayıt ile başlayın."))
+                self.status.setText(tr("Sayfa açıldı. Tara, Canlı Tarama, Tıklayarak Seç veya Kayıt ile başla."))
         elif command == "windows":
             previous = self.window_choice.currentText()
             self.window_choice.blockSignals(True)
@@ -748,7 +787,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                                                     if entry.get("process") != self.studio.process_id)))
             self.window_choice.setCurrentText(previous if previous else "")
             self.window_choice.blockSignals(False)
-            self.status.setText(tr("{} pencere bulundu. Hedef pencereyi seçin.", len(value)))
+            self.status.setText(tr("{} pencere bulundu. Hedef pencereyi seç.", len(value)))
         elif command == "scan":
             rows = value["entries"] if isinstance(value, dict) else value
             self.receive_entries(rows)
@@ -756,15 +795,14 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             visible = sum(bool(entry.get("visible")) for entry in found)
             verified = sum(bool(entry.get("locators")) for entry in found if entry.get("visible"))
             self.status.setText(tr("{} görünür nesne · {} benzersiz seçici", visible, verified) if found else
-                                tr("Anlamlı nesne bulunamadı. Sayfa yüklenince Canlı Tarama’yı deneyin."))
+                                tr("Anlamlı nesne bulunamadı. Sayfa yüklenince Canlı Tarama’yı dene."))
         elif command == "mode":
             self.mode = value["mode"]
             if self.mode == "collect":
                 self.collected.clear()
             wanted, self.wanted_mode = self.wanted_mode, ""
             if value.get("closed"):
-                self.connected = False
-                self.return_address()
+                self.lost_browser()
                 if wanted and self.recording is None:
                     self.request_capture(wanted)
                     return
@@ -773,17 +811,16 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.recording = BrowserRecording(self.browser_channel, self.replay_url(value["url"]),
                                                       value.get("time", 0), value.get("index", 0),
                                                       **self.studio.recording_page.continuation())
-                    self.follow_address(value["url"])
                     self.studio.recording_page.begin_recording()
                 self.native_pick_deadline = time.monotonic() + 20
                 interval = 50 if self.engine == "windows" and self.mode in {"record", "pick"} else (
                     1100 if self.engine == "windows" else 650 if self.mode == "live" else 225)
                 self.timer.start(interval)
-                self.status.setText({"pick": tr("Canlı tarama için hedef pencereye tıklayın.") if self.live_after_pick else
-                                             tr("Hedefte kullanmak istediğiniz nesneye tıklayın."),
+                self.status.setText({"pick": tr("Canlı tarama için hedef pencereye tıkla.") if self.live_after_pick else
+                                             tr("Hedefte kullanmak istediğin nesneye tıkla."),
                                      "collect": self.collection_text(),
                                      "live": tr("Canlı tarama açık. Hedefte gezindikçe yeni öğeler burada görünür."),
-                                     "record": tr("Kayıt açık. Hedefte işlemleri yapın, bitince Durdur’a tıklayın.")}[self.mode])
+                                     "record": tr("Kayıt açık. Hedefte işlemleri yap, bitince Durdur’a tıkla.")}[self.mode])
                 if self.engine == "windows" and self.mode == "pick":
                     ctypes.windll.user32.GetAsyncKeyState(0x01)
                     self.restore_maximized = self.studio.isMaximized()
@@ -798,7 +835,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.collect(value.get("events", []))
                     self.status.setText(tr("Seçim bitti. {} nesne eklendi.", len(self.collected)))
                 else:
-                    self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden açın.") if value.get("closed") else
+                    self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden aç.") if value.get("closed") else
                                         tr("Tarama durduruldu."))
                 if self.studio.isMinimized():
                     self.restore_window()
@@ -822,7 +859,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.restore_window()
                     if self.engine == "windows" and entry.get("window"):
                         if entry.get("process") == self.studio.process_id:
-                            self.status.setText(tr("Studio dışında bir hedef pencere seçin."))
+                            self.status.setText(tr("Xtudio dışında bir hedef pencere seç."))
                             self.live_after_pick = False
                             continue
                         if self.window_choice.currentText() != entry["window"]:
@@ -835,7 +872,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     else:
                         found = self.receive_entries([entry], select=True)
                         self.picking_finished(found)
-                        self.status.setText(tr("Nesne seçildi. Ayrıntılarını inceleyebilir veya bir işlem seçebilirsiniz."))
+                        self.status.setText(tr("Nesne seçildi. Ayrıntılarını inceleyebilir veya bir işlem seçebilirsin."))
                 elif kind == "live":
                     if self.mode == "live":
                         live_entries.append(entry)
@@ -847,25 +884,24 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.receive_entries(live_entries)
                 self.status.setText(tr("Canlı tarama açık."))
             if closed:
-                self.timer.stop()
-                self.mode = ""
-                self.connected = False
-                self.return_address()
+                self.lost_browser()
                 if self.recording:
                     self.finish_recording(recorded_events, closed=True)
                 else:
-                    self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden açın."))
+                    self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden aç."))
             elif self.mode == "record" and self.recording:
                 self.collect_recording(recorded_events)
                 self.status.setText(tr("Kayıt açık · {} olay", len(self.recording.events)))
             if self.mode == "collect" and any(entry["type"] == "collect_end" for entry in value):
                 self.halt()
-        elif command == "tabs":
-            QTimer.singleShot(0, self, lambda: self.show_tabs(value))
-        elif command in {"switch_tab", "open_tab"}:
-            self.connected_url = value
-            self.follow_address(value)
-            self.status.setText(tr("Sekmeye geçildi: {}", value) if command == "switch_tab" else tr("Yeni sekme açıldı."))
+        elif command == "alive":
+            if value:
+                return
+            self.lost_browser()
+            self.status.setText(tr("Tarayıcı kapandı. Yeniden açmak için Aç’a bas."))
+        elif command == "web_close":
+            self.lost_browser()
+            self.status.setText(tr("Tarayıcı kapatıldı."))
         elif command == "run":
             self.finished_operation(value)
             self.status.setText(tr("İşlem tamamlandı."))
@@ -972,10 +1008,10 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
 
     def validate_repository(self):
         if self.project is None:
-            self.status.setText(tr("Kayıtlı nesneleri doğrulamak için bir proje açın."))
+            self.status.setText(tr("Kayıtlı nesneleri doğrulamak için bir proje aç."))
             return
         if self.engine == "web" and not self.connected:
-            self.status.setText(tr("Kayıtlı web öğelerini doğrulamak için önce sayfayı açın."))
+            self.status.setText(tr("Kayıtlı web öğelerini doğrulamak için önce sayfayı aç."))
             return
         records = [(item["key"], item["locator"]) for _, item in self.project.catalog(f"objects/{self.engine}")]
         self.send("bulk_validate", {"engine": self.engine, "objects": records})
@@ -983,7 +1019,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def collect_recording(self, events):
         if self.recording is None:
             return
-        self.follow_address(next((event["page_url"] for event in reversed(events) if event.get("page_url")), ""))
         for event in events:
             if event.get("locators"):
                 item = self.catalog.find_live(event)
@@ -1060,8 +1095,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.record_btn.setText(tr("Kaydı durdur") if self.mode == "record" else tr("Yeni kayıt başlat") if draft and draft.afresh else
                                 tr("Kayda devam et") if draft and draft.steps else tr("Kaydı başlat"))
         set_glyph(self.record_btn, "stop" if self.mode == "record" else "record")
-        self.tab_btn.setEnabled(self.connected and not busy)
         self.open_btn.setEnabled(not busy and self.mode != "record")
+        shut, linked = self.closable(), choice(self.studio.settings, "web_connect") != "own" or bool(self.endpoint.text().strip())
+        self.open_btn.setText((tr("Ayrıl") if linked else tr("Kapat")) if shut else tr("Bağlan") if self.endpoint.text().strip() else tr("Aç"))
+        self.open_btn.setToolTip((tr("Tarayıcına dokunmadan bağlantıyı bırakır") if linked else tr("Xtudio’nun açtığı tarayıcı penceresini kapatır")) if shut else
+                                 tr("Yazdığın adrese aynı pencerede gider") if self.connected else tr("Adresi tarayıcıda açar"))
+        set_glyph(self.open_btn, "close" if shut else "arrow")
         locator = self.selection()
         unique = bool(locator and locator in self.entry().get("locators", []))
         node = self.node()

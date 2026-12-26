@@ -22,7 +22,7 @@ class MessageTests(unittest.TestCase):
     def test_validation_keeps_the_details(self):
         self.assertEqual(explain("missing script test_cases/a.py"), "dosya bulunamadı: test_cases/a.py")
         self.assertEqual(explain("Resource still in use: test_cases/a.json"),
-                         "Başka kayıtlar kullanıyor: test_cases/a.json. Önce oradan kaldırın.")
+                         "Başka kayıtlar kullanıyor: test_cases/a.json. Önce oradan kaldır.")
 
 
 if __name__ == "__main__":

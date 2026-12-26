@@ -5,8 +5,10 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.browser.browser_targets import executable, user_folder
 from app.language import tr
@@ -61,6 +63,17 @@ def running(folder):
     state = read_state(folder)
     endpoint = address(state["profile"]) if state else ""
     return {**state, "endpoint": endpoint} if endpoint else {}
+
+
+def open_pages(folder):
+    state = running(folder)
+    if not state:
+        return []
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{urlsplit(state['endpoint']).port}/json/list", timeout=1.5) as reply:
+            return [page["url"] for page in json.load(reply) if page.get("type") == "page"]
+    except (OSError, ValueError, KeyError):
+        return []
 
 
 def fresh_profile(folder):

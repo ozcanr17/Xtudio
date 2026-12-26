@@ -1,6 +1,6 @@
 import copy
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
@@ -10,15 +10,15 @@ from app.projects.project import new_id, new_step
 from automation.flow import strangers
 from automation.messages import explain
 from automation.operations import free_operations, sections
-from automation.steps import (LOOPS, OTHERWISE, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, nested, owner_of,
-                              owners, rails, spare_waits, wait_params)
+from automation.steps import (LOOPS, OTHERWISE, SHARED, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, leveled, nested, owner_of,
+                              owners, rails, settled, spare_waits, wait_params)
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import choose
 from app.ui.steps.result_sheet import page_info, show_result, told
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, compared, kind, read_value, shown_status, step_label, value_cell
-from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
+from app.ui.components.widgets import Menu, button, glyph_button, heading, least_width, muted, set_flag
 
 HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"), tr("Görüntü"))
 WIDTHS = (70, 142, 0, 0, badge_width({look[0] for look in RESULTS.values()}), 92)
@@ -39,12 +39,20 @@ def step_cells(step, index, names, project, status="", shot="", off=False, found
             Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""), Cell("", picture=shot))
 
 
+class CommandBar(QWidget):
+    resized = Signal()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.resized.emit()
+
+
 class StepCommands:
     def build_grid(self, name):
         self.grid = StepTable(HEADERS, WIDTHS)
         self.grid.setAccessibleName(name)
         self.grid.inspectable, self.grid.shot_column, self.grid.tree_column = True, SHOT, 1
-        self.closed, self.strange = set(), {}
+        self.closed, self.peeked, self.strange = set(), set(), {}
         self.grid.folded.connect(self.toggle_fold)
         self.grid.buried.connect(self.open_blocks)
         self.grid.inspected.connect(self.show_step_result)
@@ -63,7 +71,7 @@ class StepCommands:
         return self.grid
 
     def build_bar(self, title):
-        bar = QWidget()
+        bar = CommandBar()
         row = QHBoxLayout(bar)
         row.setContentsMargins(15, 8, 10, 8)
         row.setSpacing(4)
@@ -97,6 +105,7 @@ class StepCommands:
         row.addWidget(self.add_btn)
         row.addWidget(self.more_btn)
         self.bar = bar
+        bar.resized.connect(self.fit_bar)
         return bar
 
     def fit_bar(self):
@@ -107,13 +116,10 @@ class StepCommands:
             self.add_btn.setText(action)
             self.count.setVisible(counted)
             self.bar_title.setVisible(titled)
-            shown = [item for item in map(row.itemAt, range(row.count())) if item.spacerItem() or not item.widget().isHidden()]
-            if sum(item.widget().sizeHint().width() + row.spacing() if item.widget() else item.sizeHint().width() + row.spacing() for item in shown) + 25 <= self.width():
+            if least_width(row) <= self.bar.width():
                 break
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.fit_bar()
+        small = self.delete_btn.sizeHint().width()
+        self.bar.setMinimumWidth(least_width(row, {self.bar_title: 0, self.count: 0, self.when_btn: small, self.add_btn: small}))
 
     def update_bar(self):
         rows, free = self.grid.rows(), self.editable
@@ -165,7 +171,8 @@ class StepCommands:
                 self.replace_steps(steps)
 
     def folded(self, rows):
-        if not any(map(is_header, self.steps)):
+        self.grid.inner = {}
+        if not any(map(is_header, self.steps)) and not any(map(self.steps_inside, self.steps)):
             yield from rows
             return
         guides = rails(self.steps)
@@ -179,8 +186,34 @@ class StepCommands:
                 fold = "empty" if not size else "closed" if step["id"] in self.closed else "open"
                 told_size = tr("içi boş") if not size else tr("içinde {} adım", size)
                 cells[3].text = " · ".join(filter(None, (cells[3].text, told_size)))
+            if inside := self.steps_inside(step):
+                fold = self.fold_state(step)
+                if fold == "open":
+                    cells[1].guide = cells[2].guide = self.peek(index, step, inside, guides[index])
             cells[1].fold = cells[2].fold = fold
             yield cells, note
+
+    def steps_inside(self, step):
+        return ()
+
+    def fold_state(self, step):
+        return ("open" if step["id"] in self.peeked else "closed") if step.get("action") == SHARED else "closed" if step["id"] in self.closed else "open"
+
+    def peek(self, index, step, inside, guide):
+        level, names, lines = level_of(step), self.step_names(), []
+        inside = settled(inside)
+        own, *marks = rails([{"action": "flow.if_visible"}, *(leveled(item, level_of(item) + 1) for item in inside)])
+        around = "".join("|" if mark in "|+," else " " for mark in guide)
+        for place, (item, mark) in enumerate(zip(inside, marks)):
+            cells = step_cells(leveled(item, level_of(item) + level + 1), place, names, self.step_project())
+            cells[0].text = f"{index + 1}.{place + 1}"
+            for cell in cells:
+                cell.color, cell.strong = "muted", False
+            cells[1].guide = cells[2].guide = around + mark
+            cells[1].fold = cells[2].fold = "plain"
+            lines.append(cells)
+        self.grid.inner[index] = lines
+        return guide + own
 
     def hide_folded(self):
         hidden = {child for row, step in enumerate(self.steps) if step["id"] in self.closed for child in range(row + 1, block_end(self.steps, row))}
@@ -195,11 +228,13 @@ class StepCommands:
         self.unfold(row)
         self.hide_folded()
         for row, step in enumerate(self.steps):
-            self.grid.set_fold(row, "closed" if step["id"] in self.closed else "open")
+            self.grid.set_fold(row, self.fold_state(step))
 
     def toggle_fold(self, row):
         step = self.steps[row]
-        if step["id"] in self.closed:
+        if step.get("action") == SHARED:
+            self.peeked ^= {step["id"]}
+        elif step["id"] in self.closed:
             self.closed.discard(step["id"])
         else:
             inside = range(row + 1, block_end(self.steps, row))

@@ -20,6 +20,7 @@ from .actions import ACTIONS
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
 from .errors import AssertionFailure, AutomationError, Cancelled, Finished, difference
 from .flow import load_rows
+from .inspection import safe_url
 from .labels import action_label
 from .messages import explain
 from .names import catalog_names, record_name
@@ -171,6 +172,7 @@ class Runner:
         self.case_started = None
         self.case_timeout = None
         self.pause_at_case_start = 0.0
+        self.until_empty, self.unfilled = False, ""
 
     def checkpoint(self):
         self.control.checkpoint()
@@ -208,7 +210,14 @@ class Runner:
             result["inner"], self.inner = self.inner, None
         safe = self.runtime.redact(result)
         self.case_steps.append(safe)
-        self._event({"type": "step_end", **safe})
+        self._event({"type": "step_end", **safe, **self._after()})
+
+    def _after(self):
+        web = self.runtime._engines.get("web")
+        try:
+            return {"after": address} if web and web.page and not web.page.is_closed() and (address := safe_url(web.page.url)) else {}
+        except Exception:
+            return {}
 
     def _spoken(self, definition):
         if definition.get("condition"):
@@ -477,6 +486,8 @@ class Runner:
 
     def _attempts(self, suite, case, *arguments):
         profile, tried = merged(suite.get("run"), case.get("run")), []
+        if self.until_empty:
+            profile = {key: value for key, value in profile.items() if key not in {"keep", "retry"}}
         self.options = {**self.usual_options, **{key: profile[key] for key in ("pause", "on_failure") if key in profile}}
         self.runtime.use_profile(profile, self.hidden(profile))
         if not self.runtime.headless:
@@ -505,6 +516,9 @@ class Runner:
             bound = dict(walk.bound)
             self.runtime.variables.update(bound)
             definition, reply = steps[index], None
+            if live and self.until_empty and not definition.get("action") and definition.get("enabled", True):
+                self.unfilled = self.control.finished = definition.get("id") or True
+                raise Finished("Execution finished.")
             status = self._step(bounded_wait(steps, index) if live else {**definition, "enabled": False}, f"{prefix}{index + 1}" if prefix else index + 1, debug=self.debug)
             if index in waiting:
                 waiting.remove(index)
@@ -521,7 +535,7 @@ class Runner:
             reply = self.step_output, failure
 
     def hidden(self, profile):
-        return self.headless or profile.get("background", self.usual_options.get("background", False))
+        return self.headless or not self.until_empty and profile.get("background", self.usual_options.get("background", False))
 
     def _case(self, case, variables, row, row_index, selection, from_step, attempt=1):
         runtime = self.runtime
@@ -666,9 +680,11 @@ class Runner:
         finally:
             self.lease.close()
         status = "CANCELLED" if self.control.stopped else _status(self.report["cases"])
+        if self.unfilled:
+            self.report["partial"] = True
         self.report.update(status=status, duration=elapsed(started), ended=timestamp())
         location = save_report(self.output, self.report)
         self._event({"type": "finished", "status": status, "report": str(location),
                      "cases": len(self.report["cases"]), "duration": self.report["duration"],
-                     **({"message": problem} if problem else {})})
+                     **({"message": problem} if problem else {}), **({"empty": self.unfilled} if self.unfilled else {})})
         return self.report, location

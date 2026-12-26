@@ -35,7 +35,8 @@ class Sheet(QDialog):
         column.setSpacing(12)
         self.top = QHBoxLayout()
         self.top.setSpacing(10)
-        self.top.addWidget(heading(title), 1)
+        self.title = heading(title)
+        self.top.addWidget(self.title, 1)
         self.close_btn = glyph_button("close", tr("Kapat"), self.reject)
         self.close_btn.setAutoDefault(False)
         self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -105,7 +106,7 @@ def text_label(text):
     return label
 
 
-def choose(parent, title, text, options, *, detail="", glyph="help", role="focus", copied="", risky=None):
+def choose(parent, title, text, options, *, detail="", glyph="help", role="focus", copied="", risky=None, extra=None):
     sheet, answer = Sheet(parent, title), []
     sheet.sign(glyph, role)
     sheet.body.addWidget(text_label(text))
@@ -113,6 +114,8 @@ def choose(parent, title, text, options, *, detail="", glyph="help", role="focus
         note = text_label(detail)
         note.setProperty("muted", True)
         sheet.body.addWidget(note)
+    if extra:
+        sheet.body.addWidget(extra)
     sheet.body.addSpacing(4)
 
     def pick(key):
@@ -122,7 +125,7 @@ def choose(parent, title, text, options, *, detail="", glyph="help", role="focus
     controls = []
     safe = 0 if risky is None else next(index for index, (key, _) in enumerate(options) if not key)
     for index, (key, label) in enumerate(options):
-        control = button(label, lambda _=False, key=key: pick(key), primary=index == 0 and risky is None)
+        control = button(label, lambda _=False, key=key: pick(key), primary=index == 0 and (risky is None or bool(key) and key != risky))
         if risky is not None and key == risky:
             control.setProperty("remove", True)
         control.setAutoDefault(index == safe)
@@ -155,7 +158,7 @@ def copy_button(text):
 
 
 def notify(parent, title, text, *, error=False, detail=""):
-    choose(parent, title, text, ((True, tr("Tamam")),), detail=detail, copied="\n".join(filter(None, (text, detail))), glyph="warning" if error else "help", role="error" if error else "focus")
+    choose(parent, title, text, ((True, tr("Tamam")),), detail=detail, copied="\n".join((text, detail)) if detail else "", glyph="warning" if error else "help", role="error" if error else "focus")
 
 
 def prompt(parent, title, label, field, value):

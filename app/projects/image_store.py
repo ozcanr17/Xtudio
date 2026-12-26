@@ -26,11 +26,19 @@ def picture_path(project, record):
 
 
 def delete_image(project, relative, record):
-    project.delete(relative)
+    project.delete(relative, used=True)
     file = record.get("file")
     shared = any(file in (item.get("file"), *(item.get("alternatives") or ())) for _, item in project.catalog("images") if isinstance(item, dict))
     if file and not shared and Path(file).parent.parts[:1] == ("images",) and not usages(project, file):
         project.path(file).unlink(missing_ok=True)
+
+
+def delete_region(project, relative):
+    needles = project.keys_for(relative)
+    for path, item in project.catalog("images"):
+        if item.get("region") in needles:
+            project.save(path, {key: value for key, value in item.items() if key != "region"})
+    project.delete(relative, used=True)
 
 
 def save_region(project, name, rect=None, **source):

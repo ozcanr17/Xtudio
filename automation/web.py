@@ -199,6 +199,10 @@ def plain_address(url):
     return url.split("#")[0].rstrip("/")
 
 
+def beside(current, wanted, near):
+    return plain_address(current) == plain_address(wanted) or bool(near and origin(current) == origin(wanted)) if wanted else bool(near)
+
+
 class Web:
     def __init__(self, *, headless=False, timeout=10, config=None, checkpoint=lambda: None):
         self.headless = headless
@@ -723,7 +727,7 @@ class Web:
         if index is None and self.context is not None:
             index = self.pages.index(self.active())
         if self.context is None or type(index) is not int or index < 0:
-            raise AutomationError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı açın."))
+            raise AutomationError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı aç."))
         if follow and url and index == len(self.pages):
             self.await_page(index, min(POPUP_WAIT, timeout))
         pages = self.pages
@@ -1219,7 +1223,7 @@ class Web:
             result = locator.evaluate("(el, key) => getComputedStyle(el).getPropertyValue(key)", str(value), **delay)
         elif operation == "read_color":
             if value not in {None, "color", "background-color"}:
-                raise ValueError(tr("Renk alanı olarak yazı veya arka plan seçin."))
+                raise ValueError(tr("Renk alanı olarak yazı veya arka plan seç."))
             result = locator.evaluate(_READ_COLOR, value or "color", **delay)
         elif operation == "info":
             result = locator.evaluate(_INFO, **delay)

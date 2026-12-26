@@ -1,4 +1,6 @@
-from PySide6.QtCore import Signal
+import copy
+
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QDialog, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from app.projects.draft import StepList, copies
@@ -8,11 +10,12 @@ from app.ui.objects.object_panel import line
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_list import StepCommands, step_cells
+from app.ui.steps.step_table import carried_shared
 from app.ui.steps.step_view import TestNames, read_value, result_note, shared_names, shown_status
 from app.ui.components.sheet import prompt_text
 from app.ui.components.widgets import muted
 from automation.names import relocated
-from automation.steps import OTHERWISE, SHARED, expanded, idle, level_of, merged_status, settled, shifted
+from automation.steps import OTHERWISE, SHARED, expanded, idle, level_after, level_of, merged_status, settled, shifted
 
 
 class StepsView(StepCommands, QWidget):
@@ -28,8 +31,8 @@ class StepsView(StepCommands, QWidget):
         self.known = known
         self.project, self.inspector = project, inspector
         self.model = StepList(steps)
-        self.results = {}
-        self.locked, self.waiting, self.form = False, None, None
+        self.results, self.pages_seen, self.last = {}, {}, ""
+        self.locked, self.waiting, self.form, self.own = False, None, None, ""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 0, 1, 1)
         layout.setSpacing(0)
@@ -52,6 +55,8 @@ class StepsView(StepCommands, QWidget):
         self.pages.addWidget(self.build_grid(tr("Test adımları")))
         self.grid.itemSelectionChanged.connect(self.selected_changed)
         self.grid.itemDoubleClicked.connect(self.edit_selected)
+        self.grid.brought.connect(self.bring_shared)
+        self.setAcceptDrops(True)
         layout.addWidget(self.pages, 1)
         self.strip = ResultStrip(self.grid)
         layout.addWidget(self.strip)
@@ -133,10 +138,33 @@ class StepsView(StepCommands, QWidget):
     def fill_shared_menu(self, menu, title, glyph):
         branch = menu.addMenu(title)
         branch.setIcon(self.action_icon(glyph))
-        for key, (name, _) in sorted(self.names.shared.items(), key=lambda item: item[1][0].casefold()):
+        for key, (name, *_) in sorted(self.names.shared.items(), key=lambda item: item[1][0].casefold()):
             branch.addAction(name, lambda key=key: self.put(new_step(SHARED, params={"shared": key})))
         if not self.names.shared:
             branch.addAction(tr("Henüz ortak adım yok")).setEnabled(False)
+
+    def steps_inside(self, step):
+        return self.names.shared.get((step.get("params") or {}).get("shared"), ("", 0, ()))[2] if step.get("action") == SHARED else ()
+
+    def dragEnterEvent(self, event):
+        event.setAccepted(self.editable and bool(carried_shared(event)))
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event):
+        if self.editable and (keys := carried_shared(event)):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self.bring_shared(keys, len(self.steps))
+
+    def bring_shared(self, keys, row):
+        if self.own in keys:
+            self.notify(tr("Ortak adımlar kendi içine eklenemez."))
+            return
+        self.refresh_targets()
+        steps = [new_step(SHARED, params={"shared": key}) for key in keys]
+        self.insert_steps(steps, row, level_after(self.steps, row))
+        self.notify(tr("“{}” {}. adım olarak eklendi. İçindekileri görmek için soldaki oka bas.", self.names.shared[keys[0]][0], row + 1), steps[0]["id"])
 
     def make_shared(self):
         rows = expanded(self.steps, self.grid.rows())
@@ -312,6 +340,10 @@ class StepsView(StepCommands, QWidget):
     def mark(self, event):
         row = next((index for index, step in enumerate(self.steps) if step.get("id") == event.get("id")), None)
         if row is not None:
+            if event.get("after"):
+                self.pages_seen[event["id"]] = (copy.deepcopy(self.steps[row]), event["after"])
+            if event["status"] in {"PASS", "FAIL", "ERROR"}:
+                self.last = event["id"]
             former = self.results.get(event["id"]) or {}
             status = merged_status(former.get("status"), event["status"], any(number > 1 for number in event.get("rounds") or ()))
             if status == event["status"]:

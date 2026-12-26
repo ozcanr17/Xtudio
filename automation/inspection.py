@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from .errors import AutomationError, MissingTarget
 from app.language import tr
-from .web import Web
+from .web import Web, beside
 
 INSPECT_JS = Path(__file__).with_name("web_inspector.js")
 SECRET_QUERY = re.compile(r"password|token|session|secret|signature|credential|passcode|auth|otp|api.?key", re.I)
@@ -93,6 +93,7 @@ class WebInspector:
     def __init__(self, web: Web, stopped=lambda: False):
         self.web = web
         self.stopped = stopped
+        self.guest = False
         self.script = INSPECT_JS.read_text(encoding="utf-8")
         self.seen = {}
         self.active_mode = ""
@@ -122,11 +123,25 @@ class WebInspector:
             self.web.navigate(url)
         return self._page_details(self.web.active())["page_url"] or self.web.active().url
 
+    def join(self, folder, config, wanted, near):
+        self.close()
+        former, self.web.config = self.web.config, {**config, "keep_open": folder, "zoom": 100, "size": ""}
+        if not self.web.resume():
+            self.web.config = former
+            return ""
+        self.guest = True
+        page = next((page for page in self._pages() if beside(page.url, wanted, near)), None) or self.web.active()
+        self.web.page = page
+        page.bring_to_front()
+        self._bootstrap()
+        return self._page_details(page)["page_url"] or page.url
+
     def close(self):
         self.active_mode = ""
-        if self.web.context and self.auto_scripts and self.web.attached:
+        if self.web.context and self.auto_scripts and (self.web.attached or self.guest):
             self.pause()
-        self.web.close()
+        self.web.disconnect() if self.guest and self.web.driver else self.web.close()
+        self.guest = False
         self.seen.clear()
         self.frame_scopes.clear()
         self.frame_revisions.clear()
@@ -143,6 +158,20 @@ class WebInspector:
 
     def _pages(self):
         return self.web.pages if self.web.context else []
+
+    def alive(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        if not self.web.context or self.web.browser and not self.web.browser.is_connected():
+            return 0
+        for page in reversed(self._pages()):
+            try:
+                page.evaluate("1")
+                return len(self._pages())
+            except PlaywrightError:
+                if not page.is_closed() and (not self.web.browser or self.web.browser.is_connected()):
+                    return len(self._pages())
+        return 0
 
     def foreground_page(self):
         from playwright.sync_api import Error as PlaywrightError

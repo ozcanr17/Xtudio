@@ -27,7 +27,7 @@ class Cell:
     __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold")
 
     def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold=""):
-        self.text, self.glyph, self.color, self.strong = str(text), glyph, color, strong
+        self.text, self.glyph, self.color, self.strong = " ".join(str(text).splitlines()), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
         self.tone, self.dim, self.level, self.guide, self.fold = tone, dim, level, guide, fold
@@ -58,6 +58,10 @@ def stop_top(view, row):
     return max(scaled(8), view.rowViewportPosition(row))
 
 
+def carried_shared(event):
+    return getattr(event.source(), "shared_keys", list)()
+
+
 class StepDelegate(SelectionDelegate):
     def paint(self, painter, option, index):
         view, palette = option.widget, colors()
@@ -71,9 +75,14 @@ class StepDelegate(SelectionDelegate):
             shade.setAlpha(BLUSH)
             painter.fillRect(option.rect.adjusted(0, 1, 0, -1), shade)
         view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, blank, painter, view)
-        data = index.data(CELL)
+        data, whole = index.data(CELL), option.rect
+        option = QStyleOptionViewItem(option)
+        option.rect = view.base_rect(whole)
         painter.save()
-        painter.setClipRect(option.rect)
+        painter.setClipRect(whole)
+        for place, cells in enumerate(view.inner.get(index.row(), ()), 1):
+            line = option.rect.translated(0, place * view.base_height)
+            self.paint_cell(painter, line.adjusted(scaled(8 if index.column() else view.gutter), 0, -scaled(6), 0), blank.font, view.placed(cells[index.column()], index.column()), palette)
         if data:
             cell = view.placed(Cell(*data), index.column())
             if view.asks(index.row()) and cell.color == "faint" or tone == "next" and index.column() == view.tree_column:
@@ -216,6 +225,7 @@ class StepTable(QTableWidget):
     inspected = Signal(int)
     folded = Signal(int)
     buried = Signal(int)
+    brought = Signal(list, int)
     chosen = {}
 
     def __init__(self, headers, widths, *, lines=1):
@@ -254,6 +264,7 @@ class StepTable(QTableWidget):
         self.stoppable = True
         self.locked, self.gutter, self.inspectable, self.shot_column = False, 26, False, None
         self.source = self.drop_line = None
+        self.inner = {}
         self.pointed = -1
         self.stops, self.ends, self.stop_hover, self.waiting, self.pressed_stop = set(), set(), None, None, False
         self.fading, self.fade = {}, QVariantAnimation(self, duration=FADE, startValue=0.0, endValue=1.0)
@@ -267,6 +278,9 @@ class StepTable(QTableWidget):
     @property
     def base_height(self):
         return self.fontMetrics().height() * self.lines + (scaled(20) if self.lines == 1 else scaled(24))
+
+    def base_rect(self, rect):
+        return QRect(rect.left(), rect.top(), rect.width(), min(rect.height(), self.base_height))
 
     def note(self, row):
         item = self.item(row, 0) if 0 <= row < self.rowCount() else None
@@ -302,7 +316,7 @@ class StepTable(QTableWidget):
     def cell_at(self, point):
         index = self.indexAt(point)
         data = index.data(CELL) if index.isValid() else None
-        inner = self.visualRect(index).adjusted(scaled(8 if index.column() else self.gutter), 0, -scaled(6), 0)
+        inner = self.base_rect(self.visualRect(index)).adjusted(scaled(8 if index.column() else self.gutter), 0, -scaled(6), 0)
         return (self.placed(Cell(*data), index.column()) if data else None), inner
 
     def placed(self, cell, column):
@@ -508,7 +522,8 @@ class StepTable(QTableWidget):
         for column in range(self.columnCount()):
             title = QFontMetrics(self.font()).horizontalAdvance(self.horizontalHeaderItem(column).text()) + scaled(18)
             cells = (item.data(CELL) for row in range(self.rowCount()) if (item := self.item(row, column)))
-            self.needs[column] = max([title, *(self.need(Cell(*data), column) for data in cells if data)])
+            inner = [self.need(cells[column], column) for lines in self.inner.values() for cells in lines]
+            self.needs[column] = max([title, *inner, *(self.need(Cell(*data), column) for data in cells if data)])
         self.share()
 
     def plain_width(self, column):
@@ -584,7 +599,7 @@ class StepTable(QTableWidget):
 
     def fit_rows(self):
         for row in range(self.rowCount()):
-            self.setRowHeight(row, self.base_height)
+            self.setRowHeight(row, self.base_height * (1 + len(self.inner.get(row, ()))))
 
     def set_rows(self, rows, current=-1):
         self.blockSignals(True)
@@ -666,12 +681,21 @@ class StepTable(QTableWidget):
 
     def drop_indent(self):
         above = self.drop_line - 1
-        if above < 0 or self.isRowHidden(above) or self.fold_of(above) not in ("open", "empty"):
+        if above < 0 or above in self.inner or self.isRowHidden(above) or self.fold_of(above) not in ("open", "empty"):
             return 0
         return self.columnViewportPosition(self.tree_column) + scaled(8 + FOLD) + (Cell(*self.item(above, self.tree_column).data(CELL)).level) * scaled(LEVEL)
 
+    def guests(self, event):
+        return [] if self.locked or event.source() is self else carried_shared(event)
+
+    def dragEnterEvent(self, event):
+        if self.guests(event):
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
     def dragMoveEvent(self, event):
-        if event.source() is not self or self.source is None or self.locked:
+        if not self.guests(event) and (event.source() is not self or self.source is None or self.locked):
             event.ignore()
             return
         self.drop_line = self.target_row(event.position().toPoint().y())
@@ -683,6 +707,13 @@ class StepTable(QTableWidget):
         self.viewport().update()
 
     def dropEvent(self, event):
+        if keys := self.guests(event):
+            self.drop_line = None
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self.viewport().update()
+            self.brought.emit(keys, self.target_row(event.position().toPoint().y()))
+            return
         if event.source() is not self or self.source is None or self.locked:
             event.ignore()
             return

@@ -156,6 +156,20 @@ def glyph_button(glyph, label, callback):
     return item
 
 
+def least_width(row, sizes=None):
+    margins, items, sizes = row.contentsMargins(), [row.itemAt(index) for index in range(row.count())], sizes or {}
+    shown = [sizes.get(item.widget(), (item.widget() or item).sizeHint().width()) for item in items if not item.widget() or not item.widget().isHidden()]
+    return margins.left() + margins.right() + sum(shown) + len(shown) * row.spacing()
+
+
+def show_fold(control, opened, usable):
+    label = tr("Hepsini kapat") if opened or not usable else tr("Hepsini aç")
+    set_glyph(control, "close_all" if opened or not usable else "open_all")
+    control.setToolTip(label)
+    control.setAccessibleName(label)
+    control.setEnabled(usable)
+
+
 def way_button(glyph, label, hint, callback):
     item = QToolButton()
     item.setText(label)

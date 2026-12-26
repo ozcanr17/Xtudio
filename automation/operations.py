@@ -196,7 +196,7 @@ class Operation:
         variant = values.get(self.selector, self.field(self.selector).default) if self.selector else None
         if variant not in self.actions:
             choices = ", ".join(str(item) for item in self.actions)
-            raise ValueError(tr("{} için şunlardan birini kullanın: {}", self.field(self.selector).label, choices))
+            raise ValueError(tr("{} için şunlardan birini kullan: {}", self.field(self.selector).label, choices))
         params = dict(self.fixed)
         fields = [field for field in self.fields if self.active(field, values)]
         for field in fields:

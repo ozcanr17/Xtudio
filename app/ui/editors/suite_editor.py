@@ -185,7 +185,7 @@ class SuiteEditor(Editor):
         layout.addWidget(self.halt)
         layout.addSpacing(6)
         layout.addWidget(line())
-        self.run_fields = RunFields(self.inspector.studio.settings, self.data.get("run") or {}, wide=True)
+        self.run_fields = RunFields(self.inspector.studio.settings, self.data.get("run") or {}, wide=True, project=self.project)
         layout.addWidget(self.run_fields)
         note = muted(tr("Setteki bütün testlere uygulanır. Kendi ayarı olan testte o testin ayarı geçerlidir."))
         note.setWordWrap(True)

@@ -33,6 +33,7 @@ def parser():
     run.add_argument("--from-step", type=int, help="Start from a one-based step index")
     run.add_argument("--events", action="store_true", help=argparse.SUPPRESS)
     run.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
+    run.add_argument("--until-empty", action="store_true", help=argparse.SUPPRESS)
     validate = commands.add_parser("validate", help="Check project references")
     validate.add_argument("--project", required=True)
     doctor = commands.add_parser("doctor", help="Check local dependencies and capabilities")
@@ -87,6 +88,7 @@ def main(argv=None):
         runner = Runner(project, environment=args.environment, variables=args.variables, headless=args.headless,
                         output=args.report_dir, emit=emit, control=control, debug=args.debug or args.events,
                         retry_override=args.retry)
+        runner.until_empty = args.until_empty
         with redirect_stdout(sys.stderr):
             report, location = runner.run(cases=cases, suite_key=args.suite, repeat=args.repeat,
                                           selection=[step - 1 for step in args.step],

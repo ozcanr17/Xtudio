@@ -6,11 +6,12 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
-from app.projects.image_store import (checked_name, delete_image, is_dynamic, picture_path, records, region_choices, region_place, region_text,
+from app.projects.image_store import (checked_name, delete_image, delete_region, is_dynamic, picture_path, records, region_choices, region_place, region_text,
                                       search_screen, show_region, usages)
 from app.language import tr
 from app.browser.object_info import seconds
 from app.projects.project import new_step, read_json
+from app.projects.uses import used_steps, without_steps
 from automation.messages import explain
 from automation.vision import SAME_SIZE, SCALES
 from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT
@@ -21,7 +22,7 @@ from app.ui.steps.operation_form import FlowLayout
 from app.ui.components.placement import explain_with
 from app.ui.components.preview import framed, paint_plus, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
-from app.ui.components.sheet import ask
+from app.ui.components.sheet import ask, choose
 from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, heading, muted, set_flag
 
@@ -685,17 +686,36 @@ class ImagesPage(QWidget):
         if self.record is None:
             return
         name = self.record.get("name") or self.relative
-        drafted = f"images.{self.record.get('key')}" in [step.get("target") for step in self.studio.recording_page.steps]
+        drafted = self.folder == IMAGES and f"images.{self.record.get('key')}" in [step.get("target") for step in self.studio.recording_page.steps]
         if usages(self.project, self.relative) or drafted:
-            place = tr("Kayıt ekranındaki taslakta kullanılıyor") if drafted else self.used_text()
-            self.studio.message(tr("“{}” silinemez. {}. Önce o adımları değiştir.", name, place), True)
+            self.release(name, drafted)
             return
         if not ask(self, tr("Sil"), tr("“{}” silinsin mi? Bu işlem geri alınamaz.", name), tr("Sil"), tr("Vazgeç"), danger=True):
             return
-        remove = (lambda: delete_image(self.project, self.relative, self.record)) if self.folder == IMAGES else (lambda: self.project.delete(self.relative))
-        self.studio.call(remove)
+        self.remove()
+
+    def remove(self):
+        self.studio.call((lambda: delete_image(self.project, self.relative, self.record)) if self.folder == IMAGES else (lambda: delete_region(self.project, self.relative)))
         self.relative = ""
         self.announce()
+
+    def release(self, name, drafted):
+        if not self.studio.save_all():
+            return
+        used, image = used_steps(self.project, self.relative), self.folder == IMAGES
+        count = sum(map(len, used.values()))
+        places = [*map(self.studio.title_of, sorted(usages(self.project, self.relative))), *((tr("Kayıt ekranındaki taslak"),) if drafted else ())]
+        detail = tr("Kullanıldığı yerler: {}", ", ".join(places)) + "\n" + (
+            tr("Silersen bu adımlar görselsiz kalır ve sarı görünür. Görseli sonradan yeniden alabilirsin.") if image else
+            tr("Silersen bu adımların aranacağı yeri yeniden seçmen gerekir."))
+        also = QCheckBox(tr("Kullanan {} adımı da testlerden sil", count)) if count else None
+        answer = choose(self, tr("Kullanılan görsel") if image else tr("Kullanılan bölge"), tr("“{}” kullanılıyor. Ne yapmak istersin?", name),
+                        (("retake", tr("Yeniden al")), ("delete", tr("Yine de sil")), ("", tr("Vazgeç"))),
+                        detail=detail, glyph="warning", role="logo", risky="delete", extra=also)
+        if answer == "retake":
+            self.retake()
+        elif answer == "delete" and (not (also and also.isChecked()) or self.studio.rewrite(without_steps(self.project, used))):
+            self.remove()
 
     def step(self):
         operation = next(item for item in IMAGE_OPERATIONS if item.name == self.operation.currentData())

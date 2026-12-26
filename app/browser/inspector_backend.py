@@ -12,10 +12,11 @@ from pathlib import Path
 
 from app.browser.browser_targets import placement
 from app.projects.project import Project
+from automation import browser_host
 from automation.channel import incoming
 from automation.inspection import WebInspector
 from automation.runtime import Runtime
-from automation.web import Web
+from automation.web import Web, beside
 from app.language import tr
 
 
@@ -152,6 +153,17 @@ class InspectorWorker:
             self.native = Windows()
         return self.native
 
+    def join(self, payload, lead):
+        if not any(beside(url, payload["url"], lead.get("near")) for url in browser_host.open_pages(lead["folder"])):
+            return ""
+        self.session = None
+        return self.inspector().join(lead["folder"], {**SESSION, **payload.get("session", {})}, payload["url"], lead.get("near"))
+
+    def inspector(self):
+        if self.web is None:
+            self.web = WebInspector(Web(timeout=7, headless=os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"), self.cancelled.is_set)
+        return self.web
+
     def configure_scan(self, payload):
         self.web.scan_details = payload.get("details", True)
         self.web.scan_hidden = payload.get("include_hidden", False)
@@ -173,23 +185,32 @@ class InspectorWorker:
         if command == "web_open":
             self.close_replay()
             self.engine = "web"
-            session = payload["browser"], payload.get("endpoint"), payload.get("session", {})
-            if payload.get("stay") and payload["url"] and session == self.session and self.web and self.web._pages():
+            session, lead = [payload["browser"], payload.get("endpoint"), payload.get("session", {})], payload.get("lead") or {}
+            if self.web and self.web.guest:
+                self.web.close()
+                self.session = None
+            if lead.get("folder") and (joined := self.join(payload, lead)):
+                return {"url": joined, "guest": True}
+            if lead and not payload["url"]:
+                if self.web and self.web.alive():
+                    return self.web.foreground_page().url
+                raise ValueError(tr("Bu adımın hangi sayfada olduğu bilinmiyor. Üstüne bir durak koyup testi oraya kadar çalıştır, sonra yeniden seç."))
+            if payload.get("stay") and payload["url"] and session == self.session and self.web and self.web.alive():
+                page = self.web.foreground_page()
                 self.web.pause()
-                self.web.web.navigate(payload["url"])
+                self.web.web.page = page
+                if not lead or not beside(page.url, payload["url"], lead.get("stay")):
+                    self.web.web.navigate(payload["url"])
                 return self.web._page_details(self.web.web.active())["page_url"] or self.web.web.active().url
             self.session = session
-            if self.web is None:
-                self.web = WebInspector(Web(timeout=7, headless=os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"),
-                                        self.cancelled.is_set)
-            self.web.web.config.update({**SESSION, **payload.get("session", {})})
+            self.inspector().web.config.update({**SESSION, **payload.get("session", {})})
             self.web.web.dialog_policy = self.web.web.config.get("dialogs", "dismiss")
             return self.web.open(payload["url"], payload["browser"], payload.get("endpoint"))
         if command == "replay_begin":
             return self.begin_replay(payload)
         if command == "replay_step":
             if self.replay_runtime is None:
-                raise ValueError(tr("Önce taslağı başlatın."))
+                raise ValueError(tr("Önce taslağı başlat."))
             for name in payload.get("unbound", ()):
                 self.replay_runtime.variables.pop(name, None)
             self.replay_runtime.variables.update(payload.get("bound", {}))
@@ -207,10 +228,17 @@ class InspectorWorker:
             return {"met": met, "why": why} if payload.get("condition") else self.replay_runtime.redact(result) if payload.get("store") else result
         if command == "replay_visible":
             return bool(self.replay_runtime and self.replay_runtime.visible_now(payload["target"]))
-        if command == "web_close":
-            if self.web:
+        if command == "web_leave":
+            if self.web and self.web.guest:
                 self.web.close()
             return None
+        if command == "web_close":
+            if self.web:
+                self.web.guest, self.session = False, None
+                self.web.close()
+            return None
+        if command == "alive":
+            return self.web.alive() if self.web else 0
         if command == "windows":
             return self._windows().list_windows()
         if command == "scan":
@@ -286,13 +314,6 @@ class InspectorWorker:
                         self.windows_seen[identity] = state
                         result.append({"type": "live", **entry})
             return result
-        if command in {"switch_tab", "open_tab"}:
-            web = self.web.web
-            web.tab(**({"operation": "switch", "index": payload} if command == "switch_tab" else {"operation": "open", "url": payload}))
-            return web.active().url
-        if command == "tabs":
-            front = self.web and self.web.foreground_page()
-            return [{"title": page.title(), "url": page.url, "current": page is front} for page in self.web._pages()] if self.web else []
         if command == "bulk_validate":
             outcomes = []
             for key, locator in payload["objects"]:

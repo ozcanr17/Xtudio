@@ -57,8 +57,8 @@ class Captures:
         used = {item.get("name") for _, item in self.project.catalog(folder)}
         return next(name for number in count(1) if (name := pattern.format(number)) not in used)
 
-    def stored_image(self, path, name=None, offset=(0, 0)):
-        relative = self.call(lambda: self.project.import_image(path, name))
+    def stored_image(self, path, name=None, offset=(0, 0), key=""):
+        relative = self.call(lambda: self.project.import_image(path, name, key))
         if not relative:
             return ""
         if any(offset):
@@ -67,7 +67,7 @@ class Captures:
         self.inspector.resources_changed.emit()
         return relative
 
-    def take_pattern(self):
+    def take_pattern(self, name="", key=""):
         if not self.ensure_project_for_objects():
             return ""
         chosen = choose_pattern(self, FRAME)
@@ -76,7 +76,7 @@ class Captures:
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "image.png")
             chosen[1].save(path)
-            return self.stored_image(path, self.free_name("images", "image_{}"), chosen[2])
+            return self.stored_image(path, name or self.free_name("images", "image_{}"), chosen[2], key)
 
     def retake(self, relative, record):
         if is_dynamic(record):
@@ -101,11 +101,11 @@ class Captures:
 
         return self.call(persist)
 
-    def choose_pattern(self):
+    def choose_pattern(self, name="", key=""):
         if not self.ensure_project_for_objects():
             return ""
         path, _ = QFileDialog.getOpenFileName(self, tr("Görsel dosyası seç"), str(self.project.root), IMAGES)
-        return self.stored_image(path) if path else ""
+        return self.stored_image(path, name or None, key=key) if path else ""
 
     def take_reference(self):
         chosen = self.ensure_project_for_objects() and choose_area(self, tr("Referans alanı sürükleyerek çerçevele. Vazgeçmek için Esc."))

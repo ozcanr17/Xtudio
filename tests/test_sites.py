@@ -109,9 +109,11 @@ class SiteScreens(StudioCase):
             toggle = partial(QTest.mouseClick, inspector.record_btn, Qt.MouseButton.LeftButton)
             for wanted, count in ((one, 2), (two, 3)):
                 if wanted == two:
-                    menu = page.address.sites_menu()
-                    self.assertEqual([action.text() for action in menu.actions()], [site_of(one), site_of(two)])
-                    menu.actions()[1].trigger()
+                    QTest.mouseClick(page.address, Qt.MouseButton.LeftButton)
+                    listed = page.address.offered.model()
+                    self.assertEqual([listed.item(row).text() for row in range(listed.rowCount())], [one, two])
+                    page.address.offered.activated.emit(two)
+                    page.address.offered.popup().hide()
                 self.assertEqual(page.address.text(), wanted)
                 toggle()
                 self.wait_for(lambda: page.recording)
