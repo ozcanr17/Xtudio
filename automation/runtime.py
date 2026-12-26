@@ -18,10 +18,10 @@ from .actions import ACTIONS
 from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget
-from .flow import compared, rounds
-from .operations import IMAGE_TIMEOUT, is_image
+from .flow import compared, number, rounds
+from .operations import IMAGE_TIMEOUT, WINDOW_VALUES, is_image
 from .run_profile import browser_config
-from .screen_text import folded
+from .screen_text import contains
 from .steps import SHARED, loop_name
 from app.language import tr
 
@@ -35,6 +35,11 @@ def current():
         return _ACTIVE.get()
     except LookupError as exc:
         raise AutomationError("Run this script inside a Studio automation session.") from exc
+
+
+def percent(value):
+    value = 95 if value is True or value is None else float(value)
+    return value * 100 if value <= 1 else value
 
 
 def string_values(value):
@@ -329,9 +334,11 @@ class Runtime:
         comparison = "equal"
         if name == "equal":
             actual = params["actual"]
+            if type(actual) is not type(expected) and isinstance(actual, (str, int, float)) and str(actual).strip() == str(expected).strip():
+                actual = expected
         elif name == "range":
-            expected = [params["minimum"], params["maximum"]]
-            actual, comparison = params["actual"], "range"
+            expected = [number(params["minimum"]), number(params["maximum"])]
+            actual, comparison = number(params["actual"]), "range"
         elif name in {"url", "title", "url_contains", "title_contains", "page_text"}:
             read = {"url": lambda _: self.web.active().url, "title": lambda _: self.web.active().title(),
                     "page_text": lambda _: self.web.page_text()}[name.removesuffix("_contains")]
@@ -345,18 +352,19 @@ class Runtime:
             found = wanted in self._until(timeout, lambda _: self.web.page_text(), lambda text: wanted not in text)
             expected, actual = tr("“{}” görünmüyor", wanted), tr("“{}” görünüyor", wanted) if found else tr("“{}” görünmüyor", wanted)
         elif name == "window_exists":
-            actual = self.windows.window(target).exists()
+            actual = self.windows.window(target, **params).wait(timeout, self.checkpoint)
         elif name == "image":
-            actual = self.vision.perform("exists", target, **params)
+            actual = self._until(timeout, lambda _: self.vision.perform("exists", target, **params), bool)
         elif name == "similarity":
-            actual = self.vision.perform("similarity", target, timeout=timeout, **params)
-            comparison = "minimum"
+            expected, comparison = percent(expected), "minimum"
+            actual = round(self.vision.perform("similarity", target, timeout=timeout, similarity=min(expected, 50), **params) * 100, 1)
         elif name == "ocr":
             wanted = str(expected)
-            read = self._until(timeout, lambda _: self.vision.ocr(**params), lambda text: folded(wanted) in folded(text))
-            actual, comparison = wanted if folded(wanted) in folded(read) else read, "contains"
+            read = self._until(timeout, lambda _: self.vision.ocr(**params), lambda text: contains(text, wanted))
+            actual, comparison = wanted if contains(read, wanted) else read, "contains"
         elif name == "screenshot":
-            actual, comparison = self.compare_images(**params), "minimum"
+            expected, comparison = percent(expected), "minimum"
+            actual = self._until(timeout, lambda _: round(self.compare_images(**params) * 100, 1), lambda score: score >= expected)
         elif name in {"audio", "web_audio"}:
             actual = self._audio("signal" if name == "audio" else "web_signal", target, timeout, params)["active"]
         elif name == "object_color":
@@ -364,11 +372,13 @@ class Runtime:
         elif name == "object_image":
             return self._object_image(target, timeout, soft, **params)
         elif name == "color":
-            actual = self.vision.color(params.get("region"))
-            if color_test(expected, params.get("tolerance"), params.get("minimum"))(actual):
+            matches = color_test(expected, params.get("tolerance"), params.get("minimum"))
+            actual = self._until(timeout, lambda _: self.vision.color(params.get("region")), matches)
+            if matches(actual):
                 return {"expected": expected, "actual": actual, "passed": True, "soft": soft}
         elif name == "response":
             from urllib.error import HTTPError
+            expected = 200 if expected is True else int(expected)
             try:
                 with urlopen(params["url"], timeout=timeout) as response:
                     actual = response.status
@@ -389,9 +399,13 @@ class Runtime:
                 remaining = max(0.25, deadline - time.monotonic())
                 try:
                     actual = self.operate(operation, target, timeout=remaining, **params)
+                    if actual is False and name in {"disabled", "checked", "selected"} and not self.operate("exists", target, timeout=remaining):
+                        actual = None
                 except MissingTarget:
                     actual = None
-                if name == "value" and isinstance(actual, str):
+                if name == "table_rows":
+                    expected = int(expected)
+                if name in {"value", "attribute", "css", "table_cell"} and isinstance(actual, str):
                     expected = str(expected)
                 same = str(expected) in str(actual) if comparison == "contains" else actual == expected
                 if same or time.monotonic() >= deadline:
@@ -574,15 +588,21 @@ class Runtime:
                 return self.vision.video_find(target, timeout=timeout, **params)
             if name == "compare":
                 return self.compare_images(**params)
+            if name == "click_text":
+                params["how"] = params.pop("operation", "click")
             return self.vision.perform(name, target, timeout=timeout, **params)
         if domain == "windows":
             if name == "window":
                 options = {key: params.pop(key) for key in ("exact", "process") if key in params}
                 window = self.windows.window(target, **options)
                 operation = params.pop("operation")
+                params = {key: value for key, value in params.items() if key in WINDOW_VALUES.get(operation, ())}
                 if operation not in {"move", "resize", "maximize", "minimize", "restore", "focus", "close", "bounds", "exists"}:
                     raise ProjectError(f"Unknown window operation: {operation}")
-                return getattr(window, operation)(**params)
+                if operation == "exists":
+                    return window.exists()
+                window.wait(timeout, self.checkpoint)
+                return window.operate(operation, self.checkpoint, **params)
             if name == "launch" and str(params["executable"]).startswith("project:"):
                 params["executable"] = str(self.project.path(params["executable"].removeprefix("project:")))
             return getattr(self.windows, name)(**params)

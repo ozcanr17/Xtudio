@@ -31,6 +31,7 @@ class BrowserRecording:
     last_url: str = ""
     final_tabs: dict | None = None
     final_tab: int = 0
+    closed: bool = False
 
     @staticmethod
     def drop_tab(tab_map, index):
@@ -41,6 +42,7 @@ class BrowserRecording:
     def without_closing(self):
         while self.events and self.events[-1].get("type") == "tab_closed":
             self.events.pop()
+        self.closed = True
 
     def append(self, events):
         self.events.extend(events)
@@ -180,6 +182,8 @@ class BrowserRecording:
                 self.drop_tab(tab_map, index)
                 known_tabs -= 1
                 active = None
+        if self.closed and self.events:
+            output.append(new_step("web.close"))
         for step in output:
             if step["action"] in PAGE_ACTIONS and (title := titles.get(step["params"].get("url"))):
                 step["page_title"] = title

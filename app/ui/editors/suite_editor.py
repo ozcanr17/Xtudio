@@ -304,16 +304,16 @@ class SuiteEditor(Editor):
             parts = [tr("{} / {} test bitti", self.finished, total), *([tr("{} başarısız", failed)] if failed else []), span(time.monotonic() - self.started)]
             now = tr("Şu an: {}", self.title_of(self.current)) if self.current else ""
             self.summary.setText("  ·  ".join(filter(None, (*parts, now))))
-            self.header.badge.show_status(tr("Bekliyor") if "PAUSED" in states else tr("Çalışıyor"), "running")
+            self.header.show_status(tr("Bekliyor") if "PAUSED" in states else tr("Çalışıyor"), "running")
         elif passed or failed or any(states):
             took = sum((self.progress.get(identifier) or {}).get("duration") or 0 for identifier in self.cases)
             rest = len(states) - passed - failed
             self.summary.setText("  ·  ".join((tr("Son koşu: {} geçti, {} başarısız", passed, failed), *([tr("{} çalışmadı", rest)] if rest else []), span(took))))
-            self.header.badge.show_status(tr("{} test başarısız", failed) if failed else tr("Hepsi geçti") if passed == len(states) else tr("Yarım kaldı"),
+            self.header.show_status(tr("{} test başarısız", failed) if failed else tr("Hepsi geçti") if passed == len(states) else tr("Yarım kaldı"),
                                           "error" if failed else "success" if passed == len(states) else "muted")
         else:
             self.summary.setText(tr("Testler bu sırayla çalışır. Adımlarını görmek için bir teste tıkla, testi açmak için çift tıkla."))
-            self.header.badge.show_status(tr("Henüz çalışmadı"), "muted")
+            self.header.show_status(tr("Henüz çalışmadı"), "muted")
 
     def begin(self):
         self.progress.clear()

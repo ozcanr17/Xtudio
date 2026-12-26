@@ -3,15 +3,19 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
+from app.projects.libraries import parameters
 from app.projects.project import new_step
 from automation.actions import ACTIONS
 from app.language import tr
-from app.ui.components.labels import action_label, field_label
-from automation.operations import REQUIRED, registry
+from app.ui.components.labels import action_label
+from app.ui.steps.operation_form import OperationForm
+from automation.operations import IMAGE_NAMES, LibraryOperation, describe, is_image, registry
+from automation.windows import Windows
 from app.ui.components.sheet import Sheet
 from app.ui.components.widgets import button, combo, heading, muted, scalar, text_value
 
@@ -24,20 +28,6 @@ FAMILIES = (
     (tr("Koşul ve tekrar"), "flow."),
     (tr("Kütüphane ve akış"), ("library.call", "runtime.set", "runtime.wait", "runtime.log", "comment")),
 )
-TEXT_FIELDS = {
-    "url", "browser", "text", "message", "operation", "direction", "policy", "path", "executable",
-    "keys", "by", "compare", "file", "values", "on_error", "region", "destination", "lang", "area", "reference", "endpoint", "profile", "name",
-}
-
-
-def field_value(action, key, value):
-    if key in TEXT_FIELDS or (key == "value" and action in {
-        "object.write", "object.append", "object.press", "object.read_attribute", "object.read_css",
-        "object.upload", "object.download", "object.screenshot", "assert.css", "assert.attribute",
-    }):
-        return value
-    return scalar(value)
-
 
 def target_options(project, kind):
     if kind == "object":
@@ -51,15 +41,27 @@ def target_options(project, kind):
         from app.projects.libraries import functions
         return [(f"{name}({parameters})", name) for name, parameters, _ in functions(project)]
     if kind == "window":
-        return [(item["window"], item["window"]) for _, item in project.catalog("regions") if item.get("window")]
+        names = [entry["title"] for entry in Windows.open_windows() if entry["process"] != os.getpid()]
+        names += [item["window"] for _, item in project.catalog("regions") if item.get("window")]
+        return [(name, name) for name in dict.fromkeys(names)]
     return []
 
+
+def called(project, operation, target):
+    found = parameters(project, target) if operation.target_kind == "function" and isinstance(target, str) else None
+    return LibraryOperation(operation, *found) if found else operation
+
+
+def operation_of(action, params, target):
+    image = is_image(target)
+    found = describe(action, params, IMAGE_NAMES if image else ())[0]
+    if found and params and not found.fixed:
+        return found
+    choices = [item for item in registry().values() if action in item.actions.values() and not item.fixed]
+    return next((item for item in choices if (item.name in IMAGE_NAMES) == image), choices[0] if choices else found)
+
+
 FAILURES = (None, "stop", "continue")
-
-
-def options_of(action, name):
-    fields = (field for operation in registry().values() if action in operation.actions.values() for field in operation.fields if field.param == name)
-    return next(([(label, value) for _, label, value in field.choices] for field in fields if field.choices and field.kind in {"choice", "switch"}), [])
 
 
 class StepDialog(Sheet):
@@ -70,7 +72,6 @@ class StepDialog(Sheet):
         self.preferred_target = preferred_target
         self.result_step = None
         self.last_action = ""
-        self.fields = {}
         layout = self.body
         controls = QFormLayout()
         controls.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -86,15 +87,18 @@ class StepDialog(Sheet):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         body = QWidget()
         contents = QVBoxLayout(body)
         contents.setContentsMargins(0, 3, 8, 3)
         self.fields_heading = heading(tr("Hedef ve değerler"))
         contents.addWidget(self.fields_heading)
-        self.form = QFormLayout()
-        self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        contents.addLayout(self.form)
+        self.target_form = QFormLayout()
+        self.target_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        contents.addLayout(self.target_form)
+        self.form = OperationForm(2)
+        contents.addWidget(self.form)
         self.description = QLineEdit((self.original or {}).get("description", ""))
         self.description.setPlaceholderText(tr("İsteğe bağlı"))
         naming = QFormLayout()
@@ -124,7 +128,7 @@ class StepDialog(Sheet):
             field.setChecked((self.original or {}).get(key, default))
             advanced_form.addRow(field)
             self.advanced_values[key] = field
-        self.forms += [self.form, naming, advanced_form]
+        self.forms += [self.target_form, naming, advanced_form]
         for form in self.forms:
             form.setHorizontalSpacing(12)
         contents.addWidget(self.advanced)
@@ -175,61 +179,69 @@ class StepDialog(Sheet):
 
     def rebuild(self, *_):
         key = self.action.currentData() or ""
-        if key == self.last_action and self.form.rowCount():
+        if key == self.last_action:
             return
         QTimer.singleShot(0, self, self.level_labels)
         self.last_action = key
-        while self.form.rowCount():
-            self.form.removeRow(0)
-        self.fields.clear()
+        while self.target_form.rowCount():
+            self.target_form.removeRow(0)
         self.target = None
         self.fields_heading.setVisible(bool(key and key != "comment"))
         self.apply_btn.setEnabled(bool(key))
         self.feedback.setText("")
-        if not key or key not in ACTIONS:
-            return
-        action = ACTIONS[key]
-        previous = self.original or {}
-        if action.target:
-            self.target = combo(editable=True)
+        if key in ACTIONS and ACTIONS[key].target:
+            self.show_target(ACTIONS[key].target)
+        self.show_fields()
+
+    def show_target(self, kind):
+        self.target = combo(editable=True)
+        self.target.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.target.setMinimumContentsLength(10)
+        self.fill_target(kind, (self.original or {}).get("target", self.preferred_target))
+        if kind == "window":
+            self.target.before_popup = lambda: self.fill_target(kind, self.chosen_target())
+        self.target.lineEdit().setPlaceholderText(tr("Listeden seç"))
+        if kind == "function":
+            self.target.currentTextChanged.connect(lambda *_: self.show_fields())
+        self.target_form.addRow({"window": tr("Pencere"), "function": tr("Kütüphane işlevi"), "pattern": tr("Görsel")}.get(kind, tr("Nesne")), self.target)
+
+    def fill_target(self, kind, target):
+        with QSignalBlocker(self.target):
+            self.target.clear()
             self.target.addItem("", "")
-            for name, value in target_options(self.project, action.target):
+            for name, value in target_options(self.project, kind):
                 self.target.addItem(name, value)
-            target = previous.get("target", self.preferred_target)
             index = self.target.findData(target) if isinstance(target, str) else -1
-            if index >= 0:
-                self.target.setCurrentIndex(index)
-            elif target:
-                label = tr("Gömülü seçici") if isinstance(target, dict) else target
-                self.target.addItem(label, target)
-                self.target.setCurrentIndex(self.target.count() - 1)
-            self.target.lineEdit().setPlaceholderText(tr("Kayıtlı öğe seçin veya hedefi yazın"))
-            self.form.addRow(tr("Hedef"), self.target)
-        for name in action.params:
-            params = previous.get("params", {})
-            if key == "object.select" and name == "by":
-                value = combo()
-                for label, method in ((tr("Görünen etiket"), "label"), (tr("HTML değeri"), "value"), (tr("Sıra (0’dan başlar)"), "index")):
-                    value.addItem(label, method)
-                value.setCurrentIndex(max(0, value.findData(params.get(name, "label"))))
-                self.fields[name] = value
-                self.form.addRow(field_label(name, key), value)
-                continue
-            options = options_of(key, name)
-            if options and (name not in params or any(value == params[name] and type(value) is type(params[name]) for _, value in options)):
-                value = combo()
-                for label, wanted in (*(() if name in REQUIRED.get(key, ()) else ((tr("Varsayılan"), None),)), *options):
-                    value.addItem(label, wanted)
-                value.setCurrentIndex(max(0, next((index for index in range(value.count()) if name in params and value.itemData(index) == params[name]), 0)))
-                self.fields[name] = value
-                self.form.addRow(field_label(name, key), value)
-                continue
-            value = QLineEdit(text_value(params.get(name, "")))
-            value.setPlaceholderText(tr("Gerekli") if name in REQUIRED.get(key, ()) else tr("İsteğe bağlı"))
-            if key == "object.write" and "password" in str(previous.get("target", "")).lower():
-                value.setEchoMode(QLineEdit.EchoMode.Password)
-            self.fields[name] = value
-            self.form.addRow(field_label(name, key), value)
+            if index < 0 and target:
+                self.target.addItem(tr("Gömülü seçici") if isinstance(target, dict) else target, target)
+                index = self.target.count() - 1
+            self.target.setCurrentIndex(max(0, index))
+
+    def chosen_target(self):
+        index, text = self.target.currentIndex(), self.target.currentText().strip()
+        return self.target.itemData(index) if index >= 0 and self.target.itemText(index).strip() == text else text
+
+    def show_fields(self):
+        key, previous = self.last_action, self.original or {}
+        same = key == previous.get("action")
+        params = {name: value for name, value in (previous.get("params") or {}).items() if name != "soft"} if same else {}
+        target = self.chosen_target() if self.target else ""
+        self.variant, self.kept = None, {}
+        if key not in ACTIONS:
+            self.form.show_operation(None)
+            return
+        operation = operation_of(key, params, target)
+        if operation is None:
+            self.form.show_operation(None)
+            return
+        operation = called(self.project, operation, target)
+        values = operation.read(key, params)
+        if values is None:
+            values = {field.name: field.from_param(params[field.param]) for field in operation.fields if field.param in params}
+            self.kept = {name: value for name, value in params.items() if name not in {field.param for field in operation.fields}}
+        self.variant = next((name for name, action in operation.actions.items() if action == key), None)
+        self.form.show_operation(operation, values if same else None, project=self.project, complete=True, hidden=(operation.selector,) if operation.selector else (),
+                                 secret="password" in str(target).lower() and key in {"object.write", "object.append"})
 
     def level_labels(self):
         labels = [item.widget() for form in self.forms for row in range(form.rowCount())
@@ -247,30 +259,23 @@ class StepDialog(Sheet):
             self.action.setFocus()
             return
         step = copy.deepcopy(self.original) if self.original is not None else new_step(key)
-        params = step.get("params", {}) if key == step.get("action") else {}
-        params = dict(params)
         target = ""
         if self.target:
-            text = self.target.currentText().strip()
-            target = self.target.currentData() if self.target.currentText() == self.target.itemText(
-                self.target.currentIndex()) else text
+            target = self.chosen_target()
             if not target:
                 self.feedback.setText(tr("Bu işlem için bir hedef seçin."))
                 self.target.setFocus()
                 return
-        for name, field in self.fields.items():
-            listed = isinstance(field, QComboBox)
-            text = field.currentData() if listed else field.text()
-            if text not in {None, ""}:
-                params[name] = text if listed else field_value(key, name, text)
-            elif name in REQUIRED.get(key, ()) and not (name == "value" and key in {"object.write", "object.append"}):
-                self.feedback.setText(tr("{} alanını doldurun.", field_label(name, key)))
-                field.setFocus()
+        params = {}
+        if operation := self.form.operation:
+            try:
+                values = self.form.values()
+                params = operation.build({**values, operation.selector: self.variant} if operation.selector else values)[1]
+            except ValueError as exc:
+                self.feedback.setText(str(exc))
                 return
-            elif name == "value" and key in {"object.write", "object.append"}:
-                params[name] = ""
-            else:
-                params.pop(name, None)
+        soft = {"soft": True} if key.startswith("assert.") and ((self.original or {}).get("params") or {}).get("soft") else {}
+        params = {**self.kept, **params, **soft}
         step.update(action=key, target=target, params=params, description=self.description.text().strip())
         for name, field in self.advanced_values.items():
             if isinstance(field, QCheckBox):

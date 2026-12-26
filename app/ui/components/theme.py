@@ -10,7 +10,7 @@ from PySide6.QtSvg import QSvgRenderer
 COLORS = {
     "next": "#F3C875", "next_hover": "#F8D794", "next_text": "#2B2110", "record": "#F4A592", "record_hover": "#F9BBAC", "record_text": "#3A1710",
     "chrome": "#1A1D26", "bg": "#20232D", "panel": "#282C38", "surface": "#333846", "hover": "#3C4252", "input": "#1F222C", "line": "#373C4B",
-    "text": "#E8EBF2", "muted": "#B4BCCC", "faint": "#8E96A8", "focus": "#A9C0FA", "ring": "#5F7199", "selection": "#38435F",
+    "text": "#E8EBF2", "muted": "#C0C7D6", "faint": "#8E96A8", "focus": "#A9C0FA", "ring": "#5F7199", "selection": "#38435F",
     "error": "#F4A592", "error_bg": "#4A3136", "end": "#F2696B", "end_bg": "#5B2529", "success": "#96D9B6", "success_bg": "#28443B", "logo": "#F3C875", "string": "#F3C875",
 }
 RADIUS = 7
@@ -128,7 +128,7 @@ def stylesheet(chosen=""):
     mono = ", ".join(f'"{family}"' for family in MONO_FAMILIES)
     text = ", ".join(f'"{family}"' for family in font_families(chosen))
     style = f"""
-    QWidget {{ color: {c['text']}; font-family: {text}; font-size: {size}px; }}
+    QWidget {{ color: {c['text']}; font-family: {text}; font-size: {size}px; font-weight: {int(WEIGHT)}; }}
     QPlainTextEdit[mono="true"] {{ font-family: {mono}; font-size: {small}px; }}
     QMainWindow, QDialog, QWidget#studioShell {{ background: {c['bg']}; }}
     QFrame[panel="true"] {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 14px; }}
@@ -167,6 +167,7 @@ def stylesheet(chosen=""):
         border-color: {c['focus']}; }}
     QComboBox {{ padding-left: 12px; }}
     QSpinBox, QDoubleSpinBox, QTimeEdit, QDateEdit {{ padding-left: 6px; }}
+    QLineEdit[listening="true"] {{ border-color: {c['next']}; }}
     QLineEdit[invalid="true"] {{ border-color: {c['error']}; }}
     QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {c['faint']}; background: transparent; }}
     QComboBox::drop-down {{ border: 0; width: 24px; }}

@@ -21,6 +21,7 @@ GROUPS = {TESTS: (tr("Testler"), "page", tr("Tek başına çalışan testler. Bi
           SHARED_STEPS: (tr("Ortak adımlar"), "group", tr("Birçok testte yinelenen adımlar. Bir testin başına eklemek için testin üstüne sürükle.")),
           SUITES: (tr("Test setleri"), "set", tr("Sırayla birlikte çalışan testler. Testleri buraya sürükleyerek ekle ve sırala.")),
           PLANS: (tr("Zamanlı testler"), "calendar", tr("Belirlediğin saatte kendiliğinden çalışır. Zamanlamak için bir testi veya seti buraya sürükle."))}
+COUNTS = {TESTS: tr("{} test"), SHARED_STEPS: tr("{} grup"), SUITES: tr("{} set"), PLANS: tr("{} zamanlama")}
 STATES = {"PASS": ("check", "success"), "FAIL": ("close", "error"), "ERROR": ("close", "error"), "BLOCKED": ("close", "error"),
           "CANCELLED": ("stop", "muted"), "RUNNING": ("run", "focus"), "PAUSED": ("pause", "next")}
 
@@ -37,6 +38,7 @@ class TestTree(DropTree):
     __test__ = False
     dropped = Signal(str, str, list, str, str)
     pressed_key = Signal(int)
+    dragging = Signal()
 
     def __init__(self):
         super().__init__()
@@ -69,10 +71,12 @@ class TestTree(DropTree):
     def startDrag(self, supported_actions):
         self.sources = self.selectedItems()
         if self.sources and len({(folder_of(item), owner_of(item)) for item in self.sources}) == 1:
+            self.dragging.emit()
             drag = QDrag(self)
             drag.setMimeData(self.mimeData(self.sources))
             drag.exec(Qt.DropAction.CopyAction | Qt.DropAction.MoveAction, Qt.DropAction.MoveAction)
         self.sources = []
+        self.dragging.emit()
         self.clear_line()
 
     def target_at(self, point):
@@ -122,6 +126,17 @@ class TestTree(DropTree):
 
 class TestList(QFrame):
     __test__ = False
+    resized = Signal()
+
+    def content_width(self):
+        metrics, widest = self.fontMetrics(), 0
+        for item in [*self.groups.values(), *self.items(), *(self.groups[PLANS].child(row) for row in range(self.groups[PLANS].childCount()))] if self.groups else ():
+            depth, owner = 0, item.parent()
+            while owner:
+                depth, owner = depth + 1, owner.parent()
+            aside = metrics.horizontalAdvance(item.text(1)) + scaled(14) if item.text(1) else 0
+            widest = max(widest, metrics.horizontalAdvance(item.text(0)) + aside + (depth + 1) * self.tree.indentation() + (scaled(34) if depth else 0))
+        return widest + scaled(38)
 
     def __init__(self, studio):
         super().__init__()
@@ -156,6 +171,7 @@ class TestList(QFrame):
         self.tree.itemClicked.connect(lambda item, _: item.parent() or item.setExpanded(not item.isExpanded()))
         self.tree.itemDoubleClicked.connect(lambda item, _: self.on_plan(item, edit_plan))
         self.tree.pressed_key.connect(self.key_pressed)
+        self.tree.dragging.connect(self.sift)
         self.tree.dropped.connect(lambda *drop: QTimer.singleShot(0, self, lambda: self.settle(*drop)))
 
     def folded(self, item, closed):
@@ -204,7 +220,8 @@ class TestList(QFrame):
             known = {data.get("id"): (name, relative) for name, relative, data, _ in rows[TESTS]}
             plans, last = schedules.load(project), schedules.outcomes(project)
             for folder, (title, _, hint) in GROUPS.items():
-                group = self.groups[folder] = QTreeWidgetItem(self.tree, [title, str(len(plans if folder == PLANS else rows[folder]) or "")])
+                size = len(plans if folder == PLANS else rows[folder])
+                group = self.groups[folder] = QTreeWidgetItem(self.tree, [title, COUNTS[folder].format(size) if size else ""])
                 group.setFlags(Qt.ItemFlag.ItemIsEnabled)
                 group.setToolTip(0, hint)
                 group.setData(0, ROLE, folder)
@@ -224,6 +241,7 @@ class TestList(QFrame):
         self.sift()
         self.show_states()
         self.select(self.current)
+        self.resized.emit()
         self.tree.verticalScrollBar().setValue(scrolled)
 
     def sift(self, *_):
@@ -238,8 +256,10 @@ class TestList(QFrame):
             return seen
 
         with QSignalBlocker(self.tree):
-            for group in self.groups.values():
+            for folder, group in self.groups.items():
                 show(group)
+                if not group.childCount():
+                    group.setHidden(bool(words) or folder != TESTS and not self.tree.sources)
 
     def show_states(self):
         studio, palette = self.studio, colors()
@@ -383,15 +403,24 @@ class TestSplit(Splitter):
 
     def __init__(self):
         super().__init__()
-        self.narrow = None
+        self.asked = None
+        self.splitterMoved.connect(lambda *_: setattr(self, "asked", self.sizes()[0]))
+
+    def addWidget(self, widget):
+        super().addWidget(widget)
+        if isinstance(widget, TestList):
+            widget.resized.connect(self.fit)
+
+    def fit(self):
+        listed, total = self.widget(0), self.width()
+        if self.count() > 1 and isinstance(listed, TestList):
+            least, most = scaled(230 if total < scaled(1000) else 300), max(scaled(230), round(total * (.24 if total < scaled(1000) else .3)))
+            size = min(self.asked, total // 2) if self.asked else min(max(least, listed.content_width()), most)
+            self.setSizes([size, max(1, total - size)])
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        narrow = self.width() < scaled(1000)
-        if narrow != self.narrow:
-            self.narrow = narrow
-            size = scaled(205 if narrow else 250)
-            self.setSizes([size, max(1, self.width() - size)])
+        self.fit()
 
 
 class Workspace(QFrame):

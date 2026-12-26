@@ -1,3 +1,4 @@
+import unicodedata
 import csv
 import io
 import json
@@ -18,20 +19,28 @@ def folded(text):
     return " ".join(str(text).replace("İ", "i").replace("I", "ı").casefold().replace("ı", "i").split())
 
 
-def matches(lines, wanted):
-    target, found, exact = folded(wanted), [], []
+def plain(text):
+    return "".join(letter for letter in unicodedata.normalize("NFD", folded(text)) if not unicodedata.combining(letter))
+
+
+def contains(text, wanted):
+    return folded(wanted) in folded(text) or plain(wanted) in plain(text)
+
+
+def matches(lines, wanted, fold=folded):
+    target, found, exact = fold(wanted), [], []
     if not target:
         return found
     for words in lines:
         for start in range(len(words)):
             joined = ""
             for end in range(start, len(words)):
-                joined = f"{joined} {folded(words[end][0])}".strip()
+                joined = f"{joined} {fold(words[end][0])}".strip()
                 if target in joined:
-                    if start + 1 > end or target not in " ".join(folded(word[0]) for word in words[start + 1:end + 1]):
+                    if start + 1 > end or target not in " ".join(fold(word[0]) for word in words[start + 1:end + 1]):
                         (exact if joined == target else found).append(union([word[1] for word in words[start:end + 1]]))
                     break
-    return exact or found
+    return exact or found or (matches(lines, wanted, plain) if fold is folded else [])
 
 
 def union(boxes):

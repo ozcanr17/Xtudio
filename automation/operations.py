@@ -4,6 +4,7 @@ from .actions import ACTIONS
 from .capabilities import object_actions
 from .colors import SIMILARITY
 from .inspection import ascii_key
+from .keys import shown_keys
 from .labels import action_label, action_name, field_label, field_name
 from app.language import tr
 
@@ -28,7 +29,7 @@ REQUIRED = {
     "assert.title": ("expected",), "assert.url": ("expected",), "assert.title_contains": ("expected",), "assert.url_contains": ("expected",),
     "assert.page_text": ("expected",), "assert.page_text_absent": ("expected",), "assert.color": ("expected",),
     "assert.ocr": ("expected",), "assert.screenshot": ("reference",), "assert.response": ("url",),
-    "windows.launch": ("executable",), "windows.window": ("operation",), "windows.keyboard": ("keys",),
+    "windows.launch": ("executable",), "windows.window": ("operation", "x", "y", "width", "height"), "windows.mouse": ("operation", "x", "y", "to_x", "to_y"), "windows.clipboard": ("operation",), "windows.keyboard": ("keys",),
     "vision.video_find": ("source",), "vision.compare": ("reference",), "vision.find_text": ("value",), "vision.click_text": ("value",),
     "vision.wait_text": ("value",), "vision.screenshot": ("path",),
 }
@@ -46,7 +47,87 @@ OPERATION_CHOICES = {
     "windows.window": (("focus", tr("Öne getir")), ("maximize", tr("Ekranı kapla")), ("minimize", tr("Simge durumuna küçült")),
                        ("restore", tr("Önceki boyuta dön")), ("move", tr("Taşı")), ("resize", tr("Boyutlandır")), ("close", tr("Kapat")),
                        ("bounds", tr("Konumunu oku")), ("exists", tr("Açık mı"))),
+    "windows.mouse": (("click", tr("Tek tıklama")), ("double_click", tr("Çift tıklama")), ("right_click", tr("Sağ tıklama")),
+                      ("middle_click", tr("Orta tuşla tıklama")), ("hover", tr("Fareyi götür")), ("drag", tr("Sürükle ve bırak")),
+                      ("scroll_down", tr("Tekerleği aşağı çevir")), ("scroll_up", tr("Tekerleği yukarı çevir"))),
+    "windows.clipboard": (("read", tr("Panodaki yazıyı oku")), ("write", tr("Panoya yaz"))),
 }
+WINDOW_VALUES = {"move": ("x", "y"), "resize": ("width", "height")}
+READING = tr("Oku")
+READS = {**dict.fromkeys(("web.url", "web.title", "vision.color", "vision.ocr", "vision.find", "vision.find_all", "vision.find_text", "vision.compare",
+                          "vision.video_find", "audio.signal", "audio.web_signal", "library.call", "object.read_attribute", "object.read_css",
+                          "object.bounds", "object.media_state", "object.media_signal", "object.exists", "object.visible", "object.enabled",
+                          "object.checked", "object.selected", "object.row_count")),
+         "windows.window": ("islem", ("bounds", "exists")), "windows.clipboard": ("islem", ("read",)),
+         "web.tab": ("islem", ("list",)), "web.storage": ("islem", ("read",))}
+SHORTCUTS = tuple((name, shown_keys(name)) for name in (
+    "Enter", "Tab", "Escape", "Space", "Control+A", "Control+C", "Control+V", "Control+X", "Control+Z", "Control+S", "Alt+Tab", "Alt+F4",
+    "Meta", "Meta+D", "Meta+E", "Meta+R", "Control+Shift+Escape", "PrintScreen"))
+ATTRIBUTES = tuple((name, f"{name} · {label}") for name, label in (
+    ("href", tr("bağlantı adresi")), ("src", tr("dosya adresi")), ("alt", tr("görsel açıklaması")), ("title", tr("ipucu yazısı")),
+    ("placeholder", tr("alandaki soluk yazı")), ("value", tr("başlangıç değeri")), ("class", tr("sınıf")), ("id", tr("kimlik")),
+    ("name", tr("alan adı")), ("type", tr("tür")), ("target", tr("nerede açılacağı")), ("aria-label", tr("ekran okuyucu adı"))))
+STYLES = tuple((name, f"{name} · {label}") for name, label in (
+    ("color", tr("yazı rengi")), ("background-color", tr("arka plan rengi")), ("font-size", tr("yazı boyutu")), ("font-weight", tr("yazı kalınlığı")),
+    ("font-family", tr("yazı tipi")), ("text-align", tr("hizalama")), ("text-decoration-line", tr("altı veya üstü çizili")), ("display", tr("görünme biçimi")),
+    ("visibility", tr("görünürlük")), ("opacity", tr("saydamlık")), ("width", tr("genişlik")), ("height", tr("yükseklik")),
+    ("border-color", tr("kenarlık rengi")), ("cursor", tr("fare imleci"))))
+HEARD = (("caliyor", tr("Ses var"), True), ("sessiz", tr("Ses yok"), False))
+ALIKE = {"label": tr("En az benzerlik (%)"), "kind": "number", "default": 95}
+PLACE_HINT = tr("Örnek: 0, 600")
+DETAILS = {
+    ("windows.window", "x"): {"label": tr("Soldan uzaklık (piksel)"), "when": {"islem": ("move",)}},
+    ("windows.window", "y"): {"label": tr("Üstten uzaklık (piksel)"), "when": {"islem": ("move",)}},
+    ("windows.window", "width"): {"label": tr("Genişlik (piksel)"), "when": {"islem": ("resize",)}},
+    ("windows.window", "height"): {"label": tr("Yükseklik (piksel)"), "when": {"islem": ("resize",)}},
+    ("windows.keyboard", "keys"): {"label": tr("Kısayol"), "kind": "shortcut", "choices": SHORTCUTS},
+    ("windows.mouse", "operation"): {"default": "click"},
+    ("windows.mouse", "x"): {"label": tr("Soldan uzaklık (piksel)")}, ("windows.mouse", "y"): {"label": tr("Üstten uzaklık (piksel)")},
+    ("windows.mouse", "to_x"): {"label": tr("Bırakılacak yer, soldan (piksel)"), "when": {"islem": ("drag",)}},
+    ("windows.mouse", "to_y"): {"label": tr("Bırakılacak yer, üstten (piksel)"), "when": {"islem": ("drag",)}},
+    ("windows.mouse", "amount"): {"label": tr("Tekerlek kaç kez dönsün?"), "default": 3, "when": {"islem": ("scroll_up", "scroll_down")}},
+    ("windows.clipboard", "text"): {"label": tr("Panoya yazılacak metin"), "required": True, "blank": True, "when": {"islem": ("write",)}},
+    ("windows.launch", "args"): {"label": tr("Açılış seçenekleri"), "hint": tr("İsteğe bağlı. Örnek: C:\\rapor.txt")},
+    ("web.open", "offline"): {"hint": tr("Yalnız test edilen siteyi etkiler: sayfa, internet yokmuş gibi davranır. İnternetteki bir siteyi açacaksan işaretleme.")},
+    ("web.scroll_to", "point"): {"label": tr("Nereye kaydırılsın?"), "kind": "point", "hint": PLACE_HINT,
+                                 "choices": (("bas", tr("Sayfanın başı"), [0, 0]), ("son", tr("Sayfanın sonu"), [0, 9999999]))},
+    ("object.scroll_element_to", "point"): {"label": tr("Nereye kaydırılsın?"), "kind": "point", "hint": PLACE_HINT,
+                                            "choices": (("bas", tr("Nesnenin başı"), [0, 0]), ("son", tr("Nesnenin sonu"), [0, 9999999]))},
+    ("object.scroll", "value"): {"label": tr("Kaç piksel kaydırılsın?"), "kind": "number", "default": 300, "hint": tr("Yukarı kaydırmak için eksi yaz")},
+    ("web.tab", "operation"): {"default": "list"},
+    ("web.tab", "index"): {"label": tr("Kaçıncı sekme? (ilk sekme 0)"), "when": {"islem": ("switch",)}},
+    ("web.tab", "url"): {"hint": "https://", "when": {"islem": ("open",)}},
+    ("web.tab", "match"): {"hint": tr("Sıra yerine adından bir bölüm de yazabilirsin"), "when": {"islem": ("switch",)}},
+    ("web.storage", "area"): {"default": "local"}, ("web.storage", "operation"): {"default": "read"},
+    ("web.storage", "key"): {"hint": tr("Boş bırakırsan hepsi"), "when": {"depolama_alani": ("local", "session")}},
+    ("web.storage", "value"): {"when": {"islem": ("write",)}},
+    ("web.dialog", "policy"): {"label": tr("Kutu çıkınca ne yapılsın?"), "default": "accept"},
+    ("web.dialog", "text"): {"label": tr("Kutuya yazılacak metin"), "hint": tr("Kutu yazı istemiyorsa boş bırak"), "when": {"uyari_davranisi": ("accept",)}},
+    ("web.viewport", "width"): {"label": tr("Genişlik (piksel)"), "default": 1280}, ("web.viewport", "height"): {"label": tr("Yükseklik (piksel)"), "default": 720},
+    ("web.history", "direction"): {"default": "back"},
+    ("audio.signal", "process"): {"label": tr("Hangi uygulama?"), "kind": "process", "hint": tr("Boş bırakırsan bilgisayardaki bütün sesler")},
+    ("assert.audio", "process"): {"label": tr("Hangi uygulama?"), "kind": "process", "hint": tr("Boş bırakırsan bilgisayardaki bütün sesler")},
+    ("assert.audio", "expected"): {"label": tr("Beklenen ses"), "kind": "choice", "default": "caliyor", "choices": HEARD},
+    ("assert.similarity", "expected"): ALIKE, ("assert.screenshot", "expected"): ALIKE,
+    ("assert.screenshot", "actual"): {"label": tr("Karşılaştırılacak görsel"), "kind": "reference", "hint": tr("Boş bırakırsan ekranın o anki hâli")},
+    ("vision.compare", "actual"): {"label": tr("Karşılaştırılacak görsel"), "kind": "reference", "hint": tr("Boş bırakırsan ekranın o anki hâli")},
+    ("assert.response", "url"): {"hint": "https://"},
+    ("assert.response", "expected"): {"label": tr("Beklenen yanıt kodu"), "kind": "number", "default": 200, "hint": tr("200: sayfa sorunsuz açılıyor")},
+    ("vision.find", "frames"): {"kind": "advanced"}, ("vision.find", "movement"): {"kind": "advanced"},
+    ("vision.video_find", "frames"): {"kind": "advanced"}, ("vision.video_find", "movement"): {"kind": "advanced"}, ("vision.video_find", "stride"): {"kind": "advanced"},
+    ("vision.find_text", "value"): {"label": tr("Aranan yazı"), "kind": "text"}, ("vision.wait_text", "value"): {"label": tr("Aranan yazı"), "kind": "text"},
+    ("assert.ocr", "expected"): {"label": tr("Beklenen yazı"), "kind": "text"},
+    ("object.read_attribute", "value"): {"kind": "editable", "choices": ATTRIBUTES}, ("assert.attribute", "value"): {"kind": "editable", "choices": ATTRIBUTES},
+    ("object.read_css", "value"): {"kind": "editable", "choices": STYLES}, ("assert.css", "value"): {"kind": "editable", "choices": STYLES},
+    ("assert.attribute", "expected"): {"kind": "text"}, ("assert.css", "expected"): {"kind": "text"},
+    ("assert.table_cell", "expected"): {"kind": "text", "blank": True}, ("assert.table_rows", "expected"): {"label": tr("Beklenen satır sayısı"), "kind": "number"},
+    ("assert.table_cell", "row"): {"label": tr("Satır (0’dan başlar)")}, ("assert.table_cell", "column"): {"label": tr("Sütun (0’dan başlar)")},
+    ("object.drag_by", "x"): {"label": tr("Sağa doğru (piksel)"), "hint": tr("Sola taşımak için eksi yaz")},
+    ("object.drag_by", "y"): {"label": tr("Aşağı doğru (piksel)"), "hint": tr("Yukarı taşımak için eksi yaz")},
+}
+WINDOW_NAME = {"label": tr("Ad nasıl eşleşsin?"), "kind": "choice", "default": "tam",
+               "choices": (("tam", tr("Tam olarak bu ad"), None), ("gecen", tr("Adında geçmesi yeter"), False))}
+DETAILS.update({("windows.window", "exact"): WINDOW_NAME, ("assert.window_exists", "exact"): WINDOW_NAME})
 LOUDNESS = (("kisik", tr("Çok kısık ses yeter"), .001), ("normal", tr("Normal ses"), .01), ("belirgin", tr("Belirgin ses olsun"), .05), ("yuksek", tr("Yüksek ses olsun"), .2))
 LOUDNESS_LABEL = tr("Ne kadar ses yeterli?")
 LOUDNESS_HINT = tr("Ses bu düzeye ulaşırsa “ses var” sayılır. Emin değilsen Normal kalsın. İstersen 0 ile 1 arasında bir sayı da yazabilirsin; 1 en yüksek sestir.")
@@ -59,11 +140,12 @@ TEXTS = {"url", "text", "message", "path", "executable", "keys", "destination", 
 
 
 class Field:
-    __slots__ = ("name", "label", "param", "kind", "default", "choices", "required", "blank", "hint")
+    __slots__ = ("name", "label", "param", "kind", "default", "choices", "required", "blank", "hint", "when")
 
-    def __init__(self, name, label, param=None, kind="text", default=None, choices=(), required=False, blank=False, hint=""):
+    def __init__(self, name, label, param=None, kind="text", default=None, choices=(), required=False, blank=False, hint="", when=None):
         self.name, self.label, self.param, self.kind = name, label, param, kind
         self.default, self.required, self.blank, self.hint = default, required, blank, hint
+        self.when = when or {}
         self.choices = tuple((*choice, choice[0])[:3] for choice in choices)
 
     def to_param(self, value):
@@ -93,21 +175,33 @@ class Operation:
     def target_kind(self):
         return ACTIONS[next(iter(self.actions.values()))].target if next(iter(self.actions.values())) in ACTIONS else ""
 
+    def active(self, field, values):
+        chosen = {name: values.get(name, self.field(name).default) for name in field.when}
+        return all(value in field.when[name] or isinstance(value, str) and "${" in value for name, value in chosen.items())
+
+    def reads(self, values):
+        action = next(iter(self.actions.values()))
+        wanted = READS.get(action)
+        return self.topic == READING or action in READS and (wanted is None or values.get(wanted[0]) in wanted[1])
+
     def defaults(self):
         return {field.name: field.default for field in self.fields if field.default is not None}
 
     def build(self, values):
+        if self.actions.get(None) == "windows.clipboard" and values.get("islem") is None:
+            values = {**values, "islem": "read" if values.get("metin") is None else "write"}
         variant = values.get(self.selector, self.field(self.selector).default) if self.selector else None
         if variant not in self.actions:
             choices = ", ".join(str(item) for item in self.actions)
             raise ValueError(tr("{} için şunlardan birini kullanın: {}", self.field(self.selector).label, choices))
         params = dict(self.fixed)
-        for field in self.fields:
+        fields = [field for field in self.fields if self.active(field, values)]
+        for field in fields:
             if field.param and values.get(field.name) is not None and not (field.kind == "switch" and not values[field.name]):
                 value = field.to_param(values[field.name])
                 if value is not None:
                     params[field.param] = value
-        for field in self.fields:
+        for field in fields:
             if field.required and field.param not in params:
                 raise ValueError(tr("{} alanını doldurun.", field.label))
         return self.actions[variant], params
@@ -120,6 +214,8 @@ class Operation:
         for field in self.fields:
             if field.param in params:
                 values[field.name] = field.from_param(params[field.param])
+        if action == "windows.clipboard":
+            values.setdefault("islem", "write" if "text" in params else "read")
         known = {field.param for field in self.fields} | set(self.fixed) | {"soft"}
         return values if not set(params) - known else None
 
@@ -127,7 +223,7 @@ class Operation:
 WINDOW_STATES = (("fullscreen", tr("Tam ekran (F11)")), ("maximized", tr("Ekranı kapla")), ("normal", tr("Normal boyut")))
 KEYBOARD = tuple((name, tr(label)) for name, label in (
     ("Enter", "Enter"), ("Tab", "Tab"), ("Escape", "Escape"), ("Space", "Boşluk"), ("PageDown", "Page Down"), ("PageUp", "Page Up"), ("End", "End"),
-    ("Home", "Home"), ("Control+A", "Control+A"), ("Control+C", "Control+C"), ("Control+V", "Control+V")))
+    ("Home", "Home"), ("Control+A", "Ctrl + A"), ("Control+C", "Ctrl + C"), ("Control+V", "Ctrl + V")))
 APPEAR_LABEL = tr("En çok kaç saniye beklensin?")
 OPTIONAL_CLICK = tr("Görünürse tıklar, görünmezse hata vermeden sonraki adıma geçer. Bazen çıkan pencereler için uygundur.")
 MATCH = (("icerir", tr("İçerir")), ("esit", tr("Eşittir")))
@@ -148,7 +244,7 @@ SPECIFIC = (
     Operation("deger_uyuyorsa", tr("Değer uyuyorsa"), USE, "flow.if_value", (
         Field("deger", tr("Karşılaştırılacak değer"), "left", required=True, blank=True, hint="${adet}"),
         Field("karsilastirma", tr("Koşul"), "compare", "choice", "esit", choices=COMPARE),
-        Field("beklenen", tr("Şu değerle"), "right", blank=True, default="")), topic=tr("Koşul"), description=IF_VISIBLE),
+        Field("beklenen", tr("Şu değerle"), "right", blank=True, default="", when={"karsilastirma": tuple(key for key, *_ in COMPARE if key not in {"bos", "dolu"})})), topic=tr("Koşul"), description=IF_VISIBLE),
     Operation("degilse", tr("Değilse"), USE, "flow.else", topic=tr("Koşul"),
               description=tr("Üstündeki koşul sağlanmazsa içindeki adımlar çalışır.")),
     Operation("dosyadaki_her_satir_icin", tr("Dosyadaki her satır için"), USE, "flow.each_row", (
@@ -173,9 +269,9 @@ SPECIFIC = (
     Operation("temizle", tr("Temizle"), USE, "object.clear", topic=tr("Kullan"), description=tr("Alanı boşaltır.")),
     Operation("degeri_oku", tr("Değeri oku"), USE, "object.read_value", topic=tr("Oku"), description=tr("Nesnenin güncel değerini okur.")),
     Operation("tus_gonder", tr("Tuş gönder"), USE, "object.press", (
-        Field("tus", tr("Tuş"), "value", "editable", "Enter", choices=(
-            ("Enter", "Enter"), ("Tab", "Tab"), ("Escape", "Escape"), ("Backspace", "Backspace"), ("Delete", "Delete"),
-            ("ArrowDown", tr("Aşağı ok")), ("ArrowUp", tr("Yukarı ok")), ("Space", tr("Boşluk")), ("Control+A", "Control+A")), required=True),),
+        Field("tus", tr("Tuş"), "value", "shortcut", "Enter", choices=(
+            ("Enter", "Enter"), ("Tab", "Tab"), ("Escape", "Esc"), ("Backspace", "Backspace"), ("Delete", "Delete"),
+            ("ArrowDown", tr("Aşağı ok")), ("ArrowUp", tr("Yukarı ok")), ("Space", tr("Boşluk")), ("Control+A", "Ctrl + A")), required=True),),
         topic=tr("Kullan"), description=tr("Nesneye bir tuş veya kısayol gönderir.")),
     Operation("odaklan", tr("Odaklan"), USE, "object.focus", topic=tr("Kullan"), description=tr("Klavye odağını nesneye taşır.")),
     Operation("tikla", tr("Tıkla"), USE, {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click"}, (
@@ -223,7 +319,7 @@ SPECIFIC = (
     Operation("cerezleri_temizle", tr("Çerezleri temizle"), USE, "web.storage", fixed={"area": "cookies", "operation": "clear"}, topic=tr("Tarayıcı"),
               description=tr("Tarayıcıdaki bütün çerezleri siler. Açık oturumlar kapanır.")),
     Operation("tusa_bas", tr("Klavye tuşuna bas"), USE, "web.press", (
-        Field("tus", tr("Tuş"), "keys", "editable", "Enter", choices=KEYBOARD, required=True),), topic=tr("Sayfa"),
+        Field("tus", tr("Tuş"), "keys", "shortcut", "Enter", choices=KEYBOARD, required=True),), topic=tr("Sayfa"),
         description=tr("Tuşu sayfaya gönderir. Nesne seçmek gerekmez.")),
     Operation("sayfada_yaziyi_kontrol_et", tr("Sayfada yazı var mı"), CHECK, {"var": "assert.page_text", "yok": "assert.page_text_absent"}, (
         Field("beklenen", tr("Aranan yazı"), "expected", required=True),
@@ -412,6 +508,13 @@ def type_label(entry):
 
 
 def generic_field(action, param):
+    found = plain_field(action, param)
+    for key, value in DETAILS.get((action, param), {}).items():
+        setattr(found, key, tuple((*choice, choice[0])[:3] for choice in value) if key == "choices" else value)
+    return found
+
+
+def plain_field(action, param):
     label, required = field_label(param, action), param in REQUIRED.get(action, ())
     name = ascii_key(field_name(param, action).split(" (")[0], param)
     choices = OPERATION_CHOICES.get(action, ()) if param == "operation" else CHOICES.get(param, ())
@@ -454,6 +557,34 @@ def registry():
                                  topic=tr("Kontrol") if action.startswith("assert.") else tr("Diğer"))
     result.update((operation.name, operation) for operation in IMAGE_OPERATIONS)
     return result
+
+
+class LibraryOperation(Operation):
+    __slots__ = ("places",)
+
+    def __init__(self, base, parameters, places):
+        fields = [Field(name, name, name, "auto", required=needed, blank=True, hint=tr("Boş bırakırsan: {}", default) if default else "")
+                  for name, needed, default in parameters]
+        super().__init__(base.name, base.label, base.group, "library.call", fields, topic=base.topic, description=base.description)
+        self.places = places
+
+    def build(self, values):
+        given = {field.name: values[field.name] for field in self.fields if values.get(field.name) is not None and (field.required or values[field.name] != "")}
+        if missing := next((field for field in self.fields if field.required and field.name not in given), None):
+            raise ValueError(tr("{} alanını doldurun.", missing.label))
+        args = []
+        for field in self.fields[:self.places]:
+            if field.name not in given:
+                break
+            args.append(given.pop(field.name))
+        return "library.call", {**({"args": args} if args else {}), **({"kwargs": given} if given else {})}
+
+    def read(self, action, params):
+        args, kwargs = params.get("args") or [], params.get("kwargs") or {}
+        names = [field.name for field in self.fields]
+        if not isinstance(args, list) or not isinstance(kwargs, dict) or len(args) > self.places or set(kwargs) - set(names):
+            return None
+        return {**dict(zip(names, args)), **kwargs}
 
 
 def supports(operation, actions):

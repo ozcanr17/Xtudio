@@ -26,7 +26,7 @@ class OperationTests(unittest.TestCase):
                     values[operation.selector] = variant
                 built, params = operation.build(values)
                 self.assertEqual(built, action)
-                unset = {field.name for field in operation.fields if field.to_param(values[field.name]) is None}
+                unset = {field.name for field in operation.fields if field.to_param(values[field.name]) is None or not operation.active(field, values)}
                 self.assertEqual(operation.read(built, params), {key: value for key, value in values.items() if key not in unset}, name)
                 self.assertLessEqual(set(params), {*ACTIONS[action].params, *(IMAGE_PARAMS if name in IMAGE_NAMES else ())}, name)
                 reached.add(action)

@@ -17,6 +17,8 @@
 - Bir tıklamanın açtığı sayfa geçişi, oynatmada o tıklamanın sonucunu bekler. Aynı sayfanın yalnızca sorgusu değişmişse yeni adres kabul edilir; geçiş olmazsa kayıtlı adres açılır.
 - Parola alanları `${env:RPA_TEST_PASSWORD}` olarak kaydedilir.
 
+Kayıt sürerken tarayıcı penceresi kapatılırsa kayıt biter ve son adıma **Tarayıcıyı kapat** eklenir. Bağlantı hatasında bu adım eklenmez.
+
 ## Testler ve kod
 
 Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
@@ -24,6 +26,12 @@ Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **
 İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için adımı seçip çubuktaki **bayrak** düğmesine basın, kaldırmak için yine aynı düğmeye basın; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
 
 **Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve aksiyon ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
+
+### Kütüphaneler, ortamlar ve çevrimdışı
+
+- **Kütüphane**, hazır işlemlerin yetmediği işler için projenin `libraries/` klasöründeki Python işlevleridir. **Kütüphane işlevini çalıştır** adımında işlev listeden seçilir, her değeri ayrı kutuda sorulur.
+- **Ortam**, aynı testin farklı değerlerle çalışmasını sağlar; örneğin deneme sitesi ve canlı site adresi. Birden çok ortam varsa alt çubuktan seçilir.
+- **Çevrimdışı**, yalnız test edilen sayfayı internetsiz bırakır. İnternetteki bir site açılacaksa işaretlenmez. Xtudio'nun kendisi internet olmadan da çalışır.
 
 ### Sonuç ayrıntısı
 
@@ -82,6 +90,8 @@ Tarayıcı gizli çalışırken **Bana sor** seçenekleri Vazgeç ve Reddet olar
 ## Windows
 
 **Windows penceresi** hedefi açıkken listeyi **Yenile** ile doldurabilir veya başlıktaki tarama düğmelerini kullanıp doğrudan hedefe tıklayabilirsiniz. Pencere seçimi sırasında Studio geçici olarak küçülür. Hedef seçildiğinde Nesneler ekranı geri gelir.
+
+**Pencereyi yönet** adımında açık pencereler listeden seçilir ve yalnız seçilen işlemin alanları görünür: taşımada konum, boyutlandırmada genişlik ve yükseklik sorulur. Pencere adı değişiyorsa **Adında geçmesi yeter** seçilir. **Klavye kısayolu gönder** adımında alana tıklayıp tuşlara basın. **Fare işlemi yap** adımında **Ekranda göster** ile noktayı ekranda işaretleyin.
 
 ## Görünüm
 

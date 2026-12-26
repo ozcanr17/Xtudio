@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from app.browser.browser_targets import page_size, placement
 from . import browser_host, highlight as marker
 from .aim import container_of
+from .keys import page_keys
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .trail import Trail
 from app.language import tr
@@ -839,7 +840,7 @@ class Web:
                     session.detach()
 
     def press(self, keys):
-        self.active().keyboard.press(keys)
+        self.active().keyboard.press(page_keys(keys))
 
     def page_text(self):
         return self.active().evaluate("() => document.body ? document.body.innerText : ''")
@@ -847,7 +848,7 @@ class Web:
     def screenshot(self, path, full_page=False):
         self.active().screenshot(path=str(path), full_page=full_page)
 
-    def state(self, area, operation="read", key=None, value=None):
+    def storage(self, area, operation="read", key=None, value=None):
         if area == "cookies":
             if operation == "read":
                 return self.context.cookies()
@@ -857,6 +858,8 @@ class Web:
                 return self.context.clear_cookies()
         if area not in {"local", "session"} or operation not in {"read", "write", "clear"}:
             raise AutomationError("Unknown browser storage operation.")
+        if operation == "write" and not key:
+            raise AutomationError(tr("Saklanacak değer için bir anahtar yaz."))
         return self.active().evaluate("""([area,op,k,v]) => {
             const s = area === 'local' ? localStorage : sessionStorage;
             if (op === 'write') return s.setItem(k, v);
@@ -1093,7 +1096,7 @@ class Web:
             locator.press("End", **delay)
             result = locator.press_sequentially(str(value), **delay)
         elif operation == "press":
-            result = locator.press(str(value), **delay)
+            result = locator.press(page_keys(value), **delay)
         elif operation == "read_attribute":
             result = locator.get_attribute(str(value), **delay)
         elif operation == "read_css":

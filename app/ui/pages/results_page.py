@@ -87,9 +87,10 @@ class ResultsPage(QWidget):
         top = QHBoxLayout()
         top.setContentsMargins(15, 10, 14, 8)
         top.setSpacing(6)
-        top.addWidget(heading(tr("Çalıştırmalar")), 1)
+        top.addWidget(heading(tr("Çalıştırmalar")))
         self.count = muted("")
         top.addWidget(self.count)
+        top.addStretch()
         self.plan_btn = glyph_button("calendar", tr("Zamanlanmış koşular"), lambda: self.studio.open_schedules())
         self.delete_btn = glyph_button("trash", tr("Seçilenleri sil"), self.remove)
         for control in (self.plan_btn, self.delete_btn):
@@ -215,7 +216,7 @@ class ResultsPage(QWidget):
                        0 if self.lines else -1)
         with QSignalBlocker(self.list):
             self.list.set_rows([((self.line_cell(*line),), None) for line in self.lines], current)
-        self.count.setText(str(len(self.shown)) if self.shown else "")
+        self.count.setText(tr("{} kayıt", len(self.shown)) if self.shown else "")
         self.selected()
 
     def line_cell(self, record, members, key, level):

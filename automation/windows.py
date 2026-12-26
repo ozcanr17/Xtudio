@@ -11,8 +11,13 @@ from ctypes import wintypes
 
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .geometry import Region
+from .keys import windows_keys
 
 _COM_THREADS = threading.local()
+SETTLE = 3
+WHEEL = {"scroll_up": 1, "scroll_down": -1}
+PRESSES = {"left": (2, 4), "right": (8, 16), "middle": (32, 64)}
+BUTTONS = {"right_click": "right", "middle_click": "middle"}
 
 
 def _windows_only():
@@ -24,20 +29,42 @@ class Window:
     def __init__(self, title, *, exact=True, process=None):
         self.title, self.exact, self.process = title, exact, process
 
-    def handle(self):
-        hits = [entry for entry in Windows.list_windows() if
+    def matches(self):
+        return [entry for entry in Windows.list_windows() if
                 (entry["title"] == self.title if self.exact else self.title.casefold() in entry["title"].casefold())
                 and (self.process is None or entry["process"] == self.process)]
+
+    def handle(self):
+        hits = self.matches()
         if len(hits) != 1:
             raise (AmbiguousTarget if hits else MissingTarget)(f"Window {self.title!r}: found {len(hits)} matches.")
         return hits[0]["handle"]
 
     def exists(self):
-        try:
-            self.handle()
-        except MissingTarget:
-            return False
-        return True
+        return bool(self.matches())
+
+    def wait(self, timeout, checkpoint=lambda: None, *, present=True):
+        deadline = time.monotonic() + timeout
+        while self.exists() != present and time.monotonic() < deadline:
+            checkpoint()
+            time.sleep(.1)
+        return self.exists()
+
+    def operate(self, operation, checkpoint=lambda: None, **options):
+        user, handle = ctypes.windll.user32, self.handle()
+        result = getattr(self, operation)(**options)
+        reached = {"minimize": lambda: user.IsIconic(handle), "maximize": lambda: user.IsZoomed(handle),
+                   "restore": lambda: not user.IsIconic(handle), "close": lambda: not user.IsWindow(handle) or not user.IsWindowVisible(handle),
+                   "focus": lambda: user.GetForegroundWindow() == handle}.get(operation, lambda: True)
+        deadline = time.monotonic() + SETTLE
+        while not reached():
+            if time.monotonic() >= deadline:
+                if operation == "close":
+                    break
+                raise AutomationError(f"Window did not reach the requested state: {self.title}")
+            checkpoint()
+            time.sleep(.05)
+        return result
 
     def _wrapper(self):
         return Windows._desktop().window(handle=self.handle()).wrapper_object()
@@ -87,18 +114,27 @@ class Window:
     def region(self):
         return self.bounds()
 
+    def ready(self):
+        handle, user = self.handle(), ctypes.windll.user32
+        if user.IsIconic(handle) or user.IsZoomed(handle):
+            user.ShowWindow(handle, 9)
+            time.sleep(.3)
+
     def move(self, x, y):
+        self.ready()
         bounds = self.bounds()
         self._place(x, y, bounds.width, bounds.height)
 
     def resize(self, width, height):
+        self.ready()
         bounds = self.bounds()
         self._place(bounds.x, bounds.y, width, height)
 
     def _place(self, x, y, width, height):
         if min(width, height) < 1:
             raise ValueError("Window dimensions must be positive.")
-        if not ctypes.windll.user32.MoveWindow(self.handle(), x, y, width, height, True):
+        handle, user = self.handle(), ctypes.windll.user32
+        if not user.MoveWindow(handle, int(x), int(y), int(width), int(height), True):
             raise AutomationError("Cannot move or resize this window.")
 
 
@@ -107,6 +143,7 @@ class Windows:
         _windows_only()
         self.checkpoint = checkpoint
         self.owned = []
+        self.tapped = 0
 
     @staticmethod
     def _desktop():
@@ -145,11 +182,36 @@ class Windows:
             raise AutomationError("Could not enumerate the desktop.")
         return handles
 
+    @staticmethod
+    def open_windows():
+        user, hidden, found = ctypes.windll.user32, wintypes.DWORD(), []
+        for entry in Windows.list_windows():
+            handle = entry["handle"]
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(handle), 14, ctypes.byref(hidden), ctypes.sizeof(hidden))
+            style = user.GetWindowLongW(wintypes.HWND(handle), -20)
+            if not hidden.value and not style & 0x80 and entry["title"] != "Program Manager":
+                found.append(entry)
+        return found
+
+    @staticmethod
+    def program_of(process):
+        kernel = ctypes.windll.kernel32
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        handle = wintypes.HANDLE(kernel.OpenProcess(0x1000, False, process))
+        if not handle:
+            return ""
+        path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        try:
+            return path.value.rpartition("\\")[2] if kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)) else ""
+        finally:
+            kernel.CloseHandle(handle)
+
     def window(self, title, **options):
         return Window(title, **options)
 
     def launch(self, executable, args=(), cwd=None):
-        process = subprocess.Popen([executable, *args], cwd=cwd)
+        command = [executable, *map(str, args)] if isinstance(args, (list, tuple)) else f"{subprocess.list2cmdline([executable])} {args}"
+        process = subprocess.Popen(command, cwd=cwd)
         self.owned.append(process)
         return process.pid
 
@@ -259,37 +321,69 @@ class Windows:
     def keyboard(self, keys):
         self._desktop()
         from pywinauto.keyboard import send_keys
-        send_keys(keys, with_spaces=True)
+        send_keys(windows_keys(keys), with_spaces=True)
 
     def type_text(self, text):
-        self.keyboard("".join("{ENTER}" if letter == "\n" else f"{{{letter}}}" if letter in "+^%~(){}[]" else letter
-                              for letter in text.replace("\r", "")))
+        self._desktop()
+        from pywinauto.keyboard import send_keys
+        send_keys("".join("{ENTER}" if letter == "\n" else f"{{{letter}}}" if letter in "+^%~(){}[]" else letter
+                          for letter in text.replace("\r", "")), with_spaces=True, with_tabs=True)
 
-    def mouse(self, operation, x, y):
+    def mouse(self, operation, x, y, to_x=None, to_y=None, amount=3):
+        x, y = int(x), int(y)
+        if operation == "drag":
+            return self.drag((x, y), (int(to_x), int(to_y)))
         self._desktop()
         from pywinauto import mouse
         if operation == "hover":
             return mouse.move(coords=(x, y))
-        if operation == "double_click":
-            return mouse.double_click(coords=(x, y))
-        return mouse.click(button="right" if operation == "right_click" else "left", coords=(x, y))
+        if operation in WHEEL:
+            mouse.move(coords=(x, y))
+            return mouse.scroll(coords=(x, y), wheel_dist=WHEEL[operation] * int(amount))
+        if operation not in {"click", "double_click", *BUTTONS}:
+            raise AutomationError(f"Unknown mouse operation: {operation}")
+        return self.tap(BUTTONS.get(operation, "left"), (x, y), 2 if operation == "double_click" else 1)
+
+    def tap(self, button, spot, times):
+        user = ctypes.windll.user32
+        if user.GetSystemMetrics(23):
+            button = {"left": "right", "right": "left"}.get(button, button)
+        time.sleep(max(0, self.tapped + user.GetDoubleClickTime() / 1000 + .05 - time.monotonic()))
+        user.SetCursorPos(*spot)
+        time.sleep(.03)
+        for _ in range(times):
+            for flag in PRESSES[button]:
+                user.mouse_event(flag, 0, 0, 0, 0)
+                time.sleep(.02)
+        self.tapped = time.monotonic()
+        time.sleep(.07)
 
     def drag(self, start, destination):
         self._desktop()
         from pywinauto import mouse
         mouse.press(coords=start)
         try:
-            mouse.move(coords=destination)
+            for step in range(1, 13):
+                mouse.move(coords=tuple(round(first + (last - first) * step / 12) for first, last in zip(start, destination)))
+                time.sleep(.015)
         finally:
             mouse.release(coords=destination)
 
-    def clipboard(self, text=None):
+    def clipboard(self, text=None, operation=None):
+        text = None if operation == "read" else text
         self._desktop()
         import win32clipboard
-        win32clipboard.OpenClipboard()
+        for attempt in range(20):
+            try:
+                win32clipboard.OpenClipboard()
+                break
+            except win32clipboard.error:
+                if attempt == 19:
+                    raise
+                time.sleep(.05)
         try:
             if text is None:
-                return win32clipboard.GetClipboardData(13)
+                return win32clipboard.GetClipboardData(13) if win32clipboard.IsClipboardFormatAvailable(13) else ""
             win32clipboard.EmptyClipboard()
             win32clipboard.SetClipboardText(str(text), 13)
         finally:

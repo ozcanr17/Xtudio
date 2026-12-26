@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
@@ -10,8 +10,11 @@ from PySide6.QtWidgets import (
 from automation.colors import hex_color
 from app.language import tr
 from app.projects.image_store import region_choices, screen_label
+from automation.operations import NUMBERS
 from automation.vision import monitor_number
-from app.ui.components.color_picker import pick_screen_color
+from automation.windows import Windows
+from app.ui.components.color_picker import pick_screen_color, pick_screen_point
+from app.ui.components.key_field import KeyField
 from app.ui.components.path_field import PathCompleter, browse, into_project
 from app.ui.components.sheet import prompt_color
 from app.ui.components.theme import colors
@@ -24,6 +27,10 @@ TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula"
 PATHS = {"file", "reference", "save", "program", "folder"}
 WIDE = {"color", *PATHS}
 RARE = {"endpoint", "profile"}
+POINTS = {"windows.window": {"x": "y"}, "windows.mouse": {"x": "y", "to_x": "to_y"}}
+SIGNED = {"x", "y", "to_x", "to_y", "minimum", "maximum", "value"}
+BROWSER_KEYS = {"Control+T", "Control+W", "Control+N", "Control+Shift+N", "Control+L", "Control+D", "Control+R", "Control+Tab", "Control+H", "Control+J",
+                "Control+P", "Control+F", "Control+S", "F1", "F3", "F5", "F6", "F11", "F12", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+F4"}
 CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id"), "image": ("images", "key"), "shared": ("shared_steps", "case_id")}
 
 
@@ -42,6 +49,11 @@ def read_timeout(text):
     if not 0 < value <= 300:
         raise ValueError(tr("Zaman aşımı 0 ile 300 saniye arasında olmalı."))
     return int(value) if value.is_integer() else value
+
+
+def running_programs():
+    names = {Windows.program_of(process) for process in {entry["process"] for entry in Windows.open_windows()}}
+    return sorted((name for name in names if name), key=str.casefold)
 
 
 def swatch_icon(color):
@@ -138,6 +150,7 @@ class FlowLayout(QLayout):
 
 class FieldEditor(QWidget):
     changed = Signal()
+    located = Signal(int, int)
 
     def __init__(self, field, operation, *, options=(), secret=False, project=None, capture=None, offers=()):
         super().__init__()
@@ -159,8 +172,11 @@ class FieldEditor(QWidget):
         if self.flag:
             self.editor = QCheckBox(field.label)
             self.editor.toggled.connect(lambda *_: self.edited())
-        elif field.kind in {"choice", "editable", "options"} or listed or field.kind == "advanced" and self.choices:
-            self.editor = combo(editable=listed or field.kind in {"editable", "options"} or field.param == "threshold")
+        elif field.kind == "shortcut":
+            self.editor = KeyField()
+            self.editor.captured.connect(lambda *_: self.edited())
+        elif field.kind in {"choice", "editable", "options", "point", "process"} or listed or field.kind == "advanced" and self.choices:
+            self.editor = combo(editable=listed or field.kind in {"editable", "options", "point", "process"} or field.param == "threshold")
             for value, label, _ in self.choices:
                 self.editor.addItem(label, value)
             self.editor.setCurrentIndex(-1)
@@ -168,6 +184,9 @@ class FieldEditor(QWidget):
             if self.editor.isEditable() and field.param != "threshold":
                 self.editor.lineEdit().setPlaceholderText(field.hint)
             self.editor.currentTextChanged.connect(lambda *_: self.edited())
+            if field.kind == "process":
+                self.fill_programs()
+                self.editor.before_popup = self.fill_programs
         else:
             self.editor = QLineEdit()
             self.editor.setPlaceholderText(field.hint)
@@ -188,6 +207,9 @@ class FieldEditor(QWidget):
         elif field.kind in PATHS:
             PathCompleter(self.editor, project.root if project else None)
             row.addWidget(glyph_button("open", tr("Klasör seç") if field.kind == "folder" else tr("Dosya gezgininde seç"), self.pick_file))
+        elif field.kind == "shortcut":
+            self.list_btn = glyph_button("expand", tr("Hazır kısayollardan seç"), self.show_shortcuts)
+            row.addWidget(self.list_btn)
         elif offers and not secret and isinstance(self.editor, QLineEdit) and field.kind != "advanced":
             self.offer_btn = glyph_button("table", tr("Satırdan veya saklanan değerlerden birini ekle"), lambda: self.show_offers(offers))
             row.addWidget(self.offer_btn)
@@ -196,11 +218,15 @@ class FieldEditor(QWidget):
         if field.param == "region" or field.kind == "reference" and not capture and operation.target_kind != "object":
             self.area_btn = button(tr("Ekranda çiz") if field.param == "region" else tr("Ekrandan al"), self.take_area, glyph="resize" if field.param == "region" else "capture")
             row.addWidget(self.area_btn)
+        if field.param in POINTS.get(operation.actions.get(None), ()):
+            self.point_btn = button(tr("Ekranda göster"), self.take_point, glyph="target")
+            self.point_btn.setToolTip(tr("Xtudio küçülür, büyüteçle gösterdiğin noktanın yeri alınır. Vazgeçmek için Esc."))
+            row.addWidget(self.point_btn)
         self.info = muted("")
         self.info.setWordWrap(True)
         self.info.hide()
         layout.addWidget(self.info)
-        if field.param == "threshold":
+        if field.param == "threshold" or self.flag and field.hint:
             self.info.setText(field.hint)
             self.info.show()
         self.error = QLabel()
@@ -208,6 +234,33 @@ class FieldEditor(QWidget):
         self.error.setWordWrap(True)
         self.error.hide()
         layout.addWidget(self.error)
+
+    def fill_programs(self):
+        text = self.editor.currentText()
+        with QSignalBlocker(self.editor):
+            self.editor.clear()
+            self.editor.addItems(running_programs())
+            self.editor.setCurrentIndex(-1)
+            self.editor.setEditText(text)
+
+    def show_shortcuts(self):
+        menu = Menu(parent=self)
+        for value, label, _ in self.choices:
+            menu.addAction(label, lambda value=value: self.use_keys(value))
+        menu.exec(self.list_btn.mapToGlobal(self.list_btn.rect().bottomLeft()))
+
+    def use_keys(self, keys):
+        self.editor.set_keys(keys)
+        self.edited()
+
+    def warn_keys(self):
+        useless = self.operation.actions.get(None) in {"web.press", "object.press"} and self.editor.keys in BROWSER_KEYS
+        self.info.setText(tr("Bu, tarayıcının kendi kısayolu olabilir. Adım tuşu sayfaya gönderir, tarayıcının menüsünü çalıştırmaz.") if useless else "")
+        self.info.setVisible(useless)
+
+    def take_point(self):
+        if chosen := pick_screen_point(self.window()):
+            self.located.emit(*chosen)
 
     def show_offers(self, offers):
         menu = Menu(parent=self)
@@ -221,6 +274,8 @@ class FieldEditor(QWidget):
         self.editor.setFocus()
 
     def edited(self):
+        if self.field.kind == "shortcut":
+            self.warn_keys()
         self.show_error("")
         self.changed.emit()
 
@@ -239,13 +294,21 @@ class FieldEditor(QWidget):
             self.editor.addItem(label, value)
         if self.flag:
             self.editor.setChecked(bool(value))
+        elif self.field.kind == "shortcut":
+            self.editor.set_keys("" if value is None else text_value(value))
+            self.warn_keys()
+        elif self.field.kind == "point" and isinstance(value, list):
+            self.editor.setCurrentIndex(-1)
+            self.editor.setEditText(", ".join(map(text_value, value)))
         elif isinstance(self.editor, QLineEdit):
             self.editor.setText("" if value is None else text_value(value))
         else:
             index = next((row for row, choice in enumerate(self.choices)
                           if choice[0] == value and type(choice[0]) is type(value)), -1)
             self.editor.setCurrentIndex(index)
-            if index < 0 and self.editor.isEditable():
+            if index < 0 and value is None and self.field.required and self.field.kind == "choice" and self.choices:
+                self.editor.setCurrentIndex(0)
+            elif index < 0 and self.editor.isEditable():
                 self.editor.setEditText("" if value is None else text_value(value))
         self.editor.blockSignals(False)
         if self.field.kind == "color":
@@ -260,6 +323,8 @@ class FieldEditor(QWidget):
             if index >= 0 and self.editor.currentText() == self.editor.itemText(index):
                 return self.editor.itemData(index)
             text = self.editor.currentText().strip()
+        elif field.kind == "shortcut":
+            text = self.editor.keys
         else:
             text = self.editor.text()
         if not text and not field.blank:
@@ -268,21 +333,26 @@ class FieldEditor(QWidget):
             return None
         if REFERENCE.search(text):
             return text
-        if field.kind == "number" or field.param == "threshold":
+        if field.kind == "point":
+            parts = [part.strip() for part in text.strip("[]").split(",")]
+            if len(parts) != 2 or not all(part.lstrip("-").isdigit() for part in parts):
+                raise ValueError(tr("İki sayıyı virgülle ayırarak yaz. Örnek: 0, 600"))
+            return [int(part) for part in parts]
+        if field.kind == "number" or field.param == "threshold" or field.kind == "advanced" and field.param in NUMBERS:
             try:
                 number = float(text.replace(",", "."))
             except ValueError:
                 raise ValueError(tr("{} için bir sayı yaz. Örnek: 10", field.label)) from None
             if field.param == "similarity" and not 1 <= number <= 100:
                 raise ValueError(tr("{} 1 ile 100 arasında olmalı.", field.label))
-            if number < 0 and field.param not in {"x", "y", "minimum", "maximum"}:
+            if number < 0 and field.param not in SIGNED:
                 raise ValueError(tr("{} sıfırdan küçük olamaz.", field.label))
             return int(number) if number.is_integer() else number
         if field.kind == "options" and text.startswith("["):
             return scalar(text)
         if field.kind == "color":
             return hex_color(text)
-        if field.param == "source":
+        if field.param == "source" or field.kind == "process":
             return scalar(text)
         if field.kind == "auto" and self.operation.name not in TEXT_OPERATIONS:
             return scalar(text)
@@ -374,12 +444,12 @@ class OperationForm(QWidget):
             self.body.setColumnStretch(column, 1)
         self.place = 0
 
-    def show_operation(self, operation, values=None, *, options=(), secret=False, project=None, capture=None):
+    def show_operation(self, operation, values=None, *, options=(), secret=False, project=None, capture=None, complete=False, hidden=()):
         while self.body.count():
-            widget = self.body.takeAt(0).widget()
-            if widget is not self.tail:
-                widget.hide()
-                widget.deleteLater()
+            self.body.takeAt(0)
+        for editor in self.fields.values():
+            editor.hide()
+            editor.deleteLater()
         self.operation, self.fields = operation, {}
         self.extra = {}
         self.place = 0
@@ -388,17 +458,49 @@ class OperationForm(QWidget):
             return
         supplied = dict(values) if values is not None else {}
         shown = {**operation.defaults(), **supplied}
-        for field in operation.fields:
-            if field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied or field.param in RARE and not supplied.get(field.name):
+        for field in sorted(operation.fields, key=lambda field: bool(field.when)):
+            if field.name in hidden or not complete and (field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied
+                                                         or field.param in RARE and not supplied.get(field.name)):
                 continue
             editor = FieldEditor(field, operation, options=options if field.kind == "options" else (), secret=secret,
                                  project=project, capture=capture, offers=self.offers)
+            editor.setParent(self)
             editor.set(shown.get(field.name))
-            editor.changed.connect(self.changed)
+            editor.changed.connect(self.field_changed)
+            editor.located.connect(lambda x, y, param=field.param: self.locate(param, x, y))
             self.fields[field.name] = editor
-            self.arrange(editor, editor.flag or field.kind in WIDE)
         self.extra = {key: value for key, value in supplied.items() if key not in self.fields}
+        self.arrange_fields()
+
+    def chosen(self):
+        return {name: self.fields[name].editor.currentData() for field in self.operation.fields for name in field.when if name in self.fields}
+
+    def is_active(self, name):
+        field = self.operation.field(name)
+        return self.operation.active(field, {**self.extra, **self.chosen()})
+
+    def arrange_fields(self):
+        while self.body.count():
+            self.body.takeAt(0)
+        self.place = 0
+        for name, editor in self.fields.items():
+            editor.setVisible(self.is_active(name))
+            if self.is_active(name):
+                self.arrange(editor, editor.flag or editor.field.kind in WIDE or hasattr(editor, "point_btn"))
         self.finish()
+
+    def field_changed(self):
+        if self.operation and any(field.when for field in self.operation.fields) and any(
+                self.is_active(name) == editor.isHidden() for name, editor in self.fields.items()):
+            self.arrange_fields()
+        self.changed.emit()
+
+    def locate(self, param, x, y):
+        pair = {param: x, POINTS[self.operation.actions[None]][param]: y}
+        for editor in self.fields.values():
+            if editor.field.param in pair:
+                editor.set(pair[editor.field.param])
+                editor.edited()
 
     def finish(self):
         if self.tail:
@@ -414,6 +516,8 @@ class OperationForm(QWidget):
     def values(self, *, focus=True):
         result, failure = dict(self.extra), None
         for name, editor in self.fields.items():
+            if not self.is_active(name):
+                continue
             try:
                 value = editor.value()
                 editor.show_error("")

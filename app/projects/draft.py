@@ -104,7 +104,7 @@ class Draft(StepList):
                      if step["action"] in {"web.navigate", "web.recorded_page"}), "")
 
     def continuation(self, at=None):
-        if not self.steps[:at]:
+        if not self.steps[:at] or self.steps[:at][-1]["action"] == "web.close":
             return {}
         return {"continued": True, "tabs": self.tabs, "tab": self.tab, "last_url": self.last_url(at)}
 

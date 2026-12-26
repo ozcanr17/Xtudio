@@ -190,7 +190,11 @@ class Combo(Tipped, QComboBox):
         self.lineEdit().installEventFilter(self)
         self.view().installEventFilter(self)
 
+    before_popup = None
+
     def showPopup(self):
+        if self.before_popup:
+            self.before_popup()
         if self.count():
             super().showPopup()
             keep_inside(self.view().window(), self)

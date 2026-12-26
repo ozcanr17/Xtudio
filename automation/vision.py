@@ -449,7 +449,7 @@ class Vision:
 
     def perform(self, operation, target, *, region=None, timeout=0, value=None, **options):
         if operation in {"find_text", "wait_text", "click_text"}:
-            action = options.pop("operation", "click") if operation == "click_text" else operation.removesuffix("_text")
+            action = options.pop("how", "click") if operation == "click_text" else operation.removesuffix("_text")
             if action not in {"find", "wait", *CLICKS}:
                 raise AutomationError(f"Unsupported image operation: {action}")
             return self.text_on_screen(action, value, region=region, timeout=timeout, **options)

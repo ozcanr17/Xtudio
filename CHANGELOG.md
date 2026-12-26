@@ -66,6 +66,11 @@
 - Ağaçta bir dalı yeniden adlandırmak alttaki değişken adlarını ve kod dosyalarını da günceller. Site düğümünün adı ve değişken adı düzenlenebilir. Aynı adlı sayfalar adresleriyle ayrılır.
 - Sayfa stillerini ad olarak alan ve benzer renk düğmelerini seçicisiz bırakan kayıt hatası düzeltildi.
 - Hata iletileri uygulamanın dilindedir. Çalıştırıcı, süre sonunda başarısız olan doğrulamayı ERROR yerine FAIL olarak bildirir.
+- **Adım alanları** seçilen işleme göre değişir: pencereyi küçültmek için koordinat, taşımak için boyut sorulmaz. Açık pencereler ve çalışan uygulamalar listeden seçilir, kısayol tuşlara basılarak yazılır, ekrandaki nokta gösterilerek alınır, kütüphane işlevinin her değeri ayrı kutudadır.
+- Fareye çift tıklama, sağ ve orta tuş, üzerine gelme, sürükleme ve tekerlek işlemleri; panoya okuma ve yazma seçimi eklendi.
+- Kayıt sırasında tarayıcı kapatılırsa son adıma **Tarayıcıyı kapat** eklenir.
+- Çalışmayan işlemler düzeltildi: çerez ve depolama işlemleri, ekrandaki yazıya tıklama, Windows kısayolları, çift tıklama, yüzdeyle yapılan görsel karşılaştırmalar, sayı karşılaştırmaları ve programı seçenekle açma. Nesne sayfada yokken “devre dışı” veya “işaretsiz” kontrolü artık geçmez.
+- Test listesi içeriğine göre genişler, boş başlıklar gizlenir, sayılar birimiyle yazar. Menü ve küçük yazılar daha kalındır.
 
 ## 0.4.3
 

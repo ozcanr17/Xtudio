@@ -74,7 +74,18 @@ class CaseHeader(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.badge.setVisible(self.width() >= scaled(460))
+        self.arrange()
+
+    def show_status(self, text, kind):
+        self.badge.show_status(text, kind)
+        self.arrange()
+
+    def arrange(self):
+        row = self.layout()
+        needed = row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180))
+        if self.badge.isHidden():
+            needed += self.badge.sizeHint().width() + row.spacing()
+        self.badge.setVisible(self.width() >= needed)
 
 
 class CaseEditor(Editor):
@@ -452,7 +463,7 @@ class CaseEditor(Editor):
             text, kind = tr("{} adımın hepsi geçti", total) if total > 1 else tr("Geçti"), "success"
         if tried := (self.outcome or {}).get("tried"):
             text += tr(" ({}. denemede)", len(tried) + 1)
-        self.header.badge.show_status(text, kind)
+        self.header.show_status(text, kind)
 
     def apply_colors(self):
         (self.script or self.code).apply_colors()

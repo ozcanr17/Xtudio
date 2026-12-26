@@ -20,6 +20,18 @@ def functions(project):
                 yield (f"{path.stem}.{node.name}", ast.unparse(node.args), ast.get_docstring(node) or "")
 
 
+def parameters(project, wanted):
+    found = next((text for name, text, _ in functions(project) if name == wanted), None)
+    if found is None:
+        return None
+    spec = ast.parse(f"def call({found}): pass").body[0].args
+    if spec.vararg or spec.kwarg or spec.posonlyargs:
+        return None
+    plain = [None] * (len(spec.args) - len(spec.defaults)) + spec.defaults
+    return [(item.arg, default is None, ast.unparse(default) if default is not None else "")
+            for item, default in (*zip(spec.args, plain), *zip(spec.kwonlyargs, spec.kw_defaults))], len(spec.args)
+
+
 def generate_components(project):
     path = project.path("libraries/components_lib.py")
     if path.exists() and not path.read_text(encoding="utf-8").startswith(MARKERS):

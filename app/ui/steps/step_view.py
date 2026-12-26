@@ -5,6 +5,7 @@ from app.browser.object_info import seconds as short_number
 from app.projects.project import read_json
 from app.browser.web_catalog import display_name, page_label, page_name, short_text
 from automation.colors import hex_color
+from automation.keys import shown_keys
 from automation.labels import action_label
 from automation.messages import explain
 from automation.names import record_name
@@ -121,7 +122,7 @@ def operation_text(step):
     if operation is None:
         return " · ".join(text_value(value) for value in params.values())
     shown = []
-    for field in sorted(operation.fields, key=lambda field: field.name != "karsilastirma"):
+    for field in sorted(operation.fields, key=lambda field: (field.name != "karsilastirma", bool(field.when))):
         if field.name in values and (field.kind != "advanced" or not shown):
             value = values[field.name]
             if field.param == "region":
@@ -133,6 +134,11 @@ def operation_text(step):
                 continue
             if field.param == "similarity" or field.param == "minimum" and operation.name in SIMILAR:
                 shown.append(tr("en az %{}", decimal(value)))
+                continue
+            if field.kind == "shortcut":
+                shown.append(shown_keys(value))
+                continue
+            if field.param == "exact":
                 continue
             label = next((choice[1] for choice in field.choices if choice[0] == value and type(choice[0]) is type(value)), None)
             shown.append(label or (", ".join(map(text_value, value)) if isinstance(value, list) else page_label(value) if str(value).startswith(("http://", "https://")) else text_value(value)))
@@ -182,7 +188,9 @@ RESULTS = {status: (label, glyph, color, False, "", background) for status, labe
     ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
 STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
 STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
-UNTIMED = {*HEADERS, SHARED, "runtime.wait", "runtime.set", "runtime.log", "comment"}
+UNTIMED = {*HEADERS, SHARED, "runtime.wait", "runtime.set", "runtime.log", "comment", "library.call", "assert.equal", "assert.range", "assert.audio", "audio.signal",
+           "windows.launch", "windows.keyboard", "windows.mouse", "windows.clipboard", "vision.color", "vision.ocr", "vision.find_all", "vision.screenshot", "vision.compare",
+           "web.close", "web.url", "web.title", "web.zoom", "web.window", "web.press", "web.dialog", "web.storage", "web.scroll_to", "web.viewport"}
 
 
 def step_label(step):

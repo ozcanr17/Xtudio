@@ -955,9 +955,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         if events:
             self.studio.recording_page.live(self.recording.steps() if self.recording.events else [])
 
-    def finish_recording(self, events, *, closed=False):
+    def finish_recording(self, events, *, closed=False, broken=False):
         self.collect_recording(events)
-        if closed:
+        if closed and not broken:
             self.recording.without_closing()
         steps = self.recording.steps() if self.recording.events else []
         recording, self.recording = self.recording, None
@@ -971,7 +971,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def end_recording(self, reason=""):
         if self.recording is None:
             return
-        self.finish_recording([], closed=not self.connected)
+        self.finish_recording([], closed=not self.connected, broken=bool(reason))
         if reason:
             self.status.setText(reason, True)
             self.studio.recording_page.show_notice(tr("Kayıt durdu: {}", reason))

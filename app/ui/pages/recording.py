@@ -485,7 +485,7 @@ class RecordingPage(StepCommands, QWidget):
             self.refresh(last)
             self.save()
             message = "" if changed else tr("Yeni işlem kaydedilmedi.")
-            self.show_notice((tr("Tarayıcı kapandı. ") + (message or tr("Kaydedilen adımlar taslakta."))) if closed else message)
+            self.show_notice((tr("Tarayıcı kapandı. ") + (message or tr("Son adıma “Tarayıcıyı kapat” eklendi."))) if closed else message)
 
     def play(self):
         inspector = self.studio.inspector

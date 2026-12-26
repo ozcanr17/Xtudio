@@ -138,8 +138,10 @@ class BrowserEventTests(unittest.TestCase):
         self.assertEqual([name for name, _ in steps], ["web.recorded_page", "web.tab", "web.recorded_page", "web.scroll_to"])
         self.assertEqual(steps[2][1]["index"], 0)
 
-    def test_closing_the_whole_browser_adds_no_step(self):
+    def test_closing_the_whole_browser_ends_with_a_closing_step(self):
         self.assertEqual(self.actions({"type": "tab_closed", "index": 0}, closed=True), [])
+        steps = self.actions({"type": "zoom", "percent": 125}, {"type": "tab_closed", "index": 0}, closed=True)
+        self.assertEqual([name for name, _ in steps], ["web.zoom", "web.close"])
 
     def test_tab_closed_by_the_site_is_not_repeated(self):
         steps = self.actions({"type": "tab", "index": 1, "url": "https://b.test/"},

@@ -22,7 +22,7 @@ from app.ui.steps.operation_form import OperationForm, read_timeout
 from app.ui.steps.operation_picker import OperationPicker
 from app.ui.objects.object_actions import SECRET
 from app.ui.steps.step_clipboard import embedded
-from app.ui.steps.step_dialog import target_options
+from app.ui.steps.step_dialog import called, target_options
 from app.ui.components.placement import explain_with, keep_inside
 from app.ui.components.preview import ImagePreview
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
@@ -30,7 +30,6 @@ from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import button, combo, glyph_button, heading, muted, set_flag, set_glyph
 
 ROLE = Qt.ItemDataRole.UserRole
-READING = tr("Oku")
 FREE = ("tikla", "yaz", "sayfaya_git", "bekle", "sayfada_yaziyi_kontrol_et", "durumu_kontrol_et", "tarayici_ac")
 IMAGE_TWINS = {"tikla": "gorsele_tikla", "yaz": "gorsele_yaz", "uzerine_gel": "gorselin_uzerine_gel", "durumu_kontrol_et": "gorseli_kontrol_et",
                "gorunmesini_bekle": "gorseli_bekle"}
@@ -247,6 +246,7 @@ class StepPanel(QFrame):
             self.target.setCurrentIndex(index)
             if index < 0:
                 self.target.setEditText(str(chosen or ""))
+        self.target.before_popup = (lambda: self.fill_targets(kind, self.chosen_target())) if kind == "window" else None
         self.show_target()
 
     def build_operations(self, layout):
@@ -270,6 +270,7 @@ class StepPanel(QFrame):
         self.target_label = muted("")
         target.addWidget(self.target_label)
         self.target = combo(editable=True)
+        self.target.currentTextChanged.connect(self.show_arguments)
         self.target.currentTextChanged.connect(lambda *_: self.commit())
         self.target.currentTextChanged.connect(self.show_target)
         target.addWidget(self.target)
@@ -289,6 +290,7 @@ class StepPanel(QFrame):
         self.timeout.textEdited.connect(lambda *_: self.commit())
         timing.addWidget(self.timeout)
         self.form = OperationForm(tail=self.timeout_box)
+        self.form.changed.connect(self.show_store)
         self.form.changed.connect(self.commit)
         self.filled = False
         content.addWidget(self.form)
@@ -556,6 +558,7 @@ class StepPanel(QFrame):
         self.show_choice(operation, values)
         if operation and operation.target_kind in TARGETS:
             self.fill_targets(operation.target_kind, step.get("target") or "")
+            self.show_arguments(params=step.get("params") or {})
         self.timeout.setText("" if step.get("timeout") is None else decimal(step["timeout"]))
         self.store.setText(step.get("store") or "")
 
@@ -637,16 +640,31 @@ class StepPanel(QFrame):
             self.target_label.setText(TARGETS[kind])
             self.target.setAccessibleName(TARGETS[kind])
             self.target_images.setVisible(kind == "pattern" and self.inspector is not None)
-            self.target.lineEdit().setPlaceholderText(tr("Kayıtlı görsellerden seç") if kind == "pattern" else "")
+            self.target.lineEdit().setPlaceholderText({"pattern": tr("Kayıtlı görsellerden seç"), "window": tr("Açık pencerelerden seç"), "function": tr("Listeden seç")}[kind])
             self.fill_targets(kind)
         actions = set(operation.actions.values()) if operation else {self.step["action"]} if self.step else set()
         self.timeout_box.setVisible(bool(actions - {""}) and not actions & UNTIMED)
-        self.store_box.setVisible(operation is not None and operation.topic == READING)
+        self.show_store()
         self.settings_box.setVisible(not self.store_box.isHidden() or kind in TARGETS or bool(self.form.fields) or not self.timeout_box.isHidden())
         self.timeout.setPlaceholderText(decimal(IMAGE_TIMEOUT if self.choice.engine == "vision" else default_timeout(self.project)))
         self.note.setText(self.advice())
         self.note.setVisible(bool(self.note.text()))
         self.fit_footer()
+
+    def show_store(self):
+        self.store_box.setVisible(self.operation is not None and self.operation.reads({**self.form.extra, **self.form.chosen()}))
+
+    def show_arguments(self, *_, params=None):
+        if self.operation and self.operation.target_kind == "function":
+            operation = called(self.project, self.operation, self.chosen_target())
+            values = operation.read("library.call", params or {})
+            if values is None:
+                operation, values = self.operation, self.operation.read("library.call", params)
+            self.form.show_operation(operation, values, project=self.project)
+
+    def chosen_target(self):
+        index, text = self.target.currentIndex(), self.target.currentText().strip()
+        return self.target.itemData(index) if index >= 0 and self.target.itemText(index).strip() == text else text
 
     def image_match(self):
         try:
@@ -737,9 +755,7 @@ class StepPanel(QFrame):
                 return stored["id"]
             return self.choice.target
         if kind in TARGETS:
-            index = self.target.currentIndex()
-            text = self.target.currentText().strip()
-            value = self.target.itemData(index) if index >= 0 and self.target.itemText(index) == text else text
+            value = self.chosen_target()
             if not value:
                 raise ValueError(tr("{} seç.", TARGETS[kind]))
             return value
@@ -759,7 +775,7 @@ class StepPanel(QFrame):
     def built(self, *, focus=False):
         if self.operation is None:
             raise ValueError(tr("Önce bir işlem seç."))
-        action, params = self.operation.build(self.form.values(focus=focus))
+        action, params = self.form.operation.build(self.form.values(focus=focus))
         if action == "runtime.wait" and isinstance(params["seconds"], (int, float)) and params["seconds"] > 86400:
             self.form.fields["sure"].show_error(tr("Bekleme 0 ile 86400 saniye arasında olmalı."))
             raise ValueError

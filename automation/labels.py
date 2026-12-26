@@ -65,6 +65,7 @@ OBJECT_OPERATIONS = {
 }
 
 FIELD_NAMES = {
+    "exact": "Pencere adı eşleşmesi", "to_x": "Bırakılacak yatay", "to_y": "Bırakılacak dikey", "amount": "Miktar",
     "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "must_change": "Tıkladıktan sonra sayfa değişmeli", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
     "shared": "Ortak adımlar", "file": "Veri dosyası", "values": "Değerler", "count": "Kaç kez", "on_error": "Bir turda hata olursa",
     "url": "Sayfa adresi", "value": "Değer", "expected": "Beklenen değer",
