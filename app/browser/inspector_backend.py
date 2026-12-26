@@ -210,7 +210,7 @@ class InspectorWorker:
                     self.configure_scan(payload)
                     self.web.mode(mode)
                 elif self.web.web.context:
-                    if self.web.active_mode == "record":
+                    if self.web.active_mode in {"record", "collect"}:
                         events = self.web.poll(stopping=True)
                     self.web.pause()
                 pages = self.web._pages()

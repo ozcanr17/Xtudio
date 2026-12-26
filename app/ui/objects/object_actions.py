@@ -62,7 +62,7 @@ class ObjectActions:
 
     def flush_info(self):
         ready = self.connected if self.engine == "web" else bool(self.window.currentText().strip())
-        if not self.info_wanted or not ready or self.pending or self.deferred_request or self.mode in {"record", "pick"}:
+        if not self.info_wanted or not ready or self.pending or self.deferred_request or self.mode in {"record", "pick", "collect"}:
             return
         self.info_wanted = False
         if payload := self.target_payload():

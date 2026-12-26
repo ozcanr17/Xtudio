@@ -230,7 +230,7 @@ class StepTable(QTableWidget):
         row = self.target_row(point.y())
         if row not in self.stops:
             row = min(max(1, row), self.rowCount() - 1)
-        return row if any(self.markable(row, key) for key in ("breakpoint", "finish")) else None
+        return row if row not in self.ends and self.markable(row, "breakpoint") else None
 
     @property
     def end(self):
@@ -267,8 +267,7 @@ class StepTable(QTableWidget):
             if mark is None:
                 offer_tip(self.viewport(), event.globalPos(), item.toolTip() if item else "")
             else:
-                text = (tr("Test {}. adımdan sonra biter. Kaldırmak için tıkla.", mark) if mark in self.ends else
-                        tr("Test {}. adımdan sonra bekler. Testi burada bitirmek için bir daha tıkla.", mark) if mark in self.stops else
+                text = (tr("Test {}. adımdan sonra bekler. Kaldırmak için tıkla.", mark) if mark in self.stops else
                         tr("Durak koy: test {}. adımdan sonra bekler", mark))
                 show_tip(self.viewport(), event.globalPos(), text)
             return True

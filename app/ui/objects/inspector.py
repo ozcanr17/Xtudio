@@ -71,7 +71,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.selected_token = None
         self.run_purpose = ""
         self.info_wanted = False
-        self.compact = False
+        self.compact = self.ending_collection = False
         self.status = StatusText(studio)
         self.browser_channel = ""
         self.mode = ""
@@ -165,7 +165,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.scan_btn = button(tr("Tara"), self.scan, glyph="scan")
         self.live_btn = button(tr("Canlı Tarama"), lambda: self.studio.capture_objects("live"), glyph="live")
         self.pick_btn = button(tr("Tıklayarak Seç"), lambda: self.studio.capture_objects("pick"), glyph="pick")
-        for control in (self.scan_btn, self.live_btn, self.pick_btn):
+        self.collect_btn = button(tr("Çoklu Seç"), lambda: self.studio.capture_objects("collect"), glyph="add")
+        self.collected = set()
+        for control in (self.scan_btn, self.live_btn, self.pick_btn, self.collect_btn):
             controls.addWidget(control)
         layout.addWidget(address)
         self.live_strip = LiveStrip()
@@ -179,6 +181,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.record_btn.setToolTip(tr("Web işlemlerini ve aralarındaki beklemeleri kaydet · Ctrl+Shift+R"))
         self.live_btn.setToolTip(tr("Hedefte değişen nesneleri canlı izler · Ctrl+2"))
         self.pick_btn.setToolTip(tr("Hedefte tıkladığınız nesneyi seçer · Ctrl+1"))
+        self.collect_btn.setToolTip(tr("Sen durdurana kadar sayfada tıkladığın her nesneyi listeye ekler. Düğmeye gerçekten basmak için Ctrl ile tıkla, bitirmek için Esc · Ctrl+3"))
 
         self.divider = Splitter()
         listing_panel = QFrame()
@@ -394,6 +397,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         return "windows" if self.engine_choice.currentIndex() == 0 else "web"
 
     def request_capture(self, mode):
+        if mode == "collect" and self.engine != "web":
+            self.status.setText(tr("Çoklu seçim web sayfalarında çalışır."))
+            return
         if self.mode == "record" and mode != "record":
             self.status.setText(tr("Önce Kayıt ekranındaki Kaydı durdur düğmesine bas."))
             return
@@ -444,7 +450,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
 
     def halt(self):
         self.live_after_pick = False
-        if self.mode in {"live", "pick"}:
+        if self.mode in {"live", "pick", "collect"}:
+            if self.mode == "collect":
+                self.ending_collection = True
             self.mode = ""
             self.timer.stop()
             if self.worker.state() != QProcess.ProcessState.NotRunning:
@@ -712,6 +720,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                                 tr("Anlamlı nesne bulunamadı. Sayfa yüklenince Canlı Tarama’yı deneyin."))
         elif command == "mode":
             self.mode = value["mode"]
+            if self.mode == "collect":
+                self.collected.clear()
             if value.get("closed"):
                 self.connected = False
             if self.mode:
@@ -726,6 +736,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.timer.start(interval)
                 self.status.setText({"pick": tr("Canlı tarama için hedef pencereye tıklayın.") if self.live_after_pick else
                                              tr("Hedefte kullanmak istediğiniz nesneye tıklayın."),
+                                     "collect": self.collection_text(),
                                      "live": tr("Canlı tarama açık. Hedefte gezindikçe yeni öğeler burada görünür."),
                                      "record": tr("Kayıt açık. Hedefte işlemleri yapın, bitince Durdur’a tıklayın.")}[self.mode])
                 if self.engine == "windows" and self.mode == "pick":
@@ -735,8 +746,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.studio.showMinimized()
             else:
                 self.timer.stop()
+                ending, self.ending_collection = self.ending_collection, False
                 if self.recording is not None:
                     self.finish_recording(value.get("events", []), closed=value.get("closed", False))
+                elif ending and not value.get("closed"):
+                    self.collect(value.get("events", []))
+                    self.status.setText(tr("Seçim bitti. {} nesne eklendi.", len(self.collected)))
                 else:
                     self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden açın.") if value.get("closed") else
                                         tr("Tarama durduruldu."))
@@ -748,8 +763,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             live_entries = []
             recorded_events = []
             closed = False
+            if self.mode == "collect":
+                self.collect(value)
             for entry in value:
                 kind = entry["type"]
+                if self.mode == "collect" and kind != "connection_closed":
+                    continue
                 if kind == "pick":
                     if not self.mode:
                         continue
@@ -793,6 +812,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             elif self.mode == "record" and self.recording:
                 self.collect_recording(recorded_events)
                 self.status.setText(tr("Kayıt açık · {} olay", len(self.recording.events)))
+            if self.mode == "collect" and any(entry["type"] == "collect_end" for entry in value):
+                self.halt()
         elif command == "tabs":
             QTimer.singleShot(0, self, lambda: self.show_tabs(value))
         elif command in {"switch_tab", "open_tab"}:
@@ -814,6 +835,20 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.status.setText(tr("{} / {} kayıtlı nesne bulundu.", len(value) - len(broken), len(value))
                                 + (tr(" Bulunamayan: {}", ', '.join(broken[:4])) if broken else ""), bool(broken))
         self.update_buttons()
+
+    def collect(self, events):
+        picked = [entry for entry in events if entry["type"] == "pick"]
+        for entry in picked:
+            found = self.receive_entries([entry], select=True)
+            if found:
+                self.collected.add(found["id"])
+        if picked:
+            self.status.setText(self.collection_text())
+
+    def collection_text(self):
+        if not self.collected:
+            return tr("Sayfada eklemek istediğin nesnelere tek tek tıkla. Bitince Seçimi bitir’e veya Esc tuşuna bas.")
+        return tr("{} nesne eklendi. Tıklamaya devam et veya seçimi bitir.", len(self.collected))
 
     def restore_window(self):
         restore, self.restore_after_pick = self.restore_after_pick, False
@@ -965,6 +1000,13 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.pick_btn.setText(tr("İptal") if picking and self.compact else tr("Seçimi iptal et") if picking else
                               tr("Seç") if self.compact else tr("Tıklayarak Seç"))
         set_flag(self.pick_btn, "active", picking)
+        collecting = self.mode == "collect"
+        self.collect_btn.setVisible(self.engine == "web")
+        self.collect_btn.setEnabled(ready and not busy)
+        self.collect_btn.setText((tr("Bitir ({})", len(self.collected)) if self.compact else tr("Seçimi bitir ({})", len(self.collected))) if collecting else
+                                 tr("Çoklu") if self.compact else tr("Çoklu Seç"))
+        set_glyph(self.collect_btn, "stop" if collecting else "add")
+        set_flag(self.collect_btn, "active", collecting)
         self.record_btn.setText(tr("Kaydı durdur") if self.mode == "record" else
                                 tr("Kayda devam et") if draft and draft.steps else tr("Kaydı başlat"))
         set_glyph(self.record_btn, "stop" if self.mode == "record" else "record")

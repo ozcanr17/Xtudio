@@ -416,7 +416,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.footer.message(tr("{} adımın görseli veya bölgesi projede yok. İlki “{}” testinde.", len(lost), name), 12000, True, self.step_place(relative, step["id"]))
 
     def follow_guide(self, action):
-        {"transfer": self.recording_page.transfer, "show_tests": self.show_tests, "show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
+        {"transfer": self.recording_page.transfer, "end_collection": self.inspector.halt, "show_tests": self.show_tests, "show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
          "run": lambda: self.run(), "stop": self.stop, "pause": self.pause, "accept": self.accept_suggestion}[action]()
 
     def accept_suggestion(self):
@@ -550,6 +550,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         inspect = self.action(tr("Nesneler"), self.show_inspector, "Ctrl+I", "inspect")
         self.action(tr("Canlı Tarama"), lambda: self.capture_objects("live"), "Ctrl+2")
         self.action(tr("Tıklayarak Seç"), lambda: self.capture_objects("pick"), "Ctrl+1")
+        self.action(tr("Çoklu Seç"), lambda: self.capture_objects("collect"), "Ctrl+3")
         capture = self.action(tr("Görüntü yakala"), self.capture_image, "Ctrl+Shift+C", "capture", self.project_actions)
         record = self.action(tr("İşlemleri kaydet"), self.record, "Ctrl+Shift+R", "record")
         run = self.action(tr("Testi çalıştır"), self.run, "F5", "run", self.run_actions)

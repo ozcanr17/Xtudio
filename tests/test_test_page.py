@@ -231,7 +231,7 @@ class TestPageTests(unittest.TestCase):
         self.steps.toggle("finish", 1)
         self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), ({2}, set()))
         grid = self.steps.grid
-        self.assertEqual([grid.mark_at(QPoint(10, grid.rowViewportPosition(row) + 4)) for row in (1, 2, 3)], [1, 2, None])
+        self.assertEqual([grid.mark_at(QPoint(10, grid.rowViewportPosition(row) + 4)) for row in (1, 2, 3)], [1, None, None])
         self.run_test()
         self.assertEqual(self.statuses(), ["Geçti"] * 2 + [""] * 3)
         self.assertEqual(self.editor.header.badge.text(), "2 adım geçti, 3 çalışmadı")
@@ -247,9 +247,31 @@ class TestPageTests(unittest.TestCase):
         if os.environ.get("XTUDIO_SHOT"):
             self.studio.grab().save(os.environ["XTUDIO_SHOT"])
         self.assertFalse(self.steps.grid.markable(2, "breakpoint"))
-        for stops, ends in ((set(), set()), ({2}, set()), (set(), {2}), (set(), set())):
+        self.assertEqual(grid.ends, {2})
+        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, grid.rowViewportPosition(2) + 4))
+        self.assertEqual((grid.stops, grid.ends), (set(), {2}))
+        grid.selectRow(1)
+        QTest.mouseClick(self.steps.end_btn, Qt.MouseButton.LeftButton)
+        for stops, ends in ((set(), set()), ({2}, set())):
             QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, grid.rowViewportPosition(2) + 4))
             self.assertEqual((grid.stops, grid.ends), (stops, ends))
+
+    def test_marks_keep_the_list_where_it_is(self):
+        self.steps.replace_steps([new_step("runtime.wait", params={"seconds": 1}) for _ in range(80)])
+        grid = self.steps.grid
+        grid.selectRow(0)
+        QTest.qWait(50)
+        bar = grid.verticalScrollBar()
+        bar.setValue(bar.maximum() // 2)
+        place, row = bar.value(), grid.rowAt(200)
+        self.assertGreater(place, 0)
+        for stops in ({row}, set()):
+            QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, grid.rowViewportPosition(row) + 4))
+            QTest.qWait(30)
+            self.assertEqual((grid.stops, bar.value(), grid.currentRow()), (stops, place, 0))
+        QTest.mouseClick(self.steps.end_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual((grid.ends, bar.value()), ({1}, place))
+        self.assertNotIn("Testi bu adımdan sonra bitir", self.opened(lambda: self.steps.step_menu(QPoint(200, 20))))
 
     def test_panel_edits_adds_and_keeps_invalid_values_out(self):
         self.steps.grid.selectRow(2)

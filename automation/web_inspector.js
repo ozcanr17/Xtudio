@@ -209,17 +209,19 @@
         }
         return chain.join(' >> ');
     }
+    function* containersOf(el) {
+        for (let node = el.parentElement || el.getRootNode().host; node; node = node.parentElement || node.getRootNode().host)
+            if (node.matches(containerSelector)) yield node;
+    }
     function scopeOf(el) {
         const contexts = [];
-        for (let node = el.parentElement || el.getRootNode().host; node && contexts.length < 5;
-             node = node.parentElement || node.getRootNode().host) {
-            if (node.matches(containerSelector)) {
-                const title = accessibleName(node) || clean(
-                    plain(node.querySelector('h1,h2,h3,[role=heading],legend'))
-                ) || node.getAttribute('role') || node.localName;
-                contexts.unshift({name:title, key:stable(node.id) ? node.id : structural(node),
-                    dialog:node.matches('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]')});
-            }
+        for (const node of containersOf(el)) {
+            const title = accessibleName(node) || clean(
+                plain(node.querySelector('h1,h2,h3,[role=heading],legend'))
+            ) || node.getAttribute('role') || node.localName;
+            contexts.unshift({name:title, key:stable(node.id) ? node.id : structural(node),
+                dialog:node.matches('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]')});
+            if (contexts.length === 5) break;
         }
         return contexts;
     }
@@ -456,10 +458,68 @@
             emit({type:event.type, ...metadata, kind});
         }
     }
+    const pointing = ['mousedown','mouseup','pointermove','mouseout'];
+    const presses = ['pointerdown','mousedown','pointerup','mouseup','click','dblclick'];
+    const picking = ['pick','collect'];
+    let mark, hovered = null, outlines = [];
+    function outline(el, kind, border) {
+        const box = el.getBoundingClientRect(), frame = document.createElement('div');
+        frame.setAttribute('data-xtudio-outline', kind);
+        frame.style.cssText = 'all:initial;display:block;position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;' +
+            `margin:0;padding:0;right:auto;bottom:auto;overflow:hidden;border-radius:4px;background:transparent;border:${border};` +
+            `left:${box.left - 2}px;top:${box.top - 2}px;width:${box.width + 4}px;height:${box.height + 4}px`;
+        document.documentElement.append(frame);
+        if (frame.showPopover) {
+            frame.popover = 'manual';
+            frame.showPopover();
+        }
+        return frame;
+    }
+    function hover(el) {
+        if (el === document.body || el === document.documentElement) el = null;
+        if (el === hovered) return;
+        hovered = el;
+        for (const frame of outlines.splice(0)) frame.remove();
+        if (!el) return;
+        const group = containersOf(el).next().value;
+        if (group && group !== document.body) outlines.push(outline(group, 'group', '1px dashed #6E9BF488'));
+        outlines.push(outline(el, 'object', '1.5px solid #6E9BF4'));
+    }
+    function flash(el) {
+        mark?.remove();
+        const shown = mark = outline(el, 'added', '3px solid #35B779');
+        shown.style.background = '#35B77933';
+        setTimeout(() => shown.remove(), 900);
+    }
+    function pressThrough(target, event) {
+        const options = {bubbles:true, cancelable:true, composed:true, view:window, button:0, clientX:event.clientX, clientY:event.clientY};
+        target.focus?.();
+        for (const type of presses.slice(0, 4))
+            target.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, options));
+        target.click ? target.click() : target.dispatchEvent(new MouseEvent('click', options));
+    }
+    function choose(event, nodes, el, mode) {
+        if (event.type === 'keydown' && event.key === 'Escape' && mode === 'collect') emit({type:'collect_end'}, true);
+        if (!presses.includes(event.type)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.type !== 'click') return;
+        if (mode === 'collect' && event.ctrlKey) {
+            setTimeout(() => pressThrough(nodes[0], event));
+            return;
+        }
+        emit({type:'pick', ...describe(el, roots())}, true);
+        if (mode === 'collect') flash(el);
+        else globalThis.__studioInspector.mode = '';
+    }
     function listen(event) {
         if (['input','change'].includes(event.type)) revision++;
         const mode = globalThis.__studioInspector.mode;
-        if (!mode || !event.isTrusted) return;
+        if (!mode || !event.isTrusted || pointing.includes(event.type) && !picking.includes(mode)) return;
+        if (picking.includes(mode) && (event.type === 'scroll' || event.type === 'mouseout')) {
+            if (event.type === 'scroll' || !event.relatedTarget) hover(null);
+            return;
+        }
         if (event.type === 'scroll') {
             if (mode !== 'record') return;
             clearTimeout(scrollTimer);
@@ -473,12 +533,9 @@
             nodes.find(node => node.matches('a[href],button,[role=link],[role=button]') && meaningful(node));
         const el = candidate && ['heading','img'].includes(roleOf(candidate)) && activated ? activated : candidate;
         if (!el) return;
-        if (mode === 'pick') {
-            if (event.type !== 'click') return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            emit({type:'pick', ...describe(el, roots())}, true);
-            globalThis.__studioInspector.mode = '';
+        if (picking.includes(mode)) {
+            if (event.type === 'pointermove') hover(el);
+            else choose(event, nodes, el, mode);
             return;
         }
         if (mode !== 'record' && mode !== 'pending') return;
@@ -513,14 +570,21 @@
         if (event.type === 'keydown' && event.key === 'Enter') activatedAt = Date.now();
         emit({type:event.type, ...metadata, pressed:event.type==='keydown' ? event.key : null});
     }
-    const callbacks = ['click','contextmenu','dblclick','input','change','keydown','pointerdown','pointerup','scroll'];
-    for (const type of callbacks) document.addEventListener(type, listen, true);
+    const callbacks = ['click','contextmenu','dblclick','input','change','keydown','pointerdown','pointerup',...pointing,'scroll'];
+    for (const type of callbacks) addEventListener(type, listen, true);
+    let activeMode = '';
     globalThis.__studioInspector = {
-        mode:'', scan, objectId, flushScroll, drain:() => queue.splice(0),
+        get mode() { return activeMode; },
+        set mode(value) {
+            activeMode = value;
+            if (!picking.includes(value)) hover(null);
+        },
+        scan, objectId, flushScroll, drain:() => queue.splice(0),
         dispose:() => {
             clearTimeout(scrollTimer);
+            hover(null);
             observer.disconnect();
-            for (const type of callbacks) document.removeEventListener(type, listen, true);
+            for (const type of callbacks) removeEventListener(type, listen, true);
             delete globalThis.__studioInspector;
         }
     };

@@ -106,6 +106,32 @@ class StepEditingTests(unittest.TestCase):
         for form in (self.panel, self.page.editor):
             self.assertTrue(form.save(), form.error.text())
 
+    def test_objects_are_collected_until_the_user_stops(self):
+        inspector, sent = self.inspector, []
+        inspector.engine_choice.setCurrentIndex(1)
+        inspector.connected, inspector.pending = True, False
+        self.studio.show_inspector()
+        inspector.update_buttons()
+        with patch.object(inspector, "write_request", lambda command, payload=None: sent.append((command, payload))):
+            inspector.collect_btn.click()
+            self.assertEqual(sent[-1][1]["mode"], "collect")
+            inspector.received("mode", {"mode": "collect", "url": "https://a.test/"})
+            inspector.timer.stop()
+            self.assertEqual(self.studio.footer.next_btn.text(), "Seçimi bitir")
+            for events in ([raw("Ara", "ara")], [raw("Sepet", "sepet"), raw("Ara", "ara")]):
+                inspector.pending, inspector.pending_command = True, "poll"
+                inspector.received("poll", events)
+                self.assertEqual(inspector.mode, "collect")
+            self.assertEqual((len(inspector.collected), inspector.entry()["name"]), (2, "Ara"))
+            self.assertIn("(2)", inspector.collect_btn.text())
+            inspector.pending, inspector.pending_command = True, "poll"
+            inspector.received("poll", [{"type": "collect_end"}])
+            self.assertEqual(sent[-1][1]["mode"], "")
+            inspector.received("mode", {"mode": "", "url": "", "events": [raw("Son", "son")]})
+        self.assertEqual((inspector.mode, len(inspector.collected)), ("", 3))
+        self.assertIn("3 nesne eklendi", inspector.status.text())
+        self.assertNotIn("(", inspector.collect_btn.text())
+
     def test_steps_move_between_a_test_and_the_draft(self):
         self.steps.grid.select_rows(0, 1)
         self.steps.grid.setFocus()

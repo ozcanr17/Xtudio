@@ -344,8 +344,6 @@ class RecordingPageTests(unittest.TestCase):
             self.wait_for(lambda: not page.running, page.feedback.text)
             self.assertEqual(page.results[page.steps[2]["id"]], "passed")
             QTest.mouseClick(page.grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, second + 4))
-            self.assertEqual((page.grid.stops, page.grid.ends), (set(), {2}))
-            QTest.mouseClick(page.grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, second + 4))
             self.assertEqual((page.grid.stops, page.grid.ends), (set(), set()))
             QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept_btn.click())
             page.transfer()

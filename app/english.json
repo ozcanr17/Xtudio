@@ -1701,5 +1701,18 @@
  "Kayıt veya taslak sürüyor. Proje değiştirmeden önce durdur.": "A recording or draft is in progress. Stop it before changing the project.",
  "Proje açık değilken kaydedilen taslak. Taşıyınca bu projenin taslağı olur.": "A draft recorded while no project was open. Moving it makes it this project's draft.",
  "Projesiz taslak bu projeye taşındı.": "The draft without a project was moved into this project.",
- "Projesiz taslağı bu projeye taşı ({} adım)": "Move the draft without a project here ({} steps)"
+ "Projesiz taslağı bu projeye taşı ({} adım)": "Move the draft without a project here ({} steps)",
+ "Adımı seçip üstteki bayrak düğmesine bas, kaldırmak için yine aynı düğmeye bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.": "Select the step and press the flag button at the top; press the same button again to remove it. Steps after the red line never run.",
+ "Bitir ({})": "Finish ({})",
+ "Sayfada eklemek istediğin nesnelere tek tek tıkla. Bitince Seçimi bitir’e veya Esc tuşuna bas.": "Click the objects you want to add on the page one by one. When done, press Finish selecting or the Esc key.",
+ "Sen durdurana kadar sayfada tıkladığın her nesneyi listeye ekler. Düğmeye gerçekten basmak için Ctrl ile tıkla, bitirmek için Esc · Ctrl+3": "Adds every object you click on the page to the list until you stop. Click with Ctrl to really press a button, press Esc to finish · Ctrl+3",
+ "Sen durdurana kadar tıkladığın her nesne listeye eklenir. Bir menüyü açmak veya sayfa değiştirmek için Ctrl ile tıkla, bitirmek için Esc tuşuna bas.": "Every object you click is added to the list until you stop. Click with Ctrl to open a menu or change the page, press Esc to finish.",
+ "Seçim bitti. {} nesne eklendi.": "Selection finished. {} objects added.",
+ "Seçimi bitir": "Finish selecting",
+ "Seçimi bitir ({})": "Finish selecting ({})",
+ "Test {}. adımdan sonra bekler. Kaldırmak için tıkla.": "The test waits after step {}. Click to remove.",
+ "{} nesne eklendi. Tıklamaya devam et veya seçimi bitir.": "{} objects added. Keep clicking or finish selecting.",
+ "Çoklu": "Multi",
+ "Çoklu Seç": "Multi select",
+ "Çoklu seçim web sayfalarında çalışır.": "Multi select works on web pages."
 }

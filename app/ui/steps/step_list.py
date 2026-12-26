@@ -44,7 +44,7 @@ class StepCommands:
         self.grid.copied.connect(self.copy)
         self.grid.cut.connect(self.cut)
         self.grid.pasted.connect(self.paste)
-        self.grid.mark_toggled.connect(self.cycle_mark)
+        self.grid.mark_toggled.connect(lambda row: self.toggle_mark("breakpoint", row))
         self.grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self.step_menu)
         return self.grid
@@ -204,17 +204,11 @@ class StepCommands:
         return self.editable and self.grid.markable(self.mark_row(), key)
 
     def toggle_mark(self, key, row):
+        bar = self.grid.verticalScrollBar()
+        place = bar.value()
         self.toggle(key, row - (key == "finish"))
+        bar.setValue(place)
 
-    def cycle_mark(self, row):
-        if not self.editable or not 0 <= row < len(self.steps) or not self.settle():
-            return
-        ended, waits = row in self.grid.ends, row in self.grid.stops
-        steps = copy.deepcopy(self.steps)
-        steps[row]["breakpoint"] = not ended and not waits
-        if row:
-            steps[row - 1]["finish"] = waits
-        self.replace_steps(steps)
 
     def lacking(self):
         return [(index, text) for index, step in enumerate(self.steps) if (text := lack(self.step_project(), step))]
@@ -300,7 +294,7 @@ class StepCommands:
                 (tr("Yapıştır"), self.paste, free and can_paste(), "Ctrl+V"), (tr("Çoğalt"), self.duplicate, chosen and free),
                 (None, None, None),
                 (tr("Adımı etkinleştir") if step.get("enabled") is False else tr("Adımı devre dışı bırak"), lambda: self.toggle("enabled", rows[0]), chosen and free),
-                *((MARKS[key][2 if self.marked(key) else 1], lambda key=key: self.toggle_mark(key, self.mark_row()), self.can_mark(key)) for key in MARKS),
+                (MARKS["breakpoint"][2 if self.marked("breakpoint") else 1], lambda: self.toggle_mark("breakpoint", self.mark_row()), self.can_mark("breakpoint")),
                 (None, None, None), (tr("Sil"), self.delete, chosen and free, "Delete")):
             if label is None:
                 menu.addSeparator()

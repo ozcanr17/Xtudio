@@ -99,6 +99,32 @@ class WebIntegrationTests(unittest.TestCase):
         captured = self.inspector.poll()
         self.assertEqual(captured[0]["type"], "pick")
         self.assertEqual(captured[0]["locators"][0]["value"], "apply")
+        page = self.web.active()
+        frames = lambda: page.evaluate("() => [...document.querySelectorAll('[data-xtudio-outline]')].map(item => item.dataset.xtudioOutline)")
+        self.assertEqual(frames(), [])
+        page.evaluate("""() => {
+            document.body.insertAdjacentHTML('beforeend', '<dialog id=box aria-label=Kutu><button id=one>Bir</button><a id=two href=#two>İki</a></dialog>');
+            document.getElementById('box').showModal();
+            globalThis.presses = [];
+            for (const type of ['pointerdown','mousedown','click'])
+                document.getElementById('one').addEventListener(type, event => presses.push(type));
+        }""")
+        self.inspector.mode("collect")
+        page.locator("#one").hover()
+        self.assertEqual(frames(), ["group", "object"])
+        page.locator("#one").click()
+        self.assertIn("added", frames())
+        page.locator("#two").click()
+        self.assertEqual([item["name"] for item in self.inspector.poll()], ["Bir", "İki"])
+        self.assertEqual((page.evaluate("presses"), "#two" in page.url), ([], False))
+        page.locator("#one").click(modifiers=["Control"])
+        page.wait_for_function("presses.length === 3")
+        self.assertEqual((self.inspector.poll(), self.inspector.active_mode), ([], "collect"))
+        page.keyboard.press("Escape")
+        self.assertEqual([item["type"] for item in self.inspector.poll()], ["collect_end"])
+        self.inspector.mode("")
+        self.assertNotIn("object", frames())
+        page.evaluate("document.getElementById('box').remove()")
         self.inspector.mode("live")
         self.web.active().get_by_role("button", name="Load dynamic control").click()
         self.web.active().get_by_test_id("dynamic").wait_for()
@@ -110,6 +136,20 @@ class WebIntegrationTests(unittest.TestCase):
         }, 150)""")
         self.assertTrue(self.web.perform("wait_visible", [{"kind":"id","value":"no-such"},
                                   {"kind":"id","value":"alternative-stable"}], timeout=2))
+
+    def test_picking_keeps_pages_that_route_clicks_themselves(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "app.html"
+            page.write_text("""<a id=go href=#next>Git</a><script>
+                addEventListener('click', event => { event.preventDefault(); location.hash = 'routed'; }, true)</script>""", encoding="utf-8")
+            self.inspector.open(page.as_uri())
+            for mode in ("pick", "collect"):
+                self.inspector.mode(mode)
+                self.web.active().locator("#go").click()
+                self.assertEqual([item["name"] for item in self.inspector.poll()], ["Git"])
+                self.assertNotIn("#", self.web.active().url)
+            self.web.active().locator("#go").click(modifiers=["Control"])
+            self.web.active().wait_for_function("location.hash === '#routed'")
 
     def test_component_state_color_movable_panel_and_media(self):
         page = self.web.active()

@@ -12,7 +12,7 @@ Windows masaüstü, web ve görüntü testleri için yerel otomasyon IDE’si.
 
 ## Nesne tarama
 
-**Nesneler** ekranında adresi yazıp **Aç** düğmesine basın. **Tara** açık sayfayı bir kez tarar, **Canlı Tarama** gezindikçe ağacı günceller, **Tıklayarak Seç** sayfada tıkladığınız nesneyi seçer.
+**Nesneler** ekranında adresi yazıp **Aç** düğmesine basın. **Tara** açık sayfayı bir kez tarar, **Canlı Tarama** gezindikçe ağacı günceller, **Tıklayarak Seç** sayfada tıkladığınız nesneyi seçer, **Çoklu Seç** siz durdurana kadar her tıkladığınızı ekler.
 
 Ağaç nesneleri site, sayfa, site içi pencere ve gruplara ayırır. Sürükleyerek veya Alt ile ok tuşlarıyla taşıyabilir, F2 ile adlandırabilir, Delete ile silebilir, Ctrl+Z ile geri alabilirsiniz.
 

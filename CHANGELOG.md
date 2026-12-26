@@ -15,11 +15,13 @@
 - **Koşum** ekranı geçmiş çalıştırmaları adımları ve ekran görüntüleriyle saklar. Sonuç yeniden çalıştırılır, HTML, ZIP, CSV, XML veya JSON olarak dışa aktarılır, istenirse silinir. HTML raporu uygulamanın dilindedir.
 - **Adım ekleme** boş adım veya hazır adımla yapılır. İşlemler tarayıcı, sayfa, kontrol, bekleme gibi gruplara ayrılır ve aranabilir. Tarayıcı kapatma, yenileme, geri dönme, pencere durumu, çerez temizleme, klavye tuşu, sayfada yazı, adres ve başlık kontrolü eklendi.
 - Sağ tık menüsü ve **Adım ekle** yanındaki ok yeniden açılır; eksik bir simge ikisini de durduruyordu. Durak ve bitiş adım çubuğunda düğme oldu.
-- Durak ve bitiş düğmeleri seçili adımın altına işaret koyar; satırın solundaki işarete tıkladıkça durak, bitiş ve boş arasında döner. Devre dışı adım soluk görünür, çalıştırmadan sonra **Atlandı** yazar; sırası gelmeyen adımın sonucu boş kalır. Sonuç yazıları dar pencerede de okunur. Sağ tık menüsündeki eklemeler **Ekle** altındadır.
+- Durak ve bitiş düğmeleri seçili adımın altına işaret koyar; durak satırın solundan da eklenip kaldırılır, bitiş yalnız çubuktaki bayrak düğmesindedir. İşaret koyunca liste yerinde kalır. Devre dışı adım soluk görünür, çalıştırmadan sonra **Atlandı** yazar; sırası gelmeyen adımın sonucu boş kalır. Sonuç yazıları dar pencerede de okunur. Sağ tık menüsündeki eklemeler **Ekle** altındadır.
 - **Bölgeler** statik veya bir pencereyle taşınan dinamik olabilir. Arama bölgesinde tüm ekranlar ve her ekran seçilebilir. **Ekranda ara** sırasında uygulama ekrandan çekilir.
 - Kayıt bağlantı hatasıyla bitse de taslak kaydedilir ve ekran **Kaydedildi** durumuna geçer. **Teste aktar** sağ altta, Python seçenekleri taslağın **…** menüsündedir.
 - **Taslak** her projeye ayrıdır. Projesiz kaydedilen taslak projeye taşınabilir. **Taslağı sil** **…** menüsündedir.
 - **Koşum** nesneleri Testler ekranındaki adlarıyla yazar. Ortam seçimi yalnız birden çok ortam varsa görünür. CDP adresi ve tarayıcı profili **Tüm ayarlar** içindedir.
+- **Çoklu Seç** Nesneler ekranında durdurulana kadar tıklanan her nesneyi listeye ekler.
+- **Çoklu Seç** Nesneler ekranında durdurulana kadar tıklanan her nesneyi listeye ekler. Tıklayarak seçerken nesne ince, ait olduğu grup kesik çizgiyle çerçevelenir.
 - **Eksik görseller** proje açılınca ve çalıştırmadan önce bildirilir. Taslak görselin hangi projeden geldiğini bilir; teste aktarınca veya yapıştırınca görsel de projeye kopyalanır.
 - **Hatada dur** veya **Hatada devam et** seçilebilir. Ekran görüntüsü adımın sayfasını veya hep tüm ekranı kapsar.
 - İpuçları iki saniye bekleyince, yuvarlak köşeli çıkar. Tuş adları Ctrl, Shift ve Alt olarak yazılır.

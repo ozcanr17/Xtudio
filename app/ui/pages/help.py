@@ -19,6 +19,7 @@ TOPICS = (
     ("target", tr("Nesneler"), tr("Nesne, sayfadaki bir düğme, kutu veya yazıdır. Xtudio onları bulup ada göre listeler."), "objects", (
         ("scan", tr("Tara"), tr("Görünen nesneleri bir kez listeler. Canlı Tarama ise sen gezindikçe listeyi yeniler.")),
         ("pick", tr("Tıklayarak Seç"), tr("Aradığını listede bulmak zorsa tarayıcıda üzerine tıkla, listede seçili gelir.")),
+        ("add", tr("Çoklu Seç"), tr("Sen durdurana kadar tıkladığın her nesne listeye eklenir. Bir menüyü açmak veya sayfa değiştirmek için Ctrl ile tıkla, bitirmek için Esc tuşuna bas.")),
         ("run", tr("Şimdi çalıştır"), tr("Bir işlemi teste eklemeden önce hemen deneyebilirsin. Sonucu düğmenin altında görürsün.")),
         ("text", tr("Adını değiştir"), tr("Görünen ad listede ve adımlarda, değişken adı kodda kullanılır. Anlaşılır adlar testi okumayı kolaylaştırır.")),
         ("link", tr("Seçici sekmesi"), tr("Nesnenin sayfadaki adresini gösterir. Bir adım nesneyi bulamıyorsa buradan başka bir seçici deneyebilirsin."))),
@@ -44,8 +45,8 @@ TOPICS = (
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni sağ altta yazar. Yazıya tıklayıp o adıma gidebilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
-        ("pause", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Bir daha tıklarsan test orada biter, üçüncü tıklama işareti kaldırır.")),
-        ("stop", tr("Testi burada bitir"), tr("Soldaki durağa bir kez daha tıkla veya adımı seçip bayrak düğmesine bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
+        ("pause", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
+        ("stop", tr("Testi burada bitir"), tr("Adımı seçip üstteki bayrak düğmesine bas, kaldırmak için yine aynı düğmeye bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
         ("right", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
         ("image", tr("Ekran görüntüsü"), tr("Başarısız adıma sağ tıkla ve ekran görüntüsünü aç. O anda ekranda ne olduğunu görürsün."))),
      tr("Uyarılar ve hatalar sağ altta durur. Tıklayınca ayrıntıları ve son bildirimler açılır.")),
@@ -67,7 +68,7 @@ TOPICS = (
      tr("Menüdeki ZIP olarak dışa aktar, projeyi tek dosyada toplar.")),
 )
 KEYS = ((tr("Testi çalıştır"), "F5"), (tr("Adım adım çalıştır"), "F6"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
-        (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak Seç"), "Ctrl+1"),
+        (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak Seç"), "Ctrl+1"), (tr("Çoklu Seç"), "Ctrl+3"),
         (tr("Canlı Tarama"), "Ctrl+2"), (tr("Görüntü yakala"), "Ctrl+Shift+C"), (tr("İşlemleri kaydet"), "Ctrl+Shift+R"),
         (tr("Adımı taşı"), "Alt+Up"), (tr("Komut ara"), "Ctrl+P"), (tr("Kaydet"), "Ctrl+S"), (tr("Bu sayfa"), "F1"))
 

@@ -99,6 +99,7 @@ class WebInspector:
     def open(self, url, browser="chrome", endpoint=None, **options):
         self.close()
         self.web.open(browser, endpoint=endpoint, **options)
+        self._bootstrap()
         if url:
             self.web.navigate(url)
         return self._page_details(self.web.active())["page_url"] or self.web.active().url
@@ -304,12 +305,12 @@ class WebInspector:
         self.auto_scripts = True
 
     def mode(self, value):
-        if value not in {"", "pick", "record", "live"}:
+        if value not in {"", "pick", "collect", "record", "live"}:
             raise AutomationError(f"Unknown Inspector mode: {value}")
         self.web.page = self.foreground_page()
         self._bootstrap()
         self.active_mode = value
-        if value in {"live", "pick"}:
+        if value in {"live", "pick", "collect"}:
             self.seen.clear()
             self.frame_revisions.clear()
         if value == "record":
@@ -459,11 +460,13 @@ class WebInspector:
                             if entry["type"] == "pick":
                                 entry.update(details)
                                 activity.append(self._resolve(entry, scope))
-                            elif entry["type"] != "pick" and self.active_mode == "record":
+                            elif entry["type"] == "collect_end":
+                                activity.append(entry)
+                            elif self.active_mode == "record":
                                 self._record_event({"frame": frame, "page": page}, entry)
                 finally:
                     self.web.page = current
-        if any(entry["type"] == "pick" for entry in activity):
+        if self.active_mode == "pick" and any(entry["type"] == "pick" for entry in activity):
             self.pause()
         if self.active_mode == "live":
             activity.extend({"type": "live", **item} for item in self.scan(only_new=True))

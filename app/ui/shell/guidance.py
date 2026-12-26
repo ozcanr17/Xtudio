@@ -46,6 +46,8 @@ class Guide:
 def objects_step(state):
     if state.mode == "pick":
         return tr("Hedefte bir nesneye tıkla"), "", "", ""
+    if state.mode == "collect":
+        return tr("Seçimi bitir"), "footer", "end_collection", "stop"
     if state.engine == "windows":
         if not state.objects:
             return tr("Pencereyi seç ve Tara düğmesine bas"), "scan", "", ""
