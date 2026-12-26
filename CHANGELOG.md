@@ -27,6 +27,7 @@
 - **Kayıt** pencereyi büyütmeyi, sayfa yakınlaştırmasını ve sekme kapatmayı da adım olarak yazar.
 - **Test hataları** adım listesinin altında yazar ve oradan kopyalanır; alt çubuk uygulama hatalarına ve çalıştırmayı engelleyen sorunlara ayrıldı. Sonuç etiketine tıklayınca nedeni, çözüm önerisini, ekran görüntüsünü ve teknik ayrıntıyı gösteren pencere açılır.
 - Nesneler ekranında yeniden adlandırma ve silmeyi durduran `'Combo' object is not callable` hatası düzeltildi.
+- Yazılar daha yumuşak ve bir kademe kalın çizilir, varsayılan yazı tipi Figtree oldu.
 - Bütün simgeler Xtudio için yeniden çizildi: gri çizgi, sarı vurgu. Üst menüdeki ekranlar da simge aldı.
 - **Çoklu Seç** Nesneler ekranında durdurulana kadar tıklanan her nesneyi listeye ekler. Tıklayarak seçerken nesne ince, ait olduğu grup kesik çizgiyle çerçevelenir.
 - **Eksik görseller** proje açılınca ve çalıştırmadan önce bildirilir. Taslak görselin hangi projeden geldiğini bilir; teste aktarınca veya yapıştırınca görsel de projeye kopyalanır.

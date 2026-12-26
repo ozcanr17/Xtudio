@@ -22,9 +22,10 @@ def main(argv=None):
     from PySide6.QtWidgets import QApplication
     from app.identity import FORMER_NAME, ICON, NAME, adopt_former, own_taskbar_button
     from app.language import VARIABLE, language
+    from app.ui.components.theme import PLATFORM
 
     own_taskbar_button()
-    application = QApplication([sys.argv[0]])
+    application = QApplication([sys.argv[0], *PLATFORM])
     application.setWindowIcon(QIcon(str(ICON)))
     application.setApplicationName(NAME)
     application.setOrganizationName(NAME)

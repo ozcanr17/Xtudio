@@ -16,8 +16,10 @@ COLORS = {
 RADIUS = 7
 DENSITY = .86
 FONT_SIZE = 14
-FONT_FAMILIES = ("Roboto", "Noto Sans")
-FONT_CHOICES = (("Roboto", "Roboto"), ("Inter", "Inter"), ("Figtree", "Figtree"),
+WEIGHT = QFont.Weight.Medium
+PLATFORM = ("-platform", "windows:fontengine=freetype")
+FONT_FAMILIES = ("Figtree", "Noto Sans")
+FONT_CHOICES = (("Figtree", "Figtree"), ("Inter", "Inter"), ("Roboto", "Roboto"),
                 ("Source Sans 3", "Source Sans 3"), ("Noto Sans", "Noto Sans"), ("Anthropic Sans", "Anthropic Sans"),
                 ("Styrene B", "Styrene"))
 MONO_FAMILIES = ("Cascadia Mono", "Noto Sans Mono", "Consolas")
@@ -36,6 +38,7 @@ def smooth_font(families, size=FONT_SIZE):
     font = QFont()
     font.setFamilies(list(families))
     font.setPixelSize(size)
+    font.setWeight(WEIGHT)
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
     return font
@@ -142,7 +145,7 @@ def stylesheet(chosen=""):
     QToolButton[nav="true"] {{ min-height: 26px; max-height: 26px; padding: 0 13px; margin: 6px 2px; border: 1px solid transparent; }}
     QToolButton[nav="true"]:hover {{ background: {c['panel']}; }}
     QToolButton[nav="true"]:checked {{ background: {c['selection']}; border-color: transparent; font-weight: 600; }}
-    QToolButton#projectName {{ font-size: {small}px; font-weight: 400; min-height: 24px; }}
+    QToolButton#projectName {{ font-size: {small}px; min-height: 24px; }}
     QToolButton:focus {{ border: 1px solid {c['focus']}; }}
     QToolButton[captionButton="true"]:focus {{ border: 1px solid {c['ring']}; }}
     QToolButton[nav="true"]:focus {{ border-color: {c['focus']}; }}

@@ -7,7 +7,7 @@ from app.language import tr
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.components.preview import framed, show_image, thumbnail
 from app.ui.components.placement import offer_tip, show_tip
-from app.ui.components.theme import colors, draw_icon, scaled
+from app.ui.components.theme import WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import table_cell
 
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
@@ -94,7 +94,7 @@ class StepDelegate(SelectionDelegate):
         y = inner.center().y() - height * len(lines) // 2 + 1
         for text, color, strong in lines:
             line = QFont(font)
-            line.setWeight(QFont.Weight.DemiBold if strong else QFont.Weight.Normal)
+            line.setWeight(QFont.Weight.DemiBold if strong else WEIGHT)
             painter.setFont(line)
             painter.setPen(QColor(palette[color]))
             text = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, inner.width())

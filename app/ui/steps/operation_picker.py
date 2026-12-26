@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWi
 
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_selection
-from app.ui.components.theme import RADIUS, colors, draw_icon, scaled
+from app.ui.components.theme import RADIUS, WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import clearable
 from automation.operations import SECTIONS, section_of
 
@@ -70,7 +70,7 @@ class RowDelegate(SelectionDelegate):
             painter.drawText(inner, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                              painter.fontMetrics().elidedText(row.side, Qt.TextElideMode.ElideRight, width))
             inner.setRight(inner.right() - width - scaled(8))
-        font.setWeight(QFont.Weight.Bold if row.kind == BACK else QFont.Weight.Normal)
+        font.setWeight(QFont.Weight.Bold if row.kind == BACK else WEIGHT)
         painter.setFont(font)
         painter.setPen(QColor(palette["text"]))
         painter.drawText(inner, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
