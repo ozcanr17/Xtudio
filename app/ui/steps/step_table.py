@@ -1,8 +1,8 @@
 import json
 
-from PySide6.QtCore import (QEvent, QItemSelection, QItemSelectionModel, QPointF, QRect, QRectF, QSize, QVariantAnimation, Qt,
+from PySide6.QtCore import (QEvent, QItemSelection, QItemSelectionModel, QPoint, QPointF, QRect, QRectF, QSize, QVariantAnimation, Qt,
                             Signal)
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QDrag, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget
 
 from app.language import tr
@@ -16,6 +16,8 @@ from app.ui.components.widgets import table_cell
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
 LEVEL, FOLD, NARROW, TYPE_LIMIT = 22, 20, 56, 250
 STOP_ZONE, DIMMED, VEILED, FADE = 24, .38, .14, 170
+CARRIED, SEEN, GUIDE, STRIPE, BLUSH = .8, .8, 1.4, 3, 90
+TONES = {"warning": "next", "empty": "next", "error": "error"}
 
 
 FOLDS = {"open": "expand", "closed": "right"}
@@ -24,7 +26,7 @@ FOLDS = {"open": "expand", "closed": "right"}
 class Cell:
     __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide=False, fold=""):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold=""):
         self.text, self.glyph, self.color, self.strong = str(text), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
@@ -63,25 +65,59 @@ class StepDelegate(SelectionDelegate):
         self.initStyleOption(blank, index)
         blank.text, blank.icon = "", QIcon()
         self.paint_row(painter, option, index)
+        tone = view.tone(index.row())
+        if tone == "error":
+            shade = QColor(palette["error_bg"])
+            shade.setAlpha(BLUSH)
+            painter.fillRect(option.rect.adjusted(0, 1, 0, -1), shade)
         view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, blank, painter, view)
         data = index.data(CELL)
         painter.save()
         painter.setClipRect(option.rect)
         if data:
             cell = view.placed(Cell(*data), index.column())
+            if view.asks(index.row()) and cell.color == "faint" or tone == "next" and index.column() == view.tree_column:
+                cell.color = "next"
             painter.setOpacity(DIMMED if cell.dim else 1)
             (self.paint_badge if cell.badge else self.paint_cell)(painter, option.rect.adjusted(scaled(8 if index.column() else view.gutter), 0, -scaled(6), 0), blank.font, cell, palette)
             painter.setOpacity(1)
+        if tone and not index.column():
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(palette[tone]))
+            painter.drawRoundedRect(QRectF(option.rect).adjusted(scaled(3), scaled(6), 0, -scaled(6)).intersected(QRectF(option.rect.left(), option.rect.top(), scaled(3) + STRIPE, option.rect.height())), 1.5, 1.5)
+            size = scaled(15)
+            draw_icon(painter, "warning", palette[tone], option.rect.right() - size - scaled(3), option.rect, size)
+        painter.restore()
+
+    @staticmethod
+    def paint_guide(painter, inner, cell, palette):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(palette["ring"]), GUIDE, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+        middle, bend, own = inner.top() + inner.height() / 2, scaled(6), len(cell.guide) - 1
+        for depth, mark in enumerate(cell.guide):
+            gap = scaled(10) if depth == own and cell.fold in FOLDS else 0
+            x, line = inner.left() + depth * scaled(LEVEL) + scaled(6) + .5, QPainterPath()
+            if mark in "|+'":
+                line.moveTo(x, inner.top())
+                line.lineTo(x, middle - gap)
+            if mark in "|+,":
+                line.moveTo(x, middle + gap)
+                line.lineTo(x, inner.bottom() + 1)
+            if mark == "L":
+                line.moveTo(x, inner.top())
+                line.lineTo(x, middle - bend)
+                line.quadTo(x, middle, x + bend, middle)
+                line.lineTo(x + bend + scaled(3), middle)
+            painter.drawPath(line)
         painter.restore()
 
     @staticmethod
     def paint_cell(painter, inner, font, cell, palette):
         painter.setFont(font)
         if cell.guide:
-            painter.setPen(QPen(QColor(palette["line"]), 1.4))
-            for depth in range(cell.level):
-                x = inner.left() + depth * scaled(LEVEL) + scaled(6)
-                painter.drawLine(x, inner.top(), x, inner.bottom() + 1)
+            StepDelegate.paint_guide(painter, inner, cell, palette)
         inner.setLeft(inner.left() + cell.level * scaled(LEVEL))
         if cell.fold:
             if cell.fold in FOLDS:
@@ -135,12 +171,17 @@ class StepDelegate(SelectionDelegate):
         return QSize(super().sizeHint(option, index).width(), option.widget.base_height)
 
 
+def note_style(note):
+    return note[0][1] if note[0][1] in TONES else "error"
+
+
 class Problem:
-    __slots__ = ("grid", "row", "number", "text", "warning", "pictured")
+    __slots__ = ("grid", "row", "number", "text", "style", "warning", "pictured")
 
     def __init__(self, grid, row, number, note):
         self.grid, self.row, self.number, self.text = grid, row, number, note_text(note)
-        self.warning, self.pictured = note[0][1] == "warning", any(style == "link" for _, style in note)
+        self.style = note_style(note)
+        self.warning, self.pictured = self.style == "warning", any(style == "link" for _, style in note)
 
     @property
     def title(self):
@@ -215,6 +256,9 @@ class StepTable(QTableWidget):
         self.stops, self.ends, self.stop_hover, self.waiting, self.pressed_stop = set(), set(), None, None, False
         self.fading, self.fade = {}, QVariantAnimation(self, duration=FADE, startValue=0.0, endValue=1.0)
         self.fade.valueChanged.connect(lambda *_: self.viewport().update())
+        self.asked, self.flash = False, QVariantAnimation(self, duration=1400, startValue=0.0, endValue=0.0)
+        self.flash.setKeyValueAt(.2, 1.0)
+        self.flash.valueChanged.connect(lambda *_: self.viewport().update())
         self.verticalScrollBar().valueChanged.connect(lambda *_: self.hover_stop(None))
         self.fit()
 
@@ -225,6 +269,19 @@ class StepTable(QTableWidget):
     def note(self, row):
         item = self.item(row, 0) if 0 <= row < self.rowCount() else None
         return item.data(NOTE) if item else None
+
+    def tone(self, row):
+        note = self.note(row)
+        return TONES[note_style(note)] if note else ""
+
+    def asks(self, row):
+        note = self.note(row) if self.asked else None
+        return bool(note) and note_style(note) == "empty"
+
+    def ask(self):
+        self.asked = True
+        self.flash.stop()
+        self.flash.start()
 
     def problems(self):
         return [Problem(self, row, self.item(row, 0).text(), note) for row in range(self.rowCount()) if (note := self.note(row))]
@@ -248,7 +305,7 @@ class StepTable(QTableWidget):
 
     def placed(self, cell, column):
         if self.tree_column not in (None, column):
-            cell.level, cell.guide, cell.fold = 0, False, ""
+            cell.level, cell.guide, cell.fold = 0, "", ""
         return cell
 
     def set_fold(self, row, fold):
@@ -533,17 +590,17 @@ class StepTable(QTableWidget):
         for row, (cells, note) in enumerate(rows):
             for column, cell in enumerate(cells):
                 item, data = self.item(row, column), cell.data()
+                text = "\n".join(part for part in (cell.swatch, cell.text, cell.sub) if part)
                 if item is None:
                     item = table_cell(cell.text)
                     self.setItem(row, column, item)
                 if item.data(CELL) != data:
                     item.setData(CELL, data)
                     item.setText(cell.text)
-                    text = "\n".join(part for part in (cell.swatch, cell.text, cell.sub) if part)
                     item.setToolTip(text)
                     item.setData(Qt.ItemDataRole.AccessibleTextRole, text.replace("\n", ", "))
-                if cell.badge or cell.glyph == "warning":
-                    item.setToolTip("\n".join((cell.text, *((note_text(note),) if note else ()),
+                if cell.badge or not column:
+                    item.setToolTip("\n".join((*((text,) if column or not note else ()), *((note_text(note),) if note else ()),
                                                *((tr("Ayrıntısı için tıkla"),) if cell.badge and self.inspectable else ()))))
                 if not column and item.data(NOTE) != note:
                     item.setData(NOTE, note)
@@ -554,6 +611,7 @@ class StepTable(QTableWidget):
         elif current < 0:
             self.clearSelection()
             self.setCurrentCell(-1, -1)
+        self.asked = self.asked and any(map(self.asks, range(len(rows))))
         self.blockSignals(False)
         self.fit()
         self.viewport().update()
@@ -562,9 +620,37 @@ class StepTable(QTableWidget):
     def startDrag(self, actions):
         if not self.locked:
             self.source = self.currentRow()
-            super().startDrag(Qt.DropAction.MoveAction)
+            drag, place = QDrag(self), self.viewport().mapFromGlobal(QCursor.pos())
+            drag.setMimeData(self.model().mimeData(self.selectedIndexes()))
+            drag.setPixmap(self.carried(self.source))
+            drag.setHotSpot(QPoint(round(max(0, min(place.x(), self.viewport().width())) * CARRIED), -scaled(4)))
+            drag.exec(Qt.DropAction.MoveAction)
             self.source = self.drop_line = None
             self.viewport().update()
+
+    def carried(self, row):
+        ratio, width, height = self.devicePixelRatioF(), self.viewport().width(), self.rowHeight(row)
+        result = QPixmap(round(width * CARRIED * ratio), round(height * CARRIED * ratio))
+        result.setDevicePixelRatio(ratio)
+        result.fill(Qt.GlobalColor.transparent)
+        painter, palette, shape = QPainter(result), colors(), QPainterPath()
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.TextAntialiasing)
+        painter.scale(CARRIED, CARRIED)
+        shape.addRoundedRect(QRectF(1, 1, width - 2, height - 2), scaled(8), scaled(8))
+        painter.setPen(QPen(QColor(palette["focus"]), 1.4))
+        painter.setBrush(QColor(palette["selection"]))
+        painter.drawPath(shape)
+        option = QStyleOptionViewItem()
+        self.initViewItemOption(option)
+        option.state &= ~QStyle.StateFlag.State_Selected
+        for column in range(self.columnCount()):
+            if not self.isColumnHidden(column):
+                option.rect = QRect(self.columnViewportPosition(column), 0, self.columnWidth(column), height)
+                self.itemDelegate().paint(painter, option, self.model().index(row, column))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        painter.fillRect(QRectF(0, 0, width, height), QColor(0, 0, 0, round(255 * SEEN)))
+        painter.end()
+        return result
 
     def target_row(self, y):
         row = self.rowAt(y)
@@ -619,6 +705,8 @@ class StepTable(QTableWidget):
             if self.stop_hover is not None and self.stop_hover not in self.stops | self.ends:
                 self.paint_mark(painter, self.stop_hover, "breakpoint", faint=True)
             painter.end()
+        if self.flash.state() == QVariantAnimation.State.Running:
+            self.paint_flash()
         if self.drop_line is None:
             return
         if self.drop_line < self.rowCount():
@@ -628,6 +716,15 @@ class StepTable(QTableWidget):
         painter = QPainter(self.viewport())
         left = self.drop_indent()
         painter.fillRect(QRect(left, y - 1, self.viewport().width() - left, max(2, scaled(3))), QColor(colors()["focus"]))
+        painter.end()
+
+    def paint_flash(self):
+        painter = QPainter(self.viewport())
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setOpacity(self.flash.currentValue())
+        painter.setPen(QPen(QColor(colors()["next"]), 1.6))
+        for row in filter(self.asks, range(self.rowCount())):
+            painter.drawRoundedRect(QRectF(1, self.rowViewportPosition(row) + 1.5, self.viewport().width() - 3, self.rowHeight(row) - 3), scaled(6), scaled(6))
         painter.end()
 
     def keyPressEvent(self, event):

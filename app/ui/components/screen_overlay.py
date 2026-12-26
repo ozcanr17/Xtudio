@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
 from app.language import tr
+from app.ui.components.preview import paint_plus
 from app.ui.components.theme import colors
 
 HIDDEN, SHOWN, SETTLE, SMALLEST = 0x11, 0, 90, 5
@@ -139,11 +140,7 @@ class AreaOverlay(Overlay):
         self.pill(painter, AIMED_HINT if self.aimed else CHOSEN_HINT, self.rect().center(), 26 if area.top() > 80 else self.height() - 70)
 
     def paint_aim(self, painter):
-        for color, width in ((colors()["chrome"], 5), (colors()["next"], 2)):
-            painter.setPen(QPen(QColor(color), width))
-            painter.drawEllipse(self.aim, 7, 7)
-            painter.drawLine(self.aim - QPoint(13, 0), self.aim + QPoint(13, 0))
-            painter.drawLine(self.aim - QPoint(0, 13), self.aim + QPoint(0, 13))
+        paint_plus(painter, self.aim)
 
     def area(self, chosen):
         first, last = self.pixel(chosen.topLeft()), self.pixel(chosen.bottomRight())

@@ -1,10 +1,10 @@
 import threading
 import time
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, QSize, QSizeF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QPropertyAnimation, QRectF, QSignalBlocker, QSize, QSizeF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 from app.projects.image_store import (checked_name, delete_image, is_dynamic, picture_path, records, region_choices, region_place, region_text,
                                       search_screen, show_region, usages)
@@ -12,14 +12,14 @@ from app.language import tr
 from app.browser.object_info import seconds
 from app.projects.project import new_step, read_json
 from automation.messages import explain
-from automation.vision import SCALES
+from automation.vision import SAME_SIZE, SCALES
 from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.steps.operation_form import FlowLayout
 from app.ui.components.placement import explain_with
-from app.ui.components.preview import framed, read_pixmap, thumbnail
+from app.ui.components.preview import framed, paint_plus, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
 from app.ui.components.sheet import ask
 from app.ui.components.theme import colors, icon, scaled
@@ -27,7 +27,7 @@ from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_butto
 
 ROLE = Qt.ItemDataRole.UserRole
 IMAGES, REGIONS = "images", "regions"
-AWAY = 250
+AWAY, APPEAR, SPARE = 250, 180, 90
 AMBIGUITY = ((tr("Hata ver"), "unique"), (tr("En çok benzeyeni kullan"), "best"))
 STRATEGIES = ((tr("Renkli"), "color"), (tr("Siyah beyaz"), "gray"), (tr("Yalnız kenar çizgileri"), "edge"))
 SIMPLE = ("gorsele_tikla", "gorseli_bekle", "gorselin_kaybolmasini_bekle", "gorselin_uzerine_gel", "gorseli_kontrol_et")
@@ -79,12 +79,7 @@ class OffsetPicture(QWidget):
         point = box.center() + QPointF(*self.offset) * factor
         area = QRectF(self.rect()).adjusted(10, 10, -10, -10)
         point = QPointF(min(area.right(), max(area.left(), point.x())), min(area.bottom(), max(area.top(), point.y())))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for color, width in ((palette["chrome"], 5), (palette["next"], 2)):
-            painter.setPen(QPen(QColor(color), width))
-            painter.drawEllipse(point, 7, 7)
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                painter.drawLine(point + QPointF(dx, dy) * 4, point + QPointF(dx, dy) * 12)
+        paint_plus(painter, point)
         painter.end()
 
     def mousePressEvent(self, event):
@@ -138,7 +133,7 @@ class ImagesPage(QWidget):
 
     def __init__(self, studio):
         super().__init__()
-        self.studio, self.relative, self.record, self.folder = studio, "", None, IMAGES
+        self.studio, self.relative, self.record, self.folder, self.edits = studio, "", None, IMAGES, {}
         self.searching = self.maximized = False
         self.found.connect(self.search_finished)
         outer = QVBoxLayout(self)
@@ -316,23 +311,23 @@ class ImagesPage(QWidget):
         self.match.setPrefix("%")
         self.match.setAccessibleName(tr("En az eşleşme"))
         explain_with(self.match, tr("Ekrandaki görüntü bu görsele en az bu kadar benziyorsa bulunmuş sayılır."))
-        self.match.valueChanged.connect(lambda value: self.store(similarity=value / 100))
+        self.match.valueChanged.connect(lambda value: self.edit(similarity=value / 100))
         self.region = combo()
         self.region.setAccessibleName(tr("Aranacak yer"))
-        self.region.activated.connect(lambda *_: self.store(region=self.region.currentData()))
+        self.region.activated.connect(lambda *_: self.edit(region=self.region.currentData()))
         self.ambiguity, self.strategy = combo(), combo()
         for control, choices, key, label in ((self.ambiguity, AMBIGUITY, "ambiguity", tr("Birden çok bulunursa")),
                                              (self.strategy, STRATEGIES, "strategy", tr("Karşılaştırma"))):
             for text, value in choices:
                 control.addItem(text, value)
             control.setAccessibleName(label)
-            control.activated.connect(lambda *_, control=control, key=key: self.store(**{key: control.currentData()}))
+            control.activated.connect(lambda *_, control=control, key=key: self.edit(**{key: control.currentData()}))
         self.scales = QCheckBox(tr("Farklı boyutlarda da ara"))
-        explain_with(self.scales, tr("Ekran ölçeği değişirse görsel yine bulunur. Arama biraz yavaşlar."))
-        self.scales.clicked.connect(lambda on: self.store(scales=list(SCALES) if on else [1.0]))
+        explain_with(self.scales, tr("Görsel aynı boyutta bulunamazsa yarısından iki katına kadar olan boyutlarda da aranır. Boyut değişince görüntü yeniden çizildiği için en az eşleşmenin 4 puan altı da kabul edilir."))
+        self.scales.clicked.connect(lambda on: self.edit(scales=list(SCALES) if on else [1.0]))
         self.rows(grid, ((tr("Görünen ad"), self.name), (tr("Koddaki adı"), self.key), (tr("En az eşleşme"), self.match),
                          (tr("Aranacak yer"), self.region), (tr("Birden çok bulunursa"), self.ambiguity), (tr("Karşılaştırma"), self.strategy)))
-        grid.addWidget(self.scales, 6, 1)
+        grid.addLayout(self.build_choices(), 6, 0, 1, 2)
         grid.setRowStretch(7, 1)
         layout.addWidget(self.build_search())
         layout.addWidget(self.build_use())
@@ -340,6 +335,63 @@ class ImagesPage(QWidget):
         self.stacked = None
         self.arrange()
         return page
+
+    def build_choices(self):
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.choices = QWidget()
+        kept = self.choices.sizePolicy()
+        kept.setRetainSizeWhenHidden(True)
+        self.choices.setSizePolicy(kept)
+        pair = QHBoxLayout(self.choices)
+        pair.setContentsMargins(6, 0, 0, 0)
+        pair.setSpacing(6)
+        self.apply_btn = button(tr("Uygula"), self.apply, primary=True)
+        self.cancel_btn = button(tr("Vazgeç"), self.discard)
+        pair.addWidget(self.apply_btn)
+        pair.addWidget(self.cancel_btn)
+        self.choices.hide()
+        row.addWidget(self.scales)
+        row.addWidget(self.choices)
+        row.addStretch()
+        return row
+
+    def show_choices(self):
+        shown = bool(self.edits)
+        if shown == (not self.choices.isHidden()):
+            return
+        self.choices.setVisible(shown)
+        if shown:
+            effect = QGraphicsOpacityEffect(self.choices)
+            self.choices.setGraphicsEffect(effect)
+            self.appearing = QPropertyAnimation(effect, b"opacity", self.choices)
+            self.appearing.setDuration(APPEAR)
+            self.appearing.setStartValue(0.0)
+            self.appearing.setEndValue(1.0)
+            self.appearing.finished.connect(lambda: self.choices.setGraphicsEffect(None))
+            self.appearing.start()
+
+    def edit(self, **values):
+        if self.record is not None:
+            absent = {"region": None, "ambiguity": "unique", "strategy": "color", "scales": [1.0], "offset": [0, 0]}
+            self.edits.update(values)
+            self.edits = {key: value for key, value in self.edits.items() if value != self.record.get(key, absent.get(key))}
+            self.show_choices()
+
+    def apply(self, *_):
+        edits, self.edits = self.edits, {}
+        if edits and self.project and self.project.path(self.relative).is_file() and self.store(**edits):
+            self.studio.saved(self.title.full)
+        self.show_choices()
+
+    def discard(self, *_):
+        self.edits = {}
+        self.show_picture(False)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not event.spontaneous():
+            self.apply()
 
     def card(self, title):
         card = QFrame()
@@ -408,7 +460,7 @@ class ImagesPage(QWidget):
         return page
 
     def arrange(self):
-        stacked = self.pages.width() < scaled(620)
+        stacked = self.pages.width() < sum(part.minimumSizeHint().width() for part in (self.visual, self.fields)) + SPARE
         if stacked == self.stacked:
             return
         self.stacked = stacked
@@ -488,7 +540,10 @@ class ImagesPage(QWidget):
         self.refresh(relative)
 
     def open_record(self, relative):
-        changed, self.relative, self.record = relative != self.relative, relative, None
+        changed = relative != self.relative
+        if changed:
+            self.apply()
+        self.relative, self.record = relative, None
         if relative:
             try:
                 self.record = read_json(self.project.path(relative))
@@ -513,7 +568,7 @@ class ImagesPage(QWidget):
         return tr("Kullanıldığı yerler: {}", ", ".join(names)) if names else tr("Henüz hiçbir testte kullanılmıyor")
 
     def show_picture(self, changed):
-        record = self.record
+        record = {**self.record, **self.edits}
         self.title.set_text(record.get("name") or record.get("key", ""))
         self.usage.set_text(self.used_text())
         offset = record.get("offset") or (0, 0)
@@ -536,6 +591,7 @@ class ImagesPage(QWidget):
         if changed:
             set_flag(self.answer, "error", False)
             self.answer.setText(tr("Arama sürerken Xtudio ekrandan çekilir, bitince geri gelir."))
+        self.show_choices()
         self.pages.setCurrentIndex(1)
 
     def show_area(self):
@@ -586,7 +642,7 @@ class ImagesPage(QWidget):
         offset = [field.value() for field in self.offsets]
         self.picture.offset = tuple(offset)
         self.picture.update()
-        self.store(offset=offset)
+        self.edit(offset=offset)
 
     def take(self):
         if self.folder == REGIONS:
@@ -619,6 +675,7 @@ class ImagesPage(QWidget):
             self.refresh(relative)
 
     def retake(self):
+        self.apply()
         relative, record = self.relative, self.record
         if record and self.studio.retake(relative, record):
             self.studio.inspector.resources_changed.emit()
@@ -646,10 +703,12 @@ class ImagesPage(QWidget):
         return new_step(action, target=f"images.{self.record['key']}", params=params)
 
     def add_to_test(self):
+        self.apply()
         if self.record and self.studio.add_steps([self.step()]):
             self.studio.show_tests()
 
     def add_to_draft(self):
+        self.apply()
         page = self.studio.recording_page
         if self.record and page.editable:
             page.insert_steps([self.step()], len(page.steps))
@@ -674,7 +733,7 @@ class ImagesPage(QWidget):
 
     def search(self):
         if self.record and not self.searching:
-            project, record, timeout = self.project, dict(self.record), self.timeout.value()
+            project, record, timeout = self.project, {**self.record, **self.edits}, self.timeout.value()
             set_flag(self.answer, "error", False)
             self.answer.setText(tr("Aranıyor…"))
             self.in_background(lambda: search_screen(project, record, timeout))
@@ -700,11 +759,12 @@ class ImagesPage(QWidget):
             return
         if result is None:
             return
-        count, score, spent = result
+        count, score, spent, scale = result
         percent = int(score * 100)
         set_flag(self.answer, "error", not count)
         if count == 1:
-            text = tr("Bulundu. Eşleşme %{}, {} saniyede.", percent, seconds(round(spent, 1)))
+            took = seconds(max(.1, round(spent, 1)))
+            text = tr("Bulundu. Eşleşme %{}, {} saniyede.", percent, took) if abs(scale - 1) < SAME_SIZE else tr("Bulundu. Ekranda %{} boyutunda, eşleşme %{}, {} saniyede.", round(scale * 100), percent, took)
         elif count:
             text = tr("{} yerde bulundu, en iyisi %{}. Arama bölgesi seçersen doğru olanı bulmak kolaylaşır.", count, percent)
         elif percent:

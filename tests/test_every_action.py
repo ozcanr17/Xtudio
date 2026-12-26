@@ -253,6 +253,12 @@ class EveryActionTests(unittest.TestCase):
         do, refused = self.do, self.refused
         self.assertTrue(do("deger_uyuyorsa", deger="1.249 TL", karsilastirma="buyuk", beklenen="1000"))
         self.assertTrue(do("deger_uyuyorsa", deger="", karsilastirma="bos"))
+        self.assertFalse(do("degisken_varsa", degisken="kupon"))
+        self.assertTrue(do("degisken_varsa", degisken="${kupon}", beklenen="yok"))
+        self.runtime.variables["kupon"] = "X1"
+        self.assertTrue(do("degisken_varsa", degisken="kupon"))
+        self.runtime.variables["kupon"] = ""
+        self.assertFalse(do("degisken_varsa", degisken="kupon"))
         self.assertTrue(do("degilse"))
         self.project.path("resources/liste.csv").write_text("ad;adet\nelma;5\narmut;7\n", encoding="utf-8")
         self.assertEqual([row["adet"] for row in do("dosyadaki_her_satir_icin", dosya="resources/liste.csv")], ["5", "7"])

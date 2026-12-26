@@ -218,7 +218,7 @@ class FieldEditor(QWidget):
             row.addWidget(self.list_btn)
         elif offers is not None and not secret and field.kind != "advanced" and field.param not in UNOFFERED and (
                 isinstance(self.editor, QLineEdit) or field.kind in {"editable", "options"}):
-            self.offer_btn = glyph_button("variable", tr("Değişken ekle: önceki adımların okuduğu değeri burada kullan"), lambda: self.show_offers(offers))
+            self.offer_btn = glyph_button("variable", tr("Önceki adımlarda oluşan değişkenlerden seç") if field.kind == "variable" else tr("Değişken ekle: önceki adımların okuduğu değeri burada kullan"), lambda: self.show_offers(offers))
             row.addWidget(self.offer_btn)
         if field.kind == "reference" and capture:
             layout.addWidget(button(tr("Şu anki hâlini referans yap"), capture), 0, Qt.AlignmentFlag.AlignLeft)
@@ -298,6 +298,10 @@ class FieldEditor(QWidget):
         menu.exec(self.offer_btn.mapToGlobal(self.offer_btn.rect().bottomLeft()))
 
     def insert(self, reference):
+        if self.field.kind == "variable":
+            self.editor.setText(self.field.to_param(reference))
+            self.edited()
+            return
         (self.editor if isinstance(self.editor, QLineEdit) else self.editor.lineEdit()).insert(reference)
         self.edited()
         self.editor.setFocus()

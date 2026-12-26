@@ -246,6 +246,12 @@ class Runtime:
         if name == "if_text":
             wanted, present = str(params["expected"]), params.get("present", True)
             return (wanted in self._until(float(params.get("seconds", 2)), lambda _: self.web.page_text(), lambda text: (wanted in text) == present)) == present
+        if name == "if_variable":
+            try:
+                value = self.lookup_variable(params["variable"])
+            except ProjectError:
+                value = None
+            return (value is not None and value != "") == params.get("present", True)
         if name == "if_value":
             return compared(params["left"], params.get("compare", "equal"), params.get("right", ""))
         if name == "else":

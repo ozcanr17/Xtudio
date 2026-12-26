@@ -58,6 +58,17 @@ class VariableRunTests(ConditionRunTests):
         self.assertEqual(strangers(self.project, steps), {})
 
 
+    def test_steps_ask_whether_a_variable_exists(self):
+        asks = lambda name, present=True: step(0, "flow.if_variable", variable=name, present=present)
+        steps = [step(0, "flow.if_value", left="1", compare="equal", right="1"), step(1, "runtime.set", name="kupon", value="X1"),
+                 asks("kupon"), note(1, "kupon ${kupon}"), step(0, OTHERWISE), note(1, "kupon yok"),
+                 asks("indirim"), note(1, "indirim ${indirim}"), step(0, OTHERWISE), note(1, "indirim yok"),
+                 asks("indirim", False), note(1, "yine yok"), step(0, OTHERWISE), note(1, "var ${indirim}")]
+        result = self.run_steps(steps)
+        self.assertEqual((result["status"], self.logs), ("PASS", ["kupon X1", "indirim yok", "yine yok"]), result["message"])
+        self.assertEqual(strangers(self.project, steps), {})
+        self.assertEqual(strangers(self.project, [*steps[:10], note(0, "${indirim}")]), {10: "indirim"})
+
     def test_a_password_stays_hidden(self):
         result = self.run_steps([step(0, "web.open"), step(0, "web.navigate", url=self.url), read("#ad", "sifre"), note(0, "gelen ${sifre}")])
         self.assertEqual((result["status"], result["steps"][2]["actual"], self.logs), ("PASS", "***", ["gelen ***"]))
@@ -87,6 +98,15 @@ class VariablePageTests(StudioCase):
         steps.delete([1])
         self.assertEqual(list(steps.strange.values()), ["kullanıcı_adı"])
         self.assertIn("kullanıcı_adı", steps.lack_note(steps.steps[1])[0][0])
+
+    def test_a_variable_is_named_without_marks(self):
+        editor = self.opened(new_step("runtime.set", params={"name": "fiyat", "value": "5"}), new_step(""))
+        editor.steps.grid.selectRow(1)
+        editor.panel.choose("degisken_varsa")
+        editor.panel.form.fields["degisken"].insert("${fiyat}")
+        self.assertTrue(editor.panel.save())
+        self.assertEqual(editor.steps.steps[1]["params"], {"variable": "fiyat", "present": True})
+        self.assertIn("fiyat", editor.steps.grid.item(1, 3).text())
 
     def test_the_menu_leads_to_a_reading_step(self):
         editor = self.opened(new_step("runtime.log", params={"message": "x"}))

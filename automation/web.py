@@ -162,6 +162,13 @@ SHIFTING = ("Execution context was destroyed", "Cannot find context with specifi
 WINDOW_STATES = {"fullscreen", "maximized", "normal"}
 DEFAULT_WINDOW = 1296, 816
 ALLOW_LIMIT, SETTLE, HEAL = 60, 2, 1
+POPUP_WAIT, SCROLL_WAIT = 4, 2000
+SCROLL_WHEN_READY = """async ([point, limit]) => {
+    const until = performance.now() + limit;
+    const room = () => document.documentElement.scrollHeight - innerHeight + 1;
+    while (room() < point[1] && performance.now() < until) await new Promise(done => setTimeout(done, 50));
+    scrollTo(...point);
+}"""
 BLANK_PAGES = {"", "about:blank", "chrome://newtab/", "chrome://new-tab-page/", "edge://newtab/"}
 
 
@@ -687,11 +694,19 @@ class Web:
             page.wait_for_timeout(40)
         return ""
 
+    def await_page(self, index, limit):
+        deadline = time.monotonic() + limit
+        while len(self.pages) <= index and time.monotonic() < deadline:
+            self.checkpoint()
+            self.active().wait_for_timeout(40)
+
     def recorded_page(self, index=None, url="", follow=False, timeout=10):
         if index is None and self.context is not None:
             index = self.pages.index(self.active())
         if self.context is None or type(index) is not int or index < 0:
             raise AutomationError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı açın."))
+        if follow and url and index == len(self.pages):
+            self.await_page(index, min(POPUP_WAIT, timeout))
         pages = self.pages
         if index == len(pages) and url:
             return self.tab("open", url=url)
@@ -703,7 +718,7 @@ class Web:
         return self.navigate(url) if url and self.page.url != url else self.page.url
 
     def scroll_to(self, point):
-        self.active().evaluate("point => window.scrollTo(...point)", point)
+        self.active().evaluate(SCROLL_WHEN_READY, [point, SCROLL_WAIT])
 
     def drag_by(self, locator, x, y, timeout):
         locator.scroll_into_view_if_needed(timeout=timeout * 1000)

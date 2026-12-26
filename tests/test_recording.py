@@ -47,17 +47,16 @@ class DraftTests(unittest.TestCase):
         draft = Draft()
         self.assertTrue(self.record(draft, [click("one", 1020), click("two", 2520)]))
         self.assertEqual([step["action"] for step in draft.steps],
-                         ["web.open", "web.navigate", "object.click", "runtime.wait", "object.click"])
-        self.assertEqual(draft.steps[3]["measured"], 1.5)
+                         ["web.open", "web.navigate", "object.click", "object.click"])
         before = [step["id"] for step in draft.steps]
         self.assertTrue(self.record(draft, [click("three", 1010)]))
-        self.assertEqual([step["id"] for step in draft.steps[:5]], before)
-        self.assertEqual([step["action"] for step in draft.steps[5:]], ["object.click"])
+        self.assertEqual([step["id"] for step in draft.steps[:4]], before)
+        self.assertEqual([step["action"] for step in draft.steps[4:]], ["object.click"])
         self.record(draft, [click("four", 1010)], url="https://a.test/other")
-        self.assertEqual([step["action"] for step in draft.steps[6:]], ["web.navigate", "object.click"])
+        self.assertEqual([step["action"] for step in draft.steps[5:]], ["web.navigate", "object.click"])
         self.record(draft, [click("five", 1010, index=1)], initial_tab=1)
-        self.assertEqual(draft.steps[8]["action"], "web.recorded_page")
-        self.assertEqual(draft.steps[8]["params"]["index"], 1)
+        self.assertEqual(draft.steps[7]["action"], "web.recorded_page")
+        self.assertEqual(draft.steps[7]["params"]["index"], 1)
         self.assertEqual(sum(step["action"] == "web.open" for step in draft.steps), 1)
         self.assertFalse(self.record(draft, []))
         size = len(draft.steps)
@@ -127,6 +126,23 @@ class BoundedWaitTests(unittest.TestCase):
         web.perform("focus", search)
         web.departure = web.active().url
         self.assertTrue(web.recorded_page(0, shop.replace("shop", "elements"), follow=True).endswith("elements.html"))
+
+    def test_a_late_window_is_followed_and_a_growing_page_is_scrolled(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page, opened = Path(folder) / "ana.html", Path(folder) / "yeni.html"
+            opened.write_text("<title>Yeni</title>", encoding="utf-8")
+            page.write_text("<button data-testid='ac' onclick=\"setTimeout(() => open('yeni.html'), 500)\">Aç</button><script>"
+                            "setTimeout(() => document.body.style.height = '4000px', 1200)</script>", encoding="utf-8")
+            web = Web(headless=True, timeout=5)
+            self.addCleanup(web.close)
+            web.open("chrome")
+            web.navigate(page.as_uri())
+            web.scroll_to([0, 2000])
+            self.assertEqual(web.active().evaluate("scrollY"), 2000)
+            web.perform("click", [{"kind": "testid", "value": "ac"}])
+            self.assertEqual(web.recorded_page(1, opened.as_uri(), follow=True), opened.as_uri())
+            web.active().wait_for_timeout(700)
+            self.assertEqual(len(web.pages), 2)
 
     def test_runner_and_python_output_finish_early(self):
         with tempfile.TemporaryDirectory() as folder:

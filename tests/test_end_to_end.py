@@ -89,7 +89,7 @@ class EndToEndTests(unittest.TestCase):
         self.user(("type", "[data-testid=search]", "bez"), ("click", "[data-testid=search-button]", ""))
         self.wait_for(lambda: ("object.write", "bez") in self.shown(), "Yazma kaydedilmedi")
         self.user(("click", "[data-testid=product-canta]", ""))
-        self.wait_for(lambda: self.shown()[-1][0] == "web.recorded_page" and len(self.shown()) > 7, "Ürün tıklaması kaydedilmedi")
+        self.wait_for(lambda: self.shown()[-1][0] == "web.recorded_page" and len(self.shown()) > 6, "Ürün tıklaması kaydedilmedi")
         self.click(recording.record_btn)
         self.wait_for(lambda: not recording.recording and not inspector.pending, "Kayıt durmadı")
 

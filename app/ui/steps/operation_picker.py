@@ -1,3 +1,5 @@
+from unicodedata import normalize
+
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWidgetItem, QStyle, QVBoxLayout, QWidget
@@ -6,11 +8,11 @@ from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_selection
 from app.ui.components.theme import RADIUS, STRONG, WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import clearable
-from automation.operations import SECTIONS, section_of
+from automation.operations import KEYWORDS, SECTIONS, section_of
 
 ROLE = Qt.ItemDataRole.UserRole
 CAPTION, OPERATION, SECTION, BACK, EMPTY = range(5)
-HEIGHTS = {CAPTION: 30, BACK: 42}
+PLAIN, HEIGHTS = 33, {CAPTION: 28, BACK: 40}
 GLYPHS = {
     "tikla": "pick", "gorsele_tikla": "pick", "yaz": "textbox", "gorsele_yaz": "textbox", "temizle": "close", "sec": "combobox",
     "sayfaya_git": "arrow", "yeni_sekme_ac": "tabs", "sekmeye_gec": "tabs", "sekmeyi_kapat": "tabs", "yeni_sekmede_ac": "tabs",
@@ -18,6 +20,15 @@ GLYPHS = {
     "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text", "secili_degeri_oku": "text", "hucreyi_oku": "table", "ekrandaki_yaziyi_oku": "image", "islem_gunlugune_yaz": "text",
     "adresi_oku": "link", "dosya_yukle": "upload", "dosya_indir": "download", "isaretle": "check", "oynat": "run", "duraklat": "pause",
 }
+
+
+def folded(text):
+    return normalize("NFKD", text.casefold().replace("ı", "i")).encode("ascii", "ignore").decode()
+
+
+def closeness(item, words):
+    label = folded(item.label)
+    return not label.startswith(words[0]), not all(word in label for word in words), not all(word in f"{label} {KEYWORDS.get(item.name, '')}" for word in words)
 
 
 class Row:
@@ -78,7 +89,7 @@ class RowDelegate(SelectionDelegate):
         painter.restore()
 
     def sizeHint(self, option, index):
-        return QSize(0, scaled(HEIGHTS.get(index.data(ROLE).kind, 36)))
+        return QSize(0, scaled(HEIGHTS.get(index.data(ROLE).kind, PLAIN)))
 
 
 class OperationPicker(QWidget):
@@ -122,12 +133,12 @@ class OperationPicker(QWidget):
         self.fill()
 
     def entries(self):
-        words = self.finder.text().casefold().split()
+        words = folded(self.finder.text()).split()
         if words:
             places = {item.name: title for _, title, _, items in self.sections for item in items}
             known = {item.name: item for group in (*(items for _, items in self.groups), *(items for *_, items in self.sections)) for item in group}
-            found = [item for item in known.values() if all(word in f"{places.get(item.name, '')} {item.label} {item.description}".casefold() for word in words)]
-            found.sort(key=lambda item: not item.label.casefold().startswith(words[0]))
+            found = [item for item in known.values() if all(word in folded(f"{places.get(item.name, '')} {item.label} {item.description} {KEYWORDS.get(item.name, '')}") for word in words)]
+            found.sort(key=lambda item: closeness(item, words))
             return [operation_row(item, places.get(item.name, "")) for item in found] or [Row(EMPTY, text=tr("Böyle bir işlem yok"))]
         if self.opened:
             title, glyph, items = next((title, glyph, items) for key, title, glyph, items in self.sections if key == self.opened)
@@ -137,7 +148,7 @@ class OperationPicker(QWidget):
             if items:
                 rows += [Row(CAPTION, text=title), *(operation_row(item) for item in items)]
         if self.sections:
-            rows.append(Row(CAPTION, text=tr("Tüm işlemler") if len(self.groups) == 1 else tr("Diğer işlemler")))
+            rows.append(Row(CAPTION, text=tr("Tüm işlemler") if len(self.groups) < 2 else tr("Diğer işlemler")))
             rows += [Row(SECTION, key, title, glyph, str(len(items))) for key, title, glyph, items in self.sections]
         return rows
 
@@ -154,7 +165,7 @@ class OperationPicker(QWidget):
             if row.kind in {CAPTION, EMPTY}:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list.addItem(item)
-            height += scaled(HEIGHTS.get(row.kind, 36))
+            height += scaled(HEIGHTS.get(row.kind, PLAIN))
             if row.kind == OPERATION and row.key == self.current:
                 chosen = item
         if chosen is None and self.finder.text().strip():

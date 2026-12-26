@@ -178,7 +178,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.endpoint.textChanged.connect(lambda text: self.open_btn.setText(tr("Bağlan") if text.strip() else tr("Aç")))
 
         self.record_btn = button(tr("Kaydı başlat"), lambda: self.studio.capture_objects("record"))
-        self.record_btn.setToolTip(tr("Web işlemlerini ve aralarındaki beklemeleri kaydet · Ctrl+Shift+R"))
+        self.record_btn.setToolTip(tr("Tarayıcıda yaptıklarını adım adım kaydet · Ctrl+Shift+R"))
         self.live_btn.setToolTip(tr("Hedefte değişen nesneleri canlı izler · Ctrl+2"))
         self.pick_btn.setToolTip(tr("Hedefte tıkladığınız nesneyi seçer · Ctrl+1"))
         self.collect_btn.setToolTip(tr("Sen durdurana kadar sayfada tıkladığın her nesneyi listeye ekler. Düğmeye gerçekten basmak için Ctrl ile tıkla, bitirmek için Esc · Ctrl+3"))

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.browser.browser_targets import browsers
 from app.projects.project import Project, new_step, read_json
+from app.ui.steps.operation_picker import ROLE
 from app.ui.components.widgets import Menu
 
 SHOP = ROOT / "examples/demo_web_app/shop.html"
@@ -98,7 +99,17 @@ class TestPageTests(unittest.TestCase):
     def test_picker_lists_frequent_actions_and_drills_into_sections(self):
         self.steps.add_step()
         picker = self.panel.picker
-        self.assertIsNotNone(picker.item("tikla"))
+        self.assertIsNone(picker.item("tikla"))
+        for section, inside in (("frequent", "tikla"), ("browser", "tarayici_ac")):
+            QTest.mouseClick(picker.list.viewport(), Qt.MouseButton.LeftButton, pos=picker.list.visualItemRect(picker.item(section)).center())
+            self.assertIsNotNone(picker.item(inside))
+            if section == "frequent":
+                QTest.keyClick(picker.finder, Qt.Key.Key_Escape)
+        QTest.keyClick(picker.finder, Qt.Key.Key_Escape)
+        for typed, first in (("tikla", "tikla"), ("TIKLA", "tikla"), ("dropdown", "sec"), ("döngü", "tekrarla")):
+            picker.finder.setText(typed)
+            self.assertEqual(picker.list.item(0).data(ROLE).key, first)
+        picker.finder.clear()
         QTest.mouseClick(picker.list.viewport(), Qt.MouseButton.LeftButton, pos=picker.list.visualItemRect(picker.item("browser")).center())
         self.assertIsNotNone(picker.item("tarayiciyi_kapat"))
         QTest.keyClick(picker.finder, Qt.Key.Key_Escape)

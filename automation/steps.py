@@ -3,7 +3,7 @@ from keyword import iskeyword
 
 SKIPPED = {"comment"}
 WAIT_SECONDS = 5
-CONDITIONS = {"flow.if_visible", "flow.if_text", "flow.if_value"}
+CONDITIONS = {"flow.if_visible", "flow.if_text", "flow.if_value", "flow.if_variable"}
 LOOPS = {"flow.each_row": "satir", "flow.each_value": "deger", "flow.repeat": "sira"}
 OTHERWISE = "flow.else"
 SHARED = "flow.shared"
@@ -51,11 +51,33 @@ def block_end(steps, index):
     return next((row for row in range(index + 1, len(steps)) if level_of(steps[row]) <= level), len(steps)) if is_header(steps[index]) else index + 1
 
 
+def ensured(steps, index):
+    for row in owners(steps, index):
+        closing = steps[row].get("action") == OTHERWISE
+        step = steps[owner_of(steps, row)] if closing and owner_of(steps, row) is not None else steps[row]
+        params = step.get("params") or {}
+        if step.get("action") == "flow.if_variable" and params.get("present", True) != closing:
+            yield str(params.get("variable", "")).partition(".")[0]
+
+
 def chain_end(steps, index):
     end = block_end(steps, index)
     if is_condition(steps[index]) and end < len(steps) and steps[end].get("action") == OTHERWISE and level_of(steps[end]) == level_of(steps[index]):
         return block_end(steps, end)
     return end
+
+
+def rails(steps):
+    result = [""] * len(steps)
+    for index, step in enumerate(steps):
+        if not is_header(step):
+            continue
+        end, closing = block_end(steps, index), step.get("action") == OTHERWISE
+        goes_on = chain_end(steps, index) != end
+        for row in range(index, end):
+            above, below = row > index or closing, goes_on or row < end - 1
+            result[row] += ("+" if row == index else "|") if above and below else "'" if above and row == index else "L" if above else "," if below else " "
+    return result
 
 
 def settled(steps):
@@ -71,6 +93,12 @@ def settled(steps):
         if is_header(step):
             opened.append([level, is_condition(step)])
     return result
+
+
+def owner_of(steps, index):
+    level = level_of(steps[index])
+    row = next((row for row in range(index - 1, -1, -1) if level_of(steps[row]) <= level), None)
+    return row if row is not None and level_of(steps[row]) == level and is_condition(steps[row]) else None
 
 
 def orphans(steps):
@@ -276,6 +304,11 @@ def following_target(steps, index):
             action = step.get("action", "")
             return step.get("target") or None if action.startswith(("object.", "assert.", "audio.")) else None
     return None
+
+
+def spare_waits(steps):
+    return [row for row, step in enumerate(steps) if step.get("action") == "runtime.wait" and step.get("measured") is not None
+            and (step.get("params") or {}).get("until_next") and following_target(steps, row)]
 
 
 def bounded_wait(steps, index):

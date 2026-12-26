@@ -5,7 +5,7 @@ import copy
 from dataclasses import dataclass, field
 
 from app.projects.project import new_step
-from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, tidied, wait_params
+from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, tidied
 from app.language import tr
 
 CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
@@ -15,6 +15,8 @@ CLOCK_GROUP = 1800
 PAGE_ACTIONS = {"web.navigate", "web.recorded_page"}
 CAUSED_WITHIN = 8000
 CLOSED_WITHIN = 2000
+POPUP_WITHIN = 3000
+STILL = .5
 CAUSES = {"click", "dblclick", "keydown", "change", "input"}
 
 
@@ -109,6 +111,9 @@ class BrowserRecording:
                 if kind == "navigation" and cause and cause[0] == index and entry["_first"] - cause[1] <= CAUSED_WITHIN:
                     params["follow"] = True
                     cause = index, entry["_first"]
+                elif kind == "tab" and cause and tab and entry["_first"] - cause[1] <= POPUP_WITHIN:
+                    params["follow"] = True
+                    cause = index, entry["_first"]
                 else:
                     cause = None
             elif kind == "window":
@@ -161,8 +166,9 @@ class BrowserRecording:
             if kind in CAUSES:
                 cause = index, entry["_last"]
             delay = round(max(0, entry["_first"] - last) / 1000, 3)
-            if delay >= .05:
-                output.append(tidied({**new_step("runtime.wait", params=wait_params(delay)), "measured":delay}))
+            if delay >= STILL and output and output[-1]["action"].startswith("object.") and (
+                    operation == "web.tab" or operation == "web.recorded_page" and not params.get("follow")):
+                output.append(tidied({**new_step("runtime.wait", params={"seconds": delay}), "measured":delay}))
             last = max(last, entry["_last"])
             if operation not in {"web.recorded_page", "web.window"} and tab != active:
                 output.append(new_step("web.recorded_page", params={"index":tab, "url":entry.get("page_url") or entry.get("url") or ""}))

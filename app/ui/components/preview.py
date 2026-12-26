@@ -1,5 +1,5 @@
 from PySide6.QtCore import QFileInfo, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImageReader, QPainter, QPainterPath, QPixmap, QPixmapCache
+from PySide6.QtGui import QColor, QImageReader, QPainter, QPainterPath, QPen, QPixmap, QPixmapCache
 from PySide6.QtWidgets import QLabel
 
 from app.language import tr
@@ -69,3 +69,12 @@ def framed(image, radius=3):
     painter.drawPath(path)
     painter.end()
     return result
+
+
+def paint_plus(painter, point, arm=5):
+    shade = QColor(colors()["chrome"])
+    shade.setAlpha(170)
+    for color, width in ((shade, 4), (QColor(colors()["next"]), 1.8)):
+        painter.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(point.x() - arm, point.y()), QPointF(point.x() + arm, point.y()))
+        painter.drawLine(QPointF(point.x(), point.y() - arm), QPointF(point.x(), point.y() + arm))

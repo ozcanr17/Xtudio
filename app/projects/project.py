@@ -247,6 +247,7 @@ class Project:
         self.save(relative, {**item, "key": key, "name": key, "aliases": aliases})
 
     def import_image(self, source, name=None):
+        from automation.geometry import SCALES
         source = Path(source)
         if source.suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp", ".webp"}:
             raise ProjectError(f"Unsupported image type: {source.suffix}")
@@ -256,7 +257,7 @@ class Project:
         try:
             pattern = self.allocate("images", name)
             self.save(pattern, {"id": new_id(), "key": Path(pattern).stem, "name": name,
-                                "file": relative, "similarity": 0.95, "scales": [1.0]})
+                                "file": relative, "similarity": 0.95, "scales": list(SCALES)})
         except Exception:
             self.path(relative).unlink(missing_ok=True)
             raise
@@ -392,7 +393,7 @@ class Project:
                         for case in data.get("cases", []):
                             self.lookup("test_cases", case)
                     if folder in {"test_cases", "shared_steps"}:
-                        issues += [tr("{}: {}. adımdaki “Değilse” bir koşulun hemen altında olmalı", relative, index + 1) for index in sorted(orphans(data.get("steps", [])))]
+                        issues += [tr("{}: {}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı", relative, index + 1) for index in sorted(orphans(data.get("steps", [])))]
                         for step in data.get("steps", []):
                             action = ACTIONS.get(step.get("action"))
                             if step.get("action") == "flow.shared" and not TOKEN.search(name := str((step.get("params") or {}).get("shared", ""))):

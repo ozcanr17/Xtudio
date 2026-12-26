@@ -2,20 +2,26 @@
 from __future__ import annotations
 
 import math
+import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 from app.projects.project import ProjectError
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
-from .geometry import Region, to_physical
+from .geometry import SCALES, Region, to_physical
 from .screen_text import ScreenText, matches, region_of
 
 NEAREST, CLICKS = .5, ("click", "double_click", "right_click")
-SCALES = (1.0, .9, 1.1, .8, 1.25, 1.5)
 COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
 COARSE_PEAKS, COARSE_FACTOR, COARSE_SLACK = 80, 2, .12
+SIZES = tuple(2 ** (step / 12) for step in range(-12, 13))
+SIZE_SIDE, SIZE_SPAN, SIZE_FACTOR, SIZE_FLOOR, SIZE_SLACK, SIZE_PEAKS, SIZE_LIMIT, SIZE_STARTS = 10, 18, 6, .4, .4, 8, 20, 3
+SAME_SIZE, REDRAWN, CLOSE_SIZE = .03, .04, .08
+WORKERS, STRIPE = min(8, os.cpu_count() or 1), 240
 
 
 @dataclass(frozen=True)
@@ -118,18 +124,36 @@ def _intersection_ratio(first, second):
             if common else 0)
 
 
-def _agreement(scene, tpl, weights):
+@lru_cache(maxsize=1)
+def _workers():
+    return ThreadPoolExecutor(WORKERS, "vision")
+
+
+def _compared(scene, tpl, method, weights, spread):
+    import cv2
+    import numpy as np
+    height = tpl.shape[0]
+    rows = scene.shape[0] - height + 1
+    parts = min(WORKERS, rows // max(STRIPE // 2, height))
+    if not spread or scene.shape[0] * scene.shape[1] < COARSE_SCENE or parts < 2:
+        return cv2.matchTemplate(scene, tpl, method, mask=weights)
+    edges = [rows * part // parts for part in range(parts + 1)]
+    return np.concatenate([*_workers().map(lambda first, last: cv2.matchTemplate(scene[first:last + height - 1], tpl, method, mask=weights),
+                                           edges[:-1], edges[1:])])
+
+
+def _agreement(scene, tpl, weights, spread=True):
     import cv2
     import numpy as np
     # Correlation has no meaningful variance for solid-color templates.
     deviation = cv2.meanStdDev(tpl, mask=weights)[1].max()
     if deviation < 1:
-        heat = cv2.matchTemplate(scene, tpl, cv2.TM_SQDIFF, mask=weights)
+        heat = _compared(scene, tpl, cv2.TM_SQDIFF, weights, spread)
         pixels = int(np.count_nonzero(weights)) if weights is not None else tpl.shape[0] * tpl.shape[1]
         channels = tpl.shape[2] if tpl.ndim == 3 else 1
         heat = 1 - np.sqrt(np.maximum(heat, 0) / (pixels * channels)) / 255
     else:
-        heat = cv2.matchTemplate(scene, tpl, cv2.TM_CCOEFF_NORMED, mask=weights)
+        heat = _compared(scene, tpl, cv2.TM_CCOEFF_NORMED, weights, spread)
     np.nan_to_num(heat, copy=False, nan=-1, posinf=-1, neginf=-1)
     return heat
 
@@ -149,7 +173,7 @@ def _small(image, factor):
     import cv2
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
     gray = cv2.GaussianBlur(gray, (0, 0), factor / 2)
-    return cv2.resize(gray, (gray.shape[1] // factor, gray.shape[0] // factor), interpolation=cv2.INTER_AREA)
+    return cv2.resize(gray, (int(gray.shape[1] / factor), int(gray.shape[0] / factor)), interpolation=cv2.INTER_AREA)
 
 
 def _coarse_hits(scene, tpl, similarity, reduced):
@@ -177,7 +201,90 @@ def _coarse_hits(scene, tpl, similarity, reduced):
     return hits
 
 
-def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30):
+def _resized(image, width, height):
+    import cv2
+    if image.shape[:2] == (height, width):
+        return image
+    return cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA if width < image.shape[1] else cv2.INTER_CUBIC)
+
+
+def _alike(first, second):
+    import cv2
+    return float(cv2.matchTemplate(first, second, cv2.TM_CCOEFF_NORMED)[0, 0])
+
+
+def _own_size(scene, tpl, score, x, y, width, height):
+    own_height, own_width = tpl.shape[:2]
+    if width < own_width:
+        return min(1.0, score / max(.5, _alike(_resized(_resized(tpl, width, height), own_width, own_height), tpl)))
+    for top in range(max(0, y - 1), y + 2):
+        for left in range(max(0, x - 1), x + 2):
+            patch = scene[top:top + height, left:left + width]
+            if patch.shape[:2] == (height, width):
+                score = max(score, _alike(_resized(patch, own_width, own_height), tpl))
+    return score
+
+
+def _refined(scene, tpl, place):
+    import cv2
+    center_x, center_y, starts, factor = place
+    start = max(starts)
+    own_height, own_width = tpl.shape[:2]
+    margin, best, seen = math.ceil(factor) + 3 + int(max(own_width, own_height) * start * .05), None, set()
+    for step in (.03, .015, .0075):
+        for scale in [start * (1 + turn * step) for start in starts for turn in (0, -2, -1, 1, 2)] if best is None else [best[5] * (1 - step), best[5] * (1 + step)]:
+            width, height = round(own_width * scale), round(own_height * scale)
+            if (width, height) in seen:
+                continue
+            seen.add((width, height))
+            left, top = max(0, int(center_x - width / 2 - margin)), max(0, int(center_y - height / 2 - margin))
+            window = scene[top:int(center_y + height / 2 + margin) + 1, left:int(center_x + width / 2 + margin) + 1]
+            if window.shape[0] < height or window.shape[1] < width:
+                continue
+            _, score, _, (x, y) = cv2.minMaxLoc(_agreement(window, _resized(tpl, width, height), None, False))
+            if best is None or score > best[0]:
+                best = score, left + x, top + y, width, height, scale
+    return best
+
+
+def _sized_hits(scene, tpl, similarity):
+    import cv2
+    own_height, own_width = tpl.shape[:2]
+    jobs = []
+    for scale in SIZES:
+        width, height = round(own_width * scale), round(own_height * scale)
+        if min(width, height) >= COARSE_SIDE and width <= scene.shape[1] and height <= scene.shape[0]:
+            jobs.append((scale, width, height, max(1.0, int(2 * min(SIZE_FACTOR, min(width, height) / SIZE_SIDE, max(width, height) / SIZE_SPAN)) / 2)))
+    reduced = {factor: _small(scene, factor) if factor > 1 else scene for factor in sorted({job[3] for job in jobs})}
+
+    def search(job):
+        scale, width, height, factor = job
+        sample = _resized(tpl, width, height)
+        sample = _small(sample, factor) if factor > 1 else sample
+        if cv2.meanStdDev(sample)[1].max() < COARSE_CONTRAST:
+            return []
+        heat = cv2.matchTemplate(reduced[factor], sample, cv2.TM_CCOEFF_NORMED)
+        return [(score, x * factor + width / 2, y * factor + height / 2, scale, factor)
+                for score, x, y in _peaks(heat, max(SIZE_FLOOR, similarity - SIZE_SLACK), SIZE_PEAKS, sample.shape[1], sample.shape[0])]
+
+    places = []
+    for _, x, y, scale, factor in sorted((hit for hits in _workers().map(search, jobs) for hit in hits), reverse=True):
+        near = next((place for place in places if abs(x - place[0]) <= own_width * scale / 2 and abs(y - place[1]) <= own_height * scale / 2), None)
+        if near is None and len(places) < SIZE_LIMIT:
+            places.append((x, y, [scale], factor))
+        elif near and len(near[2]) < SIZE_STARTS:
+            near[2].append(scale)
+    hits = []
+    for found in filter(None, _workers().map(lambda place: _refined(scene, tpl, place), places)):
+        score, x, y, width, height, scale = found
+        same = abs(scale - 1) < SAME_SIZE
+        score = score if same else _own_size(scene, tpl, score, x, y, width, height)
+        if score + 1e-7 >= similarity - (0 if same else REDRAWN):
+            hits.append((score, x, y, width, height, scale))
+    return hits
+
+
+def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30, every=True):
     import cv2
     import numpy as np
 
@@ -196,7 +303,8 @@ def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30):
     if mask is not None and (mask.shape != template.shape[:2] or not np.any(mask)):
         raise AutomationError("The image mask must match the template and have visible pixels.")
     candidates, reduced = [], {}
-    for scale in pattern.scales:
+    loose = pattern.scales == SCALES and mask is None and pattern.strategy != "edge" and cv2.meanStdDev(template)[1].max() >= COARSE_CONTRAST
+    for scale in (1.0,) if loose else pattern.scales:
         width, height = round(template.shape[1] * scale), round(template.shape[0] * scale)
         if min(width, height) < 2 or width > scene.shape[1] or height > scene.shape[0]:
             continue
@@ -214,6 +322,14 @@ def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30):
         hits = _coarse_hits(scene, tpl, pattern.similarity, reduced) if weights is None and pattern.strategy != "edge" else []
         for score, x, y in hits or _peaks(_agreement(scene, tpl, weights), pattern.similarity, limit, width, height):
             candidates.append(Match(Region(origin[0] + x, origin[1] + y, width, height), min(score, 1.0), scale, pattern.file, pattern.offset))
+        if candidates and not every and scale == 1:
+            break
+    if loose and (every or not candidates):
+        sized = _sized_hits(scene, template, pattern.similarity)
+        best = max(sized, default=None)
+        candidates += [Match(Region(origin[0] + x, origin[1] + y, width, height), min(score, 1.0), scale, pattern.file, pattern.offset)
+                       for score, x, y, width, height, scale in sized
+                       if every or score >= best[0] - REDRAWN and abs(scale / best[5] - 1) < CLOSE_SIZE]
     result = []
     for candidate in sorted(candidates, key=lambda match: (-match.confidence, abs(match.scale - 1))):
         if all(_intersection_ratio(candidate.region, match.region) < 0.55 for match in result):
@@ -372,7 +488,7 @@ class Vision:
             self._templates[path] = cached
         return cached[1]
 
-    def find_all(self, value, region=None, scene=None, limit=30):
+    def find_all(self, value, region=None, scene=None, limit=30, every=False):
         import cv2
         pattern = self.pattern(value)
         bounds = (self.region(region or pattern.region) if scene is None
@@ -384,7 +500,7 @@ class Vision:
         for file in (pattern.file, *pattern.alternatives):
             self.checkpoint()
             hits.extend(locate_all(scene, self._load(file), pattern=replace(pattern, file=file),
-                                   origin=(bounds.x, bounds.y), mask=mask, limit=limit))
+                                   origin=(bounds.x, bounds.y), mask=mask, limit=limit, every=every))
         result = []
         for hit in sorted(hits, key=lambda match: -match.confidence):
             if all(_intersection_ratio(hit.region, existing.region) < 0.55 for existing in result):
@@ -461,7 +577,7 @@ class Vision:
         if any_size is not None:
             pattern = replace(pattern, scales=SCALES if any_size else (1.0,))
         if operation == "find_all":
-            return self.find_all(pattern, region)
+            return self.find_all(pattern, region, every=True)
         deadline = time.monotonic() + timeout
         if operation == "find" and int(options.get("frames", 1)) > 1:
             bounds = self.region(region or pattern.region)
@@ -536,5 +652,5 @@ class Vision:
         return self.windows().mouse(operation, *places[0].center)
 
     def nearest(self, pattern, region):
-        hits = self.find_all(replace(pattern, similarity=NEAREST), region, limit=1)
+        hits = self.find_all(replace(pattern, similarity=NEAREST), region, limit=1, every=True)
         return f" Closest match: {math.floor(hits[0].confidence * 100)}%" if hits else ""

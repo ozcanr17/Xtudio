@@ -492,7 +492,7 @@ class Runner:
 
     def _walk(self, case, steps, active, partial, waiting, prefix=""):
         if lost := sorted(index for index in orphans(steps) & active if steps[index].get("enabled", True)):
-            raise ProjectError(tr("{}. adımdaki “Değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
+            raise ProjectError(tr("{}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
         walk, reply, bound = Walk(steps, active), None, {}
         visits, self.rounds = walk.visits(), walk.rounds
         while True:

@@ -99,7 +99,7 @@ class FlowRunTests(unittest.TestCase):
         steps[0]["enabled"] = steps[5]["enabled"] = False
         self.run_steps(steps)
         self.assertEqual(self.logs, ["son"])
-        self.assertIn("Değilse", self.run_steps([note(0, "a"), step(0, "flow.else"), note(1, "b")])["message"])
+        self.assertIn("Eğer değilse", self.run_steps([note(0, "a"), step(0, "flow.else"), note(1, "b")])["message"])
         self.assertEqual(self.logs, [])
 
     def test_values_are_read_as_people_write_them(self):

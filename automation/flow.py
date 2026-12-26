@@ -5,7 +5,7 @@ import re
 from app.language import tr
 from app.projects.project import ProjectError, read_json
 from .screen_text import folded
-from .steps import LOOPS, SHARED, loop_name, owners
+from .steps import LOOPS, SHARED, ensured, loop_name, owners
 
 LIMIT = 10_000
 REFERENCE = re.compile(r"\$\{([\w.:-]+)}")
@@ -122,7 +122,7 @@ def strangers(project, steps, known=()):
                 names = {*project_names(project), *known}
             inside = {loop_name(steps[row]["action"], steps[row].get("params")) for row in owners(steps, index) if steps[row].get("action") in LOOPS}
             before = {given for former in steps[:index] for given in (*assigned(project, former), *(former.get("variables") or {}))}
-            if not {name, root} & (names | inside | before | set(step.get("variables") or {})):
+            if not {name, root} & (names | inside | before | set(step.get("variables") or {}) | set(ensured(steps, index))):
                 result.setdefault(index, name)
     return result
 

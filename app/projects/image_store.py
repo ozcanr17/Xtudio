@@ -115,11 +115,12 @@ def search_screen(project, record, timeout, checkpoint=lambda: None):
     try:
         while True:
             hits = vision.find_all(pattern, limit=5)
+            spent = time.monotonic() - started
             if hits:
                 show_matches(hits)
             if hits or time.monotonic() - started >= timeout:
-                near = hits or vision.find_all(pattern.similar(min(.4, pattern.similarity)), limit=1)
-                return len(hits), near[0].confidence if near else 0, time.monotonic() - started
+                near = hits or vision.find_all(pattern.similar(min(.4, pattern.similarity)), limit=1, every=True)
+                return len(hits), near[0].confidence if near else 0, spent, near[0].scale if near else 1
             time.sleep(.12)
     finally:
         vision.close()

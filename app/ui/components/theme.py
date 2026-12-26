@@ -138,6 +138,9 @@ def stylesheet(chosen=""):
         background: transparent; color: {c['muted']}; font-weight: {int(WEIGHT)}; }}
     QToolButton:hover {{ background: {c['surface']}; color: {c['text']}; }}
     QToolButton:checked {{ background: {c['selection']}; border-color: {c['focus']}; color: {c['text']}; }}
+    QToolButton[way="true"] {{ min-height: {scaled(44)}px; padding: 3px 0 2px; background: {c['surface']}; color: {c['text']}; font-size: {size - 2}px; }}
+    QToolButton[way="true"]:hover {{ background: {c['hover']}; }}
+    QToolButton[way="true"][active="true"] {{ background: {c['selection']}; border-color: {c['ring']}; }}
     QToolButton::menu-indicator {{ image: none; width: 0; }}
     QToolButton[captionButton="true"] {{ min-width: 42px; max-width: 42px; min-height: 40px; max-height: 40px;
         padding: 0; border: 0; border-radius: 0; }}
@@ -168,6 +171,7 @@ def stylesheet(chosen=""):
         border-color: {c['focus']}; }}
     QComboBox {{ padding-left: 12px; }}
     QSpinBox, QDoubleSpinBox, QTimeEdit, QDateEdit {{ padding-left: 6px; }}
+    QLineEdit QToolButton {{ min-height: 0; padding: 0; margin: 0; border: 0; background: transparent; }}
     QLineEdit[listening="true"] {{ border-color: {c['next']}; }}
     QLineEdit[invalid="true"] {{ border-color: {c['error']}; }}
     QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {c['faint']}; background: transparent; }}

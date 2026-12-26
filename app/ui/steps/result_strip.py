@@ -38,7 +38,7 @@ class ResultStrip(QWidget):
         grid.itemSelectionChanged.connect(self.refresh)
 
     def refresh(self):
-        self.failures = [problem for problem in self.grid.problems() if not problem.warning]
+        self.failures = self.found()
         current = self.grid.currentRow()
         self.problem = next((problem for problem in self.failures if problem.row == current), self.failures[0] if self.failures else None)
         self.setVisible(self.problem is not None)
@@ -52,6 +52,9 @@ class ResultStrip(QWidget):
             self.count.setText(f"{self.failures.index(self.problem) + 1} / {len(self.failures)}")
             self.count.setVisible(many)
             self.next_btn.setVisible(many)
+
+    def found(self):
+        return [problem for problem in self.grid.problems() if problem.style == "error"]
 
     def follow(self):
         self.failures[(self.failures.index(self.problem) + 1) % len(self.failures)].reveal()

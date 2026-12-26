@@ -197,7 +197,7 @@ class RecordingPage(StepCommands, QWidget):
         box.addStretch()
         title = QLabel(tr("Henüz adım yok"))
         title.setProperty("title", True)
-        note = muted(tr("Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar, sayfa geçişleri ve beklemeler buraya düşer."))
+        note = muted(tr("Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar ve sayfa geçişleri buraya düşer."))
         note.setWordWrap(True)
         box.addWidget(title)
         box.addWidget(note)
@@ -290,7 +290,7 @@ class RecordingPage(StepCommands, QWidget):
     def update_strip(self):
         step = self.index if self.running else 0
         if self.recording:
-            title, note = tr("Kaydediliyor"), tr("Tarayıcıdaki tıklama, yazma, sayfa geçişi ve beklemeler listeye eklenir.")
+            title, note = tr("Kaydediliyor"), tr("Tarayıcıdaki tıklama, yazma ve sayfa geçişleri listeye eklenir.")
         elif self.paused:
             title, note = tr("Durakta bekliyor"), tr("{}. adımdan önce durdu. Tarayıcı açık. Devam et veya durdur.", self.index + 1)
         elif self.running:
@@ -510,16 +510,15 @@ class RecordingPage(StepCommands, QWidget):
             if inspector.mode and not inspector.busy():
                 inspector.set_mode("") if self.recording else inspector.halt()
             return
-        if empty := self.empty_steps():
+        if empty := self.refuse_empty():
             self.queued = False
-            self.grid.selectRow(empty[0])
             self.selected()
             self.show_notice(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra oynat.", empty[0] + 1))
             return
         if lost := sorted(index for index in orphans(self.steps) if self.steps[index].get("enabled", True)):
             self.queued = False
             self.grid.selectRow(lost[0])
-            self.show_notice(tr("{}. adımdaki “Değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
+            self.show_notice(tr("{}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
             return
         self.queued = False
         if not self.studio.images_ready(self):

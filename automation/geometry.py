@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+SCALES = (1.0, .9, 1.1, .8, 1.25, 1.5)
+
 
 @dataclass(frozen=True)
 class Region:

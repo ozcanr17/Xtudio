@@ -37,9 +37,8 @@ class RunControl:
         if empty:
             self.show_tests()
             editor.show_view(0)
-            editor.steps.grid.selectRow(empty[0])
-            self.footer.message(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra çalıştır.", empty[0] + 1), 8000, True,
-                                self.step_place(editor.relative, editor.steps.steps[empty[0]]["id"]))
+            editor.steps.refuse_empty()
+            self.footer.message(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra çalıştır.", empty[0] + 1), 8000, place=self.step_place(editor.relative, editor.steps.steps[empty[0]]["id"]), level="warning")
             return
         checked = isinstance(editor, CaseEditor) and editor.steps and partial != "cases" and not report and not cases
         if checked and not self.images_ready(editor.steps) or not self.save_all():

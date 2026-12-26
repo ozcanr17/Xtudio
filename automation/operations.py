@@ -19,7 +19,7 @@ REQUIRED = {
     "object.upload": ("value",), "object.download": ("value",), "object.screenshot": ("value",),
     "object.scroll": ("value",), "object.scroll_element_to": ("point",), "object.cell": ("row", "column"),
     "object.media_seek": ("seconds",), "object.media_volume": ("percent",),
-    "flow.shared": ("shared",), "flow.if_text": ("expected",), "flow.if_value": ("left",), "flow.each_row": ("file",), "flow.each_value": ("values",), "flow.repeat": ("count",),
+    "flow.shared": ("shared",), "flow.if_text": ("expected",), "flow.if_value": ("left",), "flow.if_variable": ("variable",), "flow.each_row": ("file",), "flow.each_value": ("values",), "flow.repeat": ("count",),
     "runtime.wait": ("seconds",), "runtime.set": ("name", "value"), "runtime.log": ("message",),
     "assert.equal": ("expected", "actual"), "assert.range": ("minimum", "maximum", "actual"),
     "assert.text": ("expected",), "assert.text_contains": ("expected",), "assert.value": ("expected",),
@@ -150,6 +150,8 @@ class Field:
         self.choices = tuple((*choice, choice[0])[:3] for choice in choices)
 
     def to_param(self, value):
+        if self.kind == "variable":
+            return str(value).strip().removeprefix("${").removesuffix("}")
         return next((item[2] for item in self.choices if item[0] == value), value)
 
     def from_param(self, value):
@@ -246,7 +248,11 @@ SPECIFIC = (
         Field("deger", tr("Karşılaştırılacak değer"), "left", required=True, blank=True, hint="${adet}"),
         Field("karsilastirma", tr("Koşul"), "compare", "choice", "esit", choices=COMPARE),
         Field("beklenen", tr("Şu değerle"), "right", blank=True, default="", when={"karsilastirma": tuple(key for key, *_ in COMPARE if key not in {"bos", "dolu"})})), topic=tr("Koşul"), description=IF_VISIBLE),
-    Operation("degilse", tr("Değilse"), USE, "flow.else", topic=tr("Koşul"),
+    Operation("degisken_varsa", tr("Değişken varsa"), USE, "flow.if_variable", (
+        Field("degisken", tr("Değişkenin adı"), "variable", "variable", required=True, hint=tr("Örnek: fiyat")),
+        Field("beklenen", tr("Koşul"), "present", "choice", "var", choices=(("var", tr("Değeri varsa"), True), ("yok", tr("Değeri yoksa"), False)))), topic=tr("Koşul"),
+        description=tr("Değişkene daha önce bir değer verilmiş mi diye bakar. Hiç oluşmamış veya boş kalmış değişken yok sayılır.")),
+    Operation("degilse", tr("Eğer değilse"), USE, "flow.else", topic=tr("Koşul"),
               description=tr("Üstündeki koşul sağlanmazsa içindeki adımlar çalışır.")),
     Operation("yazinin_bir_bolumunu_al", tr("Yazının bir bölümünü al"), USE, "data.part", (
         Field("yazi", tr("Hangi yazıdan?"), "text", required=True, blank=True, hint="${yazi}"),
@@ -472,11 +478,32 @@ IMAGE_OPERATIONS = (
         description=tr("Görselin seçilen süre içinde, istenen eşleşme yüzdesiyle ekranda olup olmadığını doğrular.")),
 )
 SECTIONS = {
-    "browser": (tr("Tarayıcı"), "browser"), "page": (tr("Sayfa ve sekme"), "page"), "object": (tr("Nesne"), "target"), "check": (tr("Kontrol"), "check"),
-    "value": (tr("Değişken: oku, sakla, hesapla"), "variable"), "shared": (tr("Ortak adımlar"), "group"), "wait": (tr("Bekleme"), "clock"), "logic": (tr("Koşul ve tekrar"), "tree"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
-    "sound": (tr("Ses"), "audio"), "library": (tr("Kütüphane"), "group"),
+    "click": (tr("Tıkla ve seç"), "pick"), "write": (tr("Yaz ve tuşa bas"), "textbox"), "check": (tr("Kontrol et"), "check"), "wait": (tr("Bekle"), "clock"),
+    "logic": (tr("Koşul ve tekrar"), "tree"), "value": (tr("Oku, sakla ve hesapla"), "variable"), "page": (tr("Sayfa ve sekme"), "page"), "browser": (tr("Tarayıcı"), "browser"),
+    "screen": (tr("Görsel ve ekran"), "image"), "media": (tr("Dosya, video ve ses"), "video"), "windows": (tr("Windows uygulaması"), "windows"),
+    "shared": (tr("Ortak adımlar"), "group"), "library": (tr("Kütüphane"), "group"),
 }
-FAMILIES = {"shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "value": ("runtime.", "data."), "library": ("library.",)}
+FAMILIES = {
+    "wait": ("object.wait_", "vision.wait_", "runtime.wait"), "check": ("assert.", "object.exists", "object.visible", "object.enabled", "object.checked", "object.selected"),
+    "write": ("object.write", "object.append", "object.clear", "object.press", "web.press"),
+    "media": ("object.upload", "object.download", "object.media_", "audio."), "screen": ("object.screenshot", "object.highlight", "web.screenshot", "vision."),
+    "value": ("object.read", "object.options", "object.cell", "object.bounds", "object.row_count", "vision.ocr", "vision.color", "web.url", "web.title", "runtime.", "data."),
+    "click": ("object.", "vision.click_text"), "shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "windows": ("windows.",), "library": ("library.",),
+}
+KEYWORDS = {
+    "tikla": "bas dokun dugme buton klik click", "gorsele_tikla": "bas dokun resim ikon click", "gorunurse_tikla": "varsa tikla cerez reklam", "yaz": "doldur gir form metin type input",
+    "gorsele_yaz": "doldur gir type input", "tus_gonder": "bas enter tab klavye kisayol key", "tusa_bas": "enter tab esc klavye kisayol key", "sec": "liste acilir menu dropdown select",
+    "isaretle": "kutu onay tik checkbox", "isareti_kaldir": "kutu onay tik checkbox", "uzerine_gel": "fare mouse hover", "surukle_ve_birak": "tasi drag drop", "gorseli_surukle": "tasi drag drop",
+    "sayfaya_git": "url link adres site ac navigate", "yeni_sekme_ac": "tab url site", "sayfayi_yenile": "refresh reload f5", "onceki_sayfaya_don": "geri back", "sayfayi_kaydir": "scroll asagi yukari",
+    "kaydir": "scroll asagi yukari", "bekle": "sure saniye dur sleep wait", "gorunmesini_bekle": "yuklenmesini cikmasini wait", "sayfanin_acilmasini_bekle": "yuklenmesini wait load",
+    "sayfada_yaziyi_kontrol_et": "dogrula metin assert text", "durumu_kontrol_et": "dogrula gorunur var yok etkin assert", "metni_kontrol_et": "dogrula yazi esit assert", "degeri_kontrol_et": "dogrula esit assert",
+    "gorunuyorsa": "eger varsa yoksa if", "gorsel_gorunuyorsa": "eger varsa yoksa if", "sayfada_yazi_varsa": "eger yoksa if", "degisken_varsa": "eger varsa yoksa tanimli bos dolu if", "deger_uyuyorsa": "eger esitse buyukse kucukse degisken if",
+    "degilse": "yoksa olmazsa else", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop", "listedeki_her_deger_icin": "dongu loop",
+    "metni_oku": "yazi al kopyala cek sakla degisken get", "degeri_oku": "al kopyala cek sakla degisken get", "secili_degeri_oku": "liste sakla get", "hucreyi_oku": "tablo sakla get", "sayfa_adresini_oku": "url sakla", "degisken_ata": "sakla kaydet tanimla variable set",
+    "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih random", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "ekran_goruntusu_al": "resim cek screenshot",
+    "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",
+    "tarayici_ac": "chrome edge baslat", "tarayiciyi_kapat": "bitir cik", "windows_uygulamasini_ac": "program exe baslat", "klavye_kisayolu_gonder": "ctrl alt tus",
+}
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",
            "tarayici_iletisim_kutusunu_yonet", "tarayici_depolamasini_yonet", "cerezleri_temizle")
 WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_yazi_gorunmesini_bekle", "gorseli_bekle", "gorselin_kaybolmasini_bekle"}
@@ -638,20 +665,18 @@ def section_of(operation):
     action = next(iter(operation.actions.values()))
     if operation.name in WAITING:
         return "wait"
-    if action.startswith("assert."):
-        return "check"
     if operation.name in BROWSER:
         return "browser"
-    return next((key for key, prefixes in FAMILIES.items() if action.startswith(prefixes)), "value")
+    return max(((len(prefix), key) for key, prefixes in FAMILIES.items() for prefix in prefixes if action.startswith(prefix)), default=(0, "value"))[1]
 
 
 def sections(operations):
     found = {key: [] for key in SECTIONS}
     for operation in operations:
         found[section_of(operation)].append(operation)
-    named = {operation.name: operation for operation in operations}
-    found["value"] = [*(named[name] for name in READERS if name in named), *found["value"]]
-    found["browser"].sort(key=lambda item: BROWSER.index(item.name))
+    order = {name: place for place, name in enumerate(dict.fromkeys((*BROWSER, *KEYWORDS)))}
+    for items in found.values():
+        items.sort(key=lambda item: order.get(item.name, len(order)))
     return [(key, *SECTIONS[key], items) for key, items in found.items() if items]
 
 

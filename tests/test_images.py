@@ -19,7 +19,7 @@ from automation import highlight
 from automation.inspection import ascii_key
 from automation.names import CodeNames
 from automation.script import generate, parse, reconcile
-from automation.vision import Pattern, Vision, read_image
+from automation.vision import SCALES, Pattern, Vision, locate_all, read_image
 
 
 def drawing(path, mark="#F3C875"):
@@ -96,7 +96,7 @@ class ImageStepTests(unittest.TestCase):
         with patch.object(vision, "find_all", side_effect=lambda pattern, region=None, limit=None: seen.append(pattern.scales) or []):
             for wanted in (None, True, False):
                 vision.perform("exists", self.target, any_size=wanted)
-        self.assertEqual([len(scales) for scales in seen], [1, 6, 1])
+        self.assertEqual([len(scales) for scales in seen], [6, 6, 1])
 
     def test_better_matches_are_shaded_darker(self):
         low, middle, high = (sum(highlight.shade(strength)) for strength in highlight.strengths([.8, .9, 1]))
@@ -105,6 +105,54 @@ class ImageStepTests(unittest.TestCase):
         highlight.configure("red", "2")
         self.addCleanup(highlight.configure, "yellow", "1")
         self.assertEqual((highlight.color(), highlight.seconds()), (highlight.COLORS["red"], 2))
+
+
+class SizeSearchTests(unittest.TestCase):
+    COLORS = ((190, 120, 60), (60, 150, 90), (70, 70, 200), (160, 60, 150))
+
+    def scene(self, scale, colors=COLORS):
+        import cv2
+        import numpy as np
+        picture = np.full((2800, 4000, 3), (45, 35, 32), np.uint8)
+        for row, text in enumerate(("Sepete ekle", "Sepeti sil", "Giris yap", "Kaydol")):
+            left, top = 320 + 840 * row, 360 + 520 * row
+            cv2.rectangle(picture, (left, top), (left + 600, top + 160), colors[row], -1)
+            cv2.putText(picture, text, (left + 48, top + 104), cv2.FONT_HERSHEY_SIMPLEX, 2.4, (250, 250, 250), 6, cv2.LINE_AA)
+        picture = cv2.resize(picture, (round(1000 * scale), round(700 * scale)), interpolation=cv2.INTER_AREA)
+        return picture
+
+    def test_a_button_is_found_at_other_sizes(self):
+        whole = self.scene(1)
+        for row in range(4):
+            left, top = 77 + 210 * row, 87 + 130 * row
+            sample = whole[top:top + 47, left:left + 157].copy()
+            for scale in (.75, 1, 1.25, 1.5, 2):
+                with self.subTest(row=row, scale=scale):
+                    hits = locate_all(self.scene(scale), sample, pattern=Pattern("a", .93, SCALES), every=False)
+                    self.assertEqual(len(hits), 1)
+                    self.assertAlmostEqual(hits[0].region.x, left * scale, delta=5)
+                    self.assertAlmostEqual(hits[0].region.y, top * scale, delta=5)
+                    self.assertAlmostEqual(hits[0].scale, scale, delta=.04)
+
+    def test_equal_buttons_are_reported_together_and_alike_ones_are_told_apart(self):
+        alike = [(190, 120, 60)] * 4
+        sample, scene = self.scene(1, alike)[217:264, 287:444].copy(), self.scene(.75, alike)
+        search = lambda: locate_all(scene, sample, pattern=Pattern("a", .9, SCALES), every=False)
+        self.assertEqual([round(hit.region.x / .75) in range(282, 293) for hit in search()], [True])
+        scene[20:55, 500:618] = scene[163:198, 215:333]
+        self.assertEqual(len(search()), 2)
+
+    def test_a_missing_button_is_not_invented(self):
+        scene, sample = self.scene(1.25), self.scene(1)[87:134, 77:234].copy()
+        scene[100:180, 80:310] = (45, 35, 32)
+        self.assertEqual(locate_all(scene, sample, pattern=Pattern("a", .95, SCALES), every=False), [])
+
+    def test_stripes_give_the_same_answer_as_one_piece(self):
+        import numpy as np
+        from automation.vision import _agreement
+        scene = np.random.default_rng(3).integers(0, 255, (1080, 1920, 3), np.uint8)
+        sample = scene[531:571, 700:790].copy()
+        self.assertTrue(np.allclose(_agreement(scene, sample, None), _agreement(scene, sample, None, False), atol=1e-4))
 
 
 class ImagesPageTests(unittest.TestCase):
@@ -141,13 +189,21 @@ class ImagesPageTests(unittest.TestCase):
         page.match.setValue(88)
         box, factor = page.picture.frame()
         QTest.mouseClick(page.picture, Qt.MouseButton.LeftButton, pos=box.center().toPoint() + QPoint(round(10 * factor), 0))
+        self.assertEqual((read_json(self.project.path(page.relative))["similarity"], page.choices.isHidden()), (.95, False))
+        page.cancel_btn.click()
+        self.assertEqual((page.match.value(), page.offsets[0].value(), page.choices.isHidden()), (95, 20, True))
+        page.match.setValue(88)
+        QTest.mouseClick(page.picture, Qt.MouseButton.LeftButton, pos=box.center().toPoint() + QPoint(round(10 * factor), 0))
+        page.apply_btn.click()
+        self.assertTrue(page.choices.isHidden())
         stored = read_json(self.project.path(page.relative))
-        self.assertEqual((stored["name"], stored["similarity"]), ("Sepet simgesi", .88))
+        self.assertEqual((stored["name"], stored["similarity"], len(stored["scales"])), ("Sepet simgesi", .88, 6))
         self.assertAlmostEqual(stored["offset"][0], 10, delta=1)
         region = save_region(self.project, "Üst", (0, 0, 400, 200))
         page.refresh()
         page.region.setCurrentIndex(page.region.findData(region))
         page.region.activated.emit(page.region.currentIndex())
+        page.apply_btn.click()
         self.assertEqual(read_json(self.project.path(page.relative))["region"], region)
         page.add_to_draft()
         step = self.studio.recording_page.steps[-1]
@@ -193,7 +249,7 @@ class ImagesPageTests(unittest.TestCase):
 
     def test_window_steps_aside_while_the_screen_is_searched(self):
         page, seen = self.page, []
-        page.in_background(lambda: seen.append(self.studio.isMinimized()) or (0, 0, 0))
+        page.in_background(lambda: seen.append(self.studio.isMinimized()) or (0, 0, 0, 1))
         limit = time.monotonic() + 5
         while page.searching and time.monotonic() < limit:
             self.app.processEvents()
@@ -223,7 +279,8 @@ class ImagesPageTests(unittest.TestCase):
         shown.show()
         self.addCleanup(shown.close)
         QTest.qWait(150)
-        count, score, _ = search_screen(self.project, record, 2)
+        count, score, spent, scale = search_screen(self.project, record, 2)
+        self.assertEqual((scale, spent < 1), (1, True))
         self.assertEqual(count, 1)
         self.assertGreater(score, .95)
 

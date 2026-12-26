@@ -7,7 +7,7 @@ import re
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QStringListModel
 from PySide6.QtGui import QAction, QColor, QKeyEvent, QPainter, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QCompleter, QLabel, QMenu, QPlainTextEdit, QSplitter, QSplitterHandle, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
+    QApplication, QComboBox, QCompleter, QLabel, QMenu, QPlainTextEdit, QSizePolicy, QSplitter, QSplitterHandle, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton,
 )
 
 from automation.actions import ACTIONS
@@ -153,6 +153,20 @@ def glyph_button(glyph, label, callback):
     item.setProperty("glyph", True)
     item.setAccessibleName(label)
     item.setToolTip(label)
+    return item
+
+
+def way_button(glyph, label, hint, callback):
+    item = QToolButton()
+    item.setText(label)
+    item.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+    item.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    item.setProperty("way", True)
+    item.setMinimumWidth(1)
+    item.setToolTip(hint)
+    set_glyph(item, glyph)
+    item.setIconSize(QSize(18, 18))
+    item.clicked.connect(lambda *_: callback())
     return item
 
 

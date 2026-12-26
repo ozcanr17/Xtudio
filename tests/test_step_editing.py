@@ -12,6 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from app.projects.draft import Draft
+from automation.steps import spare_waits
 from app.projects.project import Project, new_step, read_json
 from app.ui.components.path_field import into_project, suggestions
 from app.browser.web_recording import BrowserRecording
@@ -42,12 +43,23 @@ class DraftRecordingTests(unittest.TestCase):
         self.assertFalse(draft.finish(None, 0))
         self.assertEqual(len(draft.steps), 3)
 
-    def test_recorded_waits_end_when_the_next_object_appears(self):
+    def test_only_waits_no_step_can_replace_are_recorded(self):
         recording = BrowserRecording("chrome", "https://a.test/", 1000)
         recording.events = [{**raw("Ara", "ara"), "type": "click", "time": 1010, "index": 0},
-                            {**raw("Sepet", "sepet"), "type": "click", "time": 3010, "index": 0}]
-        waits = [step["params"] for step in recording.steps() if step["action"] == "runtime.wait"]
-        self.assertEqual(waits, [{"seconds": 2.0, "until_next": True}])
+                            {**raw("Sepet", "sepet"), "type": "click", "time": 3010, "index": 0},
+                            {"type": "tab", "index": 1, "url": "https://a.test/acilan", "time": 3900},
+                            {**raw("Geri", "geri"), "type": "click", "time": 6000, "index": 0},
+                            {"type": "navigation", "index": 0, "url": "https://b.test/", "time": 18300}]
+        steps = recording.steps()
+        self.assertEqual([step["action"] for step in steps], ["web.open", "web.navigate", "object.click", "object.click", "web.recorded_page", "web.recorded_page",
+                                                              "object.click", "runtime.wait", "web.recorded_page"])
+        self.assertEqual((steps[4]["params"].get("follow"), steps[7]["params"], steps[8]["params"].get("follow")), (True, {"seconds": 12.5}, None))
+
+
+    def test_old_recorded_waits_can_be_found(self):
+        gap = {**new_step("runtime.wait", params={"seconds": 1, "until_next": True}), "measured": .8}
+        click, own = new_step("object.click", {"engine": "web", "locator": {}}), new_step("runtime.wait", params={"seconds": 1, "until_next": True})
+        self.assertEqual(spare_waits([click, gap, click, own, click, gap, new_step("web.close")]), [1])
 
 
 class PathTests(unittest.TestCase):
@@ -99,10 +111,10 @@ class StepEditingTests(unittest.TestCase):
             control.click()
             self.assertEqual(inspector.pending_command, "mode")
             inspector.received("mode", {"mode": "pick", "url": "https://a.test/"})
-            self.assertEqual(self.panel.pick_btn.text() if control is self.panel.pick_btn else control.text(), "Seçmeyi bırak")
+            self.assertEqual(control.text(), "Bırak")
             inspector.timer.stop()
             inspector.received("poll", [entry])
-        self.assertEqual(control.text(), "Tıklayarak seç")
+        self.assertEqual(control.text(), "Tıklayarak")
         for form in (self.panel, self.page.editor):
             self.assertTrue(form.save(), form.error.text())
 
@@ -286,12 +298,12 @@ class StepEditingTests(unittest.TestCase):
         adder = self.page.editor
         self.assertIsNone(adder.operation)
         with patch("app.ui.pages.captures.choose_pattern", return_value=(*chosen[0], (12, -4))):
-            adder.capture_row.findChildren(QPushButton)[0].click()
+            adder.capture_btn.click()
         self.assertEqual((adder.choice.engine, adder.picture.isHidden()), ("vision", False))
         path = self.project.path("images/disaridan.png")
         picture.save(str(path))
         with patch("app.ui.pages.captures.QFileDialog.getOpenFileName", return_value=(str(path), "")):
-            adder.capture_row.findChildren(QPushButton)[1].click()
+            adder.file_btn.click()
         self.assertIn("disaridan", adder.choice.target)
         self.assertEqual(self.page.steps[-1]["action"], "")
         self.assertTrue(adder.save())

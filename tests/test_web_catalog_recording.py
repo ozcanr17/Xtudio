@@ -150,7 +150,7 @@ class TimedRecordingTests(unittest.TestCase):
         steps = recording.steps()
         writes = [step for step in steps if step["action"] == "object.write"]
         self.assertEqual([step["params"]["value"] for step in writes], ["test draft","dialog content"])
-        self.assertTrue(any(step["params"]["seconds"] >= .2 for step in steps if step["action"] == "runtime.wait"))
+        self.assertFalse([step for step in steps if step["action"] == "runtime.wait"])
         compile(python_script(steps, WebCatalog()), "<recording>", "exec")
         worker.process("replay_begin", {"project":""})
         for step in steps[1:]:

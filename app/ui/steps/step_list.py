@@ -5,13 +5,13 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from app.language import tr
-from app.projects.image_links import image_key, lack
+from app.projects.image_links import lack
 from app.projects.project import new_id, new_step
 from automation.flow import strangers
 from automation.messages import explain
 from automation.operations import free_operations, sections
-from automation.steps import (LOOPS, OTHERWISE, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, nested,
-                              owners, wait_params)
+from automation.steps import (LOOPS, OTHERWISE, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, nested, owner_of,
+                              owners, rails, spare_waits, wait_params)
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import choose
@@ -34,9 +34,8 @@ def step_cells(step, index, names, project, status="", shot="", off=False, found
     empty = not step.get("action")
     color, dim = "faint" if empty else "text", off or not step.get("enabled", True)
     level = min(level_of(step), 5)
-    lost = "warning" if image_key(step) and lack(project, step) else None
-    return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim, level=level, guide=level > 0),
-            Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim, level=level, guide=level > 0), value_cell(step, f"→  {found}" if found else names.value(step), project, color=color, dim=dim),
+    return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim, level=level),
+            Cell(names.object(step), color=color, strong=not empty and step.get("action") != OTHERWISE, dim=dim, level=level), value_cell(step, f"→  {found}" if found else names.value(step), project, color=color, dim=dim),
             Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""), Cell("", picture=shot))
 
 
@@ -169,8 +168,12 @@ class StepCommands:
         if not any(map(is_header, self.steps)):
             yield from rows
             return
+        guides = rails(self.steps)
         for index, (cells, note) in enumerate(rows):
             step, fold = self.steps[index], "plain"
+            cells[1].guide = cells[2].guide = guides[index]
+            if step.get("action") == OTHERWISE and (owner := owner_of(self.steps, index)) is not None:
+                cells[2].text = tr("{}. adımdaki koşul sağlanmazsa", owner + 1)
             if is_header(step):
                 size = block_end(self.steps, index) - index - 1
                 fold = "empty" if not size else "closed" if step["id"] in self.closed else "open"
@@ -429,6 +432,8 @@ class StepCommands:
         self.strange = {self.steps[row]["id"]: name for row, name in found.items()}
 
     def lack_note(self, step):
+        if not step.get("action"):
+            return ((tr("Bu adım boş. Ne yapacağını seç veya adımı sil."), "empty"),) if step.get("enabled", True) else None
         text = lack(self.step_project(), step)
         if not text and (name := self.strange.get(step["id"])):
             text = tr("“{}” değişkenine bu adımdan önce değer verilmiyor. Önce onu okuyan veya atayan bir adım ekle.", name)
@@ -462,7 +467,7 @@ class StepCommands:
         if ready and action == OTHERWISE:
             row = condition_of(self.steps, self.grid.currentRow() if self.grid.rows() else -1)
             if row is None:
-                self.notify(tr("“Değilse” bir koşula eklenir. Önce listeden bir koşul veya içindeki bir adımı seç."))
+                self.notify(tr("“Eğer değilse” bir koşula eklenir. Önce listeden bir koşul veya içindeki bir adımı seç."))
             else:
                 self.add_otherwise(row)
             return
@@ -519,10 +524,13 @@ class StepCommands:
         self.fill_add_menu(more, free)
         self.add_action_menu(menu, free)
         if chosen and is_condition(step):
-            menu.addAction(self.action_icon("tree"), tr("Sağlanırsa: adım ekle"), self.add_inside).setEnabled(free)
-            menu.addAction(self.action_icon("tree"), tr("Değilse: adım ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
+            menu.addAction(self.action_icon("tree"), tr("Eğer olursa: adım ekle"), self.add_inside).setEnabled(free)
+            menu.addAction(self.action_icon("tree"), tr("Eğer değilse: adım ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
         elif chosen and step.get("action") != OTHERWISE:
             menu.addAction(self.action_icon("tree"), tr("Bir koşula bağla"), self.enclose).setEnabled(free and enclosed(self.steps, rows, step) is not None)
+        waits = spare_waits(self.steps)
+        if chosen and rows[0] in waits:
+            menu.addAction(self.action_icon("clock"), tr("Kayıttan gelen ara beklemeleri sil ({})", len(waits)), lambda: self.delete(waits)).setEnabled(free)
         menu.addSeparator()
         for label, callback, enabled, *keys in (
                 *self.run_commands(), (None, None, None),
@@ -545,3 +553,10 @@ class StepCommands:
 
     def empty_steps(self):
         return [index for index, step in enumerate(self.steps) if not step.get("action") and step.get("enabled", True)]
+
+    def refuse_empty(self):
+        if empty := self.empty_steps():
+            self.grid.selectRow(empty[0])
+            self.grid.scrollToItem(self.grid.item(empty[0], 0))
+            self.grid.ask()
+        return empty

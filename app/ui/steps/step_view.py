@@ -38,7 +38,7 @@ KINDS = {
     "web.storage": (tr("Tarayıcı"), "browser"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
     SHARED: (tr("Ortak adımlar"), "group"), **{action: (tr("Değişken"), "variable") for action in ("runtime.set", "data.part", "data.calculate", "data.make")}, "runtime.log": (tr("Günlük"), "text"),
-    **{action: (tr("Koşul"), "tree") for action in (*CONDITIONS, OTHERWISE)}, **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
+    **{action: (tr("Eğer"), "tree") for action in CONDITIONS}, OTHERWISE: (tr("Eğer değilse"), "tree"), **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
 FAMILIES = (("assert.", (tr("Kontrol"), "check")), ("vision.click_text", (tr("Tıklama"), "pick")), ("vision.", (tr("Görsel"), "image")), ("audio.", (tr("Ses"), "audio")),
             ("windows.", (tr("Windows"), "windows")), ("web.", (tr("Tarayıcı"), "browser")), ("object.read", (tr("Okuma"), "text")))
@@ -51,7 +51,7 @@ BROWSERS = {"chrome": "Chrome", "msedge": "Edge"}
 def kind(step):
     action = step.get("action", "")
     if is_condition(step):
-        return KINDS[OTHERWISE]
+        return KINDS["flow.if_visible"]
     if not action:
         return tr("Boş adım"), "target"
     return KINDS.get(action) or next((look for prefix, look in FAMILIES if action.startswith(prefix)), (action_label(action), "target"))
@@ -82,6 +82,8 @@ def flow_text(action, params):
         return tr("Görünüyorsa") if params.get("visible", True) else tr("Görünmüyorsa")
     if action == "flow.if_text":
         return tr("“{}” varsa", params.get("expected", "")) if params.get("present", True) else tr("“{}” yoksa", params.get("expected", ""))
+    if action == "flow.if_variable":
+        return tr("“{}” varsa", params.get("variable", "")) if params.get("present", True) else tr("“{}” yoksa", params.get("variable", ""))
     if action == "flow.if_value":
         compare = params.get("compare", "equal")
         right = "" if compare in {"empty", "filled"} else text_value(params.get("right", "")) or tr("boş")

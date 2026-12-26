@@ -50,6 +50,7 @@ ACTIONS = {
     "library.call": Action("Call library function", "function", ("args", "kwargs"), False),
     "flow.if_visible": Action("If object is visible", "object", ("visible", "seconds", "region", "similarity", "any_size"), False),
     "flow.if_text": Action("If page shows text", params=("expected", "present", "seconds"), retryable=False),
+    "flow.if_variable": Action("If variable exists", params=("variable", "present"), retryable=False),
     "flow.if_value": Action("If value matches", params=("left", "compare", "right"), retryable=False),
     "flow.else": Action("Otherwise", retryable=False),
     "flow.each_row": Action("For each row", params=("file", "name", "on_error"), retryable=False),

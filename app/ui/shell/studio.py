@@ -1047,6 +1047,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         return form is None or form.save()
 
     def settle(self):
+        self.images_page.apply()
         return all(steps.settle(True) for steps in self.step_lists())
 
     def save_current(self):
