@@ -34,7 +34,8 @@ from app.ui.editors.case_editor import CaseEditor
 from app.ui.components.buttons import ToolButton
 from app.ui.components.delegates import RowTree
 from app.ui.components.focus import drop_stray_focus
-from app.ui.editors.editors import DocumentEditor, SuiteEditor
+from app.ui.editors.editors import DocumentEditor
+from app.ui.editors.suite_editor import SuiteEditor
 from app.ui.editors.code_editor import NEXT
 from app.ui.shell.footer import FooterBar
 from app.ui.shell.frame import WindowCaption, make_resizable, native_frame
@@ -51,6 +52,8 @@ from app.ui.pages.results_page import ResultsPage
 from app.ui.shell.run_control import RunControl
 from app.ui.components.theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
 from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
+from app.ui.pages.schedule_sheet import ScheduleSheet
+from app.ui.shell.scheduler import Scheduler
 from app.ui.shell.workspace import TestList, TestSplit, Workspace
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -79,6 +82,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.active_case = None
         self.run_state = "Idle"
         self.run_results, self.run_outcomes = {}, {}
+        self.run_case, self.run_cases = "", {}
         self.buffer = b""
         self.closing = False
         self.task_started = 0.0
@@ -116,6 +120,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.watcher.directoryChanged.connect(lambda _: self.refresh_timer.start())
         self.autosave = QTimer(self, interval=1300, singleShot=True)
         self.autosave.timeout.connect(self.autosave_editors)
+        self.scheduler = Scheduler(self)
         self.worker = QProcess(self)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONUNBUFFERED", "1")
@@ -321,7 +326,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         coding = page == "tests" and isinstance(editor, CaseEditor) and editor.code_view
         source = (editor.script or editor.code.editor) if coding else None
         choosing = coding and source.popup.isVisible()
-        runnable = isinstance(editor, SuiteEditor) and editor.list.count() > 0 or isinstance(editor, CaseEditor) and (editor.steps is None or bool(steps))
+        runnable = isinstance(editor, SuiteEditor) and bool(editor.cases) or isinstance(editor, CaseEditor) and (editor.steps is None or bool(steps))
         return WorkState(
             page=page, engine=inspector.engine, connected=inspector.connected, objects=len(inspector.entries),
             mode=inspector.mode, selected=bool(entry), images=self.images_page.list.count(), image=self.images_page.record is not None,
@@ -355,7 +360,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def update_problems(self):
         if hasattr(self, "footer") and hasattr(self, "worker"):
             grid = self.shown_grid()
-            self.footer.show_problems(grid.problems() if grid else [])
+            self.footer.show_problems([problem for problem in grid.problems() if problem.warning] if grid else [])
 
     def other_projects(self):
         current = str(self.project.root) if self.project else ""
@@ -499,7 +504,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 stream.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}\n{lines}\n")
         except OSError:
             pass
-        self.footer.message(tr("Beklenmeyen bir sorun oldu, son işlem tamamlanmadı. Ayrıntı: {}", f"{kind.__name__}: {value}"), 9000, True)
+        where = traceback.extract_tb(trace)[-1:] if trace else []
+        detail = f"{kind.__name__}: {value}" + "".join(f"\n{Path(frame.filename).name}:{frame.lineno}, {frame.name}" for frame in where)
+        self.footer.message(tr("Uygulamada beklenmeyen bir sorun çıktı, son işlem tamamlanmadı. Ayrıntıyı görmek için tıkla."),
+                            0, True, place=lambda: False, detail=detail)
 
     def nativeEvent(self, event_type, message):
         answer = native_frame(self, event_type, message)
@@ -592,7 +600,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         project.addAction(self.action(tr("Dosyaları yenile"), self.refresh_project, "Ctrl+R", group=self.project_actions))
         test.addActions([new_case])
         test.addAction(self.action(tr("Yeni Python testi"), lambda: self.new_case(mode="python"), group=self.project_actions))
-        test.addAction(self.action(tr("Yeni test paketi"), self.new_suite, group=self.project_actions))
+        test.addAction(self.action(tr("Yeni test seti"), self.new_suite, group=self.project_actions))
         test.addSeparator()
         test.addActions([run, debug, self.pause_action, self.step_action, self.finish_action, self.stop_action])
         partial = []
@@ -603,6 +611,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                                 (tr("Testi yinele"), self.repeat_run), (tr("Başarısız testleri yinele"), self.rerun)):
             partial.append(self.action(label, callback, group=self.run_actions))
         test.addActions(partial)
+        test.addSeparator()
+        test.addAction(self.action(tr("Zamanlanmış koşular…"), lambda: self.open_schedules(), glyph="calendar", group=self.project_actions))
         self.case_commands = [run, debug, partial[0], None, partial[1], partial[2], partial[4], None, inspect, self.report_action]
         tools.addActions([inspect, record])
         self.component_library_action = self.action(
@@ -658,9 +668,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def message(self, content, error=False):
         if error:
             self.console.appendPlainText(str(content))
-            content = explain(content) if isinstance(content, Exception) else content
-            self.footer.message(str(content).splitlines()[0], 8000, True)
-            notify(self, tr("Bir sorun var"), str(content), error=True)
+            raw, content = str(content), explain(content) if isinstance(content, Exception) else content
+            detail = raw if raw != str(content) else ""
+            self.footer.message(str(content).splitlines()[0], 8000, True, detail=detail)
+            notify(self, tr("Bir sorun var"), str(content), error=True, detail=detail)
         else:
             self.footer.message(str(content))
 
@@ -900,7 +911,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 editor = CaseEditor(self.project, relative, inspector=self.inspector, commands=self.case_commands)
                 editor.restore(self.run_results.get(editor.data["id"], {}), self.run_outcomes.get(editor.data["id"]))
             elif relative.startswith("test_suites/") and path.suffix == ".json":
-                editor = SuiteEditor(self.project, relative)
+                editor = SuiteEditor(self.project, relative, self.inspector)
+                editor.open_requested.connect(self.open_editor)
+                editor.schedule_requested.connect(lambda: self.open_schedules(relative))
             elif path.suffix in {".zip", ".xml"}:
                 self.open_external(path)
                 return None
@@ -910,7 +923,6 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             if editor.steps:
                 editor.steps.edited.connect(self.update_actions)
                 editor.steps.grid.filled.connect(self.update_problems)
-                editor.steps.screenshot_requested.connect(self.open_screenshot)
                 editor.steps.noticed.connect(lambda text, step: self.footer.message(text, place=self.step_place(relative, step) if step else None))
                 editor.steps.run_requested.connect(lambda partial: self.run(partial=partial))
                 editor.image_requested.connect(self.show_image)
@@ -1053,8 +1065,51 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             mode = "steps"
         self._resource(tr("Test adı"), lambda value: self.project.create_case(value, mode, folder))
 
-    def new_suite(self):
-        self._resource(tr("Paket adı"), self.project.create_suite)
+    def new_suite(self, cases=()):
+        cases = () if isinstance(cases, bool) else cases
+
+        def create(name):
+            relative = self.project.create_suite(name)
+            if cases:
+                self.project.save(relative, {**read_json(self.project.path(relative)), "cases": [read_json(self.project.path(case))["id"] for case in cases]})
+            return relative
+
+        self._resource(tr("Set adı"), create)
+
+    def change_suite(self, relative, change):
+        if not self.save_all():
+            return
+        path = self.project.path(relative)
+
+        def update():
+            data = read_json(path)
+            self.project.save(relative, {**data, "cases": change(data.get("cases", []))})
+            return True
+
+        if self.call(update):
+            for index in range(self.tabs.count() - 1, 0, -1):
+                if self.tabs.widget(index).relative == relative:
+                    self.close_editor(index)
+            self.refresh_project()
+            self.open_editor(relative)
+
+    def add_to_suite(self, relative, cases):
+        wanted = [read_json(self.project.path(case))["id"] for case in cases]
+        self.change_suite(relative, lambda former: [*former, *(key for key in wanted if key not in former)])
+
+    def drop_from_suite(self, relative, identifier):
+        self.change_suite(relative, lambda former: [key for key in former if key != identifier])
+
+    def open_schedules(self, target=""):
+        if self.project and self.save_all():
+            sheet = ScheduleSheet(self, target)
+            if target:
+                QTimer.singleShot(0, sheet, lambda: sheet.create(target))
+            sheet.exec()
+
+    def run_suite(self, relative):
+        if self.open_editor(relative):
+            self.run()
 
     def new_library(self):
         self._resource(tr("Kütüphane adı"), lambda name: create_library(self.project, name))
@@ -1144,7 +1199,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             if relative == "libraries":
                 menu.addAction(tr("Yeni kütüphane"), self.new_library)
             if relative == "test_suites":
-                menu.addAction(tr("Yeni test paketi"), self.new_suite)
+                menu.addAction(tr("Yeni test seti"), self.new_suite)
             menu.addAction(tr("Klasörü aç"), lambda: self.open_external(path))
         elif path.is_file():
             menu.addAction(tr("Aç"), lambda: self.open_editor(relative))
@@ -1375,6 +1430,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             if not self.demo_desktop.waitForFinished(1200):
                 self.demo_desktop.kill()
                 self.demo_desktop.waitForFinished(1200)
+        self.scheduler.shut()
         self.recording_page.save()
         self.settings.setValue("object_dock_state", self.saveState())
         self.settings.setValue("window_geometry", self.saveGeometry())

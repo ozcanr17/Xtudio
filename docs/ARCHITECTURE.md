@@ -10,6 +10,10 @@ The Qt shell edits project files through `app.projects.project`. The same model 
 
 The GUI shares the Run/Debug selection and preview with the CLI. Engines use fresh locator resolution and require uniqueness for actions. Images and stored regions use physical screen coordinates unless the editor identifies another coordinate space.
 
+`automation.browser_host` starts the kept browser as a detached Chrome or Edge and stores its address, so the next run process can attach to the same window. With the "own" connection it reads the address of the browser the user already opened and never closes it.
+
+`app.projects.schedules` stores plans in the project's `.studio/schedules.json`. `python -m app.scheduled <project> <plan>` runs one plan; the in-app timer and Windows Task Scheduler (`app.projects.windows_tasks`) both call it.
+
 ## Decisions
 
 - The target is Windows x64 with CPython and Qt Widgets through PySide6 Essentials. GUI dependencies are optional for CLI-only runs.
@@ -20,4 +24,4 @@ The GUI shares the Run/Debug selection and preview with the CLI. Engines use fre
 
 ## Third-party material
 
-Fonts in `app/assets/fonts` ship with their license files. RPA Studio, Object Studio and OculiX were studied as references for matching, catalog identity and API shape; none of their source code is included.
+Fonts in `app/assets/fonts` ship with their license files. Interface icons are [Uicons by Flaticon](https://www.flaticon.com/uicons); the Flaticon license asks for this credit and is kept in `app/assets/icons/UICONS-LICENSE.txt`. RPA Studio, Object Studio and OculiX were studied as references for matching, catalog identity and API shape; none of their source code is included.

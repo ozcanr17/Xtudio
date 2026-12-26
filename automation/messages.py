@@ -68,7 +68,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Retry count must be between 0 and 20", "Yineleme sayısı 0 ile 20 arasında olmalı."),
     (r"Repeat count must be", "Tekrar sayısı 1 ile 1000 arasında olmalı."),
     (r"Partial step execution requires", "Python testlerinde tek adım çalıştırılamaz. Testin tamamını çalıştırın."),
-    (r"No test cases are selected|Choose a suite or case", "Çalıştırılacak test yok. Bir test veya paket seçin."),
+    (r"No test cases are selected|Choose a suite or case", "Çalıştırılacak test yok. Bir test veya set seçin."),
     (r"Step selection is out of range", "Seçilen adım testte yok."),
     (r"A setup or teardown step failed", "Hazırlık veya kapanış adımı başarısız oldu."),
     (r"timeout must be positive", "Zaman aşımı sıfırdan büyük olmalı."),
@@ -101,10 +101,55 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
 ))
 
 
+ADVICE = tuple((re.compile(pattern, re.DOTALL), lines) for pattern, lines in (
+    (r"Missing web target|No locator is available|Missing target", (
+        "Test bu adıma gelmeden önce sayfa değişmiş olabilir. Ekran görüntüsünde doğru sayfa açık mı, bak.",
+        "Nesne geç geliyorsa adımın zaman aşımını artır veya öncesine nesneyi bekleyen bir adım ekle.",
+        "Site güncellendiyse Tıklayarak Seç ile nesneyi yeniden seç.")),
+    (r"Locator matched|Multiple matches|is ambiguous|locator matched", (
+        "Sayfada aynı görünen birden çok nesne var. Nesneler ekranında bu nesneyi açıp daha belirgin bir seçici seç.",
+        "Tıklayarak Seç ile doğrudan istediğin nesneye tıklayıp adımın nesnesini değiştir.")),
+    (r"intercepts pointer events", (
+        "Çerez bildirimi, reklam veya açık bir pencere nesneyi örtüyor olabilir. Önce onu kapatan bir adım ekle.",
+        "Sayfa hâlâ yükleniyorsa öncesine bir bekleme ekle.")),
+    (r"element is not enabled|option being selected is not enabled", (
+        "Zorunlu bir alan boş kalmış olabilir. Önceki adımların formu doldurduğunu kontrol et.",)),
+    (r"element is not visible|to be visible", (
+        "Nesne kapalı bir menüde veya sekmede olabilir. Önce onu açan bir adım ekle.",
+        "Sayfanın yüklenmesi uzun sürüyorsa adımın zaman aşımını artır.")),
+    (r"Timeout ([\d.]+)ms exceeded", (
+        "Ekran görüntüsünde sayfa hâlâ yükleniyor görünüyorsa zaman aşımını artır.",
+        "Sayfa beklenmedik bir yerdeyse önceki adımları kontrol et.")),
+    (r"net::ERR_", ("Adresi kendi tarayıcında aç. Orada da açılmıyorsa sorun testte değil, sitede veya bağlantıdadır.",)),
+    (r"Open a browser session first|No active page", (
+        "Testi baştan çalıştır veya önce sayfayı açan bir test çalıştır.",
+        "Ayarlar, Tarayıcı bölümünde Test bitince tarayıcı açık kalsın seçiliyse tek adımlar açık sayfada çalışır.")),
+    (r"browser has been closed|Target .*closed", ("Test çalışırken tarayıcı penceresini kapatma.",)),
+))
+CODE_ERROR = re.compile(r"^(?:TypeError|AttributeError|KeyError|IndexError|NameError|RuntimeError|UnboundLocalError|AssertionError)\b")
+
+
+class Story:
+    __slots__ = ("cause", "advice", "detail")
+
+    def __init__(self, cause, advice, detail):
+        self.cause, self.advice, self.detail = cause, advice, detail
+
+
 def explain(error):
     text = str(error).strip()
     for pattern, message in RULES:
         if match := pattern.search(text):
             return match.expand(tr(message)).splitlines()[0]
+    if CODE_ERROR.search(text):
+        return tr("Adım çalışırken programda beklenmeyen bir sorun çıktı. Ayrıntısını sonuca tıklayarak görebilirsin.")
     line = text.splitlines()[0] if text else ""
     return re.sub(r"^(?:\w+(?:Error|Failure|Target|Exception)):\s*", "", line) or tr("İşlem tamamlanamadı.")
+
+
+def describe(error):
+    text, said = str(error).strip(), explain(error)
+    lines = next((lines for pattern, lines in ADVICE if pattern.search(text)), ())
+    cause, _, remedy = said.partition(". ")
+    advice = [part for part in (remedy, *map(tr, lines)) if part]
+    return Story(cause.rstrip(".") + "." if remedy else said, tuple(advice), "" if text == said else text)

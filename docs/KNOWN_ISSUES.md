@@ -8,5 +8,8 @@
 - Closed Shadow DOM and custom drawing require visual targets. A supplied viewport origin is required when mapping browser CSS coordinates to physical screen regions.
 - Physical webcams and headless hardware devices were unavailable for dedicated validation. Motion matching was verified with a locally generated video containing movement, noise and JPEG compression.
 - OCR requires local Tesseract and language data. OCR accuracy, Windows 10 clean-machine launch, independent multi-monitor/mixed-DPI hardware, and arbitrary third-party applications still require environment-specific validation.
+- Working in the user's own Chrome needs Chrome 144 or newer with remote debugging allowed at `chrome://inspect/#remote-debugging`. Chrome asks for permission at every connection and shows its own automation notice. This was verified with a separate Chrome profile.
+- Sites can recognise an automated browser and refuse sign-in or ask for extra verification. Xtudio does not hide the automation.
+- A plan that runs while Xtudio is closed is registered on one computer. After moving the project or the Xtudio folder, save the plan again. The computer must be on and the user signed in. Registration was checked with a simulated `schtasks`, not with a real scheduled task.
 - Suites run sequentially. Debugging supports breakpoints, pause, continue and step over. General Python line debugging and parallel suite scheduling remain outside this increment.
 - The previous RPA Studio matcher was used as a design reference. The license metadata conflict prevented direct redistribution, and a comparative benchmark against that engine was not performed.

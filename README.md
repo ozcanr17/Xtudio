@@ -24,7 +24,9 @@ Seçilen nesnenin güncel bilgileri ve türüne uygun işlemler sağdadır. **Ş
 
 ## Testler
 
-Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni sağ altta yazar. Geçmiş çalıştırmalar, ekran görüntüleri ve dışa aktarma **Koşum** ekranındadır.
+Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni listenin altında yazar. Geçmiş çalıştırmalar, ekran görüntüleri ve dışa aktarma **Koşum** ekranındadır.
+
+Testler **test setlerinde** birleşip sırayla çalışır. **Koşum** ekranındaki takvim düğmesi bir testi veya seti seçilen gün ve saatte başlatır.
 
 Ekranların ayrıntısı [kullanım kılavuzunda](docs/KULLANIM.md), kod yazımı [API belgesindedir](docs/AUTOMATION_API.md).
 
@@ -38,6 +40,8 @@ Ekranların ayrıntısı [kullanım kılavuzunda](docs/KULLANIM.md), kod yazım�
 | `examples` | Çevrimdışı örnek site ve örnek Windows uygulaması |
 | `scripts` | Kurulum, tanılama, kısayol ve paketleme |
 | `docs`, `tests` | Belgeler ve testler |
+
+Simgeler: [Uicons by Flaticon](https://www.flaticon.com/uicons).
 
 `.dev`, `dist`, `projects` ve `logs` yerelde oluşur, depoya girmez.
 

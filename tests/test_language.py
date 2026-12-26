@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.language import tr
 from automation.labels import ACTION_NAMES, FIELD_NAMES, OBJECT_OPERATIONS, STATUS_NAMES
-from automation.messages import RULES
+from automation.messages import ADVICE, RULES
 
 ENGLISH = json.loads((ROOT / "app/english.json").read_text(encoding="utf-8"))
 NAMES = '''
@@ -63,7 +63,7 @@ def run(code, language):
 class LanguageTests(unittest.TestCase):
     def test_every_text_has_an_english_counterpart(self):
         texts = {value for names in (ACTION_NAMES, OBJECT_OPERATIONS, FIELD_NAMES, STATUS_NAMES) for value in names.values()}
-        texts |= {message for _, message in RULES}
+        texts |= {message for _, message in RULES} | {line for _, lines in ADVICE for line in lines}
         for path in [*ROOT.glob("app/**/*.py"), *ROOT.glob("automation/*.py")]:
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr" and node.args:

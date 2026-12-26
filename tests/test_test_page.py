@@ -125,11 +125,27 @@ class TestPageTests(unittest.TestCase):
         self.editor = self.studio.open_editor(self.relative)
         self.studio.run()
         self.wait_for(lambda: self.editor.outcome is not None)
-        notice = next(item for item in self.studio.footer.past if item.error)
+        strip = self.editor.steps.strip
+        self.assertEqual((self.editor.steps.grid.rows(), strip.isVisible(), strip.problem.row), ([2], True, 2))
+        self.assertEqual(([item for item in self.studio.footer.past if item.error], self.studio.footer.problems), ([], []))
+        self.assertNotEqual(self.studio.footer.level, "error")
+        strip.copy()
+        self.assertEqual(QApplication.clipboard().text(), strip.text.text())
+        self.assertTrue(strip.text.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    def test_failure_away_from_the_test_points_to_the_results(self):
+        self.write([new_step("assert.equal", params={"expected": "1", "actual": "2"})])
+        self.studio.close_project()
+        self.studio.open_project(self.project.root)
+        self.editor = self.studio.open_editor(self.relative)
+        self.studio.run()
         self.studio.go_to("objects")
+        self.wait_for(lambda: self.editor.outcome is not None and not self.studio.is_running())
+        notice = self.studio.footer.past[0]
+        self.assertFalse(notice.error)
         self.studio.footer.follow(notice)
-        self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
-        self.assertEqual(self.editor.steps.grid.rows(), [2])
+        self.assertIs(self.studio.pages.currentWidget(), self.studio.results_page)
+        self.assertTrue(self.studio.results_page.failure.isVisible())
 
     def wait_for(self, callback, detail=lambda: ""):
         deadline = time.monotonic() + 30
@@ -175,18 +191,16 @@ class TestPageTests(unittest.TestCase):
         from app.ui.steps.step_table import NOTE
         note = "".join(text for text, _ in self.steps.grid.item(3, 0).data(NOTE))
         self.assertIn("Beklenen: Eşittir tabak. Sayfada: kupa", note)
-        opened = []
-        self.studio.open_external = opened.append
         grid = self.steps.grid
         self.assertEqual(len({grid.rowHeight(row) for row in range(grid.rowCount())}), 1)
-        problem, = self.studio.footer.problems
-        self.assertTrue(self.studio.footer.past_btn.isVisible())
-        self.assertIn("4. adım", self.studio.footer.past_btn.text())
+        problem, = self.steps.strip.failures
+        self.assertEqual(self.studio.footer.problems, [])
+        self.assertIn("4. adım", self.steps.strip.text.text())
         problem.reveal()
         self.assertEqual(grid.rows(), [3])
-        problem.show_picture()
-        self.assertEqual(len(opened), 1)
-        self.assertTrue(opened[0].is_file())
+        with patch("app.ui.steps.step_list.show_image") as opened:
+            problem.show_picture()
+        self.assertTrue(Path(opened.call_args.args[1]).is_file())
         self.studio.close_editor(self.studio.tabs.indexOf(self.editor))
         self.assertEqual(self.studio.open_editor(self.relative).header.badge.text(), "1 adım başarısız, 3 geçti")
 
@@ -194,7 +208,7 @@ class TestPageTests(unittest.TestCase):
         self.steps.toggle_mark("breakpoint", 2)
         QTest.mouseClick(self.studio.footer.next_btn, Qt.MouseButton.LeftButton)
         self.wait_for(lambda: self.studio.run_state == "PAUSED", lambda: str((self.studio.run_state, self.studio.footer.next_btn.text(), self.studio.execution_log.toPlainText(), self.studio.console.toPlainText())))
-        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "", "", ""])
+        self.assertEqual(self.statuses(), ["Geçti", "Geçti", "Bekliyor", "", ""])
         self.assertEqual((self.steps.grid.waiting, self.studio.state_label.text()), (2, "Durakta bekliyor"))
         self.assertEqual(self.studio.footer.next_btn.text(), "Teste devam et")
         QTest.mouseClick(self.studio.footer.next_btn, Qt.MouseButton.LeftButton)
@@ -204,7 +218,7 @@ class TestPageTests(unittest.TestCase):
         self.studio.run(cases=(self.relative,))
         self.wait_for(lambda: self.studio.run_state == "PAUSED")
         QTest.qWait(300)
-        self.assertEqual((self.statuses(), self.steps.grid.waiting), (["Geçti"] * 2 + [""] * 3, 2))
+        self.assertEqual((self.statuses(), self.steps.grid.waiting), (["Geçti"] * 2 + ["Bekliyor", "", ""], 2))
         self.studio.command("continue")
         self.wait_for(lambda: self.studio.last_report and not self.studio.is_running())
 
@@ -241,8 +255,7 @@ class TestPageTests(unittest.TestCase):
         self.point(QPoint(300, grid.rowViewportPosition(2) + 12))
         self.assertEqual(grid.pointed, 2)
         self.assertGreater(grid.label_opacity(2), .5)
-        QTest.qWait(300)
-        self.assertLess(grid.label_opacity(2), .2)
+        self.wait_for(lambda: grid.label_opacity(2) < .2)
         self.assertNotEqual(grid.viewport().grab().toImage().pixelColor(center + QPoint(0, 5)), solid)
         if os.environ.get("XTUDIO_SHOT"):
             self.studio.grab().save(os.environ["XTUDIO_SHOT"])
@@ -325,14 +338,13 @@ class TestPageTests(unittest.TestCase):
         self.project.save(suite, {**read_json(self.project.path(suite)), "cases": [case]})
         self.studio.refresh_project()
         items = self.studio.test_list.list
-        names = [items.item(row).text() for row in range(items.count())]
-        self.assertEqual(names, ["Ürün arama", "Test paketleri", "Hepsi"])
-        items.setCurrentRow(2)
+        self.assertEqual([item.text(0) for item in self.studio.test_list.items()], ["Ürün arama", "Test setleri", "Hepsi", "Ürün arama"])
+        items.setCurrentItem(items.topLevelItem(2))
         opened = self.studio.current_editor()
         self.assertEqual(opened.relative, suite)
         self.run_test()
-        self.assertIn("Geçti", opened.list.item(0).text(), self.studio.console.toPlainText() + self.studio.execution_log.toPlainText())
-        items.setCurrentRow(0)
+        self.assertEqual("Geçti", opened.table.item(0, 3).text(), self.studio.console.toPlainText() + self.studio.execution_log.toPlainText())
+        items.setCurrentItem(items.topLevelItem(0))
         self.assertIs(self.studio.current_editor(), self.editor)
         self.assertEqual(self.editor.header.badge.text(), "5 adımın hepsi geçti")
         self.studio.resize(820, 520)

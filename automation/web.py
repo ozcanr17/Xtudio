@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from app.browser.browser_targets import placement
-from . import highlight as marker
+from . import browser_host, highlight as marker
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from app.language import tr
 
@@ -126,6 +126,17 @@ _ZOOM = """percent => {
 }"""
 WINDOW_STATES = {"fullscreen", "maximized", "normal"}
 DEFAULT_WINDOW = 1296, 816
+ALLOW_LIMIT, SETTLE = 60, 2
+BLANK_PAGES = {"", "about:blank", "chrome://newtab/", "chrome://new-tab-page/", "edge://newtab/"}
+
+
+def origin(url):
+    parts = urlparse(url)
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme in {"http", "https"} and parts.netloc else ""
+
+
+def plain_address(url):
+    return url.split("#")[0].rstrip("/")
 
 
 class Web:
@@ -136,7 +147,8 @@ class Web:
         self.checkpoint = checkpoint
         self.driver = self.browser = self.context = self.page = None
         self.dialog_policy = self.config.get("dialogs", "dismiss")
-        self.attached = False
+        self.attached = self.kept = self.visiting = False
+        self.origins, self.others = set(), set()
         self.expecting_download = False
         self.saving = 0
         self.departure = ""
@@ -158,26 +170,24 @@ class Web:
         channel = browser or self.config.get("browser", "chrome")
         if channel not in BROWSER_CHANNELS:
             raise AutomationError(f"Unknown browser channel: {channel}")
+        connect = self.config.get("connect", "own")
+        if not endpoint and not profile and not self.headless and connect != "own":
+            endpoint = self.config.get("endpoint") if connect == "address" else browser_host.open_address(channel)
+            if not endpoint:
+                raise AutomationError(tr("Açık tarayıcına bağlanılamadı. Tarayıcında chrome://inspect/#remote-debugging sayfasını açıp uzaktan hata ayıklamaya izin ver, sonra yeniden dene."))
+        if self.config.get("keep_open") and not (endpoint or profile or executable) and not self.phone():
+            return self.open_kept(channel, offline)
         if not endpoint and not profile and self.config.get("kept_profile"):
             profile = Path(self.config["kept_profile"]) / channel
         if endpoint and urlparse(endpoint).hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise AutomationError("Use a local CDP endpoint for an explicitly prepared test profile.")
         self.driver = sync_playwright().start()
         try:
-            options = {"headless": self.headless, "args": ["--disable-background-networking",
+            options = {"headless": self.headless, "chromium_sandbox": True, "args": ["--disable-background-networking",
                         "--disable-component-update", "--no-first-run", "--no-default-browser-check",
                         "--disable-sync", "--disable-default-apps"]}
-            place = placement(self.config) if {"screen", "size"} & set(self.config) or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1" else {}
-            window_bounds = window_bounds or self.config.get("window_bounds") or place.get("window_bounds")
-            maximized = maximized or place.get("maximized", False)
-            if window_bounds and not self.headless:
-                x, y, width, height = map(int, window_bounds)
-                options["args"].extend((f"--window-position={x},{y}",
-                                        f"--window-size={max(480, width)},{max(360, height)}"))
-            elif not self.headless:
-                options["args"].append(f"--window-size={DEFAULT_WINDOW[0]},{DEFAULT_WINDOW[1]}")
-            if maximized and not self.headless:
-                options["args"].append("--start-maximized")
+            place = self.place()
+            options["args"].extend(self.window_arguments(place, window_bounds, maximized))
             quiet = self.config.get("quiet_prompts", False)
             if quiet:
                 options["args"].append("--disable-translate")
@@ -194,11 +204,8 @@ class Web:
             elif channel != "chromium":
                 options["channel"] = channel
             if endpoint:
-                self.browser = self.driver.chromium.connect_over_cdp(endpoint)
-                contexts = self.browser.contexts
-                if not contexts:
-                    raise AutomationError("The CDP connection has no test context.")
-                self.context = contexts[0]
+                self.attach(endpoint, ALLOW_LIMIT)
+                self.visiting = True
             elif profile:
                 self.context = self.driver.chromium.launch_persistent_context(
                     str(profile), **viewport, **options)
@@ -221,6 +228,117 @@ class Web:
             if profile and self.config.get("kept_profile") and "existing browser session" in str(exc):
                 raise AutomationError(tr("Saklanan tarayıcı oturumu başka bir pencerede açık. O tarayıcı penceresini kapatıp yeniden dene.")) from exc
             raise
+
+    def phone(self):
+        width = str(self.config.get("size") or "").partition("x")[0]
+        return width.isdigit() and int(width) < PHONE_WIDTH
+
+    def place(self):
+        wanted = {"screen", "size"} & set(self.config) or os.environ.get("RPA_STUDIO_TEST_RIGHT_MONITOR") == "1"
+        return placement(self.config) if wanted else {}
+
+    def window_arguments(self, place, bounds=None, maximized=False):
+        if self.headless:
+            return []
+        bounds = bounds or self.config.get("window_bounds") or place.get("window_bounds")
+        if bounds:
+            x, y, width, height = map(int, bounds)
+            result = [f"--window-position={x},{y}", f"--window-size={max(480, width)},{max(360, height)}"]
+        else:
+            result = [f"--window-size={DEFAULT_WINDOW[0]},{DEFAULT_WINDOW[1]}"]
+        return [*result, "--start-maximized"] if maximized or place.get("maximized") else result
+
+    def attach(self, endpoint, limit=30):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            self.browser = self.driver.chromium.connect_over_cdp(endpoint, timeout=limit * 1000)
+        except PlaywrightError as exc:
+            raise AutomationError(tr("Açık tarayıcıya bağlanılamadı. Tarayıcının açık olduğunu ve bağlantı iznini verdiğini kontrol et.")) from exc
+        if not self.browser.contexts:
+            raise AutomationError("The CDP connection has no test context.")
+        self.context = self.browser.contexts[0]
+
+    def open_kept(self, channel, offline=None, resume=False):
+        from playwright.sync_api import sync_playwright
+
+        folder, place = Path(self.config["keep_open"]), self.place()
+        lasting = self.config.get("kept_profile")
+        arguments = [*self.window_arguments(place), *(["--headless=new"] if self.headless else [])]
+        if locale := self.config.get("locale"):
+            arguments.extend((f"--lang={locale}", f"--accept-lang={locale}"))
+        quiet = self.config.get("quiet_prompts", False)
+        signature = [channel, bool(lasting), quiet, *arguments]
+        former = browser_host.running(folder)
+        if former and not resume and former.get("signature") != signature:
+            self.attach_and_quit(former, folder)
+            former = {}
+        if former:
+            endpoint, profile = former["endpoint"], former["profile"]
+        else:
+            browser_host.clear_profiles(folder)
+            profile = Path(lasting) / channel if lasting else browser_host.fresh_profile(folder)
+            self.write_preferences(profile / "Default" / "Preferences", quiet, self.asks_downloads(), self.config.get("permissions", "deny") == "deny")
+            endpoint = browser_host.launch(channel, profile, [*arguments, *(["--disable-translate"] if quiet else [])])
+        self.origins = set(former.get("origins") or ())
+        self.state = {"profile": str(profile), "channel": channel, "signature": former["signature"] if former else signature}
+        browser_host.write_state(folder, self.state)
+        self.driver = sync_playwright().start()
+        try:
+            self.attach(endpoint)
+            self.kept = True
+            if former and not resume:
+                self.start_over(clean=not lasting)
+            if self.config.get("offline", False) if offline is None else offline:
+                self.context.set_offline(True)
+            self.prepare_context(resume=resume)
+            return channel
+        except Exception:
+            self.disconnect()
+            raise
+
+    def attach_and_quit(self, former, folder):
+        from playwright.sync_api import sync_playwright
+
+        self.driver, self.kept = sync_playwright().start(), True
+        try:
+            self.attach(former["endpoint"])
+        finally:
+            self.close()
+
+    def start_over(self, clean):
+        page = self.front()
+        for other in self.context.pages:
+            if other is not page:
+                other.close()
+        if clean:
+            origins = {*self.origins, *map(origin, (frame.url for frame in page.frames))} - {""}
+            page.goto("about:blank")
+            session = self.context.new_cdp_session(page)
+            for address in origins:
+                session.send("Storage.clearDataForOrigin", {"origin": address, "storageTypes": "all"})
+            session.detach()
+            self.context.clear_cookies()
+            self.origins.clear()
+
+    def front(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        pages = self.context.pages
+        for page in reversed(pages):
+            try:
+                if page.evaluate("() => document.visibilityState") == "visible":
+                    return page
+            except PlaywrightError:
+                continue
+        return pages[-1] if pages else self.context.new_page()
+
+    def resume(self):
+        folder = self.config.get("keep_open")
+        if self.driver is not None or not folder or not (former := browser_host.running(folder)):
+            return False
+        self.open_kept(former["channel"], resume=True)
+        return True
 
     @staticmethod
     def write_preferences(path, quiet, asking, denied):
@@ -253,24 +371,25 @@ class Web:
             options["no_viewport"] = True
         return options
 
-    def prepare_context(self):
+    def prepare_context(self, resume=False):
         self.context.set_default_timeout(self.timeout * 1000)
         self.context.on("page", self._wire)
-        self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
+        self.page = self.front() if self.attached or self.kept else self.context.pages[0] if self.context.pages else self.context.new_page()
+        self.others = {page for page in self.context.pages if page is not self.page} if self.attached else set()
         for page in self.context.pages:
             self._wire(page)
         self.apply_permissions()
         self.setup_cookie_notices()
         if not self.attached:
-            if self.config.get("size") == "fullscreen":
-                self.window("fullscreen")
+            if self.config.get("size") in {"fullscreen", "maximized"} and not resume:
+                self.window(self.config["size"])
             if (percent := int(self.config.get("zoom") or 100)) != 100:
                 self.zoom(percent)
 
     def apply_permissions(self):
         policy = self.config.get("permissions")
         asking = self.asks_downloads()
-        if self.attached or policy not in PERMISSION_SETTINGS and not asking:
+        if self.attached or policy not in PERMISSION_SETTINGS and not asking and not self.kept:
             return
         session = self._policy = self.context.new_cdp_session(self.page)
         identity = session.send("Target.getTargetInfo")["targetInfo"].get("browserContextId")
@@ -279,8 +398,8 @@ class Web:
             setting = PERMISSION_SETTINGS["deny" if policy == "ask" and self.headless else policy]
             for name in ("geolocation", "notifications"):
                 session.send("Browser.setPermission", {"permission": {"name": name}, "setting": setting, **self._owner})
-        if asking:
-            session.send("Browser.setDownloadBehavior", {"behavior": "default", **self._owner})
+        if asking or self.kept and self.config.get("downloads") == "block":
+            session.send("Browser.setDownloadBehavior", {"behavior": "default" if asking else "deny", **self._owner})
 
     def asks_downloads(self):
         return self.config.get("downloads") == "ask" and not self.headless and not self.attached
@@ -361,6 +480,15 @@ class Web:
             page.on("dialog", self._dialog)
             page.on("download", self._download)
             page.on("close", lambda _: self._wired.discard(page))
+            if self.kept:
+                self.dress(page)
+
+    def dress(self, page):
+        page.on("framenavigated", lambda frame: self.origins.add(origin(frame.url)))
+        if scheme := self.config.get("color_scheme"):
+            page.emulate_media(color_scheme=scheme)
+        if self.config.get("ignore_https_errors"):
+            self.context.new_cdp_session(page).send("Security.setIgnoreCertificateErrors", {"ignore": True})
 
     def _dialog(self, dialog):
         self.dialogs.append({"kind": dialog.type, "message": dialog.message})
@@ -378,8 +506,54 @@ class Web:
             raise AutomationError(f"Invalid dialog policy: {policy}")
         self.dialog_policy, self.dialog_reply = policy, text
 
+    @property
+    def pages(self):
+        return [page for page in self.context.pages if page not in self.others or page is self.page]
+
+    def release(self):
+        if self.driver is None or not self.kept:
+            self.close()
+            return
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            self.finish_downloads()
+            self.state["origins"] = sorted(self.origins - {""})
+            browser_host.write_state(self.config["keep_open"], self.state)
+            if self.browser.is_connected():
+                self.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "default"})
+        except PlaywrightError:
+            pass
+        finally:
+            self.disconnect()
+
+    def quit_kept(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            if self.browser and self.browser.is_connected():
+                self.finish_downloads()
+                self.browser.new_browser_cdp_session().send("Browser.close")
+                deadline = time.monotonic() + 5
+                while self.browser.is_connected() and time.monotonic() < deadline:
+                    self.page.wait_for_timeout(50) if self.page and not self.page.is_closed() else time.sleep(.05)
+        except PlaywrightError:
+            pass
+        finally:
+            self.disconnect()
+            browser_host.forget(self.config["keep_open"])
+
+    def disconnect(self):
+        self.driver.stop()
+        self.driver = self.browser = self.context = self.page = self._policy = None
+        self.kept = self.visiting = False
+        self._wired.clear()
+
     def close(self):
         if self.driver is None:
+            return
+        if self.kept:
+            self.quit_kept()
             return
         try:
             self.finish_downloads()
@@ -406,16 +580,30 @@ class Web:
                 raise
 
     def active(self):
+        if self.driver is None:
+            self.resume()
         if (self.page is None or self.page.is_closed()) and self.context:
-            pages = self.context.pages
+            pages = self.pages
             self.page = pages[-1] if pages else None
         if self.page is None or self.page.is_closed():
             raise AutomationError("No active page. Open a browser or switch to an available tab.")
         return self.page
 
     def navigate(self, url):
+        if self.visiting and self.visit(url):
+            return self.page.url
         self.active().goto(url, wait_until="domcontentloaded")
         return self.active().url
+
+    def visit(self, url):
+        self.visiting = False
+        found = next((page for page in self.context.pages if plain_address(page.url) == plain_address(url)), None)
+        if found or self.active().url not in BLANK_PAGES:
+            self.others.add(self.page)
+            self.page = found or self.context.new_page()
+            self.others.discard(self.page)
+            self.page.bring_to_front()
+        return found is not None
 
     def open_target_page(self, url, *, timeout=None):
         from playwright.sync_api import Error as PlaywrightError
@@ -460,10 +648,10 @@ class Web:
 
     def recorded_page(self, index=None, url="", follow=False, timeout=10):
         if index is None and self.context is not None:
-            index = self.context.pages.index(self.active())
+            index = self.pages.index(self.active())
         if self.context is None or type(index) is not int or index < 0:
             raise AutomationError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı açın."))
-        pages = self.context.pages
+        pages = self.pages
         if index == len(pages) and url:
             return self.tab("open", url=url)
         if not 0 <= index < len(pages):
@@ -548,11 +736,11 @@ class Web:
             self.show_page(self.context.new_page())
             return self.navigate(url) if url else self.page.url
         if operation == "list":
-            return [page.url for page in self.context.pages]
+            return [page.url for page in self.pages]
         if operation == "switch" and match:
             return self.switch_to(match)
         if operation == "switch":
-            pages = self.context.pages
+            pages = self.pages
             if not 0 <= index < len(pages):
                 raise AutomationError(f"Tab index {index} is out of range.")
             return self.show_page(pages[index])
@@ -587,8 +775,9 @@ class Web:
             return state
         session = self.context.new_cdp_session(page)
         try:
-            number = session.send("Browser.getWindowForTarget")["windowId"]
-            for wanted in dict.fromkeys(("normal", state)):
+            found = session.send("Browser.getWindowForTarget")
+            number, present = found["windowId"], found["bounds"].get("windowState")
+            for wanted in dict.fromkeys(("normal", state)) if present != state else ():
                 session.send("Browser.setWindowBounds", {"windowId": number, "bounds": {"windowState": wanted}})
         finally:
             session.detach()
@@ -716,13 +905,19 @@ class Web:
         deadline = time.monotonic() + timeout
         while True:
             self.checkpoint()
+            crowded = []
             for spec, locator in zip(specs, alternatives):
                 count = locator.count()
                 if count > 1:
-                    raise AmbiguousTarget(f"Locator matched {count} elements: {locator}")
-                if count == 1:
-                    if self._matches_evidence(spec, locator):
-                        return locator
+                    crowded.append((count, spec, locator))
+                elif count == 1 and self._matches_evidence(spec, locator):
+                    return locator
+            for _, spec, locator in crowded:
+                shown = locator.filter(visible=True)
+                if shown.count() == 1 and self._matches_evidence(spec, shown):
+                    return shown
+            if crowded and time.monotonic() >= min(deadline, deadline - timeout + SETTLE):
+                raise AmbiguousTarget(f"Locator matched {crowded[0][0]} elements: {crowded[0][2]}")
             delay = deadline - time.monotonic()
             if delay <= 0:
                 break

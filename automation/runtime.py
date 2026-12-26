@@ -85,7 +85,7 @@ class Runtime:
     def close(self):
         for engine in reversed(list(self._engines.values())):
             try:
-                engine.close()
+                getattr(engine, "release", engine.close)()
             except Exception as exc:
                 self.emit({"type": "log", "level": "WARNING", "message": self.redact(str(exc))})
         self._engines.clear()
@@ -100,6 +100,8 @@ class Runtime:
                 config = {**config, "highlight": True}
             if os.environ.get("RPA_STUDIO_WEB_SESSION"):
                 config = {**config, **json.loads(os.environ["RPA_STUDIO_WEB_SESSION"])}
+            if self.headless:
+                config.pop("keep_open", None)
             for name in ("quiet_prompts", "decline_cookie_notices"):
                 if key := os.environ.get("RPA_STUDIO_WEB_" + name.upper()):
                     config[name] = key == "1"
@@ -197,7 +199,7 @@ class Runtime:
         if not url:
             return timeout
         started = time.monotonic()
-        if self.web.context is None:
+        if self.web.context is None and not self.web.resume():
             self.web.open()
         self.web.open_target_page(browser_url(self.project, url), timeout=max(0.001, timeout - (time.monotonic() - started)))
         remaining = timeout - (time.monotonic() - started)
@@ -432,7 +434,7 @@ class Runtime:
                 return bool(self.vision.perform("exists", definition["locator"], timeout=0, region=definition.get("region")))
             if engine == "windows":
                 return bool(self.windows.perform("visible", locators, timeout=0))
-            if self.web.context is None:
+            if self.web.context is None and not self.web.resume():
                 return False
             url = definition.get("metadata", {}).get("page_url")
             if url and browser_url(self.project, url) != self.web.active().url:
@@ -528,16 +530,17 @@ class Runtime:
         return params["value"]
 
     def screenshot_failure(self, relative, screen=False):
+        return relative if self.shoot(relative, screen) else None
+
+    def shoot(self, place, screen=False):
         try:
-            if screen:
-                self.vision.screenshot(relative)
-            elif "web" in self._engines and self.web.page and not self.web.page.is_closed():
-                self.web.screenshot(self.project.path(relative))
-            elif {"windows", "vision"}.intersection(self._engines):
-                self.vision.screenshot(relative)
+            if not screen and "web" in self._engines and self.web.page and not self.web.page.is_closed():
+                self.web.screenshot(place if isinstance(place, Path) else self.project.path(place))
+            elif screen or {"windows", "vision"}.intersection(self._engines):
+                self.vision.screenshot(place)
             else:
-                return None
+                return False
         except Exception as exc:
             self.log(f"Screenshot unavailable: {exc}")
-            return None
-        return relative
+            return False
+        return True

@@ -14,6 +14,7 @@ SENSITIVE_VALUE = "${env:RPA_TEST_PASSWORD}"
 CLOCK_GROUP = 1800
 PAGE_ACTIONS = {"web.navigate", "web.recorded_page"}
 CAUSED_WITHIN = 8000
+CLOSED_WITHIN = 2000
 CAUSES = {"click", "dblclick", "keydown", "change", "input"}
 
 
@@ -30,6 +31,16 @@ class BrowserRecording:
     last_url: str = ""
     final_tabs: dict | None = None
     final_tab: int = 0
+
+    @staticmethod
+    def drop_tab(tab_map, index):
+        gone = tab_map.pop(index)
+        for key, place in tab_map.items():
+            tab_map[key] = place - (place > gone)
+
+    def without_closing(self):
+        while self.events and self.events[-1].get("type") == "tab_closed":
+            self.events.pop()
 
     def append(self, events):
         self.events.extend(events)
@@ -80,6 +91,8 @@ class BrowserRecording:
         for entry in groups:
             kind = entry["type"]
             index = entry.get("index", self.initial_tab)
+            if kind == "tab_closed" and index not in tab_map:
+                continue
             if index not in tab_map:
                 tab_map[index] = known_tabs
                 known_tabs += 1
@@ -96,6 +109,17 @@ class BrowserRecording:
                     cause = index, entry["_first"]
                 else:
                     cause = None
+            elif kind == "window":
+                operation, params = "web.window", {"state": entry["state"]}
+            elif kind == "zoom":
+                operation, params = "web.zoom", {"percent": entry["percent"]}
+            elif kind == "tab_closed":
+                operation, params = "web.tab", {"operation": "close"}
+                if cause and entry["_first"] - cause[1] <= CLOSED_WITHIN:
+                    self.drop_tab(tab_map, index)
+                    known_tabs -= 1
+                    active = None if active == tab else active - (active is not None and active > tab)
+                    continue
             elif kind == "scroll_page":
                 operation = "web.scroll_to"
                 params = {"point": entry["point"]}
@@ -138,8 +162,8 @@ class BrowserRecording:
             if delay >= .05:
                 output.append({**new_step("runtime.wait", params=wait_params(delay)), "measured":delay})
             last = max(last, entry["_last"])
-            if operation != "web.recorded_page" and tab != active:
-                output.append(new_step("web.recorded_page", params={"index":tab, "url":entry.get("page_url") or ""}))
+            if operation not in {"web.recorded_page", "web.window"} and tab != active:
+                output.append(new_step("web.recorded_page", params={"index":tab, "url":entry.get("page_url") or entry.get("url") or ""}))
                 active = tab
             if operation == "web.recorded_page":
                 active = tab
@@ -152,10 +176,14 @@ class BrowserRecording:
             elif target and entry.get("name"):
                 step["object_name"] = entry["name"]
             output.append(step)
+            if kind == "tab_closed":
+                self.drop_tab(tab_map, index)
+                known_tabs -= 1
+                active = None
         for step in output:
             if step["action"] in PAGE_ACTIONS and (title := titles.get(step["params"].get("url"))):
                 step["page_title"] = title
-        self.final_tabs, self.final_tab = tab_map, active
+        self.final_tabs, self.final_tab = tab_map, active or 0
         return output
 
 

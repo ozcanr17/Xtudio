@@ -5,6 +5,7 @@ from app.projects.draft import StepList
 from app.projects.project import new_step
 from app.language import tr
 from app.ui.objects.object_panel import line
+from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_view import TestNames, result_note
@@ -14,7 +15,6 @@ from app.ui.components.widgets import muted
 class StepsView(StepCommands, QWidget):
     selection_changed = Signal()
     edited = Signal()
-    screenshot_requested = Signal(str)
     noticed = Signal(str, str)
     run_requested = Signal(str)
 
@@ -46,8 +46,9 @@ class StepsView(StepCommands, QWidget):
         self.pages.addWidget(self.build_grid(tr("Test adımları")))
         self.grid.itemSelectionChanged.connect(self.selected_changed)
         self.grid.itemDoubleClicked.connect(self.edit_selected)
-        self.grid.opened.connect(self.open_screenshot)
         layout.addWidget(self.pages, 1)
+        self.strip = ResultStrip(self.grid)
+        layout.addWidget(self.strip)
         self.refresh_targets()
         self.refresh(0 if steps else -1)
 
@@ -87,10 +88,21 @@ class StepsView(StepCommands, QWidget):
         row = self.grid.currentRow()
         return row if row in chosen else chosen[0] if chosen else None
 
+    def outcome(self, step):
+        event = self.results.get(step.get("id")) or {}
+        if not step.get("enabled", True):
+            return {**event, "status": "SKIP" if self.results else "DISABLED"}
+        return {**event, "status": "PAUSED"} if step.get("id") == self.waiting and not event.get("status") else event
+
+    def shot(self, step):
+        relative = (self.results.get(step.get("id")) or {}).get("screenshot")
+        path = self.project.path(relative) if relative else None
+        return str(path) if path and path.is_file() else ""
+
     def row(self, step, index):
-        event, enabled = self.results.get(step.get("id")) or {}, step.get("enabled", True)
-        status = event.get("status") if enabled else "SKIP" if self.results else "DISABLED"
-        return step_cells(step, index, self.names, self.project, status), result_note(step, event) or self.lack_note(step)
+        event = self.results.get(step.get("id")) or {}
+        status = self.outcome(step).get("status")
+        return step_cells(step, index, self.names, self.project, status, self.shot(step)), result_note(step, event) or self.lack_note(step)
 
     def refresh(self, current=None):
         if current is None:
@@ -198,13 +210,6 @@ class StepsView(StepCommands, QWidget):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.update_step(row, dialog.result_step)
 
-    def screenshot(self, row):
-        return (self.results.get(self.steps[row].get("id")) or {}).get("screenshot") if row is not None and 0 <= row < len(self.steps) else None
-
-    def open_screenshot(self, row):
-        if path := self.screenshot(row):
-            self.screenshot_requested.emit(path)
-
     def run_commands(self):
         ready = bool(self.selected()) and self.editable
         return ((tr("Buradan başlat"), lambda: self.run_requested.emit("from"), ready),
@@ -212,8 +217,7 @@ class StepsView(StepCommands, QWidget):
 
     def extra_commands(self):
         row = self.current()
-        result = [(tr("Ekran görüntüsünü aç"), lambda: self.open_screenshot(row), True)] if self.screenshot(row) else []
-        return [*result, (tr("Tüm ayarlar…"), self.edit_selected, row is not None and self.editable and self.steps[row].get("action"))]
+        return [*self.result_commands(), (tr("Tüm ayarlar…"), self.edit_selected, row is not None and self.editable and self.steps[row].get("action"))]
 
     def mark(self, event):
         row = next((index for index, step in enumerate(self.steps) if step.get("id") == event.get("id")), None)

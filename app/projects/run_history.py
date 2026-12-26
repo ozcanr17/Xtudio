@@ -5,7 +5,7 @@ from pathlib import Path
 
 from app.language import tr
 from app.projects.project import read_json, write_text
-from automation.reporting import FORMATS, page
+from automation.reporting import FORMATS, all_steps, moment, page
 
 FAILED = {"FAIL", "ERROR", "BLOCKED"}
 
@@ -16,9 +16,27 @@ def summary(path, modified):
         report = read_json(Path(path))
         cases = report["cases"]
         return {"path": path, "id": report["id"], "status": report["status"], "started": report["started"], "duration": report["duration"],
-                "name": title(report), "cases": len(cases), "failed": sum(case["status"] in FAILED for case in cases)}
+                "name": title(report), "cases": len(cases), "failed": sum(case["status"] in FAILED for case in cases),
+                "suite": report.get("suite") or "", "source": report.get("source", ""), "trial": trial(report)}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def trial(report):
+    if report.get("partial") or report["status"] == "CANCELLED":
+        return True
+    if len(report["cases"]) != 1:
+        return False
+    numbers = sorted({step["index"] for step in all_steps(report["cases"][0]) if step.get("index") and step.get("action") != "python"})
+    return bool(numbers) and numbers != list(range(1, len(numbers) + 1))
+
+
+def grouped(records):
+    groups = {}
+    for record in records:
+        day = moment(record["started"]).split()[0]
+        groups.setdefault((record["name"], day) if record["trial"] else record["id"], []).append(record)
+    return [(key, members) for key, members in groups.items()]
 
 
 def title(report):

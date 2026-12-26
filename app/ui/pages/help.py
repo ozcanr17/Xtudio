@@ -43,15 +43,26 @@ TOPICS = (
         ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
         ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
-    ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni sağ altta yazar. Yazıya tıklayıp o adıma gidebilirsin."), "tests", (
+    ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni adım listesinin altında yazar. Metni oradan seçip kopyalayabilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
         ("pause", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
         ("stop", tr("Testi burada bitir"), tr("Adımı seçip üstteki bayrak düğmesine bas, kaldırmak için yine aynı düğmeye bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
         ("right", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
-        ("image", tr("Ekran görüntüsü"), tr("Başarısız adıma sağ tıkla ve ekran görüntüsünü aç. O anda ekranda ne olduğunu görürsün."))),
-     tr("Uyarılar ve hatalar sağ altta durur. Tıklayınca ayrıntıları ve son bildirimler açılır.")),
+        ("image", tr("Ekran görüntüsü"), tr("Geçti veya Hata yazısına tıkla. Ne olduğu, ne yapabileceğin ve o andaki ekran görüntüsü açılır."))),
+     tr("En alttaki çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını engelleyen sorunları gösterir.")),
+    ("set", tr("Test setleri"), tr("Birden çok testi bir araya getirip tek düğmeyle sırayla çalıştırırsın."), "tests", (
+        ("add", tr("Set oluştur"), tr("Test listesinde Ctrl ile birkaç test seç, sağ tıkla ve Seçilenlerden set oluştur de. Set, testlerini altında gösterir.")),
+        ("menu", tr("Sırala"), tr("Seti açıp testleri sürükle. Bir teste tıklayınca adımları altında açılır, çift tıklayınca testin kendisi açılır.")),
+        ("run", tr("Takip et"), tr("Çalışırken kaç testin bittiğini, hangi adımda olduğunu ve başarısız olanları aynı ekranda görürsün.")),
+        ("calendar", tr("Zamanla"), tr("Koşum ekranındaki takvim düğmesiyle bir testi veya seti her gece, hafta içi veya seçtiğin günlerde çalıştır."))),
+     tr("Zamanlanmış koşunun Xtudio kapalıyken de başlaması için zamanlamada bu seçeneği işaretle.")),
+    ("site", tr("Tarayıcı seçimi"), tr("Xtudio kendi tarayıcı penceresini açar veya senin açık tarayıcında çalışır. Seçim Ayarlar, Bağlantı bölümündedir."), "", (
+        ("save", tr("Açık kalan pencere"), tr("Test bitince pencere kapanmaz, sonraki test aynı sayfadan sürer. Kapatmak için teste Tarayıcıyı kapat adımı ekle.")),
+        ("link", tr("Kendi tarayıcın"), tr("Girişlerin ve eklentilerin hazır olur. Tarayıcı her bağlantıda senden izin ister.")),
+        ("settings", tr("Girişleri hatırla"), tr("Xtudio penceresinde yaptığın girişler kalsın istiyorsan Ayarlar, Tarayıcı bölümünde temiz oturumla başlamayı kapat."))), ""),
     ("clock", tr("Koşum"), tr("Her çalıştırma saklanır. Ne zaman, hangi adımda, neden başarısız olduğunu sonradan da görürsün."), "results", (
         ("page", tr("Geçmişe bak"), tr("Soldan bir çalıştırma seç. Adımları, süreleri ve ekran görüntüleri sağda görünür. Görüntüye tıklayınca büyür.")),
+        ("trash", tr("Sil"), tr("Ctrl veya Shift ile birden çok sonuç seç, Delete tuşuna bas. Birkaç adımlık denemeler aynı gün için tek satırda toplanır.")),
         ("save", tr("Paylaş"), tr("Dışa aktar düğmesi görüntüleri içinde taşıyan tek bir HTML dosyası veya ZIP oluşturur. Alıcının Xtudio kurması gerekmez.")),
         ("run", tr("Yeniden çalıştır"), tr("Seçili sonuçtaki testleri bugünkü hâlleriyle yeniden çalıştırır.")),
         ("settings", tr("Ne kadar saklansın"), tr("Ayarlar, Çalıştırma bölümünden ekran görüntüsü sıklığını ve kaç sonucun tutulacağını seçebilirsin."))), ""),
@@ -60,12 +71,12 @@ TOPICS = (
         ("warning", tr("Yanlış satır"), tr("Düzeltilmesi gereken satır işaretlenir. Adımlar bu sırada son geçerli hâlinde bekler.")),
         ("copy", tr("Python testine dönüştür"), tr("Döngü ve koşul gerekiyorsa testin Python kopyasını oluştur. Adım testi olduğu gibi kalır."))), ""),
     ("project", tr("Proje ve dosyalar"), tr("Proje sıradan bir klasördür. Kopyalayabilir, yedekleyebilir veya ekiple paylaşabilirsin."), "", (
-        ("group", "test_cases, test_suites", tr("Testlerin ve test paketlerin.")),
+        ("group", "test_cases, test_suites", tr("Testlerin ve test setlerin.")),
         ("target", "objects", tr("Kaydedilen web ve Windows nesneleri.")),
         ("image", "images, regions", tr("Aranacak görseller, tıklama noktaları ve arama bölgeleri.")),
         ("save", "variables, configuration", tr("Ortamlara göre değişen değerler ve çalışma ayarları.")),
         ("page", "reports", tr("Çalıştırma sonuçları ve ekran görüntüleri."))),
-     tr("Menüdeki ZIP olarak dışa aktar, projeyi tek dosyada toplar.")),
+     tr("Menüdeki ZIP olarak dışa aktar, projeyi tek dosyada toplar. Simgeler: Uicons, Flaticon.")),
 )
 KEYS = ((tr("Testi çalıştır"), "F5"), (tr("Adım adım çalıştır"), "F6"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
         (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak Seç"), "Ctrl+1"), (tr("Çoklu Seç"), "Ctrl+3"),

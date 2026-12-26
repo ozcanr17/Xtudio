@@ -106,8 +106,8 @@ def tests_step(state):
     if state.empty:
         return tr("Boş adımın işlemini seç"), "", "", ""
     if not state.runnable:
-        return tr("Pakete test ekle") if state.suite else tr("İlk adımı ekle"), "", "", ""
-    subject = tr("Paketi") if state.suite else tr("Testi")
+        return tr("Sete test ekle") if state.suite else tr("İlk adımı ekle"), "", "", ""
+    subject = tr("Seti") if state.suite else tr("Testi")
     return tr("{} yeniden çalıştır", subject) if state.finished else tr("{} çalıştır", subject), "footer", "run", "run"
 
 
@@ -121,15 +121,13 @@ def status(state):
     if state.page == "recording":
         if state.mode == "record":
             return tr("Kayıt sürüyor, tarayıcıdaki işlemlerin adım oluyor"), "running"
-        if state.failed:
-            return tr("Taslak oynatılırken bir adım başarısız oldu"), "error"
         return tr("Taslak kendiliğinden saklanır") if state.draft else "", "muted"
     if state.page == "objects" and state.engine == "web":
         if not state.connected:
             return tr("Tarayıcı kapalı"), "muted"
         return tr("Tarayıcı açık, {} nesne listede", state.objects) if state.objects else tr("Tarayıcı açık"), "success"
     if state.page == "tests" and state.outcome in {"FAIL", "ERROR"}:
-        return tr("Son çalıştırma başarısız"), "error"
+        return tr("Çalıştırma bitti, sonuçlar listede"), "muted"
     if state.page == "tests" and state.outcome == "PASS":
         return tr("Son çalıştırma başarılı"), "success"
     return "", "muted"

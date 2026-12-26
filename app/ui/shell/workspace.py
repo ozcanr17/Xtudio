@@ -1,17 +1,21 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtCore import QSignalBlocker, QSize, Qt
+from PySide6.QtGui import QColor, QIcon
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from app.projects.project import ProjectError, read_json
 from app.language import tr
-from app.ui.components.delegates import SelectionDelegate
+from app.ui.components.delegates import RowTree, SelectionDelegate
 from app.ui.objects.object_panel import line
 from app.ui.steps.operation_form import FlowLayout
-from app.ui.components.theme import scaled
+from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import Menu, Splitter, button, glyph_button, heading, muted
 
 ROLE = Qt.ItemDataRole.UserRole
+IDENTITY = ROLE + 1
+STATES = {"PASS": ("check", "success"), "FAIL": ("close", "error"), "ERROR": ("close", "error"), "BLOCKED": ("close", "error"),
+          "CANCELLED": ("stop", "muted"), "RUNNING": ("run", "focus"), "PAUSED": ("pause", "next")}
 
 
 class TestList(QFrame):
@@ -28,20 +32,53 @@ class TestList(QFrame):
         top = QHBoxLayout()
         top.setContentsMargins(15, 9, 8, 9)
         top.addWidget(heading(tr("Testler")), 1)
-        self.add_btn = glyph_button("add", tr("Yeni test veya paket"), self.open_add)
+        self.add_btn = glyph_button("add", tr("Yeni test veya set"), self.open_add)
         top.addWidget(self.add_btn)
         layout.addLayout(top)
         layout.addWidget(line())
-        self.list = QListWidget()
+        self.list = RowTree()
+        self.list.setHeaderHidden(True)
+        self.list.setIndentation(scaled(18))
         self.list.setAccessibleName(tr("Test listesi"))
         self.list.setProperty("inset", True)
+        self.list.setSelectionMode(self.list.SelectionMode.ExtendedSelection)
         self.list.setItemDelegate(SelectionDelegate(self.list))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.currentItemChanged.connect(self.open_item)
+        self.list.setIconSize(QSize(scaled(15), scaled(15)))
+        self.list.itemSelectionChanged.connect(self.chosen_changed)
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.menu)
         layout.addWidget(self.list, 1)
-        self.current = ""
+        self.current, self.closed = "", set()
+        self.list.itemCollapsed.connect(lambda item: self.closed.add(item.data(0, ROLE)))
+        self.list.itemExpanded.connect(lambda item: self.closed.discard(item.data(0, ROLE)))
+
+    def items(self):
+        found = []
+        for index in range(self.list.topLevelItemCount()):
+            item = self.list.topLevelItem(index)
+            found += [item, *(item.child(row) for row in range(item.childCount()))]
+        return found
+
+    def add_item(self, parent, name, relative="", identifier=""):
+        item = QTreeWidgetItem(parent, [name])
+        item.setToolTip(0, name)
+        item.setData(0, ROLE, relative)
+        item.setData(0, IDENTITY, identifier)
+        return item
+
+    def read(self, folder):
+        project, rows = self.studio.project, []
+        for path in sorted(project.path(folder).rglob("*.json")):
+            if not path.resolve().is_relative_to(project.root):
+                continue
+            try:
+                data = read_json(path)
+            except ProjectError:
+                data = {}
+            if isinstance(data, dict):
+                rows.append((data.get("name") or path.stem, project.relative(path), data))
+        return sorted(rows, key=lambda row: row[0].casefold())
 
     def refresh(self):
         project = self.studio.project
@@ -50,55 +87,90 @@ class TestList(QFrame):
             self.list.clear()
             if not project:
                 return
-            for folder in ("test_cases", "test_suites"):
-                rows = []
-                for path in sorted(project.path(folder).rglob("*.json")):
-                    if not path.resolve().is_relative_to(project.root):
-                        continue
-                    try:
-                        data = read_json(path)
-                    except ProjectError:
-                        data = {}
-                    if isinstance(data, dict):
-                        rows.append((data.get("name") or path.stem, project.relative(path)))
-                if rows and folder == "test_suites":
-                    title = QListWidgetItem(tr("Test paketleri"))
-                    title.setFlags(Qt.ItemFlag.NoItemFlags)
-                    self.list.addItem(title)
-                for name, relative in sorted(rows, key=lambda row: row[0].casefold()):
-                    item = QListWidgetItem(name)
-                    item.setData(ROLE, relative)
-                    item.setToolTip(name)
-                    self.list.addItem(item)
+            cases, suites = self.read("test_cases"), self.read("test_suites")
+            known = {data.get("id"): (name, relative) for name, relative, data in cases}
+            for name, relative, data in cases:
+                self.add_item(self.list, name, relative, data.get("id", ""))
+            if suites:
+                caption = self.add_item(self.list, tr("Test setleri"))
+                caption.setFlags(Qt.ItemFlag.NoItemFlags)
+                caption.setForeground(0, QColor(colors()["muted"]))
+            for name, relative, data in suites:
+                owner = self.add_item(self.list, name, relative, data.get("id", ""))
+                for identifier in data.get("cases", []):
+                    if identifier in known:
+                        self.add_item(owner, *known[identifier], identifier)
+                owner.setExpanded(relative not in self.closed)
+        self.show_states()
         self.select(self.current)
+
+    def show_states(self):
+        studio, palette = self.studio, colors()
+        live = studio.run_case if studio.is_running() else ""
+        for item in self.items():
+            relative, identifier = item.data(0, ROLE) or "", item.data(0, IDENTITY)
+            status = (studio.run_outcomes.get(identifier) or {}).get("status", "")
+            if live and identifier == live and not studio.run_cases.get(live):
+                status = "PAUSED" if studio.run_state == "PAUSED" else "RUNNING"
+            if not relative:
+                continue
+            glyph, color = STATES.get(status) or (("set" if relative.startswith("test_suites") else "page"), "faint")
+            item.setIcon(0, QIcon(icon_pixmap(glyph, palette[color], scaled(15))))
 
     def select(self, relative):
         self.current = relative
+        chosen = self.list.selectedItems()
+        if relative and any(item.data(0, ROLE) == relative for item in chosen):
+            return
         with QSignalBlocker(self.list):
-            item = next((self.list.item(row) for row in range(self.list.count()) if self.list.item(row).data(ROLE) == relative and relative), None)
-            self.list.setCurrentItem(item)
-            if item is None:
-                self.list.clearSelection()
+            self.list.clearSelection()
+            if item := next((item for item in self.items() if relative and item.data(0, ROLE) == relative), None):
+                self.list.setCurrentItem(item)
+        self.list.viewport().update()
 
-    def open_item(self, item, _=None):
-        if item and item.data(ROLE):
-            self.studio.open_editor(item.data(ROLE))
+    def chosen(self):
+        return list(dict.fromkeys(relative for item in self.list.selectedItems() if (relative := item.data(0, ROLE))))
+
+    def chosen_changed(self):
+        chosen = self.chosen()
+        if len(chosen) == 1 and len(self.list.selectedItems()) == 1:
+            self.studio.open_editor(chosen[0])
 
     def open_add(self):
         menu = Menu(parent=self)
         menu.addAction(tr("Yeni test"), self.studio.new_case)
         menu.addAction(tr("Yeni Python testi"), lambda: self.studio.new_case(mode="python"))
-        menu.addAction(tr("Yeni test paketi"), self.studio.new_suite)
+        menu.addAction(tr("Yeni test seti"), lambda: self.studio.new_suite())
         menu.exec(self.add_btn.mapToGlobal(self.add_btn.rect().bottomLeft()))
 
     def menu(self, position):
         item = self.list.itemAt(position)
-        relative = item.data(ROLE) if item else ""
+        relative = item.data(0, ROLE) if item else ""
         if not relative:
             return
-        menu, running = Menu(parent=self), self.studio.is_running()
-        for label, operation in ((tr("Yeniden adlandır"), "rename"), (tr("Çoğalt"), "duplicate"), (tr("Dosyayı taşı"), "move"), (tr("Sil"), "delete")):
-            menu.addAction(label, lambda operation=operation: self.studio.mutate_resource(operation, relative)).setEnabled(not running)
+        studio, menu, free = self.studio, Menu(parent=self), not self.studio.is_running()
+        chosen = self.chosen() if relative in self.chosen() else [relative]
+        cases = [path for path in chosen if path.startswith("test_cases/")]
+        suites = [(path, name) for name, path, _ in self.read("test_suites")]
+        many, owner = len(chosen) > 1, item.parent().data(0, ROLE) if item.parent() else ""
+        if cases and len(cases) == len(chosen) or not many:
+            menu.addAction(tr("Seçilen {} testi çalıştır", len(cases)) if many else tr("Çalıştır"),
+                           lambda: studio.run(cases=tuple(cases)) if cases else studio.run_suite(relative)).setEnabled(free)
+        if not many:
+            menu.addAction(tr("Zamanla…"), lambda: studio.open_schedules(relative))
+        if cases:
+            menu.addSeparator()
+            menu.addAction(tr("Seçilenlerden set oluştur") if many else tr("Bu testle yeni set oluştur"), lambda: studio.new_suite(cases)).setEnabled(free)
+            into = menu.addMenu(tr("Sete ekle"))
+            into.setEnabled(free and bool(suites))
+            for path, name in suites:
+                into.addAction(name, lambda path=path: studio.add_to_suite(path, cases))
+        if owner:
+            menu.addAction(tr("Setten çıkar"), lambda: studio.drop_from_suite(owner, item.data(0, IDENTITY))).setEnabled(free)
+        if not many:
+            menu.addSeparator()
+            for label, operation in ((tr("Yeniden adlandır"), "rename"), (tr("Çoğalt"), "duplicate"), (tr("Dosyayı taşı"), "move"), (tr("Sil"), "delete")):
+                menu.addAction(label, lambda operation=operation: studio.mutate_resource(operation, relative)).setEnabled(free)
         menu.exec(self.list.viewport().mapToGlobal(position))
 
 

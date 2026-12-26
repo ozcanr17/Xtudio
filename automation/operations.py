@@ -311,10 +311,10 @@ WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_y
 IMAGE_NAMES = {operation.name for operation in IMAGE_OPERATIONS}
 TYPES = {
     "metin_alani": (tr("Metin alanı"), "textbox"), "dugme": (tr("Düğme"), "button"), "baglanti": (tr("Bağlantı"), "link"),
-    "liste": (tr("Açılır liste"), "combobox"), "gorsel": (tr("Görsel"), "image"), "video": (tr("Video"), "video"), "ses": (tr("Ses"), "live"),
-    "metin": (tr("Metin"), "text"), "onay": (tr("Onay kutusu"), "check"), "secenek": (tr("Seçenek"), "record"), "tablo": (tr("Tablo"), "group"),
-    "dosya": (tr("Dosya alanı"), "open"), "sekme": (tr("Sekme"), "button"), "kaydirici": (tr("Kaydırıcı"), "textbox"),
-    "grup": (tr("Liste"), "group"), "cerceve": (tr("Çerçeve"), "dialog"), "pencere": (tr("Pencere"), "dialog"), "nesne": (tr("Nesne"), "target"),
+    "liste": (tr("Açılır liste"), "combobox"), "gorsel": (tr("Görsel"), "image"), "video": (tr("Video"), "video"), "ses": (tr("Ses"), "audio"),
+    "metin": (tr("Metin"), "text"), "onay": (tr("Onay kutusu"), "checkbox"), "secenek": (tr("Seçenek"), "radio"), "tablo": (tr("Tablo"), "table"),
+    "dosya": (tr("Dosya alanı"), "upload"), "sekme": (tr("Sekme"), "tab"), "kaydirici": (tr("Kaydırıcı"), "slider"),
+    "grup": (tr("Liste"), "list"), "cerceve": (tr("Çerçeve"), "frame"), "pencere": (tr("Pencere"), "dialog"), "nesne": (tr("Nesne"), "object"),
 }
 ROLES = {
     "textbox": "metin_alani", "searchbox": "metin_alani", "edit": "metin_alani", "password": "metin_alani", "date": "metin_alani",

@@ -25,6 +25,16 @@ Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **
 
 **Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve aksiyon ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
 
+### Sonuç ayrıntısı
+
+Başarısız adımın nedeni Kayıt, Testler, set ve Koşum ekranlarında listenin hemen altında yazar; metin fareyle seçilir veya kopyala düğmesiyle alınır, birden çok hata varsa ok sıradakine geçer. Sonuç etiketine veya **Ayrıntı** düğmesine tıklayınca neden, yapılabilecekler, ekran görüntüsü ve teknik ayrıntı bir pencerede açılır.
+
+Alt çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını engelleyen sorunları gösterir: eksik görsel, boş adım, başlatılamayan çalıştırma. Test başka bir ekrandayken başarısız biterse yalnız kısa bir bildirim çıkar, tıklayınca **Koşum** açılır. Kayıt ekranındaki görüntüler geçicidir: taslak yeniden oynatılınca, silinince veya teste aktarılınca silinir.
+
+### Test setleri
+
+Test listesinde birkaç test seçip sağ tıklayın ve **Seçilenlerden set oluştur** deyin. Set ekranında testler sürüklenerek sıralanır, tıklanınca adımları açılır, çift tıklanınca testin kendisi açılır. Çalışırken biten test sayısı, süre ve şu anki adım görünür. **Ayarlar** sekmesinde tekrar sayısı, ortam ve ilk hatada durma seçilir.
+
 ## Görsel ve bölge alma
 
 Sol tuşla sürükleyerek alanı çizin. **Sağ tık** tıklanacak noktayı belirler, seçimin **dışına** sürüklemek yeniden seçer, **Enter** veya **Boşluk** kaydeder, **Esc** vazgeçer. Görselin koddaki adı projeden gelir: `magaza.image_1`. Eski `gorseller.` ile başlayan kod çalışmaya devam eder.
@@ -40,24 +50,30 @@ Gösterilen nesne, görsel ve bölgenin çerçeve rengi ve süresi **Ayarlar**�
 Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screenshots/<kimlik>/`, olay günlüğü `logs/<kimlik>.jsonl` olarak projede saklanır. **Koşum** ekranı bunları listeler; ada ve sonuca göre süzülür. Seçilen çalıştırmanın adımları, hatanın nedeni ve görüntüsü sağda görünür.
 
 - **Dışa aktar** tek dosyalık HTML raporu, görüntüleriyle ZIP, CSV, JUnit XML veya ham JSON kaydeder.
+- Bir testin seçili adımlarla veya durdurularak yapılan denemeleri gün içinde tek satırda toplanır, tıklayınca açılır. **Denemeler hariç** süzgeci yalnız tam çalıştırmaları gösterir.
+- Ctrl, Shift veya Ctrl+A ile birden çok sonuç seçilir; Delete tuşu veya çöp kutusu düğmesi hepsini siler.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
 - Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
 - **Hatada dur** testi ilk hatada bitirir, **Hatada devam et** ekran görüntüsünü alıp sonraki adıma geçer; test yine başarısız sayılır. Seçim Testler ekranının altında ve ayarlarda durur, adımın **Hata durumunda** ayarı varsa o geçerlidir.
 - Görseli projede olmayan adım listede işaretlenir ve sağ altta yazar. Görsel son açılan projelerden birinde duruyorsa aynı yerden **Eksik görselleri projeye getir** ile kopyalanır. Çalıştırmadan önce ayrıca sorulur.
+
+### Zamanlanmış koşular
+
+Takvim düğmesi veya test listesindeki **Zamanla…** bir testi ya da seti her gün, hafta içi, seçilen günlerde veya bir kez çalıştırır. Normalde Xtudio açık ve proje yüklü olmalıdır; bir saatten çok geciken koşu atlanır. **Xtudio kapalıyken de çalıştır** seçilirse zamanlama Windows Görev Zamanlayıcı’ya eklenir, silinince veya durdurulunca oradan da kalkar. Zamanlama, kaydedildiği andaki tarayıcı ayarlarını kullanır.
 
 ## Ayarlar
 
 | Bölüm | Etkisi |
 | --- | --- |
 | Genel | Dil, yazı tipi ve otomatik kayıt. Dil, uygulama yeniden açılınca değişir. |
-| Tarayıcı | Kurulu Chrome veya Edge. **Her çalıştırmada temiz oturumla başla** kapalıyken çerezler ve girişler bu bilgisayarda saklanır; tarama ve test oturumları ayrıdır. |
+| Tarayıcı | Kurulu Chrome veya Edge. **Her çalıştırmada temiz oturumla başla** kapalıyken çerezler ve girişler bu bilgisayarda saklanır; tarama ve test oturumları ayrıdır. **Test bitince tarayıcı açık kalsın** açıkken sonraki test aynı pencereden sürer. |
 | Tarayıcı, açılış sayfası | Adres alanını doldurur, istenirse projeyle birlikte açılır. |
 | Tarayıcı, ekran | Tarayıcının açılacağı ekran, pencere boyutu, tam ekran (F11) ve sayfa yakınlaştırması. Telefon boyutunda dokunmatik görünüm kullanılır. |
 | Tarayıcı, siteye bildirilenler | Tercih edilen dil, açık veya koyu görünüm, geçersiz sertifikaların kabulü. |
 | Çalıştırma | Arka planda çalışma, adımlar arası bekleme, ekran görüntüsü ve saklanacak sonuç sayısı. |
 | Tarama | Görünen bölüm, site içi pencereler, iframe’ler, gizli nesneler, metin ve görseller. |
 | İstemler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
-| Bağlantı | Yerel CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |
+| Bağlantı | Xtudio penceresi, sizin açık tarayıcınız veya adresi yazılan CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |
 
 Tarayıcı gizli çalışırken **Bana sor** seçenekleri Vazgeç ve Reddet olarak uygulanır. İndirilen dosyalar projenin `downloads/` klasörüne, aynı ad varsa numarayla kaydedilir. Bir testteki tarayıcı açma adımı farklı bir tarayıcı seçiyorsa adımın seçimi geçerlidir. CLI bu ayarları değil, projenin `configuration/browser.json` dosyasını kullanır.
 

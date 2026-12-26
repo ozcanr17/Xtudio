@@ -10,33 +10,38 @@ from app.projects.project import new_id, new_step
 from automation.operations import free_operations, sections
 from automation.steps import wait_params
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
+from app.ui.components.preview import show_image
+from app.ui.steps.result_sheet import show_result
 from app.ui.steps.step_table import Cell, StepTable, badge_width
-from app.ui.steps.step_view import RESULTS, kind, value_cell
+from app.ui.steps.step_view import RESULTS, compared, decimal, kind, step_label, value_cell
 from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
 
-HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"))
-WIDTHS = (70, 142, 0, 0, badge_width({look[0] for look in RESULTS.values()}))
-RESULT = 4
+HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"), tr("Görüntü"))
+WIDTHS = (70, 142, 0, 0, badge_width({look[0] for look in RESULTS.values()}), 92)
+RESULT, SHOT = 4, 5
 MARKS = {
     "breakpoint": (tr("Durak: test seçili adımdan sonra bekler, sen Devam et deyince sürer"), tr("Altına durak koy"), tr("Alttaki durağı kaldır")),
     "finish": (tr("Bitiş: test seçili adımdan sonra biter, kalan adımlar çalışmaz"), tr("Testi bu adımdan sonra bitir"), tr("Bitişi kaldır")),
 }
 
 
-def step_cells(step, index, names, project, status=""):
+def step_cells(step, index, names, project, status="", shot=""):
     label, glyph = kind(step)
     empty = not step.get("action")
     color, dim = "faint" if empty else "text", not step.get("enabled", True)
     lost = "warning" if image_key(step) and lack(project, step) else None
     return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim),
             Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim), value_cell(step, names.value(step), project, color=color, dim=dim),
-            Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""))
+            Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""), Cell("", picture=shot))
 
 
 class StepCommands:
     def build_grid(self, name):
         self.grid = StepTable(HEADERS, WIDTHS)
         self.grid.setAccessibleName(name)
+        self.grid.inspectable, self.grid.shot_column = True, SHOT
+        self.grid.inspected.connect(self.show_step_result)
+        self.grid.opened.connect(self.open_shot)
         self.grid.setSelectionMode(self.grid.SelectionMode.ExtendedSelection)
         self.grid.moved.connect(self.drag)
         self.grid.shifted.connect(self.move)
@@ -192,6 +197,27 @@ class StepCommands:
 
     def show_results_column(self):
         self.grid.setColumnHidden(RESULT, not self.results and all(step.get("enabled", True) for step in self.steps))
+        self.grid.setColumnHidden(SHOT, not any(self.shot(step) for step in self.steps))
+
+    def open_shot(self, row):
+        if 0 <= row < len(self.steps) and (path := self.shot(self.steps[row])):
+            show_image(self, path, tr("{}. adımın ekran görüntüsü", row + 1))
+
+    def show_step_result(self, row):
+        if not 0 <= row < len(self.steps):
+            return
+        step, names = self.steps[row], self.step_names()
+        event = self.outcome(step)
+        name = "  ·  ".join(part for part in dict.fromkeys((step_label(step), names.object(step))) if part)
+        facts = tr("Süre: {} sn", decimal(round(event["duration"], 1))) if event.get("duration") is not None else ""
+        show_result(self, name, event.get("status") or "", number=row + 1, message=event.get("message") or "",
+                    values=compared(step, event), facts=facts, shot=self.shot(step))
+
+    def result_commands(self):
+        row = self.grid.currentRow()
+        step = self.steps[row] if 0 <= row < len(self.steps) and self.grid.rows() else {}
+        result = [(tr("Sonucun ayrıntısı"), lambda: self.show_step_result(row), True)] if step and self.outcome(step).get("status") else []
+        return [*result, *([(tr("Ekran görüntüsünü aç"), lambda: self.open_shot(row), True)] if step and self.shot(step) else [])]
 
     def mark_row(self):
         rows = self.grid.rows()
@@ -208,7 +234,6 @@ class StepCommands:
         place = bar.value()
         self.toggle(key, row - (key == "finish"))
         bar.setValue(place)
-
 
     def lacking(self):
         return [(index, text) for index, step in enumerate(self.steps) if (text := lack(self.step_project(), step))]

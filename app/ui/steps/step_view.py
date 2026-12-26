@@ -150,6 +150,7 @@ def value_cell(step, text, project=None, **style):
 
 RESULTS = {status: (label, glyph, color, False, "", background) for status, label, glyph, color, background in (
     ("RUNNING", tr("Çalışıyor"), "run", "focus", "selection"), ("PASS", tr("Geçti"), "check", "success", "success_bg"),
+    ("PAUSED", tr("Bekliyor"), "pause", "next", "surface"),
     ("FAIL", tr("Başarısız"), "close", "error", "error_bg"), ("ERROR", tr("Hata"), "close", "error", "error_bg"),
     ("NOT_RUN", tr("Çalışmadı"), "minimize", "muted", "surface"), ("CANCELLED", tr("Durduruldu"), "stop", "muted", "surface"), ("SKIP", tr("Atlandı"), "minimize", "muted", "surface"),
     ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
@@ -179,14 +180,21 @@ def actual_text(step, actual):
     return text_value(actual) or tr("Boş")
 
 
+def compared(step, event):
+    if event.get("status") != "FAIL" or "actual" not in event:
+        return ()
+    expected = value_text(step)
+    if "${" in expected:
+        expected = text_value(event.get("expected"))
+    place = tr("Sayfada") if step["action"] not in {"assert.equal", "assert.range"} else tr("Bulunan")
+    return (tr("Beklenen"), expected), (place, actual_text(step, event["actual"]))
+
+
 def result_note(step, event):
     status, parts = event.get("status"), []
-    if status == "FAIL" and "actual" in event:
-        expected = value_text(step)
-        if "${" in expected:
-            expected = text_value(event.get("expected"))
-        place = tr("Sayfada") if step["action"] not in {"assert.equal", "assert.range"} else tr("Bulunan")
-        parts = [(tr("Beklenen: {}. {}: ", expected, place), "text"), (actual_text(step, event["actual"]), "strong")]
+    if values := compared(step, event):
+        (_, expected), (place, found) = values
+        parts = [(tr("Beklenen: {}. {}: ", expected, place), "text"), (found, "strong")]
     elif status in {"FAIL", "ERROR"}:
         parts = [(explain(event.get("message") or ""), "error")]
     if parts and event.get("screenshot"):

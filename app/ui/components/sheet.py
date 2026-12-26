@@ -1,5 +1,5 @@
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QColorDialog, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from app.language import tr
@@ -96,7 +96,7 @@ def text_label(text):
     return label
 
 
-def choose(parent, title, text, options, *, detail="", glyph="help", role="focus"):
+def choose(parent, title, text, options, *, detail="", glyph="help", role="focus", copied=""):
     sheet, answer = Sheet(parent, title), []
     sheet.sign(glyph, role)
     sheet.body.addWidget(text_label(text))
@@ -115,6 +115,8 @@ def choose(parent, title, text, options, *, detail="", glyph="help", role="focus
         control = button(label, lambda _=False, key=key: pick(key), primary=index == 0)
         control.setAutoDefault(index == 0)
         controls.append(control)
+    if copied:
+        controls.append(copy_button(copied))
     sheet.buttons(*reversed(controls))
     controls[0].setDefault(True)
     controls[0].setFocus()
@@ -127,8 +129,21 @@ def ask(parent, title, text, accept, refuse, *, detail="", danger=False):
     return bool(choose(parent, title, text, options, detail=detail, **({"glyph": "warning", "role": "logo"} if danger else {})))
 
 
-def notify(parent, title, text, *, error=False):
-    choose(parent, title, text, ((True, tr("Tamam")),), glyph="warning" if error else "help", role="error" if error else "focus")
+def copy_button(text):
+    control = button(tr("Kopyala"), lambda: None, glyph="copy")
+
+    def copy():
+        QGuiApplication.clipboard().setText(text)
+        control.setText(tr("Kopyalandı"))
+        QTimer.singleShot(1500, control, lambda: control.setText(tr("Kopyala")))
+
+    control.clicked.connect(copy)
+    control.setAutoDefault(False)
+    return control
+
+
+def notify(parent, title, text, *, error=False, detail=""):
+    choose(parent, title, text, ((True, tr("Tamam")),), detail=detail, copied="\n".join(filter(None, (text, detail))), glyph="warning" if error else "help", role="error" if error else "focus")
 
 
 def prompt(parent, title, label, field, value):

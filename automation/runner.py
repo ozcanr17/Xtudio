@@ -448,7 +448,9 @@ class Runner:
                          "message": "Partial run starts with fresh engines. Include prerequisite steps when needed."})
         environment, variables = self._variables(suite)
         self.report = {"id": self.run_id, "root": str(self.project.root), "project": self.project.name,
-                       "suite": suite.get("name"), "environment": environment, "started": timestamp(), "cases": []}
+                       "suite": suite.get("name"), "environment": environment, "started": timestamp(), "cases": [],
+                       **({"partial": True} if selection or from_step is not None else {}),
+                       **({"source": source} if (source := os.environ.get("RPA_STUDIO_RUN_SOURCE")) else {})}
         runtime = Runtime(self.project, headless=self.headless, checkpoint=self.checkpoint, emit=self._event)
         # Desktop engines acquire the same lease even during headless web runs.
         runtime.acquire_desktop = self.lease.acquire

@@ -14,7 +14,7 @@ from app.ui.components.sheet import ask, prompt_text
 from app.ui.components.widgets import Menu, table_cell
 
 KINDS = {"site": tr("Site"), "page": tr("Sayfa"), "frame": tr("Çerçeve"), "dialog": tr("Site içi pencere"), "window": tr("Pencere"), "group": tr("Grup")}
-GLYPHS = {"site": "site", "page": "page", "frame": "dialog", "dialog": "dialog", "window": "dialog"}
+GLYPHS = {"site": "site", "page": "page", "frame": "frame", "dialog": "dialog", "window": "dialog"}
 SHIFTS = {"up": ("shift", -1), "down": ("shift", 1), "indent": ("indent",), "outdent": ("outdent",)}
 
 

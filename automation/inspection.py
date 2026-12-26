@@ -73,6 +73,9 @@ def safe_url(url):
     return url
 
 
+ZOOM_LEVELS = 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500
+
+
 class WebInspector:
     def __init__(self, web: Web, stopped=lambda: False):
         self.web = web
@@ -89,6 +92,8 @@ class WebInspector:
         self.site_roots = {}
         self.activity = deque()
         self.auto_scripts = False
+        self.shape = self.shape_session = None
+        self.zooms, self.percents = {}, {}
         self.scan_total = 0
         self.scan_limit = 4500
         self.scan_details = True
@@ -116,18 +121,21 @@ class WebInspector:
         self.page_info.clear()
         self.navigation.clear()
         self.record_tabs.clear()
+        self.zooms.clear()
+        self.percents.clear()
+        self.shape = self.shape_session = None
         self.site_roots.clear()
         self.activity.clear()
         self.auto_scripts = False
 
     def _pages(self):
-        return self.web.context.pages if self.web.context else []
+        return self.web.pages if self.web.context else []
 
     def foreground_page(self):
         from playwright.sync_api import Error as PlaywrightError
 
         current = self.web.active()
-        pages = self._pages()
+        pages = self.web.context.pages
         if len(pages) < 2:
             return current
         visible = []
@@ -139,10 +147,13 @@ class WebInspector:
                     continue
                 raise
             if focused:
+                self.web.others.discard(page)
                 return page
             if state == "visible":
                 visible.append(page)
-        return current if current in visible or not visible else visible[-1]
+        chosen = current if current in visible or not visible else visible[-1]
+        self.web.others.discard(chosen)
+        return chosen
 
     def _frames(self, page):
         for frame in page.frames:
@@ -238,7 +249,59 @@ class WebInspector:
         self._resolve(entry, scope, immediate=True)
         self.activity.append(entry)
 
+    def _window_shape(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            page = self.web.active()
+            if self.shape_session is None or self.shape_session[0] is not page:
+                self.shape_session = page, self.web.context.new_cdp_session(page)
+            bounds = self.shape_session[1].send("Browser.getWindowForTarget")["bounds"]
+            return bounds.get("windowState", "normal"), (bounds.get("left"), bounds.get("top"))
+        except (AutomationError, PlaywrightError):
+            self.shape_session = None
+            return None
+
+    @staticmethod
+    def _density(page):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            shown, density = page.evaluate("() => [document.visibilityState === 'visible', devicePixelRatio]")
+            return density if shown else None
+        except PlaywrightError:
+            return None
+
+    def _note(self, kind, page, **details):
+        self.activity.append({"type": kind, "index": self.record_tabs.setdefault(page, len(self.record_tabs)),
+                              "page_id": id(page), "time": round(time.time() * 1000), **details})
+
+    def _watch_window(self):
+        before, now = self.shape, self._window_shape()
+        if now is None or now[0] == "minimized":
+            return
+        self.shape = now
+        if before and before[0] != now[0]:
+            self._note("window", self.web.active(), state=now[0])
+        moved = before is None or before != now
+        for page in self._pages():
+            density = self._density(page)
+            former = self.zooms.get(page)
+            if density is None:
+                continue
+            if not former or moved:
+                self.zooms[page] = density
+            elif abs(density / former - 1) > .02:
+                self.zooms[page] = density
+                self.percents[page] = self.percents.get(page, 100) * density / former
+                self._note("zoom", page, percent=min(ZOOM_LEVELS, key=lambda level: abs(level - self.percents[page])))
+
+    def _page_closed(self, page):
+        if self.active_mode == "record" and page in self.record_tabs and self._pages():
+            self._note("tab_closed", page)
+
     def _observe_page(self, page):
+        page.on("close", lambda _: self._page_closed(page))
         page.on("framenavigated", lambda frame: self._on_navigation(page, frame))
         if self.active_mode == "record":
             self.navigation[page] = ""
@@ -317,6 +380,8 @@ class WebInspector:
             self.activity.clear()
             self.navigation = {page: page.url for page in self._pages()}
             self.record_tabs = {page: index for index, page in enumerate(self._pages())}
+            self.shape = self._window_shape()
+            self.zooms = {page: self._density(page) for page in self._pages()}
         for page in self._pages():
             self._page_details(page)
             for frame, _ in self._frames(page):
@@ -471,6 +536,7 @@ class WebInspector:
         if self.active_mode == "live":
             activity.extend({"type": "live", **item} for item in self.scan(only_new=True))
         if self.active_mode == "record":
+            self._watch_window()
             self._name_pages()
             activity.extend(self.activity)
             self.activity.clear()

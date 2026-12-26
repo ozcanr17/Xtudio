@@ -157,6 +157,6 @@ class WindowsIntegrationTests(unittest.TestCase):
                 QTest.qWait(30)
         self.assertFalse(studio.isMinimized(), inspector.status.text())
         self.assertIsNone(studio.project)
-        self.assertEqual(inspector.window.currentText(), self.title)
+        self.assertEqual(inspector.window_choice.currentText(), self.title)
         self.assertEqual(inspector.panel.title.text(), "Apply")
         studio.close()

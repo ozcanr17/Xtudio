@@ -1,4 +1,5 @@
 """Offline typography, Studio palettes and toolbar icons."""
+import json
 from functools import lru_cache
 from pathlib import Path
 
@@ -77,40 +78,10 @@ def apply_palette(app):
     app.setPalette(palette)
 
 
-FRAME = "M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"
-FIELD = "M3 7h18v10H3z"
-ICONS = {
-    "logo": FRAME + "M8.5 8.5l7 7M15.5 8.5l-7 7", "arrow": "M5 12h13M13 7l5 5-5 5",
-    "scan": FRAME + "M3 12h18", "target": FRAME + "M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2",
-    "live": "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10",
-    "pick": "M6 4l13 7-6 2-2 6z", "up": "M12 19V6M7 11l5-5 5 5", "down": "M12 5v13M7 13l5 5 5-5",
-    "check": "M5 12l5 5 9-10", "close": "M6 6l12 12M18 6L6 18", "minimize": "M6 12h12",
-    "maximize": "M6 6h12v12H6z", "restore": "M5 9h10v10H5zM9 9V5h10v10h-4", "add": "M12 5v14M5 12h14",
-    "run": "M8 5l11 7-11 7z", "stop": "M7 7h10v10H7z", "pause": "M8 5v14M16 5v14",
-    "record": "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10",
-    "menu": "M4 7h16M4 12h16M4 17h16", "tabs": "M3 5h18v14H3zM3 9h18M10 5v4M15 5v4",
-    "copy": "M8 8h12v12H8zM16 8V4H4v12h4", "paste": "M8 5H5v16h14V5h-3M9 3h6v4H9z",
-    "drop": "M14 5l5 5M12.5 6.5l5 5M15 9l-8 8-3 3-1-1 3-3 8-8M16.500 7.500l2-2a1.800 1.800 0 0 0-2.500-2.500l-2 2",
-    "more": "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
-    "undo": "M8.5 13.500L4 9l4.500-4.500M4 9h10a5.500 5.500 0 0 1 0 11h-3", "redo": "M15.500 13.500L20 9l-4.500-4.500M20 9H10a5.500 5.500 0 0 0 0 11h3",
-    "trash": "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5", "warning": "M12 4l9 16H3zM12 10v5M12 17.500h.1",
-    "help": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.400-1.100.9-1.100 1.800M12 16.700h.1",
-    "clock": "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2",
-    "collapse": "M5 15l7-7 7 7", "right": "M9 5l7 7-7 7", "left": "M15 5l-7 7 7 7", "expand": "M5 9l7 7 7-7",
-    "settings": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M10 3h4l.6 2.6 2 1.2 2.6-.8 2 3.4-2 1.9v2.4l2 1.9-2 3.4-2.6-.8"
-                "-2 1.2L14 21h-4l-.6-2.6-2-1.2-2.6.8-2-3.4 2-1.9v-2.4l-2-1.9 2-3.4 2.6.8 2-1.2z",
-    "site": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c4 4 4 14 0 18M12 3c-4 4-4 14 0 18",
-    "page": "M6 3h8l4 4v14H6zM14 3v4h4", "dialog": "M3 4h18v16H3zM8 9h8v7H8z", "group": "M3 6h6l2 3h10v10H3z",
-    "textbox": FIELD + "M7 10v4", "button": FIELD + "M9 12h6", "combobox": FIELD + "M13 11l2 2 2-2",
-    "link": "M10 14l4-4M9 9l-3 3a3.6 3.6 0 0 0 5 5l3-3M15 15l3-3a3.6 3.6 0 0 0-5-5l-3 3",
-    "image": "M3 5h18v14H3zM3 17l6-6 4 4 3-3 5 5", "video": "M3 5h18v14H3zM10 9l5 3-5 3z", "text": "M5 6h14M12 6v13",
-    "project": "M3 6h6l2 3h10v10H3z", "open": "M3 6h6l2 3h10v10H3zM3 13h18", "save": "M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6",
-    "capture": "M3 7h4l2-3h6l2 3h4v12H3zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
-    "windows": "M4 6l7-1v6.500H4zM13 4.700L20 4v7.500h-7zM4 13.500h7V20l-7-1zM13 13.500h7V21l-7-.8z", "resize": "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7", "flag": "M6 21V4h12l-3 4.500 3 4.500H6",
-    "keyboard": "M3 6h18v12H3zM7 10h.1M11 10h.1M15 10h.1M17.500 10h.1M8 14h8",
-    "debug": "M8 8h8v7l-4 4-4-4zM9 8V5h6v3M4 9l4 2M20 9l-4 2M4 18l4-3M20 18l-4-3",
-}
-ICONS["inspect"] = ICONS["pick"]
+ICON_FOLDER = Path(__file__).resolve().parents[2] / "assets" / "icons"
+LOGO = "M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8.5 8.5l7 7M15.5 8.5l-7 7"
+LINES = json.loads((ICON_FOLDER / "lines.json").read_text(encoding="ascii"))
+ICONS = {"logo": LOGO, **json.loads((ICON_FOLDER / "uicons.json").read_text(encoding="ascii")), **LINES}
 
 
 @lru_cache(maxsize=512)
@@ -118,9 +89,10 @@ def icon_pixmap(name, color, size=16, weight=1.75):
     ratio = 2
     pixmap = QPixmap(size * ratio, size * ratio)
     pixmap.fill(Qt.GlobalColor.transparent)
-    edge, joint = ("square", "miter") if name == "logo" else ("round", "round")
-    source = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{ICONS[name]}" fill="none" '
-              f'stroke="{color}" stroke-width="{weight}" stroke-linecap="{edge}" stroke-linejoin="{joint}"/></svg>')
+    cap, join = ("square", "miter") if name == "logo" else ("round", "round")
+    paint = (f'fill="none" stroke="{color}" stroke-width="{weight}" stroke-linecap="{cap}" stroke-linejoin="{join}"'
+             if name == "logo" or name in LINES else f'fill="{color}"')
+    source = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{ICONS[name]}" {paint}/></svg>'
     painter = QPainter(pixmap)
     QSvgRenderer(QByteArray(source.encode("ascii"))).render(painter, QRectF(pixmap.rect()))
     painter.end()
@@ -169,22 +141,22 @@ def stylesheet(chosen=""):
     QToolTip {{ background: {c['panel']}; color: {c['text']}; border: 1px solid {c['line']}; padding: 5px 7px; }}
     QDockWidget::title {{ background: {c['bg']}; color: {c['muted']}; padding: 8px; border: 1px solid {c['line']}; }}
     QMainWindow::separator {{ background: {c['line']}; width: 3px; height: 3px; }}
-    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {c['input']}; border: 1px solid {c['line']};
+    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit, QDateEdit {{ background: {c['input']}; border: 1px solid {c['line']};
         border-radius: {RADIUS}px; padding: 0 10px; min-height: {control}px; selection-background-color: {c['selection']};
         selection-color: {c['text']}; }}
     QPlainTextEdit, QTextBrowser {{ background: {c['input']}; border: 1px solid {c['line']}; border-radius: 10px;
         padding: 7px 10px; selection-background-color: {c['selection']}; selection-color: {c['text']}; }}
-    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{
+    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTimeEdit:focus, QDateEdit:focus, QPlainTextEdit:focus {{
         border-color: {c['focus']}; }}
     QLineEdit[invalid="true"] {{ border-color: {c['error']}; }}
     QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {c['faint']}; background: transparent; }}
     QComboBox::drop-down {{ border: 0; width: 24px; }}
     QComboBox::down-arrow {{ image: url(ICONS/expand.svg); width: 11px; height: 11px; }}
-    QSpinBox::up-button, QSpinBox::down-button {{ width: 22px; border: 0; background: transparent; subcontrol-origin: border; }}
-    QSpinBox::up-button {{ subcontrol-position: top right; }}
-    QSpinBox::down-button {{ subcontrol-position: bottom right; }}
-    QSpinBox::up-arrow {{ image: url(ICONS/collapse.svg); width: 9px; height: 9px; }}
-    QSpinBox::down-arrow {{ image: url(ICONS/expand.svg); width: 9px; height: 9px; }}
+    QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ width: 22px; border: 0; background: transparent; subcontrol-origin: border; }}
+    QAbstractSpinBox::up-button {{ subcontrol-position: top right; }}
+    QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; }}
+    QAbstractSpinBox::up-arrow {{ image: url(ICONS/collapse.svg); width: 9px; height: 9px; }}
+    QAbstractSpinBox::down-arrow {{ image: url(ICONS/expand.svg); width: 9px; height: 9px; }}
     QComboBox QLineEdit {{ border: 0; padding: 0; background: transparent; }}
     QComboBox {{ combobox-popup: 0; }}
     QComboBoxPrivateContainer {{ background: transparent; border: 0; }}
@@ -207,6 +179,7 @@ def stylesheet(chosen=""):
     QFrame[divider="true"] {{ background: {c['line']}; border: 0; }}
     QFrame[sheet="true"] {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 14px; }}
     QFrame[sheet="true"] QColorDialog {{ background: {c['panel']}; }}
+    QFrame[cause="true"] {{ background: {c['error_bg']}; border: 0; border-radius: 10px; }}
     QFrame[card="true"] {{ background: {c['surface']}; border: 0; border-radius: 12px; }}
     QFrame[card="true"] QPushButton {{ background: {c['hover']}; }}
     QFrame[card="true"] QPushButton[quiet="true"] {{ background: transparent; }}

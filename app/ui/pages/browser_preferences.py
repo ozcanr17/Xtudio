@@ -1,5 +1,5 @@
 from PySide6.QtCore import QStandardPaths, QUrl
-from PySide6.QtGui import QColor, QFontInfo
+from PySide6.QtGui import QColor, QFontInfo, QGuiApplication
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
 from app.browser import browser_session
@@ -9,12 +9,14 @@ from app.ui.objects.object_panel import line, scroll_area
 from app.ui.components.placement import explain_with
 from app.ui.components.side_page import SidePage
 from app.ui.steps.operation_form import swatch_icon
+from automation import browser_host
 from automation.highlight import COLORS as HIGHLIGHT
 from app.ui.components.sheet import ask
 from app.ui.components.theme import font_choices, scaled
 from app.ui.components.widgets import button, combo, heading, muted, set_flag
 
 LANGUAGES = (("tr", "Türkçe"), ("en", "English"))
+ALLOW_PAGE = "chrome://inspect/#remote-debugging"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 UNAVAILABLE = tr("Yerel oturuma bağlanırken uygulanmaz; o tarayıcının kendi ayarı geçerlidir.")
 
@@ -56,7 +58,7 @@ class StudioPreferences(SidePage):
         footer.addWidget(self.cancel_btn)
         footer.addWidget(self.save_btn)
         self.content.addLayout(footer)
-        self.endpoint.textChanged.connect(self.session_changed)
+        self.connection.currentIndexChanged.connect(self.session_changed)
         self.session_changed()
         self.kept = self.values()
         if section:
@@ -148,7 +150,9 @@ class StudioPreferences(SidePage):
         self.browser = self.select(column, tr("Testlerin açılacağı tarayıcı"), browsers(), self.settings.value("web_browser", "chrome"))
         clean = self.flag(column, "web_clean_session", tr("Her çalıştırmada temiz oturumla başla"),
                           tr("Kapalıyken çerezler ve girişler bu bilgisayarda saklanır. Testlerin oturumu tarama oturumundan ayrıdır."))
-        self.local_note(column, self.browser, clean)
+        keep = self.flag(column, "web_keep_open", tr("Test bitince tarayıcı açık kalsın"),
+                         tr("Sonraki test aynı pencerede sürer. Tarayıcı aç adımı olmayan test, açık sayfadan devam eder. Pencere, Tarayıcıyı kapat adımıyla veya sen kapatınca kapanır. Tarayıcı gösterilmeden çalışan testlerde açık kalmaz."))
+        self.local_note(column, clean, keep)
 
         self.part(column, tr("Açılış sayfası"))
         self.startup = self.row(column, tr("Web adresi"), QLineEdit(self.settings.value("web_startup", "")))
@@ -218,17 +222,41 @@ class StudioPreferences(SidePage):
 
     def connection_page(self):
         column = self.section("link", tr("Bağlantı", context="ayar"))
+        self.connection = self.choice(column, "web_connect", tr("Testler ve kayıt nerede çalışsın"))
+        self.running_help = muted(tr("Senin açtığın Chrome veya Edge kullanılır, girişlerin ve eklentilerin yerinde kalır, pencere hiç kapatılmaz. Hedef sayfa açıksa o sekmede, değilse yeni bir sekmede çalışılır.\n\n1. Tarayıcında aşağıdaki adresi aç ve uzaktan hata ayıklamaya izin ver.\n2. Xtudio bağlanırken tarayıcının sorduğu izni onayla. Tarayıcı bunu her bağlantıda yeniden sorar."))
+        self.running_help.setWordWrap(True)
+        column.addWidget(self.running_help)
+        self.running_row = QWidget()
+        row = QHBoxLayout(self.running_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.running_state = muted("")
+        self.running_state.setWordWrap(True)
+        row.addWidget(button(tr("Adresi kopyala"), self.copy_address, glyph="copy"))
+        row.addWidget(button(tr("Bağlantıyı denetle"), self.check_running, glyph="refresh"))
+        row.addWidget(self.running_state, 1)
+        column.addWidget(self.running_row)
         self.endpoint = self.row(column, tr("Yerel tarayıcı oturumu (CDP)"), QLineEdit(self.settings.value("web_endpoint", "")))
         self.endpoint.setPlaceholderText("http://127.0.0.1:9222")
-        note = muted(tr("Hata ayıklama bağlantısı açık bir Chrome veya Edge’e bağlanır. Boş bırakırsan yeni tarayıcı açılır."))
-        note.setWordWrap(True)
-        column.addWidget(note)
+
+    def copy_address(self):
+        QGuiApplication.clipboard().setText(ALLOW_PAGE)
+        self.running_state.setText(tr("Kopyalandı: {}", ALLOW_PAGE))
+
+    def check_running(self):
+        name = self.browser.currentText()
+        ready = browser_host.open_address(self.browser.currentData() or "chrome")
+        self.running_state.setText(tr("{} bağlanmaya hazır.", name) if ready else tr("{} şu an bağlantı kabul etmiyor. Tarayıcının açık olduğunu ve izni verdiğini kontrol et.", name))
 
     def asking_changed(self):
         self.asking.setVisible(any(self.choices[key].currentData() == "ask" for key in ("web_dialogs", "web_permissions", "web_downloads")))
 
     def session_changed(self):
-        attached = bool(self.endpoint.text().strip())
+        connect = self.connection.currentData()
+        attached = connect != "own"
+        self.endpoint.setEnabled(connect == "address")
+        for field in (self.running_help, self.running_row):
+            field.setVisible(connect == "running")
         for note, fields in self.local:
             note.setVisible(attached)
             for field in fields:
@@ -263,7 +291,7 @@ class StudioPreferences(SidePage):
             return
         endpoint = self.endpoint.text().strip()
         address = QUrl(endpoint)
-        if endpoint and (address.scheme() not in {"http", "https", "ws", "wss"} or address.host() not in LOCAL_HOSTS):
+        if (endpoint or self.connection.currentData() == "address") and (address.scheme() not in {"http", "https", "ws", "wss"} or address.host() not in LOCAL_HOSTS):
             self.refuse(tr("Bağlantı", context="ayar"), self.endpoint, tr("Yalnızca bu bilgisayardaki bir oturuma bağlanılabilir. http://127.0.0.1:9222 gibi bir adres yaz."))
             return
         values = {**self.values(), "web_startup": url.toString()}

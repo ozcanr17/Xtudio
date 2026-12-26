@@ -6,7 +6,7 @@
 - **Nesneler** tek panelde sayfadan okunan bilgileri, türüne göre işlemleri ve teknik özellikleri gösterir. Gruplar kalıcıdır; ağaçta taşıma, silme ve geri alma vardır. Değişken adları kalıcıdır ve elle değiştirilebilir.
 - Yeni kontroller: durum, değer, renk, görsel karşılaştırma, medya süresi ve ses düzeyi.
 - **Kayıt** kaldığı yerden devam eder, adımlar yerinde düzenlenir, bekleme sonraki nesne görününce bitebilir, taslak uygulama kapanınca kaybolmaz. Tıklamanın açtığı sayfa, aranan metin düzenlense de izlenir.
-- **Testler** adımları, düzenleme panelini ve sonuçları aynı ekranda gösterir. Satırlar hep aynı yüksekliktedir; hata sağ altta yazar ve tıklayınca adımına götürür.
+- **Testler** adımları, düzenleme panelini ve sonuçları aynı ekranda gösterir. Satırlar hep aynı yüksekliktedir; hatanın nedeni listenin altında yazar.
 - **Kod** görünümü adımlarla iki yönlü eşlenir: `ana_sayfa.arama_alani.yaz("kupa")`. Nesne, işlem ve parametre tamamlaması vardır. Adım listesine sığmayan kod ayrı bir Python testine dönüştürülür.
 - **Ayarlar** ve **Yardım** uygulamanın içinde sayfa olarak açılır. Ekran, pencere boyutu, kalıcı oturum, tarama kapsamı, uyarı kutuları, izinler ve indirmeler gerçek davranışa bağlıdır. "Sağ ekran" ayarı seçilen ekrana dönüşür.
 - **Dil** Ayarlar’dan Türkçe veya İngilizce seçilir ve uygulama yeniden açılınca değişir. Koddaki işlem ve parametre adları iki dilde de aynıdır.
@@ -20,7 +20,14 @@
 - Kayıt bağlantı hatasıyla bitse de taslak kaydedilir ve ekran **Kaydedildi** durumuna geçer. **Teste aktar** sağ altta, Python seçenekleri taslağın **…** menüsündedir.
 - **Taslak** her projeye ayrıdır. Projesiz kaydedilen taslak projeye taşınabilir. **Taslağı sil** **…** menüsündedir.
 - **Koşum** nesneleri Testler ekranındaki adlarıyla yazar. Ortam seçimi yalnız birden çok ortam varsa görünür. CDP adresi ve tarayıcı profili **Tüm ayarlar** içindedir.
-- **Çoklu Seç** Nesneler ekranında durdurulana kadar tıklanan her nesneyi listeye ekler.
+- **Test setleri** test paketlerinin yerini aldı. Test listesi ağaçtır, seçilen testlerden set oluşturulur, set ekranı ilerlemeyi test ve adım düzeyinde canlı gösterir.
+- **Zamanlanmış koşular** bir testi veya seti seçilen gün ve saatte çalıştırır; istenirse Windows Görev Zamanlayıcı ile Xtudio kapalıyken de.
+- **Koşum** kısmi ve durdurulan denemeleri tek satırda toplar, birden çok sonucu birlikte siler.
+- **Tarayıcı** test bitince açık kalır, sonraki test aynı sayfadan sürer. Kullanıcının kendi açık tarayıcısında çalışma seçeneği eklendi. "Ekranı kapla" ayarı uygulanır, uyarı çubuğu çıkmaz, kapanan tarayıcı kayıt başlatılınca kendiliğinden açılır.
+- **Kayıt** pencereyi büyütmeyi, sayfa yakınlaştırmasını ve sekme kapatmayı da adım olarak yazar.
+- **Test hataları** adım listesinin altında yazar ve oradan kopyalanır; alt çubuk uygulama hatalarına ve çalıştırmayı engelleyen sorunlara ayrıldı. Sonuç etiketine tıklayınca nedeni, çözüm önerisini, ekran görüntüsünü ve teknik ayrıntıyı gösteren pencere açılır.
+- Nesneler ekranında yeniden adlandırma ve silmeyi durduran `'Combo' object is not callable` hatası düzeltildi.
+- Simgeler Uicons (Flaticon) ile yenilendi, nesne türleri kendi sade çizgi simgelerini aldı.
 - **Çoklu Seç** Nesneler ekranında durdurulana kadar tıklanan her nesneyi listeye ekler. Tıklayarak seçerken nesne ince, ait olduğu grup kesik çizgiyle çerçevelenir.
 - **Eksik görseller** proje açılınca ve çalıştırmadan önce bildirilir. Taslak görselin hangi projeden geldiğini bilir; teste aktarınca veya yapıştırınca görsel de projeye kopyalanır.
 - **Hatada dur** veya **Hatada devam et** seçilebilir. Ekran görüntüsü adımın sayfasını veya hep tüm ekranı kapsar.

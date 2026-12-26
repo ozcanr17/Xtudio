@@ -42,4 +42,4 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(guide(WorkState(**state, broken=4)).status, "Kodda 4. satır düzeltilmeli")
         blank = self.check(("Boş adımın işlemini seç", "", ""), **state, empty=2)
         self.assertEqual((blank.status, blank.level), ("2 adım boş, çalıştırmadan önce işlemini seç", "warning"))
-        self.assertEqual(guide(WorkState(**state, outcome="FAIL")).level, "error")
+        self.assertEqual(guide(WorkState(**state, outcome="FAIL")).level, "muted")

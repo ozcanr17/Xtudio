@@ -15,13 +15,13 @@ STOP_ZONE, DIMMED, VEILED, FADE = 24, .38, .14, 170
 
 
 class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim")
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0):
         self.text, self.glyph, self.color, self.strong = str(text), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
-        self.tone, self.dim = tone, dim
+        self.tone, self.dim, self.level = tone, dim, level
 
     def data(self):
         return tuple(getattr(self, name) for name in self.__slots__)
@@ -36,6 +36,13 @@ def cell_picture(path, inner):
     image = thumbnail(path, max(1, min(inner.width(), height * 3)), max(1, height))
     size = image.deviceIndependentSize().toSize()
     return image, QRect(inner.left(), inner.center().y() - size.height() // 2, size.width(), size.height())
+
+
+def badge_box(metrics, inner, text):
+    height, width = metrics.height() + scaled(5), metrics.horizontalAdvance(text) + scaled(14) + scaled(7) + scaled(18)
+    if width > inner.width():
+        text, width = "", scaled(14) + scaled(18)
+    return QRect(inner.left(), inner.center().y() - height // 2, width, height), text
 
 
 def stop_top(view, row):
@@ -63,6 +70,7 @@ class StepDelegate(SelectionDelegate):
     @staticmethod
     def paint_cell(painter, inner, font, cell, palette):
         painter.setFont(font)
+        inner.setLeft(inner.left() + cell.level * scaled(22))
         if cell.swatch:
             width, height = scaled(34), scaled(18)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -98,12 +106,7 @@ class StepDelegate(SelectionDelegate):
     def paint_badge(painter, inner, font, cell, palette):
         painter.setFont(font)
         size, gap = scaled(14), scaled(7)
-        height = painter.fontMetrics().height() + scaled(5)
-        width = painter.fontMetrics().horizontalAdvance(cell.text) + size + gap + scaled(18)
-        text = cell.text if width <= inner.width() else ""
-        if not text:
-            width = size + scaled(18)
-        box = QRect(inner.left(), inner.center().y() - height // 2, width, height)
+        box, text = badge_box(painter.fontMetrics(), inner, cell.text)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(palette[cell.badge]))
@@ -150,6 +153,7 @@ class StepTable(QTableWidget):
     pasted = Signal()
     mark_toggled = Signal(int)
     filled = Signal()
+    inspected = Signal(int)
 
     def __init__(self, headers, widths, *, lines=1):
         super().__init__(0, len(headers))
@@ -177,7 +181,8 @@ class StepTable(QTableWidget):
         self.setDragDropMode(self.DragDropMode.InternalMove)
         self.setDropIndicatorShown(False)
         self.setTabKeyNavigation(False)
-        self.locked, self.gutter = False, 26
+        self.stoppable = True
+        self.locked, self.gutter, self.inspectable, self.shot_column = False, 26, False, None
         self.source = self.drop_line = None
         self.pointed = -1
         self.stops, self.ends, self.stop_hover, self.waiting, self.pressed_stop = set(), set(), None, None, False
@@ -200,17 +205,23 @@ class StepTable(QTableWidget):
     def picture_of(self, row):
         for column in range(self.columnCount()):
             item = self.item(row, column)
-            if item and item.data(CELL) and (path := Cell(*item.data(CELL)).picture):
+            if column != self.shot_column and item and item.data(CELL) and (path := Cell(*item.data(CELL)).picture):
                 return column, path
         return None
 
     def picture_at(self, point):
-        row = self.rowAt(point.y())
-        found = self.picture_of(row) if row >= 0 else None
-        if not found or found[0] != self.columnAt(point.x()):
-            return ""
-        area = self.visualRect(self.model().index(row, found[0]))
-        return found[1] if cell_picture(found[1], area.adjusted(scaled(8), 0, -scaled(6), 0))[1].contains(point) else ""
+        cell, inner = self.cell_at(point)
+        return cell.picture if cell and cell.picture and cell_picture(cell.picture, inner)[1].contains(point) else ""
+
+    def cell_at(self, point):
+        index = self.indexAt(point)
+        data = index.data(CELL) if index.isValid() else None
+        inner = self.visualRect(index).adjusted(scaled(8 if index.column() else self.gutter), 0, -scaled(6), 0)
+        return (Cell(*data) if data else None), inner
+
+    def badge_at(self, point):
+        cell, inner = self.cell_at(point) if self.inspectable else (None, None)
+        return bool(cell and cell.badge) and badge_box(self.fontMetrics(), inner, cell.text)[0].contains(point)
 
     def set_stops(self, steps, waiting=None):
         self.ends = {index + 1 for index, step in enumerate(steps[:-1]) if step.get("finish")}
@@ -225,7 +236,7 @@ class StepTable(QTableWidget):
         return row in self.marks(key) or 0 < row < self.rowCount() and row < self.end
 
     def mark_at(self, point):
-        if self.locked or self.rowAt(point.y()) < 0 or point.x() >= scaled(STOP_ZONE):
+        if self.locked or not self.stoppable or self.rowAt(point.y()) < 0 or point.x() >= scaled(STOP_ZONE):
             return None
         row = self.target_row(point.y())
         if row not in self.stops:
@@ -350,7 +361,7 @@ class StepTable(QTableWidget):
         point = event.position().toPoint()
         self.point_at(self.rowAt(point.y()))
         self.hover_stop(None if event.buttons() else self.mark_at(point))
-        over = self.stop_hover is not None or not event.buttons() and bool(self.picture_at(point))
+        over = self.stop_hover is not None or not event.buttons() and (self.badge_at(point) or bool(self.picture_at(point)))
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
@@ -363,6 +374,8 @@ class StepTable(QTableWidget):
         point = event.position().toPoint()
         if path := self.picture_at(point):
             show_image(self, path, tr("Görsel önizleme"))
+        elif self.badge_at(point):
+            self.inspected.emit(self.rowAt(point.y()))
 
     def fit(self):
         header = self.horizontalHeader()
@@ -394,7 +407,8 @@ class StepTable(QTableWidget):
                     item.setToolTip(text)
                     item.setData(Qt.ItemDataRole.AccessibleTextRole, text.replace("\n", ", "))
                 if cell.badge or cell.glyph == "warning":
-                    item.setToolTip("\n".join((cell.text, *((note_text(note),) if note else ()))))
+                    item.setToolTip("\n".join((cell.text, *((note_text(note),) if note else ()),
+                                               *((tr("Ayrıntısı için tıkla"),) if cell.badge and self.inspectable else ()))))
                 if not column and item.data(NOTE) != note:
                     item.setData(NOTE, note)
         if 0 <= current < len(rows):

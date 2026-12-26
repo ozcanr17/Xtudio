@@ -9,7 +9,7 @@ from PySide6.QtCore import QSettings, QStandardPaths, QTimer, Qt
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from app.browser.browser_session import choice
+from app.browser.browser_session import choice, run_options
 from app.projects.draft import Draft
 from app.projects.image_links import stamp
 from app.projects.project import write_text
@@ -20,11 +20,13 @@ from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
 from app.ui.components.sheet import Sheet
+from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.step_view import StepNames, default_timeout
 from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, muted, set_flag
 
+SHOTS = "draft_shots"
 STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
 
 
@@ -82,11 +84,12 @@ class RecordingPage(StepCommands, QWidget):
         self.studio = studio
         self.draft, self.drafts, self.adopting = Draft(), {}, False
         self.path = draft_path(studio.settings, studio.project)
-        self.results, self.notes = {}, {}
+        self.results, self.notes, self.raw, self.times, self.shots = {}, {}, {}, {}, {}
         self.running = self.queued = self.paused = False
         self.snapshot = []
         self.index = 0
         self.wait_end = None
+        self.step_started = 0
         self.wait_target = None
         self.notice = ""
         self.timer = QTimer(self, singleShot=True)
@@ -203,10 +206,13 @@ class RecordingPage(StepCommands, QWidget):
         self.pages.addWidget(self.build_grid(tr("Taslak adımları")))
         self.grid.itemSelectionChanged.connect(self.selected)
         layout.addWidget(self.pages, 1)
+        self.failure = ResultStrip(self.grid)
+        layout.addWidget(self.failure)
         self.divider.addWidget(panel)
 
     def restore(self):
         self.draft = self.load(self.path)
+        self.forget_results()
         self.refresh(0 if self.steps else -1)
 
     def load(self, path):
@@ -236,8 +242,7 @@ class RecordingPage(StepCommands, QWidget):
         self.draft.base = self.draft.end = None
         self.drafts[self.path] = self.draft
         self.editor.discard()
-        self.results.clear()
-        self.notes.clear()
+        self.forget_results()
         self.notice, self.index, self.record_at, self.queued = "", 0, None, False
         self.path = path
         self.draft = self.drafts.get(path) or self.load(path)
@@ -289,7 +294,7 @@ class RecordingPage(StepCommands, QWidget):
         elif not self.steps:
             title, note = tr("Senaryonu kaydet"), tr("Kaydı başlatınca tarayıcıda yaptıkların adıma dönüşür.")
         elif "error" in self.results.values():
-            title, note = tr("Taslak {}. adımda hata verdi", self.failed_row() + 1), tr("Adımı düzeltip taslağı yeniden oynat.")
+            title, note = tr("Taslak {}. adımda hata verdi", self.failed_row() + 1), tr("Nedeni listenin altında yazar. Adımı düzeltip taslağı yeniden oynat.")
         elif self.draft.transferred:
             title, note = tr("Taslak teste aktarıldı"), tr("Değiştirip yeniden aktarabilir veya kayda devam edebilirsin.")
         else:
@@ -313,10 +318,32 @@ class RecordingPage(StepCommands, QWidget):
         self.update_strip()
         self.studio.inspector.update_buttons()
 
+    def forget_results(self):
+        for store in (self.results, self.notes, self.raw, self.times, self.shots):
+            store.clear()
+        for image in (self.path.parent / SHOTS).glob("*.png"):
+            try:
+                image.unlink()
+            except OSError:
+                pass
+
+    def outcome(self, step):
+        status = STATUS.get(self.results.get(step["id"])) if step.get("enabled", True) else "SKIP" if self.results else "DISABLED"
+        if not status and self.paused and 0 <= self.index < len(self.snapshot) and self.snapshot[self.index]["id"] == step["id"]:
+            status = "PAUSED"
+        return {"status": status, "message": self.raw.get(step["id"], ""), "duration": self.times.get(step["id"])}
+
+    def shot(self, step):
+        return self.shots.get(step["id"], "")
+
+    def collect_shot(self, step):
+        path = self.path.parent / SHOTS / f"{step['id']}.png"
+        if path.is_file():
+            self.shots[step["id"]] = str(path)
+
     def row(self, step, index, names):
         note = self.notes.get(step["id"])
-        status = STATUS.get(self.results.get(step["id"])) if step.get("enabled", True) else "SKIP" if self.results else "DISABLED"
-        return step_cells(step, index, names, self.studio.project, status), ((note, "error"),) if note else self.lack_note(step)
+        return step_cells(step, index, names, self.studio.project, self.outcome(step)["status"], self.shot(step)), ((note, "error"),) if note else self.lack_note(step)
 
     def refresh(self, current=None, *, editor=True):
         if current is None:
@@ -349,8 +376,7 @@ class RecordingPage(StepCommands, QWidget):
 
     def mutate(self, current, *, editor=True):
         stamp(self.studio.project, self.steps)
-        self.results.clear()
-        self.notes.clear()
+        self.forget_results()
         self.notice = ""
         self.refresh(current, editor=editor)
         self.save_timer.start()
@@ -408,7 +434,7 @@ class RecordingPage(StepCommands, QWidget):
         self.studio.record()
 
     def extra_commands(self):
-        return ((tr("Buradan sonrasına kaydet"), self.record_here, self.editable and self.grid.rows()),)
+        return (*self.result_commands(), (tr("Buradan sonrasına kaydet"), self.record_here, self.editable and self.grid.rows()),)
 
     def drag(self, source, target):
         if self.editable and self.settle() and self.draft.move(source, target):
@@ -437,8 +463,7 @@ class RecordingPage(StepCommands, QWidget):
     def begin_recording(self):
         if not self.editor.save():
             self.editor.discard()
-        self.results.clear()
-        self.notes.clear()
+        self.forget_results()
         self.notice = ""
         self.draft.begin(self.record_at)
         self.record_at = None
@@ -487,8 +512,7 @@ class RecordingPage(StepCommands, QWidget):
         self.running = True
         self.index = 0
         self.wait_end = None
-        self.results.clear()
-        self.notes.clear()
+        self.forget_results()
         self.notice = ""
         self.refresh()
         browser = next((step.get("params", {}).get("browser") for step in self.snapshot
@@ -527,13 +551,16 @@ class RecordingPage(StepCommands, QWidget):
             self.timer.start(0)
             return
         self.results[step["id"]] = "running"
+        self.step_started = time.monotonic()
         self.refresh(self.index - 1)
         if action == "runtime.wait":
             self.wait_end = time.monotonic() + float(step["params"]["seconds"])
             self.wait_target = step["params"].get("until")
             self.tick()
             return
-        self.studio.inspector.send("replay_step", step)
+        options = run_options(self.studio.settings)
+        self.studio.inspector.send("replay_step", {**step, "shots": options["screenshots"], "shot_area": options["shot_area"],
+                                                   "shot": str(self.path.parent / SHOTS / f"{step['id']}.png")})
 
     def tick(self):
         if self.wait_end is None:
@@ -551,7 +578,9 @@ class RecordingPage(StepCommands, QWidget):
         if not self.running:
             return
         self.wait_end = self.wait_target = None
-        self.results[self.snapshot[self.index - 1]["id"]] = "passed"
+        step = self.snapshot[self.index - 1]
+        self.results[step["id"]], self.times[step["id"]] = "passed", time.monotonic() - self.step_started
+        self.collect_shot(step)
         self.refresh(self.index - 1)
         self.timer.start(0)
 
@@ -572,12 +601,14 @@ class RecordingPage(StepCommands, QWidget):
         if self.index and not self.paused:
             step = self.snapshot[self.index - 1]
             self.results[step["id"]], self.notes[step["id"]] = "error", reason
+            self.raw[step["id"]], self.times[step["id"]] = str(message), time.monotonic() - self.step_started
+            self.collect_shot(step)
             if step.get("on_failure", "continue" if self.go_on else "stop") == "continue":
                 self.wait_end = self.wait_target = None
                 self.refresh(self.index - 1)
                 self.timer.start(0)
                 return
-            self.completed(reason)
+            self.completed("")
         else:
             self.completed(reason)
 
@@ -625,9 +656,10 @@ class RecordingPage(StepCommands, QWidget):
             return
         if self.studio.transfer_steps(draft.copies(), dialog.target.currentData(), dialog.name.text().strip()):
             draft.transferred = True
+            self.forget_results()
             self.notice = ""
             self.studio.call(lambda: draft.save(path))
-            self.update_buttons()
+            self.refresh()
 
     def script(self):
         return python_script(self.steps, self.studio.inspector.web_catalog)

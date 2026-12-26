@@ -8,22 +8,30 @@ from ctypes import wintypes
 from pathlib import Path
 
 
+CHANNELS = (
+    ("chrome", "Google Chrome", "Google/Chrome"), ("msedge", "Microsoft Edge", "Microsoft/Edge"),
+    ("chrome-beta", "Google Chrome Beta", "Google/Chrome Beta"), ("msedge-beta", "Microsoft Edge Beta", "Microsoft/Edge Beta"),
+    ("chrome-dev", "Google Chrome Dev", "Google/Chrome Dev"), ("msedge-dev", "Microsoft Edge Dev", "Microsoft/Edge Dev"),
+)
+
+
+def executable(channel):
+    if channel == "chromium":
+        cache = Path(os.environ.get("LOCALAPPDATA", ".")) / "ms-playwright"
+        return max(cache.glob("chromium-*/chrome-win*/chrome.exe"), default=None)
+    folder = next((folder for key, _, folder in CHANNELS if key == channel), None)
+    roots = [Path(value) for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if (value := os.environ.get(name))]
+    program = "msedge.exe" if channel.startswith("msedge") else "chrome.exe"
+    return next((path for root in roots if folder and (path := root / folder / "Application" / program).is_file()), None)
+
+
+def user_folder(channel):
+    folder = next((folder for key, _, folder in CHANNELS if key == channel), None)
+    return Path(os.environ.get("LOCALAPPDATA", ".")) / folder / "User Data" if folder else None
+
+
 def browsers():
-    roots = [Path(value) for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
-             if (value := os.environ.get(name))]
-    candidates = (
-        ("chrome", "Google Chrome", "Google/Chrome/Application/chrome.exe"),
-        ("msedge", "Microsoft Edge", "Microsoft/Edge/Application/msedge.exe"),
-        ("chrome-beta", "Google Chrome Beta", "Google/Chrome Beta/Application/chrome.exe"),
-        ("msedge-beta", "Microsoft Edge Beta", "Microsoft/Edge Beta/Application/msedge.exe"),
-        ("chrome-dev", "Google Chrome Dev", "Google/Chrome Dev/Application/chrome.exe"),
-        ("msedge-dev", "Microsoft Edge Dev", "Microsoft/Edge Dev/Application/msedge.exe"),
-    )
-    found = [(key, label) for key, label, relative in candidates if any((root / relative).is_file() for root in roots)]
-    browser_cache = Path(os.environ.get("LOCALAPPDATA", ".")) / "ms-playwright"
-    if any(browser_cache.glob("chromium-*/chrome-win*/chrome.exe")):
-        found.append(("chromium", "Chromium"))
-    return found
+    return [(key, label) for key, label in (*((key, label) for key, label, _ in CHANNELS), ("chromium", "Chromium")) if executable(key)]
 
 
 def monitors():

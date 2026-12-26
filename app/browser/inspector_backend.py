@@ -61,6 +61,10 @@ class InspectorWorker:
                 project = Project.create(self.replay_storage.name, "Web draft")
             active = self.web.web if self.web else None
             headless = active.headless if active else os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"
+            if active and active.attached and active.context:
+                active.config["highlight"], active.visiting = True, True
+                self.replay_runtime = Runtime(project, web_session=active)
+                return tr("Hazır")
             play = Web(headless=headless, timeout=6, config={"highlight": True, **SESSION, **payload.get("session", {})})
             if not self.share_browser(active, play):
                 if self.web:
@@ -72,6 +76,11 @@ class InspectorWorker:
             self.close_replay()
             raise
         return tr("Hazır")
+
+    def shoot(self, payload):
+        if payload.get("shot"):
+            Path(payload["shot"]).parent.mkdir(parents=True, exist_ok=True)
+            self.replay_runtime.shoot(Path(payload["shot"]), payload.get("shot_area") == "screen")
 
     def share_browser(self, active, play):
         if not (active and active.browser and active.browser.is_connected() and active.context.pages):
@@ -174,8 +183,16 @@ class InspectorWorker:
         if command == "replay_step":
             if self.replay_runtime is None:
                 raise ValueError(tr("Önce taslağı başlatın."))
-            return self.replay_runtime.action(payload["action"], payload.get("target", ""),
-                                              payload.get("params", {}), payload.get("timeout"))
+            try:
+                result = self.replay_runtime.action(payload["action"], payload.get("target", ""),
+                                                    payload.get("params", {}), payload.get("timeout"))
+            except Exception:
+                if payload.get("shots") != "never":
+                    self.shoot(payload)
+                raise
+            if payload.get("shots") == "all":
+                self.shoot(payload)
+            return result
         if command == "replay_visible":
             return bool(self.replay_runtime and self.replay_runtime.visible_now(payload["target"]))
         if command == "web_close":

@@ -13,7 +13,7 @@ from app.language import tr
 from app.projects.run_history import prune
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.editors.case_editor import CaseEditor
-from app.ui.editors.editors import SuiteEditor
+from app.ui.editors.suite_editor import SuiteEditor
 from app.ui.components.labels import status_label
 from app.ui.components.sheet import prompt_number
 from automation.messages import explain
@@ -67,7 +67,7 @@ class RunControl:
                     for row in chosen:
                         arguments.extend(["--step", str(row + 1)])
         else:
-            self.message(tr("Çalıştırmak için Testler bölümünden bir test veya test paketi açın."))
+            self.message(tr("Çalıştırmak için Testler bölümünden bir test veya test seti açın."))
             return
         if self.environment.currentText() != "local" or not isinstance(editor, SuiteEditor):
             arguments.extend(["--environment", self.environment.currentText()])
@@ -82,6 +82,7 @@ class RunControl:
         self.console.clear()
         self.results.clear()
         self.last_report, self.run_problem = None, ""
+        self.footer.release()
         self.run_cases, self.run_failures, self.run_case = {}, {}, ""
         self.run_target = None if report or cases or partial == "cases" else editor
         if self.run_target:
@@ -166,6 +167,8 @@ class RunControl:
             for editor in self.editors():
                 if isinstance(editor, CaseEditor) and editor.steps and editor.data["id"] == self.run_case:
                     editor.steps.wait_at(event.get("step"))
+                elif isinstance(editor, SuiteEditor) and editor is self.run_target:
+                    editor.pause(self.run_state == "PAUSED")
             if event.get("run_id") and self.project:
                 self.run_log_path = self.project.path(f'logs/{event["run_id"]}.jsonl')
             self.update_actions()
@@ -177,6 +180,8 @@ class RunControl:
                 pass
         if kind in {"case_start", "case_end", "step_start", "step_end"}:
             self.show_result(kind, event)
+        if kind in {"case_start", "case_end", "state"}:
+            self.test_list.show_states()
         if kind == "step_start":
             self.execution_log.appendPlainText(f"{stamp}   [RUN]   {event['description']}")
         elif kind == "step_end":
@@ -217,7 +222,6 @@ class RunControl:
             if not previous or previous["status"] == "PASS":
                 self.run_outcomes[event["id"]] = {key: event.get(key) for key in ("status", "message")}
             self.run_cases[event["id"]] = True
-            self.announce_failure(event)
         else:
             results = self.run_results.setdefault(self.run_case, {})
             if kind == "step_end":
@@ -230,8 +234,8 @@ class RunControl:
                 event = {**event, "status": "RUNNING"}
             results[event.get("id")] = event
         for editor in self.editors():
-            if isinstance(editor, SuiteEditor) and kind in {"case_start", "case_end"} and event["id"] in self.suite_cases(editor):
-                editor.set_outcome(event["id"], self.run_outcomes[event["id"]]["status"] if kind == "case_end" else "RUNNING")
+            if editor is self.run_target and isinstance(editor, SuiteEditor):
+                editor.mark(kind, event)
             elif isinstance(editor, CaseEditor) and editor.data["id"] == self.run_case:
                 if kind == "case_start":
                     if not editor.running:
@@ -244,30 +248,25 @@ class RunControl:
                     editor.running = True
                     editor.mark(event)
 
-    def announce_failure(self, event):
-        failures = [step for step in self.run_results.get(event["id"], {}).values() if step.get("status") in {"FAIL", "ERROR"}]
-        if not failures or event["status"] not in {"FAIL", "ERROR"}:
-            return
-        failed, editor = failures[0], self.current_editor()
-        shown = self.pages.currentWidget() is self.tests_page and isinstance(editor, CaseEditor) and editor.data["id"] == event["id"]
-        text = tr("{}: {} adım başarısız", event["name"], len(failures)) if shown else tr(
-            "{}: “{}” adımı başarısız. {}", event["name"], failed.get("description", ""), failed.get("message") or "")
-        relative = next((path for path, item in self.project.catalog("test_cases") if item.get("id") == event["id"]), "")
-        self.footer.message(text, 8000, True, self.step_place(relative, failed["id"]) if relative else None)
-
-    @staticmethod
-    def suite_cases(editor):
-        return [editor.list.item(row).data(Qt.ItemDataRole.UserRole) for row in range(editor.list.count())]
+    def announce_failures(self):
+        failed = [key for key in self.run_cases if (self.run_outcomes.get(key) or {}).get("status") in {"FAIL", "ERROR"}]
+        editor, page = self.current_editor(), self.pages.currentWidget()
+        shown = page is self.results_page or page is self.tests_page and (editor is self.run_target or isinstance(editor, CaseEditor) and failed == [editor.data["id"]])
+        if failed and not shown:
+            self.footer.message(tr("Çalıştırma bitti, {} test başarısız. Sonuçları açmak için tıkla.", len(failed)), 8000, place=self.open_report)
 
     def finish_results(self, code):
         failed = bool(self.run_problem) or self.last_report is None and self.run_state != "Stopping"
         lines = [explain(self.run_problem)] if self.run_problem else self.console.toPlainText().strip().splitlines()
         outcome = {"status": "ERROR", "message": lines[-1] if lines else tr("Test başlatılamadı. Çıkış kodu {}.", code)} if failed else {
             "status": "CANCELLED", "message": ""}
-        if self.run_problem:
-            self.footer.message(outcome["message"], 8000, True)
-        if isinstance(self.run_target, SuiteEditor) and failed and self.tabs.indexOf(self.run_target) >= 0:
-            self.run_target.show_problem(outcome["message"])
+        if failed:
+            self.footer.message(outcome["message"], 0, True)
+            outcome["message"] = ""
+        elif self.last_report:
+            self.announce_failures()
+        if isinstance(self.run_target, SuiteEditor) and self.tabs.indexOf(self.run_target) >= 0:
+            self.run_target.finish()
         for editor in self.editors():
             if isinstance(editor, CaseEditor) and editor.running:
                 editor.finish(self.run_outcomes.get(editor.data["id"]) if self.run_cases.get(editor.data["id"]) else outcome)
@@ -276,13 +275,6 @@ class RunControl:
         if isinstance(editor, CaseEditor) and not editor.running and editor.outcome is None:
             self.run_results.pop(editor.data["id"], None)
             self.run_outcomes.pop(editor.data["id"], None)
-
-    def open_screenshot(self, relative):
-        path = self.project.path(relative)
-        if path.is_file():
-            self.open_external(path)
-        else:
-            self.message(tr("Ekran görüntüsü dosyası bulunamadı."), True)
 
     def process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:

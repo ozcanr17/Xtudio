@@ -2,13 +2,14 @@ import time
 from collections import deque
 
 from PySide6.QtCore import QPoint, QTimer, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from app.language import tr
 from app.ui.components.placement import Tipped
 from app.ui.components.sheet import notify
 from app.ui.components.theme import colors, icon, icon_pixmap, scaled
-from app.ui.components.widgets import Menu, button, muted, set_flag, set_glyph
+from app.ui.components.widgets import Menu, button, glyph_button, muted, set_flag, set_glyph
 
 SIGNS = {"muted": ("check", "faint"), "hint": ("right", "faint"), "success": ("check", "success"), "running": ("live", "focus"), "info": ("check", "focus"),
          "warning": ("warning", "next"), "error": ("warning", "error")}
@@ -17,9 +18,10 @@ SHOWN = 8
 
 
 class Notice:
-    __slots__ = ("moment", "text", "error", "place", "count")
+    __slots__ = ("moment", "text", "error", "place", "count", "detail")
 
-    def __init__(self, text, error, place, count=1):
+    def __init__(self, text, error, place, count=1, detail=""):
+        self.detail = detail
         self.moment, self.text, self.error, self.place, self.count = time.strftime("%H:%M"), text, error, place, count
 
 
@@ -72,7 +74,7 @@ class FooterBar(QWidget):
         self.setObjectName("studioFooter")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.guide, self.past, self.level = None, deque(maxlen=12), "muted"
-        self.shown, self.locate = None, lambda: None
+        self.shown, self.locate, self.held = None, lambda: None, False
         row = QHBoxLayout(self)
         row.setContentsMargins(16, 10, 16, 10)
         row.setSpacing(8)
@@ -81,7 +83,12 @@ class FooterBar(QWidget):
         self.note = ElidedLabel()
         self.note.setAccessibleName(tr("Durum"))
         self.note.clicked.connect(lambda: self.follow(self.shown))
+        self.note.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.note.customContextMenuRequested.connect(self.note_menu)
         row.addWidget(self.note, 1)
+        self.copy_btn = glyph_button("copy", tr("Hata metnini kopyala"), self.copy_note)
+        self.copy_btn.hide()
+        row.addWidget(self.copy_btn)
         self.past_btn = button("", self.open_past, quiet=True, glyph="clock")
         self.problems, self.remedies = [], lambda: ()
         self.past_btn.setToolTip(tr("Son bildirimler ve hatalar"))
@@ -106,7 +113,7 @@ class FooterBar(QWidget):
         action = guide.owner == "footer"
         self.next_btn.setVisible(action)
         self.next_btn.setText(guide.hint)
-        if not self.clear_timer.isActive():
+        if not self.clear_timer.isActive() and not self.held:
             self.show_status()
         self.apply_colors()
 
@@ -118,10 +125,11 @@ class FooterBar(QWidget):
     def show_note(self, text, level, notice=None):
         self.level, self.shown = level, notice
         self.note.set_text(text)
-        linked = bool(notice and notice.place)
+        self.copy_btn.setVisible(bool(notice and notice.error))
+        linked = bool(notice and (notice.place or notice.error))
         self.note.setCursor(Qt.CursorShape.PointingHandCursor if linked else Qt.CursorShape.ArrowCursor)
         if linked:
-            self.note.setToolTip(tr("{} Yerine gitmek için tıkla.", text))
+            self.note.setToolTip(tr("{} Yerine gitmek için tıkla.", text) if notice.place else tr("{} Ayrıntısı için tıkla.", text))
         self.apply_colors()
 
     def apply_colors(self):
@@ -133,17 +141,23 @@ class FooterBar(QWidget):
         if self.guide:
             set_glyph(self.next_btn, self.guide.glyph or "arrow")
 
-    def message(self, text, duration=4800, error=False, place=None):
+    def message(self, text, duration=4800, error=False, place=None, detail=""):
         if not text:
             return
         former = next((item for item in self.past if (item.text, item.error) == (text, error)), None)
         if former:
             self.past.remove(former)
-        notice = Notice(text, error, place or self.locate(), former.count + 1 if former else 1)
+        notice = Notice(text, error, place or self.locate(), former.count + 1 if former else 1, detail)
         self.past.appendleft(notice)
         self.summarize()
         self.show_note(text, "error" if error else "info", notice)
-        self.clear_timer.start(duration)
+        self.held = not duration
+        self.clear_timer.start(duration) if duration else self.clear_timer.stop()
+
+    def release(self):
+        self.held = False
+        self.clear_timer.stop()
+        self.show_status()
 
     def open_past(self):
         menu, palette = Menu(parent=self), colors()
@@ -151,8 +165,6 @@ class FooterBar(QWidget):
         for problem in self.problems[:SHOWN]:
             shown = self.fontMetrics().elidedText(problem.title, Qt.TextElideMode.ElideRight, scaled(620))
             menu.addAction(icon("warning", palette["next" if problem.warning else "error"]), shown, lambda problem=problem: problem.reveal()).setToolTip(problem.title)
-            if problem.pictured:
-                menu.addAction(icon("image", palette["muted"]), tr("Ekran görüntüsünü aç"), lambda problem=problem: problem.show_picture())
         if len(self.problems) > SHOWN:
             menu.addAction(tr("{} sorun daha var", len(self.problems) - SHOWN)).setEnabled(False)
         if self.problems:
@@ -167,15 +179,34 @@ class FooterBar(QWidget):
             action = menu.addAction(icon("warning" if notice.error else "check", palette["error" if notice.error else "muted"]),
                                     f"{notice.moment}   {shown}{times}", lambda notice=notice: self.follow(notice))
             action.setToolTip(tr("{} Yerine gitmek için tıkla.", notice.text) if notice.place else notice.text)
+        menu.addSeparator()
+        menu.addAction(icon("copy", palette["muted"]), tr("Hepsini kopyala"), lambda: self.copy_text(self.everything()))
         if self.past:
-            menu.addSeparator()
-            menu.addAction(tr("Bildirimleri temizle"), self.clear_past)
+            menu.addAction(icon("trash", palette["muted"]), tr("Bildirimleri temizle"), self.clear_past)
         corner = self.past_btn.mapToGlobal(self.past_btn.rect().topLeft())
         menu.exec(corner - QPoint(0, menu.sizeHint().height() + 6))
 
     def follow(self, notice):
         if notice and (not notice.place or notice.place() is False):
-            notify(self.window(), tr("Bildirim"), notice.text)
+            notify(self.window(), tr("Bir sorun var") if notice.error else tr("Bildirim"), notice.text, error=notice.error, detail=notice.detail)
+
+    def copy_text(self, text):
+        QGuiApplication.clipboard().setText(text)
+        set_glyph(self.copy_btn, "check")
+        QTimer.singleShot(1500, self.copy_btn, lambda: set_glyph(self.copy_btn, "copy"))
+
+    def copy_note(self):
+        self.copy_text("\n".join(filter(None, (self.note.full, self.shown.detail if self.shown else ""))))
+
+    def note_menu(self, position):
+        if self.note.full:
+            menu = Menu(parent=self)
+            menu.addAction(icon("copy", colors()["muted"]), tr("Kopyala"), self.copy_note)
+            menu.exec(self.note.mapToGlobal(position))
+
+    def everything(self):
+        return "\n".join((*(problem.title for problem in self.problems),
+                          *("\n".join(filter(None, (f"{notice.moment}  {notice.text}", notice.detail))) for notice in self.past)))
 
     def clear_past(self):
         self.past.clear()
