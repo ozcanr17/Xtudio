@@ -68,7 +68,7 @@ class StepCommands:
         self.down_btn = glyph_button("down", tr("Aşağı taşı"), lambda: self.move(1))
         self.delete_btn = glyph_button("trash", tr("Adımı sil"), self.delete)
         self.pause_btn, self.end_btn = (glyph_button(glyph, MARKS[key][0], lambda _=False, key=key: self.toggle_mark(key, self.mark_row()))
-                                        for glyph, key in (("pause", "breakpoint"), ("flag", "finish")))
+                                        for glyph, key in (("halt", "breakpoint"), ("flag", "finish")))
         for control in (self.pause_btn, self.end_btn, self.up_btn, self.down_btn, self.delete_btn):
             control.setProperty("tool", True)
             row.addWidget(control)

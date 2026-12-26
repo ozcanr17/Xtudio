@@ -24,4 +24,4 @@ The GUI shares the Run/Debug selection and preview with the CLI. Engines use fre
 
 ## Third-party material
 
-Fonts in `app/assets/fonts` ship with their license files. Interface icons are [Uicons by Flaticon](https://www.flaticon.com/uicons); the Flaticon license asks for this credit and is kept in `app/assets/icons/UICONS-LICENSE.txt`. RPA Studio, Object Studio and OculiX were studied as references for matching, catalog identity and API shape; none of their source code is included.
+Fonts in `app/assets/fonts` ship with their license files. Interface icons are drawn for Xtudio and live in `app/assets/icons/icons.json`. RPA Studio, Object Studio and OculiX were studied as references for matching, catalog identity and API shape; none of their source code is included.

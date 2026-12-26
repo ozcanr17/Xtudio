@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from app.projects.project import ProjectError, read_json
@@ -9,7 +9,7 @@ from app.language import tr
 from app.ui.components.delegates import RowTree, SelectionDelegate
 from app.ui.objects.object_panel import line
 from app.ui.steps.operation_form import FlowLayout
-from app.ui.components.theme import colors, icon_pixmap, scaled
+from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import Menu, Splitter, button, glyph_button, heading, muted
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -44,7 +44,7 @@ class TestList(QFrame):
         self.list.setSelectionMode(self.list.SelectionMode.ExtendedSelection)
         self.list.setItemDelegate(SelectionDelegate(self.list))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setIconSize(QSize(scaled(15), scaled(15)))
+        self.list.setIconSize(QSize(scaled(17), scaled(17)))
         self.list.itemSelectionChanged.connect(self.chosen_changed)
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.menu)
@@ -114,8 +114,8 @@ class TestList(QFrame):
                 status = "PAUSED" if studio.run_state == "PAUSED" else "RUNNING"
             if not relative:
                 continue
-            glyph, color = STATES.get(status) or (("set" if relative.startswith("test_suites") else "page"), "faint")
-            item.setIcon(0, QIcon(icon_pixmap(glyph, palette[color], scaled(15))))
+            glyph, color = STATES.get(status) or (("set" if relative.startswith("test_suites") else "page"), "muted")
+            item.setIcon(0, icon(glyph, palette[color], size=scaled(17)))
 
     def select(self, relative):
         self.current = relative

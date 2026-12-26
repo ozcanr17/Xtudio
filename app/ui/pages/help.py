@@ -6,20 +6,20 @@ from app.language import tr
 from app.ui.components.keys import key_text
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.components.side_page import ROLE, SidePage
-from app.ui.components.theme import colors, icon_pixmap, scaled
+from app.ui.components.theme import colors, draw_icon, scaled
 from app.ui.components.widgets import button, heading, muted
 
 TOPICS = (
     ("run", tr("5 dakikada ilk testin"), tr("Bir sayfayı aç, yaptıklarını kaydet, test olarak çalıştır. Hepsi bu."), "objects", (
-        ("site", tr("Sayfayı aç"), tr("Nesneler ekranında adresi yaz ve Aç düğmesine bas. Sayfa ayrı bir tarayıcı penceresinde açılır.")),
+        ("browser", tr("Sayfayı aç"), tr("Nesneler ekranında adresi yaz ve Aç düğmesine bas. Sayfa ayrı bir tarayıcı penceresinde açılır.")),
         ("record", tr("Yaptıklarını kaydet"), tr("Kayıt ekranında Kaydı başlat düğmesine bas, sonra tarayıcıda her zamanki gibi gezin. Her tıklama ve yazı bir adım olur.")),
         ("run", tr("Bir kez oynat"), tr("Kaydı durdur ve Taslağı oynat düğmesine bas. Xtudio aynı işlemleri senin yerine yapar.")),
         ("arrow", tr("Teste aktar"), tr("Beğendiysen Teste aktar de. Testler ekranında istediğin zaman F5 ile çalıştırırsın."))),
      tr("Nereden başlayacağını bilmiyorsan alt çubuğa bak. Solda sıradaki iş yazar, sağdaki sarı düğme onu yapar.")),
-    ("target", tr("Nesneler"), tr("Nesne, sayfadaki bir düğme, kutu veya yazıdır. Xtudio onları bulup ada göre listeler."), "objects", (
+    ("objects", tr("Nesneler"), tr("Nesne, sayfadaki bir düğme, kutu veya yazıdır. Xtudio onları bulup ada göre listeler."), "objects", (
         ("scan", tr("Tara"), tr("Görünen nesneleri bir kez listeler. Canlı Tarama ise sen gezindikçe listeyi yeniler.")),
         ("pick", tr("Tıklayarak Seç"), tr("Aradığını listede bulmak zorsa tarayıcıda üzerine tıkla, listede seçili gelir.")),
-        ("add", tr("Çoklu Seç"), tr("Sen durdurana kadar tıkladığın her nesne listeye eklenir. Bir menüyü açmak veya sayfa değiştirmek için Ctrl ile tıkla, bitirmek için Esc tuşuna bas.")),
+        ("collect", tr("Çoklu Seç"), tr("Sen durdurana kadar tıkladığın her nesne listeye eklenir. Bir menüyü açmak veya sayfa değiştirmek için Ctrl ile tıkla, bitirmek için Esc tuşuna bas.")),
         ("run", tr("Şimdi çalıştır"), tr("Bir işlemi teste eklemeden önce hemen deneyebilirsin. Sonucu düğmenin altında görürsün.")),
         ("text", tr("Adını değiştir"), tr("Görünen ad listede ve adımlarda, değişken adı kodda kullanılır. Anlaşılır adlar testi okumayı kolaylaştırır.")),
         ("link", tr("Seçici sekmesi"), tr("Nesnenin sayfadaki adresini gösterir. Bir adım nesneyi bulamıyorsa buradan başka bir seçici deneyebilirsin."))),
@@ -28,14 +28,14 @@ TOPICS = (
         ("capture", tr("Ekrandan al"), tr("Aranacak yeri sürükleyerek çerçevele. İstersen tıklanacak noktayı seç, sonra Enter ile kaydet.")),
         ("target", tr("Tıklama noktası"), tr("Normalde görselin ortasına tıklanır. Örneğin bir etiketin sağındaki kutuya tıklamak için noktayı dışarı taşıyabilirsin.")),
         ("check", tr("Eşleşme yüzdesi"), tr("Başlangıçta %95. Bulunamıyorsa biraz düşür, yanlış yeri buluyorsa yükselt. Ekranda ara ile hemen deneyebilirsin.")),
-        ("group", tr("Bölge"), tr("Aramayı ekranın bir kısmıyla sınırlar. Statik bölge ekranda sabit kalır, dinamik bölge seçtiğin pencereyle birlikte taşınır."))),
+        ("region", tr("Bölge"), tr("Aramayı ekranın bir kısmıyla sınırlar. Statik bölge ekranda sabit kalır, dinamik bölge seçtiğin pencereyle birlikte taşınır."))),
      tr("Küçük ve ayırt edici bir parça seç. Değişen yazıları ve boş arka planı çerçevenin dışında bırak.")),
-    ("record", tr("Kayıt"), tr("Tarayıcıda yaptıkların adım adım yazılır. Taslak proje olmadan da saklanır."), "recording", (
+    ("recording", tr("Kayıt"), tr("Tarayıcıda yaptıkların adım adım yazılır. Taslak proje olmadan da saklanır."), "recording", (
         ("record", tr("Kaydet"), tr("Kayıt sürerken yaptığın her işlem listeye eklenir. Şifreler kaydedilmez.")),
         ("add", tr("Araya kaydet"), tr("Bir adıma sağ tıkla ve Buradan sonrasına kaydet de. Yeni işlemler tam oraya girer.")),
         ("clock", tr("Beklemeler"), tr("Kayıttaki beklemeler sonraki nesne hazır olunca erken biter, test gereksiz yere uzamaz.")),
         ("arrow", tr("Teste aktar"), tr("Taslağı yeni bir teste veya var olan bir testin sonuna ekler."))), ""),
-    ("menu", tr("Adımları düzenleme"), tr("Kayıt ve Testler ekranındaki liste aynı şekilde çalışır. Soldan adımı seç, sağdan değiştir."), "tests", (
+    ("tests", tr("Adımları düzenleme"), tr("Kayıt ve Testler ekranındaki liste aynı şekilde çalışır. Soldan adımı seç, sağdan değiştir."), "tests", (
         ("add", tr("Adım ekle"), tr("Seçili adımın altına boş bir adım koyar. Sağdaki panelden ne yapılacağını ara veya gruplardan seç. Yanındaki ok hazır adımları açar.")),
         ("save", tr("Kaydet"), tr("Sağdaki değişiklik, panelin altındaki Kaydet düğmesine basınca adıma işlenir. Başka adıma geçersen kendiliğinden kaydedilir, istemezsen Geri al.")),
         ("more", tr("Sağ tık"), tr("Ekle menüsünden üstüne veya altına adım, bekleme ya da not koyabilirsin. Çoğaltma, taşıma ve kapatma da burada.")),
@@ -45,9 +45,9 @@ TOPICS = (
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni adım listesinin altında yazar. Metni oradan seçip kopyalayabilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
-        ("pause", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
-        ("stop", tr("Testi burada bitir"), tr("Adımı seçip üstteki bayrak düğmesine bas, kaldırmak için yine aynı düğmeye bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
-        ("right", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
+        ("halt", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
+        ("flag", tr("Testi burada bitir"), tr("Adımı seçip üstteki bayrak düğmesine bas, kaldırmak için yine aynı düğmeye bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
+        ("debug", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
         ("image", tr("Ekran görüntüsü"), tr("Geçti veya Hata yazısına tıkla. Ne olduğu, ne yapabileceğin ve o andaki ekran görüntüsü açılır."))),
      tr("En alttaki çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını engelleyen sorunları gösterir.")),
     ("set", tr("Test setleri"), tr("Birden çok testi bir araya getirip tek düğmeyle sırayla çalıştırırsın."), "tests", (
@@ -56,11 +56,11 @@ TOPICS = (
         ("run", tr("Takip et"), tr("Çalışırken kaç testin bittiğini, hangi adımda olduğunu ve başarısız olanları aynı ekranda görürsün.")),
         ("calendar", tr("Zamanla"), tr("Koşum ekranındaki takvim düğmesiyle bir testi veya seti her gece, hafta içi veya seçtiğin günlerde çalıştır."))),
      tr("Zamanlanmış koşunun Xtudio kapalıyken de başlaması için zamanlamada bu seçeneği işaretle.")),
-    ("site", tr("Tarayıcı seçimi"), tr("Xtudio kendi tarayıcı penceresini açar veya senin açık tarayıcında çalışır. Seçim Ayarlar, Bağlantı bölümündedir."), "", (
+    ("browser", tr("Tarayıcı seçimi"), tr("Xtudio kendi tarayıcı penceresini açar veya senin açık tarayıcında çalışır. Seçim Ayarlar, Bağlantı bölümündedir."), "", (
         ("save", tr("Açık kalan pencere"), tr("Test bitince pencere kapanmaz, sonraki test aynı sayfadan sürer. Kapatmak için teste Tarayıcıyı kapat adımı ekle.")),
-        ("link", tr("Kendi tarayıcın"), tr("Girişlerin ve eklentilerin hazır olur. Tarayıcı her bağlantıda senden izin ister.")),
+        ("site", tr("Kendi tarayıcın"), tr("Girişlerin ve eklentilerin hazır olur. Tarayıcı her bağlantıda senden izin ister.")),
         ("settings", tr("Girişleri hatırla"), tr("Xtudio penceresinde yaptığın girişler kalsın istiyorsan Ayarlar, Tarayıcı bölümünde temiz oturumla başlamayı kapat."))), ""),
-    ("clock", tr("Koşum"), tr("Her çalıştırma saklanır. Ne zaman, hangi adımda, neden başarısız olduğunu sonradan da görürsün."), "results", (
+    ("results", tr("Koşum"), tr("Her çalıştırma saklanır. Ne zaman, hangi adımda, neden başarısız olduğunu sonradan da görürsün."), "results", (
         ("page", tr("Geçmişe bak"), tr("Soldan bir çalıştırma seç. Adımları, süreleri ve ekran görüntüleri sağda görünür. Görüntüye tıklayınca büyür.")),
         ("trash", tr("Sil"), tr("Ctrl veya Shift ile birden çok sonuç seç, Delete tuşuna bas. Birkaç adımlık denemeler aynı gün için tek satırda toplanır.")),
         ("save", tr("Paylaş"), tr("Dışa aktar düğmesi görüntüleri içinde taşıyan tek bir HTML dosyası veya ZIP oluşturur. Alıcının Xtudio kurması gerekmez.")),
@@ -72,11 +72,11 @@ TOPICS = (
         ("copy", tr("Python testine dönüştür"), tr("Döngü ve koşul gerekiyorsa testin Python kopyasını oluştur. Adım testi olduğu gibi kalır."))), ""),
     ("project", tr("Proje ve dosyalar"), tr("Proje sıradan bir klasördür. Kopyalayabilir, yedekleyebilir veya ekiple paylaşabilirsin."), "", (
         ("group", "test_cases, test_suites", tr("Testlerin ve test setlerin.")),
-        ("target", "objects", tr("Kaydedilen web ve Windows nesneleri.")),
+        ("object", "objects", tr("Kaydedilen web ve Windows nesneleri.")),
         ("image", "images, regions", tr("Aranacak görseller, tıklama noktaları ve arama bölgeleri.")),
         ("save", "variables, configuration", tr("Ortamlara göre değişen değerler ve çalışma ayarları.")),
         ("page", "reports", tr("Çalıştırma sonuçları ve ekran görüntüleri."))),
-     tr("Menüdeki ZIP olarak dışa aktar, projeyi tek dosyada toplar. Simgeler: Uicons, Flaticon.")),
+     tr("Menüdeki ZIP olarak dışa aktar, projeyi tek dosyada toplar.")),
 )
 KEYS = ((tr("Testi çalıştır"), "F5"), (tr("Adım adım çalıştır"), "F6"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
         (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak Seç"), "Ctrl+1"), (tr("Çoklu Seç"), "Ctrl+3"),
@@ -97,7 +97,7 @@ class HelpSign(QWidget):
         painter.setBrush(QColor(palette["selection"]))
         painter.drawRoundedRect(QRectF(self.rect()), 11, 11)
         size = scaled(18)
-        painter.drawPixmap((self.width() - size) // 2, (self.height() - size) // 2, icon_pixmap(self.glyph, palette["focus"], size))
+        draw_icon(painter, self.glyph, palette["text"], (self.width() - size) / 2, self.rect(), size)
         painter.end()
 
 
@@ -152,7 +152,7 @@ class HelpPage(SidePage):
         for index in range(len(TOPICS) + 1):
             words = self.words(index)
             if all(word in words for word in query):
-                glyph, title = TOPICS[index][:2] if index < len(TOPICS) else ("button", tr("Klavye kısayolları"))
+                glyph, title = TOPICS[index][:2] if index < len(TOPICS) else ("keyboard", tr("Klavye kısayolları"))
                 self.add_choice(glyph, title, index)
         if self.list.count():
             self.list.setCurrentRow(0)

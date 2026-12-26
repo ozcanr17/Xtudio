@@ -7,7 +7,7 @@ prepare()
 from PySide6.QtWidgets import QApplication, QWidget
 
 from app.ui.components.buttons import ToolButton
-from app.ui.components.theme import ICONS, load_typography, stylesheet
+from app.ui.components.theme import COLORS, ICONS, icon_source, load_typography, stylesheet
 from app.ui.components.widgets import button, glyph_button
 
 
@@ -72,4 +72,12 @@ class ButtonTests(unittest.TestCase):
     def test_every_glyph_can_be_measured(self):
         from app.ui.components.buttons import ink
         for name in ICONS:
-            self.assertGreater(ink(name)[2], 0, name)
+            left, top, width, height = ink(name)
+            self.assertGreater(width, 0, name)
+            self.assertLess(abs(left + width / 2 - .5), .035, name)
+            self.assertLess(abs(top + height / 2 - .5), .035, name)
+
+    def test_grey_icons_carry_the_accent_and_coloured_ones_stay_plain(self):
+        self.assertIn(COLORS["next"], icon_source("scan", COLORS["muted"]))
+        self.assertNotIn(COLORS["next"], icon_source("scan", COLORS["focus"]))
+        self.assertNotIn(COLORS["next"], icon_source("scan", COLORS["faint"]))

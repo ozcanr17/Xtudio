@@ -1,9 +1,9 @@
 from PySide6.QtCore import QEvent, QPersistentModelIndex, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget
 
 from app.ui.components.placement import offer_tip
-from app.ui.components.theme import RADIUS, colors, icon_pixmap, scaled
+from app.ui.components.theme import RADIUS, colors, draw_icon, icon, scaled
 
 
 def paint_brackets(painter, rect, color):
@@ -38,11 +38,12 @@ class RowTree(QTreeWidget):
         super().drawRow(painter, option, index)
 
     def drawBranches(self, painter, rect, index):
+        if self.selectionModel().isSelected(index) and rect.width() > 0:
+            paint_selection(painter, rect, self, right=False)
         if self.model().hasChildren(index):
             size, step = scaled(12), self.indentation()
             color = colors()["focus" if index in self.lineage else "muted"]
-            painter.drawPixmap(rect.right() - (step + size) // 2, rect.center().y() - size // 2,
-                               icon_pixmap("expand" if self.isExpanded(index) else "right", color, size))
+            draw_icon(painter, "expand" if self.isExpanded(index) else "right", color, rect.right() - (step + size) // 2, rect, size)
 
     def currentChanged(self, current, previous):
         super().currentChanged(current, previous)
@@ -80,6 +81,9 @@ class SelectionDelegate(QStyledItemDelegate):
         super().initStyleOption(option, index)
         option.state &= ~QStyle.StateFlag.State_HasFocus
         option.textElideMode = Qt.TextElideMode.ElideRight
+        if 0 < option.decorationSize.width() <= scaled(24) and option.features & QStyleOptionViewItem.ViewItemFeature.HasDecoration:
+            option.decorationSize = QSize(option.decorationSize.width() + scaled(5), option.decorationSize.height())
+            option.decorationAlignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
 
 class TreeDelegate(SelectionDelegate):
@@ -98,5 +102,5 @@ class TreeDelegate(SelectionDelegate):
         glyph = index.data(Qt.ItemDataRole.UserRole + 5)
         if glyph:
             option.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
-            option.icon = QIcon(icon_pixmap(glyph, palette["focus" if inside else "muted"], scaled(17)))
+            option.icon = icon(glyph, palette["focus" if inside else "muted"], size=scaled(17))
             option.decorationSize = QSize(scaled(22), scaled(17))

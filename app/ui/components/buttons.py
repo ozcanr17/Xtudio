@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QFontMetricsF, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton, QStyleOptionToolButton, QToolButton
 
 from app.ui.components.placement import Tipped
-from app.ui.components.theme import colors, icon_pixmap
+from app.ui.components.theme import colors, draw_icon, icon_pixmap
 
 ICON, GAP, SIDE = 16, 7, 11
 STEADY = {"right", "expand"}
@@ -69,8 +69,8 @@ class CenteredContent(Tipped):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if name:
             left, top, width, height = ink(name)
-            painter.drawPixmap(QPointF(box.center().x() - (left + width / 2) * size, box.center().y() - (top + height / 2) * size),
-                               icon_pixmap(name, color, size))
+            draw_icon(painter, name, color, box.center().x() - (left + width / 2) * size,
+                      box.translated(0, (.5 - top - height / 2) * size), size)
         elif not self.icon().isNull():
             mode = QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled
             painter.drawPixmap(box.topLeft(), self.icon().pixmap(QSize(size, size), self.devicePixelRatioF(), mode))

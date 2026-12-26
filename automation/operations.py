@@ -300,9 +300,9 @@ IMAGE_OPERATIONS = (
         description=tr("Görselin seçilen süre içinde, istenen eşleşme yüzdesiyle ekranda olup olmadığını doğrular.")),
 )
 SECTIONS = {
-    "browser": (tr("Tarayıcı"), "site"), "page": (tr("Sayfa ve sekme"), "page"), "object": (tr("Nesne"), "target"), "check": (tr("Kontrol"), "check"),
+    "browser": (tr("Tarayıcı"), "browser"), "page": (tr("Sayfa ve sekme"), "page"), "object": (tr("Nesne"), "target"), "check": (tr("Kontrol"), "check"),
     "wait": (tr("Bekleme"), "clock"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
-    "sound": (tr("Ses"), "live"), "flow": (tr("Değişken ve kütüphane"), "group"),
+    "sound": (tr("Ses"), "audio"), "flow": (tr("Değişken ve kütüphane"), "group"),
 }
 FAMILIES = {"page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "flow": ("runtime.", "library.")}
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",

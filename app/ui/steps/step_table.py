@@ -7,7 +7,7 @@ from app.language import tr
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.components.preview import framed, show_image, thumbnail
 from app.ui.components.placement import offer_tip, show_tip
-from app.ui.components.theme import colors, icon_pixmap, scaled
+from app.ui.components.theme import colors, draw_icon, scaled
 from app.ui.components.widgets import table_cell
 
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
@@ -87,7 +87,7 @@ class StepDelegate(SelectionDelegate):
                 inner.setLeft(box.right() + scaled(10))
         if cell.glyph:
             size = scaled(17)
-            painter.drawPixmap(inner.left(), inner.center().y() - size // 2, icon_pixmap(cell.glyph, palette[cell.tone or cell.color], size))
+            draw_icon(painter, cell.glyph, palette[cell.tone or cell.color], inner.left(), inner, size)
             inner.setLeft(inner.left() + size + scaled(9))
         lines = [(cell.text, cell.color, cell.strong)] + ([(cell.sub, "muted", False)] if cell.sub else [])
         height = painter.fontMetrics().height() + 2
@@ -111,7 +111,7 @@ class StepDelegate(SelectionDelegate):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(palette[cell.badge]))
         painter.drawRoundedRect(box, scaled(4), scaled(4))
-        painter.drawPixmap(box.left() + scaled(9), box.center().y() - size // 2 + 1, icon_pixmap(cell.glyph, palette[cell.color], size))
+        draw_icon(painter, cell.glyph, palette[cell.color], box.left() + scaled(9), box, size)
         painter.setPen(QColor(palette[cell.color]))
         painter.drawText(box.adjusted(scaled(9) + size + gap, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
 

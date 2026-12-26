@@ -3,7 +3,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
@@ -79,30 +79,43 @@ def apply_palette(app):
 
 
 ICON_FOLDER = Path(__file__).resolve().parents[2] / "assets" / "icons"
-LOGO = "M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8.5 8.5l7 7M15.5 8.5l-7 7"
-LINES = json.loads((ICON_FOLDER / "lines.json").read_text(encoding="ascii"))
-ICONS = {"logo": LOGO, **json.loads((ICON_FOLDER / "uicons.json").read_text(encoding="ascii")), **LINES}
+ICONS = json.loads((ICON_FOLDER / "icons.json").read_text(encoding="ascii"))
+NEUTRAL = {COLORS["text"], COLORS["muted"]}
 
 
-@lru_cache(maxsize=512)
-def icon_pixmap(name, color, size=16, weight=1.75):
-    ratio = 2
-    pixmap = QPixmap(size * ratio, size * ratio)
+def icon_source(name, color):
+    shape, accent = ICONS[name], COLORS["next"] if color in NEUTRAL else color
+    cap = shape.get("cap", "round")
+    paths = "".join(f'<path d="{shape[part]}" stroke="{ink}" fill="{ink if part in "bf" else "none"}"/>'
+                    for part, ink in (("l", color), ("b", color), ("a", accent), ("f", accent)) if part in shape)
+    left, top = shape.get("at", (0, 0))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g transform="translate({left} {top})" stroke-width="{shape.get("w", 1.7)}" '
+            f'stroke-linecap="{cap}" stroke-linejoin="{"miter" if cap == "square" else "round"}">{paths}</g></svg>')
+
+
+@lru_cache(maxsize=1024)
+def icon_pixmap(name, color, size=16, ratio=2.0):
+    pixmap = QPixmap(round(size * ratio), round(size * ratio))
     pixmap.fill(Qt.GlobalColor.transparent)
-    cap, join = ("square", "miter") if name == "logo" else ("round", "round")
-    paint = (f'fill="none" stroke="{color}" stroke-width="{weight}" stroke-linecap="{cap}" stroke-linejoin="{join}"'
-             if name == "logo" or name in LINES else f'fill="{color}"')
-    source = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{ICONS[name]}" {paint}/></svg>'
     painter = QPainter(pixmap)
-    QSvgRenderer(QByteArray(source.encode("ascii"))).render(painter, QRectF(pixmap.rect()))
+    QSvgRenderer(QByteArray(icon_source(name, color).encode("ascii"))).render(painter, QRectF(pixmap.rect()))
     painter.end()
     pixmap.setDevicePixelRatio(ratio)
     return pixmap
 
 
+def draw_icon(painter, name, color, left, box, size):
+    ratio = painter.device().devicePixelRatioF()
+    top = box.top() + (box.height() - size) / 2
+    painter.drawPixmap(QPointF(round(left * ratio) / ratio, round(top * ratio) / ratio), icon_pixmap(name, color, size, ratio))
+
+
 def icon(name, color, disabled=None, size=16):
-    result = QIcon(icon_pixmap(name, color, size))
-    result.addPixmap(icon_pixmap(name, disabled or color, size), QIcon.Mode.Disabled)
+    result = QIcon()
+    for ratio in (1.0, 1.25, 1.5, 2.0):
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):
+            result.addPixmap(icon_pixmap(name, color, size, ratio), mode)
+        result.addPixmap(icon_pixmap(name, disabled or COLORS["faint"], size, ratio), QIcon.Mode.Disabled)
     return result
 
 
@@ -134,7 +147,8 @@ def stylesheet(chosen=""):
     QToolButton[captionButton="true"]:focus {{ border: 1px solid {c['ring']}; }}
     QToolButton[nav="true"]:focus {{ border-color: {c['focus']}; }}
     QMenu {{ background: {c['panel']}; border: 1px solid {c['line']}; padding: 6px; border-radius: 12px; }}
-    QMenu::item {{ padding: 6px 14px 6px 10px; border-radius: 7px; }}
+    QMenu::item {{ padding: 6px 14px 6px 14px; border-radius: 7px; }}
+    QMenu::icon {{ left: 9px; }}
     QMenu::item:selected {{ background: {c['selection']}; }}
     QMenu::item:disabled {{ color: {c['muted']}; }}
     QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 6px; }}

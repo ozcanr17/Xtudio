@@ -33,7 +33,7 @@ class SidePage(QWidget):
         self.menu.addLayout(top)
         self.list = QListWidget()
         self.list.setProperty("inset", True)
-        self.list.setIconSize(QSize(scaled(16), scaled(16)))
+        self.list.setIconSize(QSize(scaled(18), scaled(18)))
         self.list.setAccessibleName(choices)
         self.list.setItemDelegate(SelectionDelegate(self.list))
         self.menu.addWidget(self.list, 1)
@@ -52,6 +52,6 @@ class SidePage(QWidget):
         self.opened.emit("")
 
     def add_choice(self, glyph, title, value):
-        item = QListWidgetItem(icon(glyph, colors()["muted"]), title)
+        item = QListWidgetItem(icon(glyph, colors()["muted"], size=scaled(18)), title)
         item.setData(ROLE, value)
         self.list.addItem(item)

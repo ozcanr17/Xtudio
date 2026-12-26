@@ -37,7 +37,7 @@ class WindowRegionSheet(Sheet):
         self.windows.setCurrentIndex(max(0, next((index for index, title in enumerate(titles) if known and known.casefold() in title.casefold()), 0)))
         self.title.setText(known or self.windows.currentText())
         self.area_btn = button(tr("İçinde alan çiz"), lambda: self.finish(False), primary=True, glyph="resize")
-        self.whole_btn = button(tr("Pencerenin tamamı"), lambda: self.finish(True), glyph="windows")
+        self.whole_btn = button(tr("Pencerenin tamamı"), lambda: self.finish(True), glyph="dialog")
         self.title.textChanged.connect(self.check)
         self.buttons(self.whole_btn, self.area_btn)
         self.check()

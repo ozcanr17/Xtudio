@@ -165,7 +165,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.scan_btn = button(tr("Tara"), self.scan, glyph="scan")
         self.live_btn = button(tr("Canlı Tarama"), lambda: self.studio.capture_objects("live"), glyph="live")
         self.pick_btn = button(tr("Tıklayarak Seç"), lambda: self.studio.capture_objects("pick"), glyph="pick")
-        self.collect_btn = button(tr("Çoklu Seç"), lambda: self.studio.capture_objects("collect"), glyph="add")
+        self.collect_btn = button(tr("Çoklu Seç"), lambda: self.studio.capture_objects("collect"), glyph="collect")
         self.collected = set()
         for control in (self.scan_btn, self.live_btn, self.pick_btn, self.collect_btn):
             controls.addWidget(control)
@@ -1012,7 +1012,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.collect_btn.setEnabled(ready and not busy)
         self.collect_btn.setText((tr("Bitir ({})", len(self.collected)) if self.compact else tr("Seçimi bitir ({})", len(self.collected))) if collecting else
                                  tr("Çoklu") if self.compact else tr("Çoklu Seç"))
-        set_glyph(self.collect_btn, "stop" if collecting else "add")
+        set_glyph(self.collect_btn, "stop" if collecting else "collect")
         set_flag(self.collect_btn, "active", collecting)
         self.record_btn.setText(tr("Kaydı durdur") if self.mode == "record" else
                                 tr("Kayda devam et") if draft and draft.steps else tr("Kaydı başlat"))

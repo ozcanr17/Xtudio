@@ -190,9 +190,9 @@ class ImagesPage(QWidget):
         self.take_btn = button(tr("Ekrandan al"), self.take, outline=True, glyph="capture")
         self.file_btn = glyph_button("open", tr("Dosyadan görsel seç"), self.studio.import_image)
         self.file_btn.setProperty("tool", True)
-        self.fixed_btn = button(tr("Statik"), self.take, outline=True, glyph="resize")
+        self.fixed_btn = button(tr("Statik"), self.take, outline=True, glyph="region")
         self.fixed_btn.setToolTip(tr("Ekranda bir alan çizersin. Bölge hep ekranın aynı yerinde kalır."))
-        self.moving_btn = button(tr("Dinamik"), self.studio.new_region, outline=True, glyph="windows")
+        self.moving_btn = button(tr("Dinamik"), self.studio.new_region, outline=True, glyph="follow")
         self.moving_btn.setToolTip(tr("Bir pencere seçersin. Pencere taşınınca bölge de onunla gider."))
         for control, share in ((self.take_btn, 1), (self.file_btn, 0), (self.fixed_btn, 1), (self.moving_btn, 1)):
             actions.addWidget(control, share)
@@ -428,7 +428,7 @@ class ImagesPage(QWidget):
     def refresh(self, select=None):
         wanted = select or self.relative
         query, entries = self.filter.text().strip().casefold(), records(self.project, self.folder)
-        self.list.setIconSize(QSize(64, 40) if self.folder == IMAGES else QSize(17, 17))
+        self.list.setIconSize(QSize(64, 40) if self.folder == IMAGES else QSize(scaled(18), scaled(18)))
         with QSignalBlocker(self.list):
             self.list.clear()
             for relative, item in entries:
@@ -439,7 +439,7 @@ class ImagesPage(QWidget):
                 row.setData(ROLE, relative)
                 row.setToolTip(name if self.folder == IMAGES else f"{name}\n{region_text(item)}")
                 if self.folder == REGIONS:
-                    row.setIcon(icon("windows" if is_dynamic(item) else "resize", colors()["muted"]))
+                    row.setIcon(icon("follow" if is_dynamic(item) else "region", colors()["muted"], size=scaled(18)))
                 else:
                     row.setSizeHint(QSize(0, scaled(50)))
                     if path := picture_path(self.project, item):

@@ -128,7 +128,7 @@ def paint_glyph(widget):
         palette = colors()
         role = next((key for flag, key in (("primary", "next_text"), ("record", "record_text"),
                                            ("outline", "focus"), ("quiet", "muted")) if widget.property(flag)), "text")
-        widget.setIcon(icon(glyph, palette[role], palette["muted"]))
+        widget.setIcon(icon(glyph, palette[role]))
         widget.setIconSize(QSize(16, 16))
 
 

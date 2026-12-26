@@ -22,18 +22,18 @@ PICTURED = {"assert.object_image", "assert.screenshot", "vision.compare"}
 SIMILAR = {"rengi_kontrol_et", "gorseli_karsilastir", "ekran_rengini_dogrula"}
 PAGES = {"web.navigate": tr("Sayfayı aç"), "web.recorded_page": tr("Sayfa açılana kadar bekle")}
 KINDS = {
-    "web.open": (tr("Tarayıcı"), "site"), "web.navigate": (tr("Sayfa geçişi"), "page"), "web.recorded_page": (tr("Sayfa geçişi"), "page"),
+    "web.open": (tr("Tarayıcı"), "browser"), "web.navigate": (tr("Sayfa geçişi"), "page"), "web.recorded_page": (tr("Sayfa geçişi"), "page"),
     "object.click": (tr("Tıklama"), "pick"), "object.double_click": (tr("Tıklama"), "pick"), "object.right_click": (tr("Tıklama"), "pick"),
     "object.write": (tr("Yazma"), "textbox"), "object.append": (tr("Yazma"), "textbox"), "object.clear": (tr("Yazma"), "textbox"),
     "web.tab": (tr("Sekme"), "tabs"), "object.open_tab": (tr("Yeni sekme"), "tabs"),
-    "object.select": (tr("Seçim"), "combobox"), "object.check": (tr("İşaretleme"), "check"), "object.uncheck": (tr("İşaretleme"), "check"),
-    "object.press": (tr("Tuş"), "textbox"), "object.upload": (tr("Dosya"), "open"), "object.download": (tr("Dosya"), "open"),
+    "object.select": (tr("Seçim"), "combobox"), "object.check": (tr("İşaretleme"), "checkbox"), "object.uncheck": (tr("İşaretleme"), "checkbox"),
+    "object.press": (tr("Tuş"), "textbox"), "object.upload": (tr("Dosya"), "upload"), "object.download": (tr("Dosya"), "download"),
     "object.drag": (tr("Sürükleme"), "pick"), "object.drag_by": (tr("Sürükleme"), "pick"), "web.scroll_to": (tr("Kaydırma"), "down"),
     "object.scroll_element_to": (tr("Kaydırma"), "down"), "runtime.wait": (tr("Bekleme"), "clock"), "comment": (tr("Not"), "text"),
     "object.wait_visible": (tr("Bekleme"), "clock"), "object.wait_hidden": (tr("Bekleme"), "clock"), "object.hover": (tr("Üzerine gelme"), "pick"),
-    "library.call": (tr("Kütüphane"), "group"), "web.close": (tr("Tarayıcı"), "site"), "web.window": (tr("Tarayıcı"), "site"),
-    "web.zoom": (tr("Tarayıcı"), "site"), "web.viewport": (tr("Tarayıcı"), "site"), "web.dialog": (tr("Tarayıcı"), "site"),
-    "web.storage": (tr("Tarayıcı"), "site"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
+    "library.call": (tr("Kütüphane"), "group"), "web.close": (tr("Tarayıcı"), "browser"), "web.window": (tr("Tarayıcı"), "browser"),
+    "web.zoom": (tr("Tarayıcı"), "browser"), "web.viewport": (tr("Tarayıcı"), "browser"), "web.dialog": (tr("Tarayıcı"), "browser"),
+    "web.storage": (tr("Tarayıcı"), "browser"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
     "runtime.set": (tr("Değişken"), "text"), "runtime.log": (tr("Günlük"), "text"),
 }

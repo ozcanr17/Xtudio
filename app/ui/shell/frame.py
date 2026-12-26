@@ -84,8 +84,9 @@ class WindowCaption(QWidget):
         bar.addWidget(self.menu_button)
         bar.addSpacing(4)
         self.navigation = QButtonGroup(self)
-        for index, name in enumerate(pages):
+        for index, (name, glyph) in enumerate(pages):
             control = ToolButton()
+            control.setProperty("pageGlyph", glyph)
             control.setText(name)
             control.setCheckable(True)
             control.setProperty("nav", True)
@@ -170,10 +171,14 @@ class WindowCaption(QWidget):
 
     def fit(self):
         self.title.setVisible(self.owner.width() >= 1000)
-        room = max(80, self.owner.width() - 840)
+        for control in self.navigation.buttons():
+            control.setProperty("glyphName", control.property("pageGlyph") if self.owner.width() >= 960 else None)
+            control.updateGeometry()
+        room = max(80, self.owner.width() - 950)
         name = self.project_name or tr("Yeni proje")
         hint = tr("Proje: {}", name) if self.project_name else tr("Açık proje yok. Yeni proje oluşturmak için tıkla.")
-        self.project.setText(self.project.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room))
+        self.project.setText(self.project.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room) if self.owner.width() >= 860 else "")
+        self.project.setVisible(self.owner.width() >= 860 or not self.project_name)
         self.project.setToolTip(hint)
         self.project.setAccessibleName(hint)
 

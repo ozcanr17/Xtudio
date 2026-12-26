@@ -146,7 +146,7 @@ class StudioPreferences(SidePage):
         column.addWidget(self.autosave)
 
     def browser_page(self):
-        column = self.section("site", tr("Tarayıcı"))
+        column = self.section("browser", tr("Tarayıcı"))
         self.browser = self.select(column, tr("Testlerin açılacağı tarayıcı"), browsers(), self.settings.value("web_browser", "chrome"))
         clean = self.flag(column, "web_clean_session", tr("Her çalıştırmada temiz oturumla başla"),
                           tr("Kapalıyken çerezler ve girişler bu bilgisayarda saklanır. Testlerin oturumu tarama oturumundan ayrıdır."))

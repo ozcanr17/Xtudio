@@ -41,8 +41,6 @@ Ekranların ayrıntısı [kullanım kılavuzunda](docs/KULLANIM.md), kod yazım�
 | `scripts` | Kurulum, tanılama, kısayol ve paketleme |
 | `docs`, `tests` | Belgeler ve testler |
 
-Simgeler: [Uicons by Flaticon](https://www.flaticon.com/uicons).
-
 `.dev`, `dist`, `projects` ve `logs` yerelde oluşur, depoya girmez.
 
 ## CLI

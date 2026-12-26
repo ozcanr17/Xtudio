@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWi
 
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_selection
-from app.ui.components.theme import RADIUS, colors, icon_pixmap, scaled
+from app.ui.components.theme import RADIUS, colors, draw_icon, scaled
 from app.ui.components.widgets import clearable
 from automation.operations import SECTIONS, section_of
 
@@ -14,9 +14,9 @@ HEIGHTS = {CAPTION: 30, BACK: 42}
 GLYPHS = {
     "tikla": "pick", "gorsele_tikla": "pick", "yaz": "textbox", "gorsele_yaz": "textbox", "temizle": "close", "sec": "combobox",
     "sayfaya_git": "arrow", "yeni_sekme_ac": "tabs", "sekmeye_gec": "tabs", "sekmeyi_kapat": "tabs", "yeni_sekmede_ac": "tabs",
-    "tusa_bas": "keyboard", "tus_gonder": "keyboard", "sayfayi_yenile": "redo", "onceki_sayfaya_don": "undo",
+    "tusa_bas": "keyboard", "tus_gonder": "keyboard", "sayfayi_yenile": "refresh", "onceki_sayfaya_don": "undo",
     "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text",
-    "adresi_oku": "link", "dosya_yukle": "up", "dosya_indir": "down", "isaretle": "check", "oynat": "run", "duraklat": "pause",
+    "adresi_oku": "link", "dosya_yukle": "upload", "dosya_indir": "download", "isaretle": "check", "oynat": "run", "duraklat": "pause",
 }
 
 
@@ -57,12 +57,12 @@ class RowDelegate(SelectionDelegate):
             painter.setBrush(QColor(palette["surface"]))
             painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
         inner = rect.adjusted(pad, 0, -pad, -5 if row.kind == BACK else 0)
-        for glyph, tone in ((("left", "text"),) if row.kind == BACK else ()) + ((row.glyph, "focus"),):
-            painter.drawPixmap(inner.left(), inner.center().y() - size // 2, icon_pixmap(glyph, palette[tone], size))
+        for glyph, tone in ((("left", "text"),) if row.kind == BACK else ()) + ((row.glyph, "muted"),):
+            draw_icon(painter, glyph, palette[tone], inner.left(), inner, size)
             inner.setLeft(inner.left() + size + scaled(11))
         if row.kind == SECTION:
             arrow = scaled(12)
-            painter.drawPixmap(inner.right() - arrow, inner.center().y() - arrow // 2, icon_pixmap("right", palette["faint"], arrow))
+            draw_icon(painter, "right", palette["faint"], inner.right() - arrow, inner, arrow)
             inner.setRight(inner.right() - arrow - scaled(8))
         if row.side:
             painter.setPen(QColor(palette["faint"]))
