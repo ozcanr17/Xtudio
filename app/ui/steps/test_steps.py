@@ -90,7 +90,7 @@ class StepsView(StepCommands, QWidget):
     def row(self, step, index):
         event, enabled = self.results.get(step.get("id")) or {}, step.get("enabled", True)
         status = event.get("status") if enabled else "SKIP" if self.results else "DISABLED"
-        return step_cells(step, index, self.names, self.project, status), result_note(step, event)
+        return step_cells(step, index, self.names, self.project, status), result_note(step, event) or self.lack_note(step)
 
     def refresh(self, current=None):
         if current is None:
@@ -102,6 +102,13 @@ class StepsView(StepCommands, QWidget):
         self.grid.set_stops(self.steps, next((index for index, step in enumerate(self.steps) if step.get("id") == self.waiting), None))
         self.pages.setCurrentIndex(1 if self.steps else 0)
         self.update_bar()
+
+    def show_failure(self):
+        row = next((index for index, step in enumerate(self.steps)
+                    if self.results.get(step.get("id"), {}).get("status") in {"FAIL", "ERROR"}), None)
+        if row is not None:
+            self.grid.selectRow(row)
+            self.selected_changed()
 
     def set_locked(self, locked):
         self.locked = self.grid.locked = locked
@@ -136,6 +143,10 @@ class StepsView(StepCommands, QWidget):
             self.model.remember()
             self.model.steps = steps
             self.mutated(None)
+
+    def replace_steps(self, steps):
+        self.refresh_targets()
+        self.replace(steps)
 
     def update_step(self, row, step, *, quiet=False, current=None):
         if self.locked or not 0 <= row < len(self.steps) or self.steps[row] == step:

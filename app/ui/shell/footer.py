@@ -8,10 +8,12 @@ from app.language import tr
 from app.ui.components.placement import Tipped
 from app.ui.components.sheet import notify
 from app.ui.components.theme import colors, icon, icon_pixmap, scaled
-from app.ui.components.widgets import Menu, button, muted, set_glyph
+from app.ui.components.widgets import Menu, button, muted, set_flag, set_glyph
 
-SIGNS = {"muted": ("check", "faint"), "success": ("check", "success"), "running": ("live", "focus"), "info": ("check", "focus"),
+SIGNS = {"muted": ("check", "faint"), "hint": ("right", "faint"), "success": ("check", "success"), "running": ("live", "focus"), "info": ("check", "focus"),
          "warning": ("warning", "next"), "error": ("warning", "error")}
+
+SHOWN = 8
 
 
 class Notice:
@@ -81,6 +83,7 @@ class FooterBar(QWidget):
         self.note.clicked.connect(lambda: self.follow(self.shown))
         row.addWidget(self.note, 1)
         self.past_btn = button("", self.open_past, quiet=True, glyph="clock")
+        self.problems, self.remedies = [], lambda: ()
         self.past_btn.setToolTip(tr("Son bildirimler ve hatalar"))
         self.past_btn.hide()
         row.addWidget(self.past_btn)
@@ -89,11 +92,7 @@ class FooterBar(QWidget):
         self.done.setProperty("strong", True)
         row.addWidget(self.done_caption)
         row.addWidget(self.done)
-        row.addSpacing(10)
-        row.addWidget(muted(tr("Sıradaki")))
-        self.hint = ElidedLabel()
-        self.hint.setProperty("strong", True)
-        row.addWidget(self.hint)
+        row.addSpacing(4)
         self.next_btn = button("", lambda: self.triggered.emit(self.guide.action), primary=True)
         row.addWidget(self.next_btn)
         self.clear_timer = QTimer(self, singleShot=True)
@@ -106,8 +105,6 @@ class FooterBar(QWidget):
         self.done_caption.setVisible(bool(guide.done))
         action = guide.owner == "footer"
         self.next_btn.setVisible(action)
-        self.hint.setVisible(not action)
-        self.hint.set_text(guide.hint)
         self.next_btn.setText(guide.hint)
         if not self.clear_timer.isActive():
             self.show_status()
@@ -115,7 +112,8 @@ class FooterBar(QWidget):
 
     def show_status(self):
         if self.guide:
-            self.show_note(self.guide.status, self.guide.level)
+            waiting = not self.guide.status and self.guide.owner != "footer"
+            self.show_note(self.guide.hint if waiting else self.guide.status, "hint" if waiting else self.guide.level)
 
     def show_note(self, text, level, notice=None):
         self.level, self.shown = level, notice
@@ -131,7 +129,7 @@ class FooterBar(QWidget):
         glyph, color = SIGNS[self.level]
         self.sign.setPixmap(icon_pixmap(glyph, palette[color], scaled(16)))
         self.sign.setVisible(bool(self.note.full))
-        self.note.setStyleSheet(f"color: {palette['error' if self.level == 'error' else 'text' if self.level != 'muted' else 'muted']};")
+        self.note.setStyleSheet(f"color: {palette['error' if self.level == 'error' else 'text' if self.level not in {'muted', 'hint'} else 'muted']};")
         if self.guide:
             set_glyph(self.next_btn, self.guide.glyph or "arrow")
 
@@ -143,25 +141,35 @@ class FooterBar(QWidget):
             self.past.remove(former)
         notice = Notice(text, error, place or self.locate(), former.count + 1 if former else 1)
         self.past.appendleft(notice)
-        failures = sum(item.error for item in self.past)
-        self.past_btn.setText(tr("{} hata", failures) if failures else "")
-        self.past_btn.setAccessibleName(tr("Son bildirimler ve hatalar"))
-        set_glyph(self.past_btn, "warning" if failures else "clock")
-        self.past_btn.show()
+        self.summarize()
         self.show_note(text, "error" if error else "info", notice)
         self.clear_timer.start(duration)
 
     def open_past(self):
         menu, palette = Menu(parent=self), colors()
         menu.setToolTipsVisible(True)
+        for problem in self.problems[:SHOWN]:
+            shown = self.fontMetrics().elidedText(problem.title, Qt.TextElideMode.ElideRight, scaled(620))
+            menu.addAction(icon("warning", palette["next" if problem.warning else "error"]), shown, lambda problem=problem: problem.reveal()).setToolTip(problem.title)
+            if problem.pictured:
+                menu.addAction(icon("image", palette["muted"]), tr("Ekran görüntüsünü aç"), lambda problem=problem: problem.show_picture())
+        if len(self.problems) > SHOWN:
+            menu.addAction(tr("{} sorun daha var", len(self.problems) - SHOWN)).setEnabled(False)
+        if self.problems:
+            for label, callback in self.remedies():
+                menu.addAction(icon("open", palette["focus"]), label, callback)
+            if self.past:
+                menu.addSeparator()
+                menu.addAction(tr("Son bildirimler")).setEnabled(False)
         for notice in self.past:
             shown = self.fontMetrics().elidedText(notice.text, Qt.TextElideMode.ElideRight, scaled(560))
             times = f"   ×{notice.count}" if notice.count > 1 else ""
             action = menu.addAction(icon("warning" if notice.error else "check", palette["error" if notice.error else "muted"]),
                                     f"{notice.moment}   {shown}{times}", lambda notice=notice: self.follow(notice))
             action.setToolTip(tr("{} Yerine gitmek için tıkla.", notice.text) if notice.place else notice.text)
-        menu.addSeparator()
-        menu.addAction(tr("Listeyi temizle"), self.clear_past)
+        if self.past:
+            menu.addSeparator()
+            menu.addAction(tr("Bildirimleri temizle"), self.clear_past)
         corner = self.past_btn.mapToGlobal(self.past_btn.rect().topLeft())
         menu.exec(corner - QPoint(0, menu.sizeHint().height() + 6))
 
@@ -171,4 +179,27 @@ class FooterBar(QWidget):
 
     def clear_past(self):
         self.past.clear()
-        self.past_btn.hide()
+        self.summarize()
+
+    def show_problems(self, problems):
+        self.problems = problems
+        self.summarize()
+
+    def summarize(self):
+        failures, first = sum(item.error for item in self.past), self.problems[0] if self.problems else None
+        text = tr("{} hata", failures) if failures else ""
+        if first:
+            text = self.fontMetrics().elidedText(first.title, Qt.TextElideMode.ElideRight, max(scaled(160), min(scaled(460), self.width() // 3)))
+            text += f"  +{len(self.problems) - 1}" if len(self.problems) > 1 else ""
+        self.past_btn.setText(text)
+        self.past_btn.setAccessibleName(first.title if first else tr("Son bildirimler ve hatalar"))
+        self.past_btn.setToolTip(first.title if first else tr("Son bildirimler ve hatalar"))
+        for flag, wanted in (("danger", bool(first and not first.warning)), ("caution", bool(first and first.warning)), ("quiet", not first)):
+            set_flag(self.past_btn, flag, wanted)
+        set_glyph(self.past_btn, "warning" if failures or first else "clock")
+        self.past_btn.updateGeometry()
+        self.past_btn.setVisible(bool(self.past or first))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.summarize()

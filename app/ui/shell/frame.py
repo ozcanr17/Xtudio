@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QToolButton, QW
 from app.identity import mark_window
 from app.language import tr
 from app.ui.components.buttons import ToolButton
+from app.ui.components.focus import FocusRelease
 from app.ui.components.theme import colors, icon, icon_pixmap
 
 
@@ -121,6 +122,7 @@ class WindowCaption(QWidget):
             bar.addWidget(control)
         self.close_button.setProperty("captionClose", True)
         window.installEventFilter(self)
+        FocusRelease(window)
 
     def tool(self, glyph, label, callback):
         control = ToolButton(self)
@@ -162,13 +164,15 @@ class WindowCaption(QWidget):
 
     def set_project(self, name):
         self.project_name = name
+        self.project.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, bool(name))
+        self.project.setFocusPolicy(Qt.FocusPolicy.NoFocus if name else Qt.FocusPolicy.TabFocus)
         self.fit()
 
     def fit(self):
         self.title.setVisible(self.owner.width() >= 1000)
         room = max(80, self.owner.width() - 840)
         name = self.project_name or tr("Yeni proje")
-        hint = tr("Proje: {}. Yeniden adlandırmak için tıkla.", name) if self.project_name else tr("Açık proje yok. Yeni proje oluşturmak için tıkla.")
+        hint = tr("Proje: {}", name) if self.project_name else tr("Açık proje yok. Yeni proje oluşturmak için tıkla.")
         self.project.setText(self.project.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room))
         self.project.setToolTip(hint)
         self.project.setAccessibleName(hint)

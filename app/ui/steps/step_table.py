@@ -1,9 +1,7 @@
-from html import escape
-
 from PySide6.QtCore import (QEvent, QItemSelection, QItemSelectionModel, QPointF, QRect, QRectF, QSize, QVariantAnimation, Qt,
                             Signal)
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QStyle, QStyleOptionViewItem, QTableWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget
 
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate
@@ -13,8 +11,7 @@ from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import table_cell
 
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
-STOP_ZONE, END_REACH, DIMMED, VEILED, FADE = 24, 10, .38, .14, 170
-STYLES = {"error": "color:{error}", "strong": "font-weight:600", "link": "color:{focus};text-decoration:underline", "text": ""}
+STOP_ZONE, DIMMED, VEILED, FADE = 24, .38, .14, 170
 
 
 class Cell:
@@ -30,12 +27,8 @@ class Cell:
         return tuple(getattr(self, name) for name in self.__slots__)
 
 
-def note_html(note):
-    palette, parts = colors(), []
-    for text, style in note:
-        body, rule = escape(text).replace("\n", "<br>"), STYLES[style].format(**palette)
-        parts.append(f'<a href="open" style="{rule}">{body}</a>' if style == "link" else f'<span style="{rule}">{body}</span>')
-    return "".join(parts)
+def note_text(note):
+    return "".join(text for text, style in note if style != "link").strip()
 
 
 def cell_picture(path, inner):
@@ -110,7 +103,7 @@ class StepDelegate(SelectionDelegate):
         text = cell.text if width <= inner.width() else ""
         if not text:
             width = size + scaled(18)
-        box = QRect(inner.right() - width + 1, inner.center().y() - height // 2, width, height)
+        box = QRect(inner.left(), inner.center().y() - height // 2, width, height)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(palette[cell.badge]))
@@ -121,6 +114,26 @@ class StepDelegate(SelectionDelegate):
 
     def sizeHint(self, option, index):
         return QSize(super().sizeHint(option, index).width(), option.widget.base_height)
+
+
+class Problem:
+    __slots__ = ("grid", "row", "number", "text", "warning", "pictured")
+
+    def __init__(self, grid, row, number, note):
+        self.grid, self.row, self.number, self.text = grid, row, number, note_text(note)
+        self.warning, self.pictured = note[0][1] == "warning", any(style == "link" for _, style in note)
+
+    @property
+    def title(self):
+        return tr("{}. adım: {}", self.number, self.text) if self.number else self.text
+
+    def reveal(self):
+        self.grid.selectRow(self.row)
+        self.grid.scrollToItem(self.grid.item(self.row, 0))
+        self.grid.setFocus()
+
+    def show_picture(self):
+        self.grid.opened.emit(self.row)
 
 
 def badge_width(labels):
@@ -135,7 +148,7 @@ class StepTable(QTableWidget):
     copied = Signal()
     cut = Signal()
     pasted = Signal()
-    mark_toggled = Signal(str, int)
+    mark_toggled = Signal(int)
     filled = Signal()
 
     def __init__(self, headers, widths, *, lines=1):
@@ -181,9 +194,8 @@ class StepTable(QTableWidget):
         item = self.item(row, 0) if 0 <= row < self.rowCount() else None
         return item.data(NOTE) if item else None
 
-    def noted_row(self):
-        chosen = self.rows()
-        return next((row for row in (*chosen, *range(self.rowCount())) if self.note(row)), -1)
+    def problems(self):
+        return [Problem(self, row, self.item(row, 0).text(), note) for row in range(self.rowCount()) if (note := self.note(row))]
 
     def picture_of(self, row):
         for column in range(self.columnCount()):
@@ -212,22 +224,13 @@ class StepTable(QTableWidget):
     def markable(self, row, key):
         return row in self.marks(key) or 0 < row < self.rowCount() and row < self.end
 
-    def end_spot(self):
-        return self.columnViewportPosition(0) + self.columnWidth(0) - scaled(10)
-
     def mark_at(self, point):
-        if self.locked or self.rowAt(point.y()) < 0:
+        if self.locked or self.rowAt(point.y()) < 0 or point.x() >= scaled(STOP_ZONE):
             return None
         row = self.target_row(point.y())
-        if point.x() < scaled(STOP_ZONE):
-            key = "breakpoint"
-            if row not in self.stops:
-                row = min(max(1, row), self.rowCount() - 1)
-        elif abs(point.x() - self.end_spot()) <= scaled(END_REACH) and row < self.rowCount() and abs(point.y() - stop_top(self, row)) <= scaled(END_REACH):
-            key = "finish"
-        else:
-            return None
-        return (row, key) if self.markable(row, key) else None
+        if row not in self.stops:
+            row = min(max(1, row), self.rowCount() - 1)
+        return row if any(self.markable(row, key) for key in ("breakpoint", "finish")) else None
 
     @property
     def end(self):
@@ -264,10 +267,10 @@ class StepTable(QTableWidget):
             if mark is None:
                 offer_tip(self.viewport(), event.globalPos(), item.toolTip() if item else "")
             else:
-                row, key = mark
-                texts = ((tr("Bitişi kaldır"), tr("Testi {}. adımdan sonra bitir", row)) if key == "finish" else
-                         (tr("Durağı kaldır"), tr("Durak koy: test {}. adımdan sonra bekler", row)))
-                show_tip(self.viewport(), event.globalPos(), texts[row not in self.marks(key)])
+                text = (tr("Test {}. adımdan sonra biter. Kaldırmak için tıkla.", mark) if mark in self.ends else
+                        tr("Test {}. adımdan sonra bekler. Testi burada bitirmek için bir daha tıkla.", mark) if mark in self.stops else
+                        tr("Durak koy: test {}. adımdan sonra bekler", mark))
+                show_tip(self.viewport(), event.globalPos(), text)
             return True
         return super().viewportEvent(event)
 
@@ -275,7 +278,7 @@ class StepTable(QTableWidget):
         mark = self.mark_at(event.position().toPoint()) if event.button() == Qt.MouseButton.LeftButton else None
         self.pressed_stop = mark is not None
         if self.pressed_stop:
-            self.mark_toggled.emit(mark[1], mark[0])
+            self.mark_toggled.emit(mark)
         else:
             super().mousePressEvent(event)
 
@@ -289,7 +292,7 @@ class StepTable(QTableWidget):
         palette, ending = colors(), key == "finish"
         tone, back = ("end", "end_bg") if ending else ("error", "error_bg")
         color, y, radius = QColor(palette[tone]), stop_top(self, row), scaled(6)
-        x, idle, pointed = self.end_spot() if ending else scaled(12), row > self.end, (row, key) == self.stop_hover
+        x, idle, pointed = scaled(12), row > self.end, row == self.stop_hover
         if idle:
             color.setAlpha(110)
         if not faint or pointed:
@@ -307,7 +310,12 @@ class StepTable(QTableWidget):
             painter.drawEllipse(QPointF(x, y), radius, radius)
         if pointed:
             painter.setPen(QPen(QColor("#FFFFFF"), 1.6))
-            painter.drawLine(QPointF(x - 3, y), QPointF(x + 3, y))
+            if ending or faint:
+                painter.drawLine(QPointF(x - 3, y), QPointF(x + 3, y))
+            else:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor("#FFFFFF"))
+                painter.drawRect(QRectF(x - 2.5, y - 2.5, 5, 5))
             if faint:
                 painter.drawLine(QPointF(x, y - 3), QPointF(x, y + 3))
         if ending and not idle and not faint or row == self.waiting:
@@ -386,8 +394,8 @@ class StepTable(QTableWidget):
                     text = "\n".join(part for part in (cell.swatch, cell.text, cell.sub) if part)
                     item.setToolTip(text)
                     item.setData(Qt.ItemDataRole.AccessibleTextRole, text.replace("\n", ", "))
-                if cell.badge:
-                    item.setToolTip("\n".join((cell.text, *(("".join(part for part, style in note if style != "link").strip(),) if note else ()))))
+                if cell.badge or cell.glyph == "warning":
+                    item.setToolTip("\n".join((cell.text, *((note_text(note),) if note else ()))))
                 if not column and item.data(NOTE) != note:
                     item.setData(NOTE, note)
         if 0 <= current < len(rows):
@@ -449,10 +457,8 @@ class StepTable(QTableWidget):
             shown = sorted((row, key) for key in ("breakpoint", "finish") for row in self.marks(key) if row < self.rowCount())
             for row, key in shown:
                 self.paint_mark(painter, row, key)
-            if self.stop_hover is not None:
-                for key in ("breakpoint", "finish"):
-                    if (self.stop_hover[0], key) not in shown and self.markable(self.stop_hover[0], key):
-                        self.paint_mark(painter, self.stop_hover[0], key, faint=True)
+            if self.stop_hover is not None and self.stop_hover not in self.stops | self.ends:
+                self.paint_mark(painter, self.stop_hover, "breakpoint", faint=True)
             painter.end()
         if self.drop_line is None:
             return
@@ -478,42 +484,3 @@ class StepTable(QTableWidget):
             self.show_picture()
         else:
             super().keyPressEvent(event)
-
-
-class NoteBar(QLabel):
-    def __init__(self, table):
-        super().__init__()
-        self.table = table
-        self.setWordWrap(True)
-        self.setTextFormat(Qt.TextFormat.RichText)
-        self.setContentsMargins(14, 9, 14, 10)
-        self.setAccessibleName(tr("Adımın hata açıklaması"))
-        self.linkActivated.connect(self.follow)
-        table.filled.connect(self.refresh)
-        table.itemSelectionChanged.connect(self.refresh)
-        self.hide()
-
-    def refresh(self):
-        self.row = self.table.noted_row()
-        note = self.table.note(self.row)
-        name = self.table.item(self.row, 0).text() if note else ""
-        head = f'<a href="row" style="{STYLES["link"].format(**colors())}">{escape(tr("{}. adım", name))}</a>&nbsp;&nbsp; ' if name else ""
-        self.setText(head + note_html(note) if note else "")
-        self.setVisible(bool(note))
-
-    def follow(self, link):
-        if link == "open":
-            self.table.opened.emit(self.row)
-        else:
-            self.table.selectRow(self.row)
-            self.table.scrollToItem(self.table.item(self.row, 0))
-
-
-def with_notes(table):
-    holder = QWidget()
-    column = QVBoxLayout(holder)
-    column.setContentsMargins(0, 0, 0, 0)
-    column.setSpacing(0)
-    column.addWidget(table, 1)
-    column.addWidget(NoteBar(table))
-    return holder

@@ -53,6 +53,8 @@ def target_options(project, kind):
         return [(item["window"], item["window"]) for _, item in project.catalog("regions") if item.get("window")]
     return []
 
+FAILURES = (None, "stop", "continue")
+
 
 class StepDialog(Sheet):
     def __init__(self, project, original, parent, *, preferred_action="", preferred_target=""):
@@ -102,8 +104,8 @@ class StepDialog(Sheet):
             value = QLineEdit(text_value((self.original or {}).get(key, "")))
             advanced_form.addRow(label, value)
             self.advanced_values[key] = value
-        self.failure = combo([tr("Durdur"), tr("Devam et")])
-        self.failure.setCurrentIndex(int((self.original or {}).get("on_failure") == "continue"))
+        self.failure = combo([tr("Genel ayara uy"), tr("Hatada dur"), tr("Hatada devam et")])
+        self.failure.setCurrentIndex(FAILURES.index((self.original or {}).get("on_failure")) if (self.original or {}).get("on_failure") in FAILURES else 0)
         advanced_form.addRow(tr("Hata durumunda"), self.failure)
         for key, label, default in (
             ("enabled", tr("Adım etkin"), True), ("breakpoint", tr("Bu adımdan önce dur ve bekle"), False),
@@ -263,7 +265,8 @@ class StepDialog(Sheet):
                 step[name] = value
             else:
                 step[name] = text
-        if "on_failure" in step or self.failure.currentIndex():
-            step["on_failure"] = "continue" if self.failure.currentIndex() else "stop"
+        step.pop("on_failure", None)
+        if self.failure.currentIndex():
+            step["on_failure"] = FAILURES[self.failure.currentIndex()]
         self.result_step = step
         self.accept()

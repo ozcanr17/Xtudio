@@ -15,7 +15,7 @@ TOPICS = (
         ("record", tr("Yaptıklarını kaydet"), tr("Kayıt ekranında Kaydı başlat düğmesine bas, sonra tarayıcıda her zamanki gibi gezin. Her tıklama ve yazı bir adım olur.")),
         ("run", tr("Bir kez oynat"), tr("Kaydı durdur ve Taslağı oynat düğmesine bas. Xtudio aynı işlemleri senin yerine yapar.")),
         ("arrow", tr("Teste aktar"), tr("Beğendiysen Teste aktar de. Testler ekranında istediğin zaman F5 ile çalıştırırsın."))),
-     tr("Nereden başlayacağını bilmiyorsan sağ alttaki Sıradaki düğmesine bak. Her ekranda bir sonraki işi söyler.")),
+     tr("Nereden başlayacağını bilmiyorsan alt çubuğa bak. Solda sıradaki iş yazar, sağdaki sarı düğme onu yapar.")),
     ("target", tr("Nesneler"), tr("Nesne, sayfadaki bir düğme, kutu veya yazıdır. Xtudio onları bulup ada göre listeler."), "objects", (
         ("scan", tr("Tara"), tr("Görünen nesneleri bir kez listeler. Canlı Tarama ise sen gezindikçe listeyi yeniler.")),
         ("pick", tr("Tıklayarak Seç"), tr("Aradığını listede bulmak zorsa tarayıcıda üzerine tıkla, listede seçili gelir.")),
@@ -42,13 +42,13 @@ TOPICS = (
         ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
         ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
-    ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni listenin altında yazar."), "tests", (
+    ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni sağ altta yazar. Yazıya tıklayıp o adıma gidebilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
-        ("pause", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),
-        ("stop", tr("Testi burada bitir"), tr("Sıra numarasının sağındaki kareye tıkla veya adımı seçip bayrak düğmesine bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
+        ("pause", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Bir daha tıklarsan test orada biter, üçüncü tıklama işareti kaldırır.")),
+        ("stop", tr("Testi burada bitir"), tr("Soldaki durağa bir kez daha tıkla veya adımı seçip bayrak düğmesine bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.")),
         ("right", tr("Adım adım"), tr("Duruşta F10 yalnız sonraki adımı çalıştırır, F8 devam eder.")),
         ("image", tr("Ekran görüntüsü"), tr("Başarısız adıma sağ tıkla ve ekran görüntüsünü aç. O anda ekranda ne olduğunu görürsün."))),
-     tr("Uyarılar ve hatalar sol altta durur. Yanındaki düğme son bildirimleri açar.")),
+     tr("Uyarılar ve hatalar sağ altta durur. Tıklayınca ayrıntıları ve son bildirimler açılır.")),
     ("clock", tr("Koşum"), tr("Her çalıştırma saklanır. Ne zaman, hangi adımda, neden başarısız olduğunu sonradan da görürsün."), "results", (
         ("page", tr("Geçmişe bak"), tr("Soldan bir çalıştırma seç. Adımları, süreleri ve ekran görüntüleri sağda görünür. Görüntüye tıklayınca büyür.")),
         ("save", tr("Paylaş"), tr("Dışa aktar düğmesi görüntüleri içinde taşıyan tek bir HTML dosyası veya ZIP oluşturur. Alıcının Xtudio kurması gerekmez.")),

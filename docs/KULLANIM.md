@@ -20,9 +20,9 @@
 
 Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
 
-İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için sıra numarasının sağındaki kareye tıklayın, adımı seçip çubuktaki **bayrak** düğmesine basın veya adıma sağ tıklayıp **Testi bu adımdan sonra bitir** seçin; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
+İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için durağa bir kez daha tıklayın (üçüncü tıklama işareti kaldırır), adımı seçip çubuktaki **bayrak** düğmesine basın veya adıma sağ tıklayıp **Testi bu adımdan sonra bitir** seçin; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
 
-**Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve hazır işlem ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
+**Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve aksiyon ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
 
 ## Görsel ve bölge alma
 
@@ -40,7 +40,9 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 
 - **Dışa aktar** tek dosyalık HTML raporu, görüntüleriyle ZIP, CSV, JUnit XML veya ham JSON kaydeder.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
-- Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
+- Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
+- **Hatada dur** testi ilk hatada bitirir, **Hatada devam et** ekran görüntüsünü alıp sonraki adıma geçer; test yine başarısız sayılır. Seçim Testler ekranının altında ve ayarlarda durur, adımın **Hata durumunda** ayarı varsa o geçerlidir.
+- Görseli projede olmayan adım listede işaretlenir ve sağ altta yazar. Görsel son açılan projelerden birinde duruyorsa aynı yerden **Eksik görselleri projeye getir** ile kopyalanır. Çalıştırmadan önce ayrıca sorulur.
 
 ## Ayarlar
 

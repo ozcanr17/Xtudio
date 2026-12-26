@@ -5,11 +5,12 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from app.language import tr
+from app.projects.image_links import image_key, lack
 from app.projects.project import new_id, new_step
 from automation.operations import free_operations, sections
 from automation.steps import wait_params
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
-from app.ui.steps.step_table import Cell, StepTable, badge_width, with_notes
+from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, kind, value_cell
 from app.ui.components.widgets import Menu, button, glyph_button, heading, muted, set_flag
 
@@ -26,8 +27,9 @@ def step_cells(step, index, names, project, status=""):
     label, glyph = kind(step)
     empty = not step.get("action")
     color, dim = "faint" if empty else "text", not step.get("enabled", True)
+    lost = "warning" if image_key(step) and lack(project, step) else None
     return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim),
-            Cell(names.object(step), color=color, strong=not empty, dim=dim), value_cell(step, names.value(step), project, color=color, dim=dim),
+            Cell(names.object(step), lost, tone="next", color=color, strong=not empty, dim=dim), value_cell(step, names.value(step), project, color=color, dim=dim),
             Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""))
 
 
@@ -42,16 +44,16 @@ class StepCommands:
         self.grid.copied.connect(self.copy)
         self.grid.cut.connect(self.cut)
         self.grid.pasted.connect(self.paste)
-        self.grid.mark_toggled.connect(self.toggle_mark)
+        self.grid.mark_toggled.connect(self.cycle_mark)
         self.grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self.step_menu)
-        return with_notes(self.grid)
+        return self.grid
 
     def build_bar(self, title):
         bar = QWidget()
         row = QHBoxLayout(bar)
         row.setContentsMargins(15, 8, 10, 8)
-        row.setSpacing(5)
+        row.setSpacing(4)
         row.addWidget(heading(title))
         row.addSpacing(6)
         self.count = muted("")
@@ -67,10 +69,11 @@ class StepCommands:
             row.addWidget(control)
             if control is self.end_btn:
                 row.addSpacing(8)
-        row.addSpacing(6)
+        row.addSpacing(8)
         self.add_btn = button(tr("Adım ekle"), lambda: self.add_step(), outline=True, glyph="add")
         self.add_btn.setToolTip(tr("Seçili adımın altına boş bir adım ekler. Ne yapacağını sağdaki panelden seçersin."))
         self.more_btn = glyph_button("expand", tr("Diğer ekleme seçenekleri"), self.open_add_menu)
+        self.more_btn.setProperty("tool", True)
         row.addWidget(self.add_btn)
         row.addWidget(self.more_btn)
         return bar
@@ -203,6 +206,23 @@ class StepCommands:
     def toggle_mark(self, key, row):
         self.toggle(key, row - (key == "finish"))
 
+    def cycle_mark(self, row):
+        if not self.editable or not 0 <= row < len(self.steps) or not self.settle():
+            return
+        ended, waits = row in self.grid.ends, row in self.grid.stops
+        steps = copy.deepcopy(self.steps)
+        steps[row]["breakpoint"] = not ended and not waits
+        if row:
+            steps[row - 1]["finish"] = waits
+        self.replace_steps(steps)
+
+    def lacking(self):
+        return [(index, text) for index, step in enumerate(self.steps) if (text := lack(self.step_project(), step))]
+
+    def lack_note(self, step):
+        text = lack(self.step_project(), step)
+        return ((text, "warning"),) if text else None
+
     def fill_add_menu(self, menu, free=True):
         chosen = bool(self.grid.rows())
         entries = ((tr("Altına adım ekle") if chosen else tr("Adım ekle"), self.add_step, "add", False),
@@ -212,10 +232,13 @@ class StepCommands:
         for label, callback, glyph, above in entries:
             if chosen or not above:
                 menu.addAction(self.action_icon(glyph), label, lambda callback=callback, above=above: callback(above)).setEnabled(free)
-        ready = menu.addMenu(tr("Hazır işlem ekle"))
-        ready.setIcon(self.action_icon("menu"))
-        ready.setEnabled(free)
-        self.fill_ready_menu(ready)
+        return menu
+
+    def add_action_menu(self, menu, free=True):
+        branch = menu.addMenu(tr("Aksiyon ekle"))
+        branch.setIcon(self.action_icon("run"))
+        branch.setEnabled(free)
+        self.fill_ready_menu(branch)
         return menu
 
     def add_operation(self, operation):
@@ -245,7 +268,7 @@ class StepCommands:
         return icon(glyph, colors()["muted"])
 
     def open_add_menu(self):
-        menu = self.fill_add_menu(Menu(parent=self))
+        menu = self.add_action_menu(self.fill_add_menu(Menu(parent=self)))
         menu.exec(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
 
     def extra_commands(self):
@@ -269,6 +292,7 @@ class StepCommands:
         more.setIcon(self.action_icon("add"))
         more.setEnabled(free)
         self.fill_add_menu(more, free)
+        self.add_action_menu(menu, free)
         menu.addSeparator()
         for label, callback, enabled, *keys in (
                 *self.run_commands(), (None, None, None),

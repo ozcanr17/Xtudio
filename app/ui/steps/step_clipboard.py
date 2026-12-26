@@ -4,6 +4,7 @@ from PySide6.QtCore import QMimeData
 from PySide6.QtWidgets import QApplication
 
 from app.projects.draft import copies
+from app.projects.image_links import bring, image_key, stamp
 from app.projects.project import ProjectError
 
 FORMAT = "application/x-xtudio-steps"
@@ -33,7 +34,10 @@ def pasted_steps(project=None):
 
 def embedded(project, step):
     target = step.get("target")
-    if not project or not isinstance(target, str) or not target or target.startswith("images."):
+    if image_key(step):
+        stamp(project, [step := {**step}])
+        return step
+    if not project or not isinstance(target, str) or not target:
         return step
     try:
         _, item = project.lookup("objects", target)
@@ -50,4 +54,4 @@ def linked(project, step):
     source = step.pop("copied_from", None)
     if project and source and source["root"] == str(project.root):
         return {**{key: value for key, value in step.items() if key not in {"catalog_id", "object_name"}}, "target": source["id"]}
-    return step
+    return bring(project, step) if project and image_key(step) else step

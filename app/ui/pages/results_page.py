@@ -11,7 +11,7 @@ from automation.messages import explain
 from automation.reporting import all_steps, moment, tally
 from app.ui.shell.footer import ElidedLabel
 from app.ui.components.sheet import ask
-from app.ui.steps.step_table import Cell, StepTable, badge_width, with_notes
+from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import Menu, Splitter, button, clearable, combo, glyph_button, heading, muted
@@ -144,6 +144,7 @@ class ResultsPage(QWidget):
         self.again_btn = button(tr("Yeniden çalıştır"), self.rerun, glyph="run")
         self.export_btn = button(tr("Dışa aktar"), self.open_exports, outline=True, glyph="save")
         self.more_btn = glyph_button("more", tr("Diğer"), self.open_more)
+        self.more_btn.setProperty("tool", True)
         for control in (self.again_btn, self.export_btn, self.more_btn):
             top.addWidget(control)
         layout.addLayout(top)
@@ -160,7 +161,7 @@ class ResultsPage(QWidget):
         self.steps.locked = True
         self.steps.setDragEnabled(False)
         self.steps.setAccessibleName(tr("Çalışan adımlar"))
-        layout.addWidget(with_notes(self.steps), 1)
+        layout.addWidget(self.steps, 1)
         self.pages.addWidget(detail)
         return panel
 

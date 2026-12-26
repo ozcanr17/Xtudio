@@ -10,6 +10,7 @@ from automation.messages import explain
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
 
 from app.language import tr
+from app.projects.image_links import picture_for
 from app.projects.image_store import screen_label
 from automation.vision import monitor_number
 from app.ui.steps.step_table import Cell
@@ -124,14 +125,12 @@ def color_of(step):
 
 
 def picture_of(step, project):
-    if project is None:
-        return ""
-    target, params = step.get("target"), step.get("params") or {}
+    params = step.get("params") or {}
     try:
         path = params.get("reference") if step.get("action") in PICTURED else None
-        if not path and isinstance(target, str) and target.startswith("images."):
-            path = project.lookup("images", target.removeprefix("images."))[1].get("file")
-        found = project.path(path) if path and "${" not in str(path) else None
+        if not path:
+            return picture_for(project, step)
+        found = project.path(path) if project and "${" not in str(path) else None
         return str(found) if found and found.is_file() else ""
     except (OSError, ValueError):
         return ""
@@ -272,7 +271,7 @@ class TestNames(StepNames):
     def object(self, step):
         target = step.get("target")
         if isinstance(target, str) and target:
-            return self.saved[target][0] if target in self.saved else target
+            return self.saved[target][0] if target in self.saved else super().object(step) if is_image(target) else target
         if isinstance(target, dict) and step.get("catalog_id") not in self.objects:
             return short_text(step.get("object_name") or "") or step.get("description") or tr("Gömülü seçici")
         if step["action"] in SPOKEN or isinstance(target, dict):

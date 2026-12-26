@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.bootstrap import ROOT, application_python
-from app.browser.browser_session import apply_highlight, flag
+from app.browser.browser_session import CHOICES, apply_highlight, choice, flag
+from app.projects.image_links import bring, lack, resolve
 from app.projects.libraries import create_library, generate_components
 from app.projects.project import FOLDERS, Project, new_step, read_json, slug
 
@@ -32,6 +33,7 @@ from app.ui.pages.captures import Captures
 from app.ui.editors.case_editor import CaseEditor
 from app.ui.components.buttons import ToolButton
 from app.ui.components.delegates import RowTree
+from app.ui.components.focus import clear_button_focus
 from app.ui.editors.editors import DocumentEditor, SuiteEditor
 from app.ui.editors.code_editor import NEXT
 from app.ui.shell.footer import FooterBar
@@ -211,7 +213,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         content.addWidget(self.pages, 1)
         self.footer = FooterBar(self)
         self.footer.triggered.connect(self.follow_guide)
-        self.footer.locate = self.place
+        self.footer.locate, self.footer.remedies = self.place, self.problem_remedies
+        for grid in (self.recording_page.grid, self.results_page.steps):
+            grid.filled.connect(self.update_problems)
         content.addWidget(self.footer)
         self.setCentralWidget(shell)
         self.caption.navigated.connect(self.pages.setCurrentIndex)
@@ -249,6 +253,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.environment.setAccessibleName(tr("Test ortamı"))
         self.environment.setMaximumWidth(170)
         bar.addWidget(self.environment)
+        self.failure_choice = combo()
+        for key, label in CHOICES["run_failure"][0]:
+            self.failure_choice.addItem(label, key)
+        self.failure_choice.setAccessibleName(tr("Bir adım hata verince"))
+        self.failure_choice.setToolTip(tr("Hatada dur: test ilk hatada biter. Hatada devam et: ekran görüntüsü alınır ve sonraki adıma geçilir."))
+        self.failure_choice.activated.connect(lambda *_: self.settings.setValue("run_failure", self.failure_choice.currentData()))
+        bar.addWidget(self.failure_choice)
         for action in (self.pause_action, self.step_action, self.finish_action, self.stop_action, self.report_action):
             control = ToolButton()
             control.setDefaultAction(action)
@@ -278,6 +289,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         for steps in self.step_lists():
             steps.settle()
         self.caption.select(index)
+        clear_button_focus(self)
         if self.pages.currentWidget() is not self.tests_page:
             self.explorer_dock.hide()
             self.properties_dock.hide()
@@ -311,7 +323,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         return WorkState(
             page=page, engine=inspector.engine, connected=inspector.connected, objects=len(inspector.entries),
             mode=inspector.mode, selected=bool(entry), images=self.images_page.list.count(), image=self.images_page.record is not None,
-            results=len(self.results_page.records), result=self.results_page.record is not None, empty=len(shown.empty_steps()) if shown else 0, unsaved=bool(shown and shown.step_form() and shown.step_form().dirty), failed=bool(draft.notes),
+            results=len(self.results_page.records), result=self.results_page.record is not None, empty=len(shown.empty_steps()) if shown else 0, failed=bool(draft.notes),
             outcome=(getattr(editor, "outcome", None) or {}).get("status", "") if page == "tests" else "",
             draft=len(draft.steps), replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
@@ -325,12 +337,84 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return
         current = guide(self.work_state())
         self.footer.show_guide(current)
+        self.update_problems()
         self.update_history()
-        for control, owner in ((self.inspector.open_btn, "open"), (self.inspector.scan_btn, "scan"), (self.recording_page.transfer_btn, "transfer")):
+        for control, owner in ((self.inspector.open_btn, "open"), (self.inspector.scan_btn, "scan")):
             set_flag(control, "primary", current.owner == owner and control.isEnabled())
 
+    def shown_grid(self):
+        page, editor = self.pages.currentWidget(), self.current_editor()
+        if page is self.recording_page:
+            return page.grid
+        if page is self.results_page:
+            return page.steps if page.report else None
+        return editor.steps.grid if page is self.tests_page and isinstance(editor, CaseEditor) and editor.steps else None
+
+    def update_problems(self):
+        if hasattr(self, "footer") and hasattr(self, "worker"):
+            grid = self.shown_grid()
+            self.footer.show_problems(grid.problems() if grid else [])
+
+    def other_projects(self):
+        current = str(self.project.root) if self.project else ""
+        return [root for root in self.settings.value("recent", [], type=list) if root != current]
+
+    def shown_steps(self):
+        editor = self.current_editor()
+        return self.recording_page if self.pages.currentWidget() is self.recording_page else editor.steps if isinstance(editor, CaseEditor) else None
+
+    def found_images(self, steps):
+        rows = [(row, resolve(self.project, steps.steps[row], self.other_projects())) for row, _ in steps.lacking()]
+        return [(row, found) for row, found in rows if found]
+
+    def problem_remedies(self):
+        steps = self.shown_steps() if self.pages.currentWidget() in (self.recording_page, self.tests_page) else None
+        found = self.found_images(steps) if steps and steps.editable else []
+        if not found:
+            return ()
+        if self.project is None:
+            return tuple((tr("“{}” projesini aç", name), lambda root=root: self.open_project(root))
+                         for root, name in {str(origin.root): origin.name for _, (origin, *_) in found}.items())
+        return ((tr("Eksik görselleri projeye getir"), lambda: self.fetch_images(steps)),)
+
+    def fetch_images(self, steps):
+        found = self.found_images(steps)
+        if not found or not steps.settle():
+            return False
+        lines = dict.fromkeys(tr("“{}” görseli, “{}” projesinden", record.get("name") or record["key"], origin.name) for _, (origin, _, record) in found)
+        if not ask(self, tr("Eksik görselleri getir"), tr("Bu görseller açık projeye kopyalansın mı? Eski proje değişmez."), tr("Getir"), tr("Vazgeç"),
+                   detail="\n".join(lines)):
+            return False
+        rows = {row for row, _ in found}
+        brought = self.call(lambda: [bring(self.project, step, self.other_projects()) if row in rows else step for row, step in enumerate(steps.steps)])
+        if brought is None:
+            return False
+        steps.replace_steps(brought)
+        self.inspector.resources_changed.emit()
+        self.refresh_project()
+        self.footer.message(tr("{} adımın görseli projeye getirildi.", len(rows)))
+        return True
+
+    def images_ready(self, steps):
+        lacking = steps.lacking()
+        if not lacking:
+            return True
+        steps.grid.selectRow(lacking[0][0])
+        found = self.found_images(steps) if self.project else []
+        options = [*([("fetch", tr("Görselleri getir"))] if found else []), ("run", tr("Yine de çalıştır")), (None, tr("Vazgeç"))]
+        lines = [tr("{}. adım: {}", row + 1, text) for row, text in lacking]
+        answer = choose(self, tr("Eksik görsel var"), tr("{} adım bu hâliyle hata verir.", len(lacking)), options, detail="\n".join(lines[:8]), glyph="warning", role="next")
+        return answer == "run" or answer == "fetch" and self.fetch_images(steps) and not steps.lacking()
+
+    def warn_lost_images(self):
+        lost = [(relative, data["name"], step) for relative, data in self.project.catalog("test_cases")
+                for step in data.get("steps") or [] if lack(self.project, step)]
+        if lost:
+            relative, name, step = lost[0]
+            self.footer.message(tr("{} adımın görseli veya bölgesi projede yok. İlki “{}” testinde.", len(lost), name), 12000, True, self.step_place(relative, step["id"]))
+
     def follow_guide(self, action):
-        {"save_step": self.save_step, "show_tests": self.show_tests, "show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
+        {"transfer": self.recording_page.transfer, "show_tests": self.show_tests, "show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
          "run": lambda: self.run(), "stop": self.stop, "pause": self.pause, "accept": self.accept_suggestion}[action]()
 
     def accept_suggestion(self):
@@ -562,7 +646,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 action.setIcon(icon(glyph, COLORS[roles.get(glyph, "muted")]))
 
     def project_name_clicked(self):
-        self.rename_project() if self.project else self.new_project()
+        if self.project is None:
+            self.new_project()
 
     def open_external(self, path):
         return QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).resolve())))
@@ -656,7 +741,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.inspector.set_project(candidate, self.demo_url())
         self.refresh_project()
         self.update_actions()
+        self.recording_page.refresh()
         self.message(tr("Proje açıldı · {}", candidate.name))
+        self.call(self.warn_lost_images)
         if flag(self.settings, "web_open_on_project") and self.settings.value("web_startup", "") and not self.inspector.connected:
             self.inspector.open_browser()
 
@@ -692,6 +779,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.inspector.set_project(None)
         self.inspector.set_test_context("", False)
         self.setWindowTitle("Xtudio")
+        self.recording_page.refresh()
         self.refresh_project()
         self.update_actions()
         return True
@@ -803,6 +891,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             editor.changed.connect(lambda: self.document_changed(editor))
             if editor.steps:
                 editor.steps.edited.connect(self.update_actions)
+                editor.steps.grid.filled.connect(self.update_problems)
                 editor.steps.screenshot_requested.connect(self.open_screenshot)
                 editor.steps.noticed.connect(lambda text, step: self.footer.message(text, place=self.step_place(relative, step) if step else None))
                 editor.steps.run_requested.connect(lambda partial: self.run(partial=partial))
@@ -1109,6 +1198,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.report_action.setVisible(self.last_report is not None)
         self.results_page.set_running(running)
         self.environment.setVisible(enabled)
+        self.failure_choice.setVisible(enabled)
+        self.failure_choice.setEnabled(not running)
+        self.failure_choice.setCurrentIndex(self.failure_choice.findData(choice(self.settings, "run_failure")))
         QTimer.singleShot(0, self, self.fit_run_panel)
         for index in range(1, self.tabs.count()):
             editor = self.tabs.widget(index)
@@ -1215,6 +1307,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if not editor or editor.steps is None:
             return False
         if not self.editable(editor):
+            return False
+        steps = self.call(lambda: [bring(self.project, step, self.other_projects()) for step in steps])
+        if steps is None:
             return False
         editor.steps.append_steps(steps)
         saved = self.save_editor(editor, quiet=True)

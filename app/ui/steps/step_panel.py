@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 
 from app.projects.project import new_step, read_json
 from app.browser.web_catalog import display_name
+from app.projects.image_links import SOURCE, image_key
 from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, TYPES, USE, describe_step, element_type, free_operations,
                                    object_operations, registry, sections, type_label)
 from automation.script import NOTE
@@ -453,8 +454,8 @@ class StepPanel(QFrame):
         label, kind = (self.choice.label, self.choice.kind) if self.choice and self.choice.key else (tr("Nesne seçilmedi"), "")
         self.chosen.set_text(label)
         self.chosen_kind.setText(kind)
-        self.image_btn.setVisible(bool(self.choice) and self.choice.engine == "vision" and self.inspector is not None)
-        self.picture.show_path(picture_of({"target": self.choice.target}, self.project) if self.choice and self.choice.engine == "vision" else "")
+        self.image_btn.setVisible(bool(self.choice) and self.choice.engine == "vision" and self.choice.key != "missing" and self.inspector is not None)
+        self.picture.show_path(picture_of({"target": self.choice.target, SOURCE: (self.saved or {}).get(SOURCE)}, self.project) if self.choice and self.choice.engine == "vision" else "")
         name = "page" if self.choice and self.choice.url else TYPES[element_type(self.choice.entry or {})][1] if kind else "target"
         self.chosen_icon.setPixmap(icon_pixmap(name, colors()["focus" if kind else "faint"], 17))
 
@@ -468,7 +469,9 @@ class StepPanel(QFrame):
             return linked or Choice("embedded", step.get("object_name") or tr("Gömülü seçici"), tr("Nesne"), target.get("engine", "web"), {}, target)
         if isinstance(target, str) and target and (operation := describe_step(step)[0]) and operation.target_kind == "object":
             key = self.aliases.get(target, target)
-            return self.choices.get(key) or Choice("missing", target, tr("Projede yok"), "web", {}, target)
+            lost = image_key(step)
+            return self.choices.get(key) or Choice("missing", step.get("object_name") or lost.replace("_", " ") or target, tr("Projede yok"),
+                                                   "vision" if lost else "web", {}, target)
         return self.choices[""]
 
     def shows(self, step, number):

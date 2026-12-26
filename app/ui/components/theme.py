@@ -91,7 +91,7 @@ ICONS = {
     "menu": "M4 7h16M4 12h16M4 17h16", "tabs": "M3 5h18v14H3zM3 9h18M10 5v4M15 5v4",
     "copy": "M8 8h12v12H8zM16 8V4H4v12h4", "paste": "M8 5H5v16h14V5h-3M9 3h6v4H9z",
     "drop": "M14 5l5 5M12.5 6.5l5 5M15 9l-8 8-3 3-1-1 3-3 8-8M16.500 7.500l2-2a1.800 1.800 0 0 0-2.500-2.500l-2 2",
-    "more": "M5 12h.1M12 12h.1M19 12h.1",
+    "more": "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
     "undo": "M8.5 13.500L4 9l4.500-4.500M4 9h10a5.500 5.500 0 0 1 0 11h-3", "redo": "M15.500 13.500L20 9l-4.500-4.500M20 9H10a5.500 5.500 0 0 0 0 11h3",
     "trash": "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5", "warning": "M12 4l9 16H3zM12 10v5M12 17.500h.1",
     "help": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.400-1.100.9-1.100 1.800M12 16.700h.1",
@@ -234,6 +234,7 @@ def stylesheet(chosen=""):
     QTableWidget[steps="true"]::item {{ padding: 0; }}
     QWidget[recording="true"] {{ background: {c['error_bg']}; }}
     QPushButton[danger="true"] {{ color: {c['error']}; }}
+    QWidget#studioFooter QPushButton[danger="true"] {{ background: {c['error_bg']}; }}
     QTableWidget::item {{ padding: 4px 8px; border-bottom: 1px solid {c['line']}; }}
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: 0;
         border-bottom: 1px solid {c['line']}; padding: 4px 8px; font-size: {small}px; }}
@@ -266,7 +267,7 @@ def stylesheet(chosen=""):
     QPushButton[glyph="true"] {{ min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0; }}
     QPushButton[tool="true"] {{ background: {c['surface']}; min-width: 28px; max-width: 28px; }}
     QPushButton[tool="true"]:hover {{ background: {c['hover']}; }}
-    QPushButton[tool="true"]:disabled {{ background: transparent; border-color: {c['line']}; }}
+    QPushButton[tool="true"]:disabled {{ background: transparent; border-color: transparent; }}
     QPushButton[tool="true"][active="true"] {{ background: {c['selection']}; border-color: {c['focus']}; }}
     QCheckBox {{ spacing: 8px; min-height: 24px; }}
     QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {c['muted']}; border-radius: 3px;

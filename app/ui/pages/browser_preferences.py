@@ -178,6 +178,8 @@ class StudioPreferences(SidePage):
         self.flag(column, "run_background", tr("Testleri tarayıcıyı göstermeden çalıştır"),
                   tr("Test arka planda çalışır, ekranı ve fareyi meşgul etmez. Görsel adımları için ekran gerekir."))
         self.choice(column, "run_pace", tr("Çalışma hızı")).setToolTip(tr("Ne yapıldığını gözle izlemek için yavaşlat."))
+        self.choice(column, "run_failure", tr("Bir adım hata verince")).setToolTip(
+            tr("Devam edilirse hatalı adımın ekran görüntüsü alınır, sonraki adıma geçilir ve test yine başarısız sayılır. Adımın kendi ayarı varsa o geçerlidir."))
         self.part(column, tr("Vurgulama"))
         self.choice(column, "highlight_color", tr("Çerçeve rengi")).setToolTip(
             tr("Nesne, görsel veya bölge gösterilirken kullanılır. Birden çok görsel bulunursa en çok benzeyen en koyu görünür."))
@@ -186,6 +188,7 @@ class StudioPreferences(SidePage):
             self.choices["highlight_color"].setItemIcon(index, swatch_icon(QColor(HIGHLIGHT[key])))
         self.part(column, tr("Koşum kayıtları"))
         self.choice(column, "run_shots", tr("Ekran görüntüsü al"))
+        self.choice(column, "run_shot_area", tr("Görüntüye ne girsin"))
         self.choice(column, "run_keep", tr("Saklanacak sonuçlar")).setToolTip(tr("Sınırı aşan en eski sonuçlar, görüntüleriyle birlikte silinir."))
 
     def scan_page(self):

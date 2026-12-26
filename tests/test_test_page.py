@@ -76,10 +76,10 @@ class TestPageTests(unittest.TestCase):
         for page, steps in (("tests", self.steps), ("recording", draft)):
             self.studio.go_to(page)
             menu = self.opened(lambda: steps.grid.customContextMenuRequested.emit(QPoint(200, 20)))
-            for label in ("Ekle", "Kopyala", "Adımı devre dışı bırak", "Sil"):
+            for label in ("Ekle", "Aksiyon ekle", "Kopyala", "Adımı devre dışı bırak", "Sil"):
                 self.assertIn(label, menu)
             self.assertFalse({"Altına adım ekle", "Hazır işlem ekle", "Yukarı taşı", "Aşağı taşı"} & set(menu))
-            self.assertIn("Hazır işlem ekle", self.opened(steps.more_btn.click))
+            self.assertIn("Aksiyon ekle", self.opened(steps.more_btn.click))
         draft.clear()
 
     def test_end_button_marks_the_selected_step(self):
@@ -178,14 +178,13 @@ class TestPageTests(unittest.TestCase):
         opened = []
         self.studio.open_external = opened.append
         grid = self.steps.grid
-        from app.ui.steps.step_table import NoteBar
         self.assertEqual(len({grid.rowHeight(row) for row in range(grid.rowCount())}), 1)
-        bar = self.steps.findChild(NoteBar)
-        self.assertTrue(bar.isVisible())
-        self.assertIn("4. adım", bar.text())
-        bar.linkActivated.emit("row")
+        problem, = self.studio.footer.problems
+        self.assertTrue(self.studio.footer.past_btn.isVisible())
+        self.assertIn("4. adım", self.studio.footer.past_btn.text())
+        problem.reveal()
         self.assertEqual(grid.rows(), [3])
-        bar.linkActivated.emit("open")
+        problem.show_picture()
         self.assertEqual(len(opened), 1)
         self.assertTrue(opened[0].is_file())
         self.studio.close_editor(self.studio.tabs.indexOf(self.editor))
@@ -232,7 +231,7 @@ class TestPageTests(unittest.TestCase):
         self.steps.toggle("finish", 1)
         self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), ({2}, set()))
         grid = self.steps.grid
-        self.assertEqual([grid.mark_at(QPoint(10, grid.rowViewportPosition(row) + 4)) for row in (1, 2, 3)], [(1, "breakpoint"), None, None])
+        self.assertEqual([grid.mark_at(QPoint(10, grid.rowViewportPosition(row) + 4)) for row in (1, 2, 3)], [1, 2, None])
         self.run_test()
         self.assertEqual(self.statuses(), ["Geçti"] * 2 + [""] * 3)
         self.assertEqual(self.editor.header.badge.text(), "2 adım geçti, 3 çalışmadı")
@@ -248,10 +247,9 @@ class TestPageTests(unittest.TestCase):
         if os.environ.get("XTUDIO_SHOT"):
             self.studio.grab().save(os.environ["XTUDIO_SHOT"])
         self.assertFalse(self.steps.grid.markable(2, "breakpoint"))
-        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(round(grid.end_spot()), grid.rowViewportPosition(2) + 4))
-        self.assertEqual((self.steps.grid.ends, self.steps.grid.stops), (set(), {2}))
-        QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(round(grid.end_spot()), grid.rowViewportPosition(3) + 4))
-        self.assertEqual((self.steps.grid.ends, self.steps.steps[2].get("finish")), ({3}, True))
+        for stops, ends in ((set(), set()), ({2}, set()), (set(), {2}), (set(), set())):
+            QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, grid.rowViewportPosition(2) + 4))
+            self.assertEqual((grid.stops, grid.ends), (stops, ends))
 
     def test_panel_edits_adds_and_keeps_invalid_values_out(self):
         self.steps.grid.selectRow(2)
@@ -330,7 +328,7 @@ class TestPageTests(unittest.TestCase):
         field.selectAll()
         QTest.keyClicks(field, "bardak")
         self.assertEqual((self.steps.steps[2]["params"]["value"], self.panel.save_btn.isVisible()), ("kupa", True))
-        self.assertEqual(self.studio.footer.next_btn.text(), "Değişikliği kaydet")
+        self.assertIn(self.studio.footer.next_btn.text(), {"Testi çalıştır", "Testi yeniden çalıştır"})
         QTest.mouseClick(self.panel.discard_btn, Qt.MouseButton.LeftButton)
         self.assertEqual((self.panel.form.fields["deger"].editor.text(), self.panel.dirty), ("kupa", False))
         field = self.panel.form.fields["deger"].editor

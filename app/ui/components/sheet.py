@@ -3,6 +3,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QColorDialog, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from app.language import tr
+from app.ui.components.focus import FocusRelease
 from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import button, combo, glyph_button, heading
 
@@ -28,6 +29,7 @@ class Sheet(QDialog):
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(title)
+        FocusRelease(self)
         self.wanted, self.veil = (scaled(width), scaled(height)), None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

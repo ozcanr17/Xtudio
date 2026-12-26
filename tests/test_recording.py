@@ -220,6 +220,28 @@ class RecordingPageTests(unittest.TestCase):
         self.assertIn("boş", page.notice)
         page.clear()
 
+    def test_draft_can_go_on_after_a_failed_step(self):
+        page = self.page
+        for name in ("a", "b"):
+            page.append_step(new_step("object.click", target(name)), "chrome", "https://a.test/")
+        self.studio.inspector.send = lambda command, payload=None: None
+        first, second = page.steps[-2]["id"], page.steps[-1]["id"]
+        for choice, reached in (("continue", True), ("stop", False)):
+            self.studio.settings.setValue("run_failure", choice)
+            page.play()
+            page.received("replay_begin")
+            self.wait_for(lambda: page.index and page.snapshot[page.index - 1]["id"] == first or page.received("replay_step"))
+            page.error("Nesne bulunamadı")
+            if reached:
+                self.wait_for(lambda: page.snapshot[page.index - 1]["id"] == second)
+                page.received("replay_step")
+                self.wait_for(lambda: not page.running)
+                self.assertIn("1 adım hata verdi", page.notice)
+            self.assertFalse(page.running)
+            self.assertEqual((page.results[first], page.results.get(second)), ("error", "passed" if reached else None))
+            self.assertEqual(page.steps[page.grid.currentRow()]["id"], first)
+        self.studio.settings.remove("run_failure")
+
     def test_inline_editor_order_undo_and_restore(self):
         page = self.page
         page.append_step(new_step("object.write", target("q"), {"value": "eski"}), "chrome", "https://a.test/")
@@ -279,7 +301,7 @@ class RecordingPageTests(unittest.TestCase):
             QTest.mouseClick(inspector.record_btn, Qt.MouseButton.LeftButton)
             self.wait_for(lambda: not page.recording and not inspector.mode)
             self.assertEqual(page.title.text(), "Kaydedildi")
-            self.assertTrue(page.transfer_btn.isVisible() and page.transfer_btn.isEnabled())
+            self.assertEqual((self.studio.footer.next_btn.isVisible(), self.studio.footer.next_btn.text()), (True, "Teste aktar…"))
             before = [step["id"] for step in page.steps]
             QTest.mouseClick(inspector.record_btn, Qt.MouseButton.LeftButton)
             self.wait_for(lambda: page.recording)
@@ -303,7 +325,7 @@ class RecordingPageTests(unittest.TestCase):
             self.assertEqual(page.feedback.text(), "Taslak başarıyla çalıştı.")
             second = page.grid.rowViewportPosition(2)
             self.assertIsNone(page.grid.mark_at(QPoint(200, second + 4)))
-            self.assertEqual(page.grid.mark_at(QPoint(10, second + 4)), (2, "breakpoint"))
+            self.assertEqual(page.grid.mark_at(QPoint(10, second + 4)), 2)
             QTest.mouseClick(page.grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, second + 4))
             self.assertEqual((page.steps[2]["breakpoint"], page.grid.stops), (True, {2}))
             page.play()
@@ -322,7 +344,9 @@ class RecordingPageTests(unittest.TestCase):
             self.wait_for(lambda: not page.running, page.feedback.text)
             self.assertEqual(page.results[page.steps[2]["id"]], "passed")
             QTest.mouseClick(page.grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, second + 4))
-            self.assertEqual(page.grid.stops, set())
+            self.assertEqual((page.grid.stops, page.grid.ends), (set(), {2}))
+            QTest.mouseClick(page.grid.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(10, second + 4))
+            self.assertEqual((page.grid.stops, page.grid.ends), (set(), set()))
             QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept_btn.click())
             page.transfer()
             self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)

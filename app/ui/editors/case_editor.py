@@ -64,6 +64,7 @@ class CaseHeader(QWidget):
         self.panel_btn.hide()
         row.addWidget(self.panel_btn)
         self.menu_btn = glyph_button("more", tr("Test seçenekleri"), menu)
+        self.menu_btn.setProperty("tool", True)
         row.addWidget(self.menu_btn)
 
     def resizeEvent(self, event):

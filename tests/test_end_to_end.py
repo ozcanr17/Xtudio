@@ -110,7 +110,7 @@ class EndToEndTests(unittest.TestCase):
             dialog.accept_btn.click()
 
         QTimer.singleShot(0, accept)
-        self.click(self.studio.recording_page.transfer_btn)
+        self.click(self.studio.footer.next_btn)
         editor = self.studio.current_editor()
         self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
         self.assertEqual(editor.data["name"], "Çanta arama")

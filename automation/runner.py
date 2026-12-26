@@ -209,16 +209,27 @@ class Runner:
         params = definition.get("params") or {}
         return " · ".join(str(part) for part in (label, name or params.get("url")) if part)
 
+    def _on_screen(self, definition):
+        target = definition.get("target")
+        if is_image(target) or definition.get("action", "").startswith(("vision.", "windows.")):
+            return True
+        try:
+            item = self.project.lookup("objects", target)[1] if isinstance(target, str) and target else target
+        except (OSError, ValueError):
+            return False
+        return isinstance(item, dict) and item.get("engine") == "windows"
+
     def _screenshot(self, ordinal, passed=False):
         wanted = self.options.get("screenshots", "failure")
         if wanted == "never" or passed and wanted != "all" or not self.runtime.config("execution").get("screenshot_on_failure", True):
             return None
         relative = f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{ordinal}.png"
-        return self.runtime.screenshot_failure(relative)
+        return self.runtime.screenshot_failure(relative, screen=self.on_screen or self.options.get("shot_area") == "screen")
 
     def _step(self, definition, ordinal, *, debug=False):
         runtime = self.runtime
         action = definition.get("action", "")
+        self.on_screen = self._on_screen(definition)
         description = self._spoken(definition)
         result = {"id": definition.get("id"), "index": ordinal, "description": description,
                   "group": definition.get("group"), "action": action, "target": definition.get("target", ""),
@@ -294,7 +305,7 @@ class Runner:
 
     @contextmanager
     def _python_step(self, description):
-        ordinal = len(self.case_steps) + 1
+        ordinal, self.on_screen = len(self.case_steps) + 1, False
         result = {"id": new_id(), "index": ordinal, "description": description, "started": timestamp(),
                   "action": "python", "status": "PASS"}
         start = time.monotonic()
@@ -379,7 +390,7 @@ class Runner:
                     definition = case["steps"][index]
                     status = self._step(bounded_wait(case["steps"], index), index + 1, debug=self.debug)
                     waiting.remove(index)
-                    failure = definition.get("on_failure", case.get("failure_policy", "stop"))
+                    failure = definition.get("on_failure", case.get("failure_policy", self.options.get("on_failure", "stop")))
                     if status == "CANCELLED" or (status in {"FAIL", "ERROR"} and failure != "continue"
                                                 and not definition.get("params", {}).get("soft", False)):
                         break

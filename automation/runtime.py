@@ -527,9 +527,11 @@ class Runtime:
         self.variables[params["name"]] = params["value"]
         return params["value"]
 
-    def screenshot_failure(self, relative):
+    def screenshot_failure(self, relative, screen=False):
         try:
-            if "web" in self._engines and self.web.page and not self.web.page.is_closed():
+            if screen:
+                self.vision.screenshot(relative)
+            elif "web" in self._engines and self.web.page and not self.web.page.is_closed():
                 self.web.screenshot(self.project.path(relative))
             elif {"windows", "vision"}.intersection(self._engines):
                 self.vision.screenshot(relative)

@@ -15,7 +15,6 @@ class WorkState:
     results: int = 0
     result: bool = False
     empty: int = 0
-    unsaved: bool = False
     failed: bool = False
     outcome: str = ""
     draft: int = 0
@@ -64,12 +63,10 @@ def recording_step(state):
         return tr("Senaryoyu bitirince kaydı durdur"), "", "", ""
     if state.replaying:
         return tr("Taslağın bitmesini bekle"), "", "", ""
-    if state.unsaved:
-        return tr("Değişikliği kaydet"), "footer", "save_step", "check"
     if state.empty:
         return tr("Boş adımın işlemini seç"), "", "", ""
     if state.draft:
-        return tr("Teste aktar"), "transfer", "", ""
+        return tr("Teste aktar…"), "footer", "transfer", "arrow"
     return tr("Kaydı başlat"), "", "", ""
 
 
@@ -104,8 +101,6 @@ def tests_step(state):
         return state.accept, "footer", "accept", ""
     if state.broken:
         return tr("Kodda {}. satırı düzelt", state.broken), "", "", ""
-    if state.unsaved:
-        return tr("Değişikliği kaydet"), "footer", "save_step", "check"
     if state.empty:
         return tr("Boş adımın işlemini seç"), "", "", ""
     if not state.runnable:
@@ -119,8 +114,6 @@ def status(state):
         return tr("Kodda {}. satır düzeltilmeli", state.broken), "error"
     if state.running and state.page == "tests":
         return tr("Test duraklatıldı") if state.paused else tr("Test çalışıyor"), "running"
-    if state.unsaved:
-        return tr("Adımdaki değişiklik henüz kaydedilmedi"), "warning"
     if state.empty and state.page in {"recording", "tests"}:
         return tr("{} adım boş, çalıştırmadan önce işlemini seç", state.empty), "warning"
     if state.page == "recording":

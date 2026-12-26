@@ -35,6 +35,9 @@ class RunControl:
             self.footer.message(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra çalıştır.", empty[0] + 1), 8000, True,
                                 self.step_place(editor.relative, editor.steps.steps[empty[0]]["id"]))
             return
+        checked = isinstance(editor, CaseEditor) and editor.steps and partial != "cases" and not report and not cases
+        if checked and not self.images_ready(editor.steps) or not self.save_all():
+            return
         arguments = ["-m", "automation", "run", "--events", "--project", str(self.project.root)]
         if report:
             arguments.extend(["--rerun", str(report)])
@@ -235,17 +238,22 @@ class RunControl:
                         editor.begin()
                 elif kind == "case_end":
                     editor.finish(self.run_outcomes[event["id"]])
+                    if editor.steps:
+                        editor.steps.show_failure()
                 else:
                     editor.running = True
                     editor.mark(event)
 
     def announce_failure(self, event):
-        failed = next((step for step in self.run_results.get(event["id"], {}).values() if step.get("status") in {"FAIL", "ERROR"}), None)
-        if failed is None or event["status"] not in {"FAIL", "ERROR"}:
+        failures = [step for step in self.run_results.get(event["id"], {}).values() if step.get("status") in {"FAIL", "ERROR"}]
+        if not failures or event["status"] not in {"FAIL", "ERROR"}:
             return
+        failed, editor = failures[0], self.current_editor()
+        shown = self.pages.currentWidget() is self.tests_page and isinstance(editor, CaseEditor) and editor.data["id"] == event["id"]
+        text = tr("{}: {} adım başarısız", event["name"], len(failures)) if shown else tr(
+            "{}: “{}” adımı başarısız. {}", event["name"], failed.get("description", ""), failed.get("message") or "")
         relative = next((path for path, item in self.project.catalog("test_cases") if item.get("id") == event["id"]), "")
-        self.footer.message(tr("{}: “{}” adımı başarısız. {}", event["name"], failed.get("description", ""), failed.get("message") or ""),
-                            8000, True, self.step_place(relative, failed["id"]) if relative else None)
+        self.footer.message(text, 8000, True, self.step_place(relative, failed["id"]) if relative else None)
 
     @staticmethod
     def suite_cases(editor):
