@@ -548,6 +548,11 @@ class OperationForm(QWidget):
                             Qt.AlignmentFlag.AlignTop)
         self.place += self.columns if wide else 1
 
+    def focus_first(self):
+        first = next((field for name, field in self.fields.items() if self.is_active(name)), None)
+        if first and type(first.editor) is QLineEdit:
+            first.editor.setFocus()
+
     def values(self, *, focus=True):
         result, failure = dict(self.extra), None
         for name, editor in self.fields.items():

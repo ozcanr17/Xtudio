@@ -12,6 +12,7 @@ prepare()
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QPushButton
 from PySide6.QtWidgets import QApplication
 
 from app.browser.browser_targets import browsers
@@ -116,6 +117,36 @@ class TestPageTests(unittest.TestCase):
         QTest.keyClicks(picker.finder, "bekle")
         QTest.keyClick(picker.finder, Qt.Key.Key_Return)
         self.assertEqual((self.panel.operation.name, picker.isHidden()), ("bekle", True))
+
+    def test_object_and_operation_are_changed_in_place(self):
+        panel = self.panel
+        self.steps.grid.selectRow(2)
+        self.assertTrue(panel.picker.isHidden() and panel.ways.isHidden() and not panel.details.isHidden())
+        panel.current_btn.click()
+        self.assertTrue(panel.details.isHidden() and not panel.picker.isHidden())
+        QTest.keyClick(panel.picker.finder, Qt.Key.Key_Escape)
+        self.assertTrue(panel.picker.isHidden() and not panel.details.isHidden())
+        panel.object_btn.click()
+        self.assertFalse(panel.ways.isHidden() or panel.drop_box.isHidden())
+        panel.object_btn.click()
+        self.assertTrue(panel.ways.isHidden())
+        self.assertFalse(panel.dirty)
+
+    def test_deleting_stands_out_and_enter_does_not_delete(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        from app.ui.components.sheet import ask
+        seen = []
+
+        def look():
+            sheet = QApplication.activeModalWidget()
+            controls = {control.text(): control for control in sheet.findChildren(QPushButton) if control.text()}
+            seen.extend((controls["Sil"].property("remove"), controls["Vazgeç"].property("primary"), controls["Vazgeç"].isDefault()))
+            QTest.keyClick(sheet, Qt.Key.Key_Return)
+
+        QTimer.singleShot(200, look)
+        self.assertFalse(ask(self.studio, "Sil", "Silinsin mi?", "Sil", "Vazgeç", danger=True))
+        self.assertEqual(seen, [True, None, True])
 
     def test_run_tells_when_another_run_holds_the_desktop(self):
         from automation.runner import DesktopLease

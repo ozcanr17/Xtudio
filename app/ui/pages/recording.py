@@ -21,6 +21,7 @@ from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
 from app.ui.components.sheet import Sheet
 from app.ui.steps.result_strip import ResultStrip
+from app.ui.components.address_field import AddressField
 from app.ui.components.live_strip import LiveStrip
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_panel import StepPanel
@@ -116,7 +117,7 @@ class RecordingPage(StepCommands, QWidget):
         self.editor.settings_requested.connect(studio.show_image)
         self.bind_panel(self.editor)
         self.divider.addWidget(self.editor)
-        self.record_at = None
+        self.record_at, self.extending = None, False
         self.divider.setStretchFactor(0, 5)
         self.divider.setStretchFactor(1, 2)
         self.divider.setSizes([1000, 400])
@@ -129,6 +130,10 @@ class RecordingPage(StepCommands, QWidget):
     @property
     def recording(self):
         return self.draft.base is not None
+
+    @property
+    def afresh(self):
+        return bool(self.draft.transferred and self.steps) and self.record_at is None and not self.extending
 
     @property
     def editable(self):
@@ -162,6 +167,14 @@ class RecordingPage(StepCommands, QWidget):
         self.record_btn.setProperty("record", True)
         self.record_btn.setMinimumWidth(150)
         row.addWidget(self.record_btn)
+        inspector = self.studio.inspector
+        self.address = AddressField(inspector.url.offers, tr("Kaydın başlayacağı site"))
+        self.address.setToolTip(tr("Kayıt bu adreste başlar. Kayıt sırasında başka sitelere de geçebilirsin."))
+        self.address.setText(inspector.url.text())
+        self.address.asked.connect(inspector.ask_address)
+        self.address.returnPressed.connect(self.studio.record)
+        inspector.url.textChanged.connect(self.address.show_address)
+        row.addWidget(self.address, 1)
         row.addSpacing(6)
         texts = QVBoxLayout()
         texts.setSpacing(1)
@@ -171,7 +184,7 @@ class RecordingPage(StepCommands, QWidget):
         self.feedback.setWordWrap(True)
         texts.addWidget(self.title)
         texts.addWidget(self.feedback)
-        row.addLayout(texts, 1)
+        row.addLayout(texts, 2)
         self.play_btn = button(tr("Taslağı oynat"), self.play, glyph="run")
         self.stop_btn = button(tr("Durdur"), self.stop, glyph="stop")
         self.menu_btn = glyph_button("more", tr("Taslak seçenekleri"), self.open_menu)
@@ -300,7 +313,7 @@ class RecordingPage(StepCommands, QWidget):
         elif "error" in self.results.values():
             title, note = tr("Taslak {}. adımda hata verdi", self.failed_row() + 1), tr("Nedeni listenin altında yazar. Adımı düzeltip taslağı yeniden oynat.")
         elif self.draft.transferred:
-            title, note = tr("Taslak teste aktarıldı"), tr("Değiştirip yeniden aktarabilir veya kayda devam edebilirsin.")
+            title, note = tr("Taslak teste aktarıldı"), tr("Yeni kayıt boş bir taslakla başlar. Bu taslağı sürdürmek için sağdaki menüyü aç.")
         else:
             title, note = tr("Kaydedildi"), tr("Adımların taslakta. Oynatabilir, kayda devam edebilir veya teste aktarabilirsin.")
         self.title.setText(title)
@@ -316,6 +329,7 @@ class RecordingPage(StepCommands, QWidget):
         self.update_bar()
         self.editor.body.setEnabled(idle)
         self.editor.new_btn.setEnabled(idle)
+        self.address.setEnabled(idle)
         self.play_btn.setVisible(not self.running or self.paused)
         self.stop_btn.setVisible(self.running)
         self.live_strip.run(self.recording or self.running and not self.paused)
@@ -443,6 +457,15 @@ class RecordingPage(StepCommands, QWidget):
         self.record_at = self.insertion_row()
         self.studio.record()
 
+    def record_on(self):
+        self.extending = True
+        self.studio.record()
+
+    def ask_for_address(self):
+        self.studio.pages.setCurrentWidget(self)
+        self.show_notice(tr("Önce kaydedeceğin sitenin adresini yaz."))
+        self.address.setFocus()
+
     def extra_commands(self):
         return (*self.result_commands(), (tr("Buradan sonrasına kaydet"), self.record_here, self.editable and self.grid.rows()),)
 
@@ -470,6 +493,8 @@ class RecordingPage(StepCommands, QWidget):
             self.mutate(max(0, self.grid.currentRow()))
 
     def continuation(self):
+        if self.afresh:
+            return {}
         return self.draft.continuation(self.record_at)
 
     def begin_recording(self):
@@ -477,8 +502,8 @@ class RecordingPage(StepCommands, QWidget):
             self.editor.discard()
         self.forget_results()
         self.notice = ""
-        self.draft.begin(self.record_at)
-        self.record_at = None
+        self.draft.begin(self.record_at, self.afresh)
+        self.record_at, self.extending = None, False
         self.refresh()
 
     def live(self, steps):
@@ -677,6 +702,8 @@ class RecordingPage(StepCommands, QWidget):
         for label, callback, glyph in ((tr("Python dosyası olarak kaydet…"), self.export, "save"), (tr("Python kodunu kopyala"), self.copy_code, "copy")):
             menu.addAction(self.action_icon(glyph), label, callback)
         menu.addSeparator()
+        if self.afresh:
+            menu.addAction(self.action_icon("record"), tr("Bu taslağa kaydetmeyi sürdür"), self.record_on).setEnabled(self.editable)
         menu.addAction(self.action_icon("trash"), tr("Taslağı sil"), self.clear).setEnabled(self.editable)
         menu.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
 
@@ -698,7 +725,8 @@ class RecordingPage(StepCommands, QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         if self.studio.transfer_steps(draft.copies(), dialog.target.currentData(), dialog.name.text().strip()):
-            draft.transferred = True
+            draft.transferred, self.extending = True, False
+            self.studio.inspector.begin_afresh()
             self.forget_results()
             self.notice = ""
             self.studio.call(lambda: draft.save(path))

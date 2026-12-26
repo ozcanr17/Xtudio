@@ -319,7 +319,7 @@ class StepCommands:
         answer = choose(self, tr("Adımı sil"), tr("Bu tekrarın içinde {} adım var. Onlar da silinsin mi?", count) if looping else
                         tr("Bu koşula bağlı {} adım var. Onlar da silinsin mi?", count),
                         (("whole", tr("Hepsini sil")), ("only", tr("Yalnız bu adımı sil")), ("", tr("Vazgeç"))),
-                        detail=tr("Yalnız bu adımı silersen içindeki adımlar listede kalır ve koşulsuz, bir kez çalışır."), glyph="warning", role="logo")
+                        detail=tr("Yalnız bu adımı silersen içindeki adımlar listede kalır ve koşulsuz, bir kez çalışır."), glyph="warning", role="logo", risky="whole")
         return whole if answer == "whole" else rows if answer == "only" else []
 
     def add_step(self, above=False):

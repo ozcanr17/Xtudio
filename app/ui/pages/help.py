@@ -32,6 +32,7 @@ TOPICS = (
      tr("Küçük ve ayırt edici bir parça seç. Değişen yazıları ve boş arka planı çerçevenin dışında bırak.")),
     ("recording", tr("Kayıt"), tr("Tarayıcıda yaptıkların adım adım yazılır. Taslak proje olmadan da saklanır."), "recording", (
         ("record", tr("Kaydet"), tr("Kayıt sürerken yaptığın her işlem listeye eklenir. Şifreler kaydedilmez.")),
+        ("site", tr("Birden çok site"), tr("Kaydın başlayacağı adresi üstteki alana yaz. Projede kullandığın siteler alanın okunda birikir, oradan seçebilirsin. Kayıt sürerken başka bir siteye geçersen o da adım olur.")),
         ("add", tr("Araya kaydet"), tr("Bir adıma sağ tıkla ve Buradan sonrasına kaydet de. Yeni işlemler tam oraya girer.")),
         ("clock", tr("Beklemeler"), tr("Her adım kendi nesnesini zaten bekler, bu yüzden kayda ara bekleme yazılmaz. Yalnız adres değiştirme veya sekme kapatma gibi nesnesi olmayan bir işlemden önce beklediysen süre adım olarak eklenir.")),
         ("arrow", tr("Teste aktar"), tr("Taslağı yeni bir teste veya var olan bir testin sonuna ekler."))), ""),

@@ -343,7 +343,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             mode=inspector.mode, selected=bool(entry), images=self.images_page.list.count(), image=self.images_page.record is not None,
             results=len(self.results_page.records), result=self.results_page.record is not None, empty=len(shown.empty_steps()) if shown else 0, failed=bool(draft.notes),
             outcome=(getattr(editor, "outcome", None) or {}).get("status", "") if page == "tests" else "",
-            draft=len(draft.steps), replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
+            draft=len(draft.steps), moved=draft.afresh, replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
             steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
             planning=isinstance(editor, ScheduleEditor), planned=isinstance(editor, ScheduleEditor) and editor.plan() is not None,
@@ -780,6 +780,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.message(tr("Proje açıldı · {}", candidate.name))
         self.call(self.warn_lost_images)
         if flag(self.settings, "web_open_on_project") and self.settings.value("web_startup", "") and not self.inspector.connected:
+            self.inspector.start_at(self.settings.value("web_startup", ""))
             self.inspector.open_browser()
 
     def project_root(self):

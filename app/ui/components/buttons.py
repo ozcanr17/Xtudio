@@ -9,7 +9,7 @@ from app.ui.components.theme import colors, draw_icon, icon_pixmap
 
 ICON, GAP, SIDE = 16, 7, 11
 STEADY = {"right", "expand"}
-ROLES = (("live", "success"), ("primary", "next_text"), ("record", "record_text"), ("danger", "error"), ("caution", "next"), ("outline", "focus"))
+ROLES = (("live", "success"), ("primary", "next_text"), ("remove", "remove_text"), ("record", "record_text"), ("danger", "error"), ("caution", "next"), ("outline", "focus"))
 
 
 @lru_cache(maxsize=None)

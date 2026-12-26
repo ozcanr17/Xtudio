@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.browser.web_catalog import page_label, page_name, short_text
+from app.browser.web_catalog import page_label, short_text, step_page
 from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
@@ -226,7 +226,7 @@ class Runner:
                 name = target.removeprefix("images.").replace("_", " ") if is_image(target) else target
         label = operation.label if operation else action_label(definition.get("action", ""))
         url = str((definition.get("params") or {}).get("url") or "")
-        page = short_text(page_name(definition["page_title"], url)) if definition.get("page_title") else page_label(url) if url else ""
+        page = step_page(definition["page_title"], url) if definition.get("page_title") else page_label(url) if url else ""
         return " · ".join(str(part) for part in (label, short_text(name) or page) if part)
 
     def _on_screen(self, definition):

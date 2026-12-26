@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from app.browser.object_info import seconds as short_number
 from app.projects.project import read_json
-from app.browser.web_catalog import display_name, page_label, page_name, short_text
+from app.browser.web_catalog import display_name, page_label, short_text, step_page
 from automation.colors import hex_color
 from automation.keys import shown_keys
 from automation.labels import action_label
@@ -268,7 +268,7 @@ class StepNames:
     def __init__(self, inspector):
         catalog = inspector.catalog if inspector.engine == "web" else inspector.web_catalog
         self.objects = {item["id"]: item for item in catalog.items}
-        self.pages = {inspector.replay_url(group["url"]): group.get("custom_name") or short_text(page_name(display_name(group), group["url"])) for group in catalog.groups.values()
+        self.pages = {inspector.replay_url(group["url"]): group.get("custom_name") or step_page(display_name(group), group["url"]) for group in catalog.groups.values()
                       if group.get("kind") == "page" and group.get("url")}
         self.catalog = catalog
 
@@ -278,7 +278,7 @@ class StepNames:
             return tr("Henüz seçilmedi")
         if action in PAGES:
             url = str((step.get("params") or {}).get("url", ""))
-            return self.pages.get(url) or short_text(page_name(step["page_title"], url) if step.get("page_title") else "") or page_label(url) or tr("Sekme")
+            return self.pages.get(url) or (step_page(step["page_title"], url) if step.get("page_title") else "") or page_label(url) or tr("Sekme")
         if action == "web.open":
             return tr("Tarayıcıyı aç")
         if action == "web.tab":

@@ -26,6 +26,7 @@ class GuidanceTests(unittest.TestCase):
         self.check(("Senaryoyu bitirince kaydı durdur", "", ""), page="recording", mode="record", draft=3)
         self.check(("Taslağın bitmesini bekle", "", ""), page="recording", replaying=True, draft=3)
         self.check(("Teste aktar", "footer", "transfer"), page="recording", draft=3)
+        self.check(("Yeni kaydı başlat veya testi aç", "", ""), page="recording", draft=3, moved=True)
 
     def test_images_flow(self):
         self.check(("Ekrandan al düğmesine bas", "", ""), page="images")

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from app.browser.browser_session import apply_highlight, choice, flag, scan_options
 from app.browser.browser_targets import browsers
 from app.projects.project import browser_url, read_json
+from app.projects.sites import addresses, first_address, remember
 from app.bootstrap import ROOT
 from app.browser.web_catalog import WebCatalog, page_name
 from app.browser.web_recording import BrowserRecording
@@ -30,6 +31,7 @@ from app.ui.objects.catalog_tree import NODE, CatalogTree
 from app.ui.objects.object_actions import ObjectActions
 from app.ui.objects.object_panel import ObjectPanel
 from app.ui.components.theme import scaled
+from app.ui.components.address_field import AddressField
 from app.ui.components.live_strip import LiveStrip
 from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, muted, set_flag, set_glyph, table
 
@@ -91,7 +93,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.connected_url = ""
         self.test_empty = False
         self.test_name = ""
-        self.demo_url = ""
+        self.demo_url = self.startup = self.start_url = ""
+        self.address_asked = False
         self.worker = QProcess(self)
         self.worker.setWorkingDirectory(str(ROOT))
         self.worker.readyReadStandardOutput.connect(self.read_responses)
@@ -137,9 +140,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         browser = QWidget()
         row = QHBoxLayout(browser)
         row.setContentsMargins(0, 0, 0, 0)
-        self.url = QLineEdit()
-        self.url.setPlaceholderText("https://")
-        self.url.setAccessibleName(tr("Web sayfasının adresi"))
+        self.url = AddressField(lambda: addresses(self.project), tr("Web sayfasının adresi"))
+        self.url.asked.connect(self.ask_address)
         self.url.returnPressed.connect(self.open_browser)
         self.browser = combo()
         for channel, label in browsers():
@@ -357,11 +359,40 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.rebuild_catalog()
         if project and self.web_catalog.items:
             self.catalog_updated()
-        old_url = self.demo_url
         self.demo_url = demo_url
-        if not self.connected and (not self.url.text() or self.url.text() == old_url):
-            self.url.setText(demo_url)
+        if project and not self.connected and not self.address_asked:
+            self.start_at(self.usual_address())
         self.update_buttons()
+
+    def usual_address(self):
+        try:
+            listed = first_address(self.project) if self.project else ""
+        except (OSError, ValueError):
+            listed = ""
+        return browser_url(self.project, listed) if listed else self.startup or self.demo_url
+
+    def start_at(self, url):
+        self.start_url, self.address_asked = url, False
+        self.url.show_address(url)
+
+    def ask_address(self, url):
+        self.address_asked = True
+        self.url.show_address(url)
+
+    def follow_address(self, url):
+        if url and not self.address_asked and not url.startswith("about:"):
+            self.url.show_address(url)
+
+    def return_address(self):
+        if not self.address_asked and self.start_url:
+            self.url.show_address(self.start_url)
+
+    def begin_afresh(self):
+        if self.start_url:
+            self.ask_address(self.start_url)
+
+    def elsewhere(self):
+        return self.engine == "web" and self.connected and self.address_asked and bool(self.url.text().strip())
 
     def refresh_windows(self):
         self.send("windows")
@@ -376,9 +407,10 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         index = self.browser.findData(settings.value("web_browser", "chrome"))
         self.browser.setCurrentIndex(max(0, index))
         self.endpoint.setText(settings.value("web_endpoint", "") if choice(settings, "web_connect") == "address" else "")
-        startup = settings.value("web_startup", "")
-        if startup or update_url and not self.connected:
-            self.url.setText(startup or self.demo_url)
+        startup, former = settings.value("web_startup", ""), self.startup
+        self.startup = startup
+        if startup != former and not self.connected:
+            self.start_at(startup or self.usual_address())
 
     def set_test_context(self, name, empty):
         self.test_name, self.test_empty = name, empty
@@ -411,13 +443,15 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             if self.pending:
                 self.status.setText(tr("Web hedefini açıp Kayıt’a tıklayın."))
                 return
-        if self.engine == "web" and not self.connected:
+        if self.engine == "web" and (not self.connected or self.elsewhere()):
             self.capture_after_open = mode
             if self.url.text().strip() or self.endpoint.text().strip():
                 self.open_browser()
+            elif mode == "record":
+                self.capture_after_open = ""
+                self.studio.recording_page.ask_for_address()
             else:
                 self.studio.pages.setCurrentWidget(self)
-                self.url.setFocus()
                 self.status.setText(tr("Önce sayfanın adresini yaz ve Aç düğmesine bas."))
                 self.url.setFocus()
             return
@@ -573,11 +607,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             url = QUrl.fromUserInput(url).toString()
         self.timer.stop()
         self.mode = ""
-        self.connected = False
+        stay, self.connected = self.connected, False
         if self.engine != "web":
             self.clear()
+        self.start_at(url)
         self.status.setText(tr("Tarayıcı açılıyor…"))
-        self.send("web_open", {"url": url,
+        self.send("web_open", {"url": url, "stay": stay,
                                "browser": self.browser.currentData(), "endpoint": endpoint or None,
                                "session": browser_session_options(self.studio, "tarama")})
         self.update_buttons()
@@ -587,7 +622,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.status.setText(tr("Tarama için listeden bir pencere seçin."))
             self.refresh_windows()
             return
-        if self.engine == "web" and not self.connected:
+        if self.engine == "web" and (not self.connected or self.elsewhere()):
             self.capture_after_open = "scan"
             self.open_browser()
             return
@@ -693,6 +728,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.connected = True
             self.browser_channel = self.browser.currentData()
             self.connected_url = value
+            self.start_url = self.start_url or value
+            if self.project:
+                self.studio.call(lambda: remember(self.project, self.replay_url(self.start_url)))
             self.set_test_context(self.test_name, self.test_empty)
             capture, self.capture_after_open = self.capture_after_open, ""
             if capture == "scan":
@@ -726,6 +764,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             wanted, self.wanted_mode = self.wanted_mode, ""
             if value.get("closed"):
                 self.connected = False
+                self.return_address()
                 if wanted and self.recording is None:
                     self.request_capture(wanted)
                     return
@@ -734,6 +773,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.recording = BrowserRecording(self.browser_channel, self.replay_url(value["url"]),
                                                       value.get("time", 0), value.get("index", 0),
                                                       **self.studio.recording_page.continuation())
+                    self.follow_address(value["url"])
                     self.studio.recording_page.begin_recording()
                 self.native_pick_deadline = time.monotonic() + 20
                 interval = 50 if self.engine == "windows" and self.mode in {"record", "pick"} else (
@@ -810,6 +850,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.timer.stop()
                 self.mode = ""
                 self.connected = False
+                self.return_address()
                 if self.recording:
                     self.finish_recording(recorded_events, closed=True)
                 else:
@@ -823,6 +864,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             QTimer.singleShot(0, self, lambda: self.show_tabs(value))
         elif command in {"switch_tab", "open_tab"}:
             self.connected_url = value
+            self.follow_address(value)
             self.status.setText(tr("Sekmeye geçildi: {}", value) if command == "switch_tab" else tr("Yeni sekme açıldı."))
         elif command == "run":
             self.finished_operation(value)
@@ -941,6 +983,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     def collect_recording(self, events):
         if self.recording is None:
             return
+        self.follow_address(next((event["page_url"] for event in reversed(events) if event.get("page_url")), ""))
         for event in events:
             if event.get("locators"):
                 item = self.catalog.find_live(event)
@@ -1014,7 +1057,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                                  tr("Çoklu") if self.compact else tr("Çoklu Seç"))
         set_glyph(self.collect_btn, "stop" if collecting else "collect")
         set_flag(self.collect_btn, "active", collecting)
-        self.record_btn.setText(tr("Kaydı durdur") if self.mode == "record" else
+        self.record_btn.setText(tr("Kaydı durdur") if self.mode == "record" else tr("Yeni kayıt başlat") if draft and draft.afresh else
                                 tr("Kayda devam et") if draft and draft.steps else tr("Kaydı başlat"))
         set_glyph(self.record_btn, "stop" if self.mode == "record" else "record")
         self.tab_btn.setEnabled(self.connected and not busy)

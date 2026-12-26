@@ -105,7 +105,7 @@ def text_label(text):
     return label
 
 
-def choose(parent, title, text, options, *, detail="", glyph="help", role="focus", copied=""):
+def choose(parent, title, text, options, *, detail="", glyph="help", role="focus", copied="", risky=None):
     sheet, answer = Sheet(parent, title), []
     sheet.sign(glyph, role)
     sheet.body.addWidget(text_label(text))
@@ -120,22 +120,25 @@ def choose(parent, title, text, options, *, detail="", glyph="help", role="focus
         sheet.accept()
 
     controls = []
+    safe = 0 if risky is None else next(index for index, (key, _) in enumerate(options) if not key)
     for index, (key, label) in enumerate(options):
-        control = button(label, lambda _=False, key=key: pick(key), primary=index == 0)
-        control.setAutoDefault(index == 0)
+        control = button(label, lambda _=False, key=key: pick(key), primary=index == 0 and risky is None)
+        if risky is not None and key == risky:
+            control.setProperty("remove", True)
+        control.setAutoDefault(index == safe)
         controls.append(control)
     if copied:
         controls.append(copy_button(copied))
     sheet.buttons(*reversed(controls))
-    controls[0].setDefault(True)
-    controls[0].setFocus()
+    controls[safe].setDefault(True)
+    controls[safe].setFocus()
     sheet.exec()
     return answer[0] if answer else None
 
 
 def ask(parent, title, text, accept, refuse, *, detail="", danger=False):
     options = ((False, refuse), (True, accept)) if danger else ((True, accept), (False, refuse))
-    return bool(choose(parent, title, text, options, detail=detail, **({"glyph": "warning", "role": "logo"} if danger else {})))
+    return bool(choose(parent, title, text, options, detail=detail, **({"glyph": "warning", "role": "logo", "risky": True} if danger else {})))
 
 
 def copy_button(text):

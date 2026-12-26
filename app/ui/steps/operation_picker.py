@@ -94,6 +94,7 @@ class RowDelegate(SelectionDelegate):
 
 class OperationPicker(QWidget):
     chosen = Signal(str)
+    dismissed = Signal()
 
     def __init__(self):
         super().__init__()
@@ -205,7 +206,10 @@ class OperationPicker(QWidget):
             if key in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
                 self.activate(self.list.currentItem())
                 return True
-            if key == Qt.Key.Key_Escape and (self.finder.text() or self.opened):
+            if key == Qt.Key.Key_Escape:
+                if not (self.finder.text() or self.opened):
+                    self.dismissed.emit()
+                    return True
                 self.opened = ""
                 self.finder.clear()
                 self.fill()

@@ -9,6 +9,7 @@ from PySide6.QtSvg import QSvgRenderer
 
 COLORS = {
     "next": "#F3C875", "next_hover": "#F8D794", "next_text": "#2B2110", "record": "#F4A592", "record_hover": "#F9BBAC", "record_text": "#3A1710",
+    "remove": "#DB8A84", "remove_hover": "#E69D97", "remove_text": "#2E1412",
     "chrome": "#1A1D26", "bg": "#20232D", "panel": "#282C38", "surface": "#333846", "hover": "#3C4252", "input": "#1F222C", "line": "#373C4B",
     "text": "#E8EBF2", "muted": "#CBD2E0", "faint": "#98A1B3", "focus": "#A9C0FA", "ring": "#5F7199", "selection": "#38435F",
     "error": "#F4A592", "error_bg": "#4A3136", "end": "#F2696B", "end_bg": "#5B2529", "success": "#96D9B6", "success_bg": "#28443B", "logo": "#F3C875", "string": "#F3C875",
@@ -265,6 +266,9 @@ def stylesheet(chosen=""):
         font-weight: 700; }}
     QPushButton[record="true"] {{ background: {c['record']}; border-color: {c['record']}; color: {c['record_text']};
         font-weight: 700; }}
+    QPushButton[remove="true"] {{ background: {c['remove']}; border-color: {c['remove']}; color: {c['remove_text']};
+        font-weight: 700; }}
+    QPushButton[remove="true"]:hover {{ background: {c['remove_hover']}; border-color: {c['remove_hover']}; }}
     QPushButton[primary="true"]:hover {{ background: {c['next_hover']}; border-color: {c['next_hover']}; }}
     QPushButton[record="true"]:hover {{ background: {c['record_hover']}; border-color: {c['record_hover']}; }}
     QPushButton:disabled {{ color: {c['faint']}; background: {c['panel']}; border: 1px solid {c['line']}; }}

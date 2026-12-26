@@ -18,6 +18,7 @@ class WorkState:
     failed: bool = False
     outcome: str = ""
     draft: int = 0
+    moved: bool = False
     replaying: bool = False
     test: str = ""
     steps: int = 0
@@ -70,6 +71,8 @@ def recording_step(state):
         return tr("Taslağın bitmesini bekle"), "", "", ""
     if state.empty:
         return tr("Boş adımın işlemini seç"), "", "", ""
+    if state.moved:
+        return tr("Yeni kaydı başlat veya testi aç"), "", "", ""
     if state.draft:
         return tr("Teste aktar"), "footer", "transfer", "arrow"
     return tr("Kaydı başlat"), "", "", ""

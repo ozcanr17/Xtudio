@@ -26,6 +26,7 @@ class InspectorWorker:
 
     def __init__(self):
         self.web = None
+        self.session = None
         self.native = None
         self.engine = "web"
         self.window = ""
@@ -172,6 +173,12 @@ class InspectorWorker:
         if command == "web_open":
             self.close_replay()
             self.engine = "web"
+            session = payload["browser"], payload.get("endpoint"), payload.get("session", {})
+            if payload.get("stay") and payload["url"] and session == self.session and self.web and self.web._pages():
+                self.web.pause()
+                self.web.web.navigate(payload["url"])
+                return self.web._page_details(self.web.web.active())["page_url"] or self.web.web.active().url
+            self.session = session
             if self.web is None:
                 self.web = WebInspector(Web(timeout=7, headless=os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"),
                                         self.cancelled.is_set)

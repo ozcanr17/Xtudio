@@ -108,8 +108,10 @@ class Draft(StepList):
             return {}
         return {"continued": True, "tabs": self.tabs, "tab": self.tab, "last_url": self.last_url(at)}
 
-    def begin(self, at=None):
+    def begin(self, at=None, afresh=False):
         self.remember()
+        if afresh:
+            self.steps, self.tabs, self.tab = [], None, 0
         self.base = self.end = len(self.steps) if at is None else at
         self.level = 0 if at is None else level_after(self.steps, at)
 

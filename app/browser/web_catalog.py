@@ -8,6 +8,7 @@ from functools import lru_cache
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from app.projects.project import ProjectError, new_id
+from app.projects.sites import site_of
 from automation.inspection import ascii_key, brief, spoken
 from automation.names import reserved_names
 from app.language import tr
@@ -90,9 +91,13 @@ def route_name(url):
     return " ".join(part for part in (tail, query) if part)[:40]
 
 
+def step_page(title, url):
+    return page_label(url) if is_home(url) else short_text(page_name(title, url))
+
+
 def page_label(url):
     if is_home(url):
-        return tr("Ana sayfa")
+        return site_of(url)
     parts = urlsplit(url or "")
     if parts.scheme in {"file", "project", "about"}:
         return route_name(url) or url
