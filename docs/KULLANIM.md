@@ -11,6 +11,7 @@
 ## Kayıt
 
 - **Kayda devam et** yeni adımları taslağın sonuna ekler. Araya kaydetmek için adıma sağ tıklayıp **Buradan sonrasına kaydet** seçin.
+- Her projenin taslağı ayrıdır ve proje değişince kendi taslağı açılır. Proje açık değilken kaydedilen taslak yeni projeyle birlikte taşınır; var olan bir projede boş Kayıt ekranındaki **Projesiz taslağı bu projeye taşı** düğmesiyle alınır. Taslak dışa aktarılan projeye girmez. **Taslağı sil** sağ üstteki **…** menüsündedir.
 - **Adım ekle** seçili adımın altına elle adım ekler. Adımlar Ctrl+C, Ctrl+X ve Ctrl+V ile taslaklar ve testler arasında taşınır.
 - Bekleme adımında **Sonraki nesne görünürse beklemeyi bitir** seçiliyse süre üst sınırdır.
 - Bir tıklamanın açtığı sayfa geçişi, oynatmada o tıklamanın sonucunu bekler. Aynı sayfanın yalnızca sorgusu değişmişse yeni adres kabul edilir; geçiş olmazsa kayıtlı adres açılır.

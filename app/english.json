@@ -1696,5 +1696,10 @@
  "Soldaki durağa bir kez daha tıkla veya adımı seçip bayrak düğmesine bas. Kırmızı çizgiden sonraki adımlar hiç çalışmaz.": "Click the breakpoint on the left once more, or select the step and press the flag button. Steps after the red line never run.",
  "Uyarılar ve hatalar sağ altta durur. Tıklayınca ayrıntıları ve son bildirimler açılır.": "Warnings and errors stay at the bottom right. Click there to open the details and recent notifications.",
  "İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Bir daha tıklarsan test orada biter, üçüncü tıklama işareti kaldırır.": "Click at the far left between two steps, or select the step and press the breakpoint button. The test waits there so you can look at the page. Continue with Continue test or close it with End the test here. Click again and the test ends there; a third click removes the mark.",
- "{}: {} adım başarısız": "{}: {} steps failed"
+ "{}: {} adım başarısız": "{}: {} steps failed",
+ "Değişkenlerin hangi değerlerle okunacağını seçer. Ortamlar Proje menüsünden eklenir.": "Chooses which values the variables are read with. Environments are added from the Project menu.",
+ "Kayıt veya taslak sürüyor. Proje değiştirmeden önce durdur.": "A recording or draft is in progress. Stop it before changing the project.",
+ "Proje açık değilken kaydedilen taslak. Taşıyınca bu projenin taslağı olur.": "A draft recorded while no project was open. Moving it makes it this project's draft.",
+ "Projesiz taslak bu projeye taşındı.": "The draft without a project was moved into this project.",
+ "Projesiz taslağı bu projeye taşı ({} adım)": "Move the draft without a project here ({} steps)"
 }

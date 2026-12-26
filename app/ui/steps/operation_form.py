@@ -23,6 +23,7 @@ TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula"
 
 PATHS = {"file", "reference", "save", "program", "folder"}
 WIDE = {"color", *PATHS}
+RARE = {"endpoint", "profile"}
 CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id"), "image": ("images", "key")}
 
 
@@ -374,7 +375,7 @@ class OperationForm(QWidget):
         supplied = dict(values) if values is not None else {}
         shown = {**operation.defaults(), **supplied}
         for field in operation.fields:
-            if field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied:
+            if field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied or field.param in RARE and not supplied.get(field.name):
                 continue
             editor = FieldEditor(field, operation, options=options if field.kind == "options" else (), secret=secret,
                                  project=project, capture=capture)

@@ -7,6 +7,7 @@ from app.browser.web_catalog import display_name, page_label, short_text
 from automation.colors import hex_color
 from automation.labels import action_label
 from automation.messages import explain
+from automation.names import record_name
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
 
 from app.language import tr
@@ -258,7 +259,7 @@ class TestNames(StepNames):
         self.saved, self.private = {}, set()
         self.default_timeout = default_timeout(project)
         for _, item in project.catalog("objects"):
-            name = short_text(item.get("metadata", {}).get("name") or item.get("name") or item["key"])
+            name = short_text(record_name(item))
             secret = item.get("metadata", {}).get("sensitive") or any(
                 word in name.lower() for word in ("password", "secret", "token", "parola", "şifre"))
             for key in (item["id"], f'{item["engine"]}.{item["key"]}'):

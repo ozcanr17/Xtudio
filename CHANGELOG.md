@@ -18,6 +18,8 @@
 - Durak ve bitiş düğmeleri seçili adımın altına işaret koyar; satırın solundaki işarete tıkladıkça durak, bitiş ve boş arasında döner. Devre dışı adım soluk görünür, çalıştırmadan sonra **Atlandı** yazar; sırası gelmeyen adımın sonucu boş kalır. Sonuç yazıları dar pencerede de okunur. Sağ tık menüsündeki eklemeler **Ekle** altındadır.
 - **Bölgeler** statik veya bir pencereyle taşınan dinamik olabilir. Arama bölgesinde tüm ekranlar ve her ekran seçilebilir. **Ekranda ara** sırasında uygulama ekrandan çekilir.
 - Kayıt bağlantı hatasıyla bitse de taslak kaydedilir ve ekran **Kaydedildi** durumuna geçer. **Teste aktar** sağ altta, Python seçenekleri taslağın **…** menüsündedir.
+- **Taslak** her projeye ayrıdır. Projesiz kaydedilen taslak projeye taşınabilir. **Taslağı sil** **…** menüsündedir.
+- **Koşum** nesneleri Testler ekranındaki adlarıyla yazar. Ortam seçimi yalnız birden çok ortam varsa görünür. CDP adresi ve tarayıcı profili **Tüm ayarlar** içindedir.
 - **Eksik görseller** proje açılınca ve çalıştırmadan önce bildirilir. Taslak görselin hangi projeden geldiğini bilir; teste aktarınca veya yapıştırınca görsel de projeye kopyalanır.
 - **Hatada dur** veya **Hatada devam et** seçilebilir. Ekran görüntüsü adımın sayfasını veya hep tüm ekranı kapsar.
 - İpuçları iki saniye bekleyince, yuvarlak köşeli çıkar. Tuş adları Ctrl, Shift ve Alt olarak yazılır.

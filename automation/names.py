@@ -1,5 +1,6 @@
 import json
 
+from app.projects.project import read_json
 from .inspection import ascii_key
 
 FORMER_IMAGES = "gorseller"
@@ -130,3 +131,15 @@ class CodeNames:
                 part = name[len(start):].split(".")[0]
                 result.setdefault(part, start + part)
         return result
+
+
+def record_name(item):
+    return (item.get("metadata") or {}).get("name") or item.get("name") or item.get("key") or ""
+
+
+def catalog_names(project):
+    try:
+        document = read_json(project.path("configuration/web_catalog.json"))
+        return {entry["id"]: entry["custom_name"] for entry in document["entries"] if entry.get("custom_name")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}

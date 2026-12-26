@@ -10,7 +10,15 @@ def clear_button_focus(window):
         QTimer.singleShot(0, focus, focus.clearFocus)
 
 
+def drop_stray_focus(window):
+    focus = QApplication.focusWidget()
+    if focus is not None and not focus.property("nav"):
+        clear_button_focus(window)
+
+
 class FocusRelease(QObject):
+    owner = surface = None
+
     def __init__(self, window):
         super().__init__(window)
         self.owner, self.surface = window, None

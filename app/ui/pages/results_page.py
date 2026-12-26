@@ -218,7 +218,8 @@ class ResultsPage(QWidget):
     def show_report(self):
         report, record = self.report, self.record
         self.title.set_text(record["name"])
-        parts = [moment(report["started"]), duration(report["duration"]), tr("Ortam: {}", report["environment"])]
+        parts = [moment(report["started"]), duration(report["duration"]),
+                 *([tr("Ortam: {}", report["environment"])] if report["environment"] not in {None, "", "local"} else [])]
         if record["cases"] > 1:
             parts.append(tr("{} test, {} başarısız", record["cases"], record["failed"]) if record["failed"] else tr("{} test", record["cases"]))
         if counts := tally([step for case in report["cases"] for step in all_steps(case)]):

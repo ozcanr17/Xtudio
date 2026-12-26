@@ -9,7 +9,7 @@ prepare()
 
 from PySide6.QtCore import QPoint, QSettings, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
 from app.projects.image_links import SOURCE, bring, lack, picture_for, stamp
 from app.projects.project import Project, new_step, read_json
@@ -66,6 +66,15 @@ class ImageLinkTests(Workspaces):
             failed = [step for step in report["cases"][0]["steps"] if step["status"] in {"FAIL", "ERROR"}]
             self.assertEqual((len(failed), report["cases"][0]["status"] in {"FAIL", "ERROR"}), (count, True))
 
+
+    def test_report_uses_the_names_shown_in_the_test(self):
+        relative = self.old.capture_object("web", "search", {"kind": "id", "value": "q"}, {"name": "Arama alanı"})
+        self.old.save("configuration/web_catalog.json", {"version": 2, "entries": [{"id": "e1", "name": "q", "custom_name": "Arama kutusu", "locators": []}]})
+        spoken = Runner(self.old)._spoken
+        saved = read_json(self.old.path(relative))["id"]
+        self.assertTrue(spoken(new_step("object.click", saved)).endswith("Arama alanı"))
+        self.assertTrue(spoken({**new_step("object.click", {"engine": "web"}), "catalog_id": "e1", "object_name": "q"}).endswith("Arama kutusu"))
+        self.assertTrue(spoken(new_step("object.click", "images.Eski_ad")).endswith("Eski ad"))
 
     def test_screenshots_can_cover_the_page_or_the_whole_screen(self):
         self.old.save("objects/dugme.json", {"id": "dugme", "name": "Dugme", "engine": "windows"})
@@ -133,6 +142,65 @@ class ImageWarningTests(Workspaces):
             QTest.mouseClick(handle, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                              self.studio.caption.project.mapTo(self.studio, self.studio.caption.project.rect().center()))
         self.assertFalse(renamed.called)
+
+    def test_every_project_keeps_its_own_draft(self):
+        studio, page = self.studio, self.studio.recording_page
+        self.assertFalse(studio.environment.isVisibleTo(studio.history))
+        page.insert_steps([new_step("web.navigate", params={"url": "https://yeni.test/"})], 0)
+        page.draft.begin()
+        with patch.object(studio, "message") as warned:
+            self.assertFalse(studio.close_project())
+        self.assertIn("durdur", warned.call_args.args[0])
+        page.draft.finish(None, 0)
+        self.assertTrue(studio.close_project())
+        self.assertEqual((page.steps, self.new.path(".studio/draft.json").is_file()), ([], True))
+        general = page.path
+        page.insert_steps([self.step], 0)
+        studio.open_project(self.new.root)
+        self.assertEqual([step["action"] for step in page.steps], ["web.navigate"])
+        self.assertTrue(general.is_file())
+        studio.open_project(self.old.root)
+        studio.pages.setCurrentWidget(page)
+        self.assertEqual((page.steps, page.loose_btn.isVisible()), ([], True))
+        self.assertIn("1 adım", page.loose_btn.text())
+        QTest.mouseClick(page.loose_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual((page.steps[0]["id"], general.exists(), self.old.path(".studio/draft.json").is_file()), (self.step["id"], False, True))
+        studio.open_project(self.new.root)
+        self.assertEqual([step["action"] for step in page.steps], ["web.navigate"])
+        labels = []
+        with patch.object(Menu, "exec", lambda menu, *_: labels.extend(action.text() for action in menu.actions())):
+            page.open_menu()
+        self.assertIn("Taslağı sil", labels)
+        page.clear()
+        self.assertFalse(page.loose_btn.isVisibleTo(page))
+        page.undo()
+        self.assertEqual(len(page.steps), 1)
+
+    def test_draft_without_a_project_follows_the_new_project_and_is_transferred(self):
+        studio, page = self.studio, self.studio.recording_page
+        for root, moved in ((Project.create(self.folder / "bos", "Bos").root, True), (self.old.root, False)):
+            studio.close_project()
+            if not moved:
+                self.old.save(".studio/draft.json", {"version": 1, "steps": [new_step("runtime.wait")]})
+            page.insert_steps([new_step("web.navigate", params={"url": "https://a.test/"})], 0)
+            studio.ensure_project_for_objects = lambda root=root: studio.open_project(root) or True
+            with patch("app.ui.pages.recording.TransferDialog") as dialog:
+                dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
+                dialog.return_value.target.currentData.return_value = None
+                dialog.return_value.name.text.return_value = "Aktarılan"
+                page.transfer()
+            case = next(item for _, item in studio.project.catalog("test_cases") if item["name"] == "Aktarılan")
+            self.assertEqual([step["action"] for step in case["steps"]], ["web.navigate"])
+            self.assertEqual([step["action"] for step in page.steps], ["web.navigate" if moved else "runtime.wait"])
+
+    def test_rare_browser_fields_wait_in_all_settings(self):
+        form = self.editor.panel.form
+        self.editor.steps.replace_steps([new_step("web.open", params={"browser": "chrome"}),
+                                         new_step("web.open", params={"browser": "chrome", "endpoint": "http://127.0.0.1:9222"})])
+        for row, shown in ((0, False), (1, True)):
+            self.editor.steps.grid.selectRow(row)
+            params = {field.field.param for field in form.fields.values()}
+            self.assertEqual(("endpoint" in params, "profile" in params), (shown, False))
 
 
 if __name__ == "__main__":

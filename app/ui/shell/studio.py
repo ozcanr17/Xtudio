@@ -33,7 +33,7 @@ from app.ui.pages.captures import Captures
 from app.ui.editors.case_editor import CaseEditor
 from app.ui.components.buttons import ToolButton
 from app.ui.components.delegates import RowTree
-from app.ui.components.focus import clear_button_focus
+from app.ui.components.focus import drop_stray_focus
 from app.ui.editors.editors import DocumentEditor, SuiteEditor
 from app.ui.editors.code_editor import NEXT
 from app.ui.shell.footer import FooterBar
@@ -248,8 +248,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.browser_label = muted("")
         bar.addWidget(self.browser_label)
         bar.addStretch()
+        self.environment_label = muted(tr("Ortam"))
+        bar.addWidget(self.environment_label)
         self.environment = combo(["local"])
-        self.environment.setToolTip(tr("Test ortamı"))
+        self.environment.setToolTip(tr("Değişkenlerin hangi değerlerle okunacağını seçer. Ortamlar Proje menüsünden eklenir."))
         self.environment.setAccessibleName(tr("Test ortamı"))
         self.environment.setMaximumWidth(170)
         bar.addWidget(self.environment)
@@ -289,11 +291,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         for steps in self.step_lists():
             steps.settle()
         self.caption.select(index)
-        clear_button_focus(self)
         if self.pages.currentWidget() is not self.tests_page:
             self.explorer_dock.hide()
             self.properties_dock.hide()
         self.update_actions()
+        QTimer.singleShot(0, self, lambda: drop_stray_focus(self))
 
     def show_image(self, target):
         self.images_page.show_image(target)
@@ -373,7 +375,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if not found:
             return ()
         if self.project is None:
-            return tuple((tr("“{}” projesini aç", name), lambda root=root: self.open_project(root))
+            return tuple((tr("“{}” projesini aç", name), lambda root=root: self.open_project(root, True))
                          for root, name in {str(origin.root): origin.name for _, (origin, *_) in found}.items())
         return ((tr("Eksik görselleri projeye getir"), lambda: self.fetch_images(steps)),)
 
@@ -576,7 +578,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         file.addMenu(settings_menu)
         file.addMenu(help)
         file.addSeparator()
-        file.addAction(self.action(tr("Projeyi kapat"), self.close_project, group=self.project_actions))
+        file.addAction(self.action(tr("Projeyi kapat"), lambda: self.close_project(), group=self.project_actions))
         file.addAction(self.action(tr("Çıkış"), self.close, "Alt+F4"))
         self.action(tr("Geri al"), self.undo, "Ctrl+Z")
         self.action(tr("Yinele"), self.redo, "Ctrl+Y")
@@ -678,6 +680,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.open_project(folder)
 
     def new_project(self):
+        alone = self.project is None
         dialog = Sheet(self, tr("Yeni proje"), 540)
         layout = dialog.body
         form = QFormLayout()
@@ -716,7 +719,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 feedback.setText(str(exc))
                 return
             dialog.accept()
-            self.open_project(project.root)
+            self.open_project(project.root, alone)
 
         create_btn = button(tr("Projeyi oluştur"), create, primary=True)
         create_btn.setDefault(True)
@@ -727,9 +730,16 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         name.setFocus()
         dialog.exec()
 
-    def open_project(self, root):
+    def draft_idle(self):
+        page = self.recording_page
+        if page.editable and not page.queued:
+            return True
+        self.message(tr("Kayıt veya taslak sürüyor. Proje değiştirmeden önce durdur."), True)
+        return False
+
+    def open_project(self, root, adopt=False):
         candidate = self.call(lambda: Project(root))
-        if candidate is None:
+        if candidate is None or not self.draft_idle():
             return
         if self.project is not None and not self.close_project():
             return
@@ -741,7 +751,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.inspector.set_project(candidate, self.demo_url())
         self.refresh_project()
         self.update_actions()
-        self.recording_page.refresh()
+        self.recording_page.switch(adopt)
         self.message(tr("Proje açıldı · {}", candidate.name))
         self.call(self.warn_lost_images)
         if flag(self.settings, "web_open_on_project") and self.settings.value("web_startup", "") and not self.inspector.connected:
@@ -753,15 +763,17 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def is_running(self):
         return hasattr(self, "worker") and self.worker.state() != QProcess.ProcessState.NotRunning
 
-    def close_project(self):
+    def close_project(self, leaving=False):
         if not self.project:
             return True
+        if not leaving and not self.draft_idle():
+            return False
         if self.is_running():
             self.message(tr("Test çalışıyor. Projeyi kapatmadan önce testi durdur."), True)
             return False
-        if not all(steps.settle(True) for steps in self.step_lists()[1:]):
+        if not self.settle():
             return False
-        if not self.save_all():
+        if not all([self.save_all(), self.recording_page.save()]):
             if not ask(self, tr("Kaydedilemeyen değişiklikler"), tr("Bazı dosyalar kaydedilemedi. Değişiklikler silinsin mi?"),
                        tr("Değişiklikleri sil"), tr("Vazgeç"), danger=True):
                 return False
@@ -779,7 +791,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.inspector.set_project(None)
         self.inspector.set_test_context("", False)
         self.setWindowTitle("Xtudio")
-        self.recording_page.refresh()
+        self.recording_page.switch()
         self.refresh_project()
         self.update_actions()
         return True
@@ -857,6 +869,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.environment.clear()
         self.environment.addItems(environments)
         self.environment.setCurrentText(previous if previous in environments else "local")
+        self.show_environment()
+
+    def show_environment(self):
+        for control in (self.environment, self.environment_label):
+            control.setVisible(self.project is not None and self.environment.count() > 1)
 
     def open_item(self, item):
         relative = item.data(0, ROLE)
@@ -1197,7 +1214,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.finish_action.setVisible(running and self.run_state == "PAUSED")
         self.report_action.setVisible(self.last_report is not None)
         self.results_page.set_running(running)
-        self.environment.setVisible(enabled)
+        self.show_environment()
         self.failure_choice.setVisible(enabled)
         self.failure_choice.setEnabled(not running)
         self.failure_choice.setCurrentIndex(self.failure_choice.findData(choice(self.settings, "run_failure")))
@@ -1344,7 +1361,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.stop()
             event.ignore()
             return
-        if not self.settle() or not self.close_project():
+        if not self.settle() or not self.close_project(True):
             self.closing = False
             event.ignore()
             return

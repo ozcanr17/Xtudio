@@ -28,7 +28,9 @@ from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_butto
 STATUS = {"running": "RUNNING", "passed": "PASS", "error": "ERROR", "skipped": "SKIP"}
 
 
-def draft_path(settings):
+def draft_path(settings, project=None):
+    if project:
+        return project.path(".studio/draft.json")
     if settings.format() == QSettings.Format.IniFormat:
         return Path(settings.fileName()).parent / "draft.json"
     return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)) / "draft.json"
@@ -78,7 +80,8 @@ class RecordingPage(StepCommands, QWidget):
     def __init__(self, studio):
         super().__init__(studio)
         self.studio = studio
-        self.draft = Draft()
+        self.draft, self.drafts, self.adopting = Draft(), {}, False
+        self.path = draft_path(studio.settings, studio.project)
         self.results, self.notes = {}, {}
         self.running = self.queued = self.paused = False
         self.snapshot = []
@@ -166,10 +169,9 @@ class RecordingPage(StepCommands, QWidget):
         row.addLayout(texts, 1)
         self.play_btn = button(tr("Taslağı oynat"), self.play, glyph="run")
         self.stop_btn = button(tr("Durdur"), self.stop, glyph="stop")
-        self.clear_btn = button(tr("Taslağı sil"), self.clear, quiet=True)
         self.menu_btn = glyph_button("more", tr("Taslak seçenekleri"), self.open_menu)
         self.menu_btn.setProperty("tool", True)
-        for control in (self.play_btn, self.stop_btn, self.clear_btn, self.menu_btn):
+        for control in (self.play_btn, self.stop_btn, self.menu_btn):
             row.addWidget(control)
         layout.addWidget(self.strip)
 
@@ -192,6 +194,10 @@ class RecordingPage(StepCommands, QWidget):
         note.setWordWrap(True)
         box.addWidget(title)
         box.addWidget(note)
+        self.loose_btn = button("", self.adopt, outline=True, glyph="open")
+        self.loose_btn.setToolTip(tr("Proje açık değilken kaydedilen taslak. Taşıyınca bu projenin taslağı olur."))
+        box.addSpacing(8)
+        box.addWidget(self.loose_btn, 0, Qt.AlignmentFlag.AlignLeft)
         box.addStretch(2)
         self.pages.addWidget(empty)
         self.pages.addWidget(self.build_grid(tr("Taslak adımları")))
@@ -200,20 +206,73 @@ class RecordingPage(StepCommands, QWidget):
         self.divider.addWidget(panel)
 
     def restore(self):
+        self.draft = self.load(self.path)
+        self.refresh(0 if self.steps else -1)
+
+    def load(self, path):
         try:
-            path = draft_path(self.studio.settings)
-            if path.is_file():
-                self.draft = Draft.load(path)
+            return Draft.load(path) if path.is_file() else Draft()
         except (OSError, ValueError, TypeError) as exc:
             self.notice = tr("Önceki taslak açılamadı: {}", exc)
-        self.refresh(0 if self.steps else -1)
+            return Draft()
 
     def save(self):
         self.save_timer.stop()
         try:
-            self.draft.save(draft_path(self.studio.settings))
+            self.draft.save(self.path)
         except OSError as exc:
             self.show_notice(tr("Taslak saklanamadı: {}", exc))
+            return False
+        return True
+
+    def switch(self, adopt=False):
+        path = draft_path(self.studio.settings, self.studio.project)
+        if path == self.path:
+            self.refresh()
+            return
+        self.save()
+        general = draft_path(self.studio.settings)
+        adopt = (adopt or self.adopting) and self.path == general
+        self.draft.base = self.draft.end = None
+        self.drafts[self.path] = self.draft
+        self.editor.discard()
+        self.results.clear()
+        self.notes.clear()
+        self.notice, self.index, self.record_at, self.queued = "", 0, None, False
+        self.path = path
+        self.draft = self.drafts.get(path) or self.load(path)
+        self.refresh(0 if self.steps else -1)
+        if adopt and not self.steps:
+            self.adopt()
+
+    def loose(self):
+        general = draft_path(self.studio.settings)
+        if general not in self.drafts:
+            try:
+                self.drafts[general] = Draft.load(general) if general.is_file() else Draft()
+            except (OSError, ValueError, TypeError):
+                self.drafts[general] = Draft()
+        return self.drafts[general]
+
+    def offer_loose(self):
+        count = len(self.loose().steps) if self.studio.project and not self.steps and self.editable else 0
+        self.loose_btn.setText(tr("Projesiz taslağı bu projeye taşı ({} adım)", count))
+        self.loose_btn.setVisible(bool(count))
+
+    def adopt(self):
+        draft = self.loose()
+        if not draft.steps or self.steps or not self.editable or not self.studio.project:
+            return
+        former, self.draft = self.draft, draft
+        stamp(self.studio.project, self.steps)
+        if not self.save():
+            self.draft = former
+            return
+        general = draft_path(self.studio.settings)
+        self.drafts[general] = Draft()
+        self.studio.call(lambda: self.drafts[general].save(general))
+        self.refresh(0)
+        self.show_notice(tr("Projesiz taslak bu projeye taşındı."))
 
     def show_notice(self, text=""):
         self.notice = text
@@ -241,9 +300,9 @@ class RecordingPage(StepCommands, QWidget):
 
     def update_buttons(self):
         idle, filled = not self.running and not self.recording, bool(self.steps)
-        self.clear_btn.setEnabled(idle and filled)
         self.play_btn.setEnabled(filled and (not self.running or self.paused) and not self.queued)
         self.menu_btn.setEnabled(filled)
+        self.offer_loose()
         self.play_btn.setText(tr("Devam et") if self.paused else tr("Taslağı oynat"))
         self.update_bar()
         self.editor.body.setEnabled(idle)
@@ -543,20 +602,31 @@ class RecordingPage(StepCommands, QWidget):
         menu = Menu(parent=self)
         for label, callback, glyph in ((tr("Python dosyası olarak kaydet…"), self.export, "save"), (tr("Python kodunu kopyala"), self.copy_code, "copy")):
             menu.addAction(self.action_icon(glyph), label, callback)
+        menu.addSeparator()
+        menu.addAction(self.action_icon("trash"), tr("Taslağı sil"), self.clear).setEnabled(self.editable)
         menu.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
 
     def transfer(self):
-        if not self.steps or not self.editable or not self.settle() or not self.studio.ensure_project_for_objects():
+        if not self.steps or not self.editable or not self.settle():
             return
+        draft, path = self.draft, self.path
+        self.adopting = True
+        try:
+            if not self.studio.ensure_project_for_objects():
+                return
+        finally:
+            self.adopting = False
+        if self.draft is draft:
+            path = self.path
         cases = [(relative, data["name"]) for relative, data in self.studio.project.catalog("test_cases")
                  if data.get("mode", "steps") == "steps"]
         dialog = TransferDialog(self, cases)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        if self.studio.transfer_steps(self.draft.copies(), dialog.target.currentData(), dialog.name.text().strip()):
-            self.draft.transferred = True
+        if self.studio.transfer_steps(draft.copies(), dialog.target.currentData(), dialog.name.text().strip()):
+            draft.transferred = True
             self.notice = ""
-            self.save()
+            self.studio.call(lambda: draft.save(path))
             self.update_buttons()
 
     def script(self):
