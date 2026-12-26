@@ -57,7 +57,7 @@ class ResultSheet(Sheet):
         failed = status in FAILED
         told = describe(message) if failed and message else None
         cause = tr("Değer beklenenden farklı.") if values else told.cause if told else PLAIN.get(status, tr("Bu adım bu çalıştırmada çalışmadı."))
-        advice = (WRONG_VALUE,) if values else told.advice if told else ()
+        advice = () if values and verdict else (WRONG_VALUE,) if values else told.advice if told else ()
         verdict = verdict if failed else None
         if verdict:
             advice = tuple(dict.fromkeys((*verdict["advice"], *(advice if verdict["source"] == "unknown" or not verdict["advice"] else ()))))[:3]
@@ -186,7 +186,7 @@ class ResultSheet(Sheet):
 
 
 def found_values(step):
-    return ((tr("Beklenen"), str(step.get("expected"))), (tr("Bulunan"), str(step["actual"]))) if step["status"] == "FAIL" and "actual" in step else ()
+    return ((tr("Beklenen"), str(step.get("expected"))), (tr("Bulunan"), tr("Nesne bulunamadı") if step["actual"] is None else str(step["actual"]))) if step["status"] == "FAIL" and "actual" in step else ()
 
 
 def type_name(role):

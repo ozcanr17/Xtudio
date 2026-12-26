@@ -7,9 +7,10 @@ from app.projects.project import read_json
 
 HISTORY = 30
 SOURCES = {
-    "site": tr("Site değişmiş"), "server": tr("Site yanıt vermiyor"), "network": tr("Bağlantı sorunu"), "page": tr("Beklenen sayfa açık değil"), "cover": tr("Sayfada bir engel var"),
+    "site": tr("Site değişmiş"), "server": tr("Sorun sitede"), "network": tr("Bağlantı sorunu"), "page": tr("Beklenen sayfa açık değil"), "cover": tr("Sayfada bir engel var"),
     "image": tr("Görsel ekranda farklı"), "object": tr("Nesne artık tek değil"), "test": tr("Testte düzeltilecek bir şey var"), "slow": tr("Site yavaş kalmış"),
-    "computer": tr("Bu bilgisayardan kaynaklanıyor"), "app": tr("Xtudio’dan kaynaklanıyor"), "value": tr("Sayfadaki değer değişmiş"), "unknown": tr("Neden kesin değil"),
+    "computer": tr("Bu bilgisayardan kaynaklanıyor"), "app": tr("Xtudio’dan kaynaklanıyor"), "value": tr("Sayfadaki değer değişmiş"),
+    "busy": tr("Nesne şu an kullanılamıyor"), "hidden": tr("Nesne sayfada gizli"), "unknown": tr("Neden kesin değil"),
 }
 OWN = re.compile(r"^(?:TypeError|AttributeError|KeyError|IndexError|NameError|UnboundLocalError|RecursionError|ImportError|ModuleNotFoundError)\b")
 MISSING = re.compile(r"Missing web target|to be visible|not visible|Timeout [\d.]+ms exceeded|TimeoutError")
@@ -78,19 +79,27 @@ def heading(verdict):
     return label if verdict.get("sure") or verdict.get("source") == "unknown" else tr("Büyük olasılıkla: {}", label)
 
 
+def lost(result):
+    return result.get("status") == "FAIL" and "actual" in result and result["actual"] is None
+
+
 def diagnose(step, result, former=None, page=None, click=None):
-    former, page, message = former or {}, page or {}, str(result.get("message") or "")
+    former, page, message = former or {}, page or {}, "Missing web target" if lost(result) and (page or {}).get("url") else str(result.get("message") or "")
     verdict = network(message) or outside(message) or environment(message, former, result)
-    verdict = verdict or test_error(message) or image(message, former, result)
-    verdict = verdict or value(result, former, step) or web(message, former, page, step, click)
+    verdict = verdict or test_error(message, former, page, step) or image(message, former, result)
+    verdict = verdict or value(result, former, step, page) or web(message, former, page, step, click)
     return (verdict or unknown(former, step)).data(former)
 
 
 def network(message):
     if re.search(r"net::ERR_(?:INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|PROXY|NETWORK|ADDRESS)", message):
         return Verdict("network", tr("Sitenin adresine ulaşılamadı. İnternet bağlantısı kesik ya da adres yanlış."), tr("Adresi kendi tarayıcında aç. Orada da açılmıyorsa bağlantıyı kontrol et."), sure=True)
-    if re.search(r"net::ERR_(?:CONNECTION|TIMED_OUT|EMPTY_RESPONSE|SSL|CERT|HTTP)", message):
+    if "net::ERR_CERT" in message:
+        return Verdict("server", tr("Sitenin güvenlik sertifikası geçersiz veya süresi dolmuş. Tarayıcı bu yüzden sayfayı açmadı."), tr("Siteyi yönetenlere haber ver. Bu, testte düzeltilecek bir şey değil."), sure=True)
+    if re.search(r"net::ERR_(?:CONNECTION|TIMED_OUT|EMPTY_RESPONSE|SSL|HTTP)", message):
         return Verdict("server", tr("Site bağlantıyı kabul etmedi veya yanıt vermedi. Sorun testte değil."), tr("Biraz sonra yeniden çalıştır. Sürerse siteyi yönetenlere haber ver."), sure=True)
+    if "net::ERR_" in message and "ERR_FILE" not in message:
+        return Verdict("network", tr("Tarayıcı bu adresi açamadı. Adres yanlış yazılmış ya da engellenmiş olabilir."), tr("Adresi kendi tarayıcında aç. Orada da açılmıyorsa bağlantıyı kontrol et."))
     return None
 
 
@@ -104,14 +113,22 @@ def outside(message):
 def environment(message, former, result):
     if re.search(r"browser has been closed|Target .*closed|Browser closed", message):
         return Verdict("computer", tr("Test sürerken tarayıcı penceresi kapandı."), tr("Test bitene kadar tarayıcı penceresini açık bırak."), sure=True)
+    if re.search(r"(?:Target|Page) crashed", message):
+        return Verdict("computer", tr("Tarayıcının sekmesi çöktü. Genelde bellek dolunca veya sayfa çok ağır olunca olur. Test veya site değişmiş değil."),
+                       tr("Açık programları azaltıp testi yeniden çalıştır."), tr("Aynı sayfada hep oluyorsa Ayarlar’dan başka bir tarayıcı seçip dene."), sure=True)
     if re.search(r"Monitor \d+ is unavailable|Another Studio execution|audio endpoint|Tesseract|OCR language", message, re.I):
         return Verdict("computer", tr("Adımın gerektirdiği ekran, ses aygıtı veya Windows bileşeni bu bilgisayarda hazır değil."), sure=True)
     return None
 
 
-def test_error(message):
+def test_error(message, former, page, step):
     if re.search(r"Variable is not defined|Environment variable|Unknown \w+ reference|Unknown action|Library|Path escapes|Veri dosyası|Data file|requires a target|boş\.|empty", message):
         return Verdict("test", tr("Adım, projede olmayan bir kayda, dosyaya veya değere bakıyor. Siteyle ilgisi yok."), sure=True)
+    options = (page.get("object") or {}).get("options")
+    if options is not None and "did not find some options" in message:
+        listed = ", ".join(options[:6]) + ("…" if len(options) > 6 else "")
+        return Verdict("site" if former and former.get("stamp") == stamp(step) else "test", tr("“{}” seçeneği listede yok. Listede şunlar var: {}.", text_of((step.get("params") or {}).get("value", "")), listed or tr("hiçbir seçenek")),
+                       tr("Adımda listedeki seçeneklerden birini seç."), sure=True)
     if re.search(r"not an <input>|option being selected|did not find some options", message):
         return Verdict("test", tr("Adımdaki işlem veya seçenek bu nesneye uymuyor."), tr("Sağdaki panelden işlemi ve değeri kontrol et."))
     return None
@@ -136,17 +153,22 @@ def text_of(item):
     return " ".join(str(item).split())[:80]
 
 
-def value(result, former, step):
-    if result.get("status") != "FAIL" or "actual" not in result:
+def quoted(item):
+    return f"“{found}”" if (found := text_of(item)) else tr("boş")
+
+
+def value(result, former, step, page):
+    if result.get("status") != "FAIL" or "actual" not in result or lost(result) and page.get("url"):
         return None
     if former and former.get("stamp") != result.get("stamp"):
         return Verdict("test", tr("Bu kontrol son geçtiğinden beri değiştirilmiş. Yeni beklenen değer sayfadakiyle uyuşmuyor."), tr("Beklenen değeri ekran görüntüsüyle karşılaştır."))
     if "expected" in former and former["expected"] != result.get("expected"):
         return Verdict("test", tr("Beklenen değer son geçtiğindekiyle aynı değil. Değer bir değişkenden veya dosyadan geliyor olabilir."), tr("Beklenen değeri ekran görüntüsüyle karşılaştır."))
     before, now = former.get("actual"), result["actual"]
+    broken = tr(" Tıklamadan sonra sayfanın kendi kodu da hata verdi, işlem bu yüzden tamamlanmamış olabilir.") if page.get("broken") else ""
     simple = all(isinstance(item, (str, int, float, bool)) for item in (before, now))
     if "actual" in former and simple and before != now and not isinstance(now, bool) and not str(step.get("action")).endswith("object_image"):
-        return Verdict("value", tr("Son geçtiğinde “{}” vardı, şimdi “{}” var.", text_of(before), text_of(now)),
+        return Verdict("value", tr("Son geçtiğinde: {}. Şimdi: {}.", quoted(before), quoted(now)) + broken,
                        tr("Değişiklik bekleniyorsa adımdaki değeri güncelle."), tr("Beklenmiyorsa testin sitede gerçek bir hata bulmuş olabilir."), sure=True)
     return None if result.get("message") and MISSING.search(str(result["message"])) else Verdict(
         "site" if former else "test", tr("Bu kontrol daha önce geçiyordu, sayfanın durumu şimdi farklı.") if former else tr("Bu kontrol henüz hiç geçmedi. Beklenen değer baştan yanlış yazılmış olabilir."),
@@ -158,19 +180,32 @@ def web(message, former, page, step, click):
     if not page.get("url"):
         return None
     status, own = page.get("status") or 0, [item for item in page.get("problems", ()) if item.get("own") and (item.get("status") or 599) >= 500]
+    action, thing = str(step.get("action")), page.get("object") or {}
+    if action.startswith("web.") and "Timeout" in message:
+        return Verdict("slow", tr("Sayfa verilen sürede açılmadı. Site yavaş yanıt veriyor."), tr("Adımın en çok bekleme süresini artır."), tr("Adresi kendi tarayıcında aç. Orada da yavaşsa sorun testte değil."), sure=True)
     if status >= 500:
         return Verdict("server", tr("Site bu sayfada hata verdi (HTTP {}). Sorun testte değil.", status), tr("Biraz sonra yeniden çalıştır. Sürerse siteyi yönetenlere haber ver."), sure=True)
     if status in {404, 410}:
         return Verdict("site", tr("Açık sayfa artık yok (HTTP {}): {}", status, shown(page["url"])), tr("Sayfanın yeni adresini bulup adımı güncelle."), sure=True)
     if page.get("gate"):
         return Verdict("cover", tr("Site bir güvenlik doğrulaması gösteriyor. Test bu ekranı geçemez."), tr("Doğrulamayı kendin tamamlayıp oturumu saklayarak çalıştır veya siteyi test ortamında dene."))
+    if page.get("silent") and (step.get("params") or {}).get("must_change") and not MISSING.search(message):
+        return Verdict("site", tr("Tıklandı ama sayfa hiç tepki vermedi.") + (tr(" Sayfanın kendi kodu bu sırada hata verdi.") if page.get("broken") else ""),
+                       tr("Aynı düğmeye kendi tarayıcında tıkla. Orada da çalışmıyorsa testin sitede gerçek bir hata bulmuş olabilir."), tr("Orada çalışıyorsa öncesine sayfanın yüklenmesini bekleyen bir adım ekle."))
     if "intercepts pointer events" in message:
         return Verdict("cover", tr("Nesne sayfada var ama üzerini başka bir şey örtüyor. Genelde çerez bildirimi veya açılan bir penceredir."),
                        tr("Öncesine o pencereyi kapatan bir Görünürse tıkla adımı ekle."), sure=True)
     if re.search(r"matched \d+ elements|Multiple matches|ambiguous", message, re.I):
         return Verdict("object", tr("Nesneyi tarif eden bilgi sayfada birden çok yere uyuyor.") + (tr(" Son geçtiğinde tekti.") if former else ""), tr("Tıklayarak seç ile nesneyi yeniden seç."), sure=True)
+    if "not editable" in message:
+        return Verdict("busy", tr("Alan sayfada var ama salt okunur, yazı yazılamıyor."), tr("Alanın önce açılması gerekiyorsa, örneğin Düzenle düğmesiyle, öncesine o adımı ekle."), sure=True)
     if "not enabled" in message:
-        return Verdict("page", tr("Nesne sayfada var ama henüz kullanılamıyor. Önceki bir alan boş kalmış olabilir."), tr("Önceki adımların formu eksiksiz doldurduğunu kontrol et."))
+        return Verdict("busy", tr("Nesne sayfada var ama henüz kullanılamıyor. Önceki bir alan boş kalmış olabilir."), tr("Önceki adımların formu eksiksiz doldurduğunu kontrol et."), sure=True)
+    if page.get("late"):
+        return Verdict("slow", tr("Nesne süre dolduktan hemen sonra geldi. Sayfa geç yükleniyor."), tr("Adımın en çok bekleme süresini {} sn yap.", page["late"]), sure=True)
+    if thing.get("visible") is False and MISSING.search(message):
+        return Verdict("hidden", tr("Nesne sayfada duruyor ama görünmüyor. Kapalı bir menüde veya sekmede olabilir."), tr("Öncesine onu görünür yapan adımı ekle, örneğin menüyü açan tıklamayı."),
+                       tr("Site onu bilerek gizlediyse adımı devre dışı bırak veya sil.") if former else "", sure=True)
     if not MISSING.search(message):
         return None
     if former and former.get("stamp") != stamp(step):
@@ -194,7 +229,15 @@ def web(message, former, page, step, click):
         return Verdict("site", tr("“{}” yazısı sayfada duruyor ama nesnenin yapısı değişmiş.", text_of(page["wanted"])), tr("Tıklayarak seç ile aynı nesneyi yeniden seç."))
     if former:
         return Verdict("site", tr("Aynı sayfa açık ama nesne eski yerinde değil. Sayfanın düzeni değişmiş."), tr("Tıklayarak seç ile nesneyi yeniden seç."))
+    if page.get("wanted") and page.get("present") is False:
+        login = tr(" Site giriş istiyor olabilir.") if page.get("login") else ""
+        return Verdict("page", tr("“{}” yazısı açık olan sayfada yok ({}).", text_of(page["wanted"]), shown(page["url"])) + login,
+                       tr("Ekran görüntüsünde doğru sayfa açık mı, bak. Değilse önceki adımları kontrol et."), tr("Doğru sayfaysa nesneyi Tıklayarak seç ile yeniden seç."))
     return None
+
+
+def misnamed(wanted, found):
+    return Verdict("test", tr("Adım “{}” yazısını arıyor ama sayfada “{}” yazıyor.", text_of(wanted), text_of(found)), tr("Aşağıdaki nesne doğruysa Bunu kullan’a bas.")).data(None)
 
 
 def unknown(former, step):

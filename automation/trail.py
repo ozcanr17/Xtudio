@@ -7,8 +7,13 @@ from .screen_text import folded
 
 RECENT, KEPT = 30, 8
 STATE = """() => ({ready: document.readyState, size: [innerWidth, innerHeight], text: (document.body?.innerText || '').slice(0, 60000),
+    labels: Array.from(document.querySelectorAll('[placeholder],[aria-label],[title],[alt],input[type=submit],input[type=button]')).slice(0, 3000)
+        .flatMap(el => ['placeholder', 'aria-label', 'title', 'alt', 'value'].map(name => el.getAttribute(name))).filter(Boolean).join(' ').slice(0, 60000),
     login: Array.from(document.querySelectorAll('input[type=password]')).some(el => el.getClientRects().length > 0),
     items: Array.from(document.querySelectorAll('input,button,select,textarea,img,svg,canvas,video,iframe')).some(el => el.getClientRects().length > 0)})"""
+OBJECT = """el => { const box = el.getBoundingClientRect(); return {
+    visible: el.checkVisibility({visibilityProperty: true}) && box.width > 0 && box.height > 0,
+    options: el.localName === 'select' ? Array.from(el.options, option => option.label.trim()).filter(Boolean).slice(0, 200) : null}; }"""
 GATE = ("captcha", "robot olmad", "not a robot", "are you human", "verify you are", "insan olduğunuzu", "olağan dışı trafik", "unusual traffic", "just a moment")
 ECHO = """el => {
     const root = el.ownerDocument, state = {changes: 0}, stop = new AbortController();
@@ -16,7 +21,8 @@ ECHO = """el => {
     const own = item => item.type === 'attributes' && (item.attributeName === 'data-rpa-studio-target' || item.target === el && item.attributeName === 'style');
     const watcher = new MutationObserver(list => { state.changes += list.filter(item => !own(item)).length; });
     for (const place of new Set([root, el.getRootNode()])) watcher.observe(place, {subtree: true, childList: true, attributes: true, characterData: true});
-    for (const name of ['input', 'change', 'submit', 'scroll', 'play', 'pause', 'toggle']) root.addEventListener(name, () => state.changes++, {capture: true, signal: stop.signal});
+    const left = event => event.type === 'change' && event.target !== el && event.target.matches?.('textarea,input:not([type=checkbox],[type=radio],[type=file])');
+    for (const name of ['input', 'change', 'submit', 'scroll', 'play', 'pause', 'toggle']) root.addEventListener(name, event => { if (!left(event)) state.changes++; }, {capture: true, signal: stop.signal});
     window.__xtudioEcho = () => { watcher.disconnect(); stop.abort(); };
     return state;
 }"""
@@ -32,10 +38,11 @@ def site(url):
 
 
 class Trail:
-    __slots__ = ("events", "answers", "sent", "echo")
+    __slots__ = ("events", "answers", "sent", "echo", "clicked")
 
     def __init__(self):
         self.events, self.answers, self.sent, self.echo = deque(maxlen=60), {}, 0, None
+        self.clicked = 0
 
     def watch(self, page):
         page.on("request", self.requested)
@@ -65,6 +72,7 @@ class Trail:
             self.add("request", plain(request.url), reason=reason)
 
     def listen(self, web, locator):
+        self.clicked = time.monotonic()
         try:
             self.echo = locator.evaluate_handle(ECHO, timeout=1000), web.active(), web.active().url, len(web.context.pages), self.sent, len(web.dialogs)
         except Exception:
@@ -86,17 +94,31 @@ class Trail:
         found = {"url": url, "status": self.answers.get(url), "silent": silent}
         try:
             state = page.evaluate(STATE)
-            text = folded(state.pop("text"))
+            text, labels = folded(state.pop("text")), folded(state.pop("labels"))
             found.update(state, title=page.title()[:200], text=text[:400], empty=len(text) < 3 and not state.pop("items"), gate=any(folded(word) in text for word in GATE))
             words = next((word for word in wanted if word), "")
-            found.update(wanted=words, present=folded(words) in text if words else None)
+            found.update(wanted=words, present=folded(words) in text or folded(words) in labels if words else None)
         except Exception:
             found["ready"] = "unavailable"
         since, here = time.monotonic() - RECENT, site(url)
         events = [event for event in self.events if event["time"] >= since]
+        found["broken"] = next((event["text"] for event in events if event["kind"] == "error" and event["time"] >= self.clicked > 0), "")
         found["problems"] = [{**{key: value for key, value in event.items() if key != "time"}, **({"own": site(event["text"]) == here} if event["kind"] == "request" else {})}
                              for event in events][-KEPT:]
         return found
+
+
+def object_state(web, specs):
+    for spec in specs:
+        if spec.get("fragile"):
+            continue
+        try:
+            locator = web.locator(spec)
+            if locator.count() == 1:
+                return locator.evaluate(OBJECT, timeout=1000)
+        except Exception:
+            continue
+    return None
 
 
 def wanted_texts(specs):

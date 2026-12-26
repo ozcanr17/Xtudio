@@ -33,6 +33,7 @@
 - **Kararlılık denemesi** testi arka arkaya çalıştırır ve bazen kalan adımları gösterir. **Tıkla** adımında istenirse tıkladıktan sonra sayfanın değişmesi de aranır.
 - **Ortak adımlar** bir kez yazılır, her testte tek adım olarak kullanılır. Seçili adımlar sağ tıkla ortak adıma dönüşür; seçilen testlerin başına birlikte eklenir. Hata, içindeki adımın adıyla gösterilir.
 - **Sayfadaki benzer nesneler**: bulunamayan nesneye benzeyenler hata penceresinde listelenir, **Bunu kullan** ile adıma bağlanır. Ekran görüntüleri arasında ok tuşlarıyla gezilir.
+- Hata yorumları gerçek sitelerde denenerek düzeltildi: gizli, salt okunur, geç gelen ve listeden kalkan nesneler ayrı ayrı söylenir; geç gelende gereken bekleme süresi yazılır. **Tıkladıktan sonra sayfa değişmeli** kontrolü artık hiç çalışmayan düğmeyi de yakalar.
 - **Test ve set ayarları**: her testin ve setin kendi tarayıcısı, penceresi (tam ekran, yarım ekran), görünürlüğü, yakınlaştırması, oturumu, hızı ve bekleme süresi olabilir. Yarım kalan test istenirse baştan denenir; tutmayan kontrol yeniden denenmez.
 - **Ekrandaki yazı** Windows'un kendi okuyucusuyla bulunur, tıklanır ve kontrol edilir; ek program gerekmez. **Görünürse tıkla** adımı bazen çıkan pencereler içindir.
 - **Nesne bulma**: yeri değişen nesne metni ve adresinden yeniden bulunur, sayfa değişirken yapılan arama hata sayılmaz, yenilenen nesne yeniden seçilir. Gizli çalışan tarayıcı görünür olanla aynı boyutta açılır.

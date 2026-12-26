@@ -4,8 +4,10 @@ from difflib import SequenceMatcher
 from .inspection import WebInspector
 from .screen_text import folded
 
-LIMIT, SHOWN, ENOUGH = 800, 3, .5
+LIMIT, TRIED, SHOWN, ENOUGH = 4000, 12, 3, .6
+SCAN = "args => globalThis.__studioInspector.scan(...args)"
 SAME = {"a": "link", "input": "textbox", "textarea": "textbox", "select": "combobox", "img": "image"}
+NAMED = re.compile(r"(?:id|name|placeholder|title|alt|aria-label|data-testid)\s*=\s*[\"']([^\"']{3,})[\"']")
 DISPOSE = "() => globalThis.__studioInspector?.dispose()"
 
 
@@ -17,7 +19,8 @@ def words_of(specs):
         if kind in {"text", "label", "placeholder", "id", "name", "testid"}:
             texts.append(value)
         elif kind in {"css", "xpath"}:
-            texts += re.findall(r"#([\w-]{3,})", value) + re.findall(r"=\s*[\"']([^\"']{3,})[\"']", value)
+            last = (re.split(r"/(?![^\[]*\])" if kind == "xpath" else r"[\s>]+(?![^\[]*\])", value.strip()) or [""])[-1]
+            texts += re.findall(r"^[\w-]*#([\w-]{3,})", last) + NAMED.findall(last)
         roles |= {SAME.get(role, role) for role in (value if kind == "role" else "", spec.get("role") or "", spec.get("expectedTag") or "") if role}
     return list(dict.fromkeys(filter(None, (folded(text) for text in texts if text)))), roles
 
@@ -48,21 +51,26 @@ def similar(web, specs):
     texts, roles = words_of(specs)
     if not texts:
         return []
-    inspector = WebInspector(web)
+    inspector, ranked, found = WebInspector(web), [], []
     try:
-        entries = inspector.scan(LIMIT, include_hidden=False, details=True)
+        for frame, scope in inspector._frames(web.active()):
+            try:
+                inspector._prepare(frame)
+                entries = frame.evaluate(SCAN, [LIMIT, None, False, True, False, False])["entries"]
+            except Exception:
+                continue
+            ranked += [(value, entry, scope) for entry in entries if entry.get("visible") and (value := score(entry, texts, roles)) >= ENOUGH]
+        for value, entry, scope in sorted(ranked, key=lambda item: -item[0])[:TRIED]:
+            name = " ".join(str(entry.get("name") or entry.get("text") or "").split())[:80]
+            if not name or any(name == item["name"] for item in found) or not inspector._resolve(entry, scope)["locators"]:
+                continue
+            found.append({"name": name, "role": entry.get("role") or entry.get("tag"), "locators": entry["locators"][:4], "score": round(value * 100)})
+            if len(found) == SHOWN:
+                break
     finally:
         for frame in web.active().frames:
             try:
                 frame.evaluate(DISPOSE)
             except Exception:
                 continue
-    ranked = sorted(((score(entry, texts, roles), entry) for entry in entries if entry.get("visible") and entry.get("locators")), key=lambda item: -item[0])
-    found = []
-    for value, entry in ranked:
-        name = " ".join(str(entry.get("name") or entry.get("text") or "").split())[:80]
-        if value < ENOUGH or len(found) == SHOWN:
-            break
-        if name and all(name != item["name"] for item in found):
-            found.append({"name": name, "role": entry.get("role") or entry.get("tag"), "locators": entry["locators"][:4], "score": round(value * 100)})
     return found

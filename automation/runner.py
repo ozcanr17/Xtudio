@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import runpy
 import sys
@@ -16,7 +17,7 @@ from app.browser.web_catalog import page_label, page_name, short_text
 from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
-from .diagnosis import MISSING, History, diagnose, stamp
+from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
 from .errors import AssertionFailure, AutomationError, Cancelled, Finished
 from .flow import load_rows
 from .labels import action_label
@@ -28,10 +29,11 @@ from .reporting import save_report
 from .run_profile import merged
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
-from .trail import plain, wanted_texts
+from .trail import object_state, plain, wanted_texts
 from .steps import LOOPS, SHARED, Walk, bounded_wait, is_header, orphans, running, settled
 
 REPAIRABLE = {"site", "test", "unknown", "slow"}
+GRACE, CLOSE = 4, 85
 CARRIED = ("status", "message", "screenshot", "diagnosis", "evidence")
 CLICK_ACTIONS = {"object.click", "object.double_click", "object.right_click"}
 
@@ -385,11 +387,32 @@ class Runner:
                 page = web.trail.snapshot(web, wanted_texts((web.sought or ((), None))[0]) if str(definition.get("action")).startswith(("object.", "assert.", "flow.")) else ())
                 result["evidence"] = page
             former = self.history.last_pass(self.case_id, result["id"], result.get("rounds"), self.report["cases"] if self.report else ())
+            missing = page and web.sought and (lost(result) or MISSING.search(str(result.get("message") or "")))
+            if missing:
+                page["object"] = object_state(web, web.sought[0])
+                if self._may_come(page, former):
+                    page["late"] = self._late(web, definition)
             result["diagnosis"] = diagnose(definition, runtime.redact(result), former, page, self.last_click)
-            if page and result["diagnosis"]["source"] in REPAIRABLE and MISSING.search(str(result.get("message") or "")) and web.sought and (offers := similar(web, web.sought[0])):
+            if missing and (result["diagnosis"]["source"] in REPAIRABLE or not former and not page.get("login")) and not page["object"] and not page.get("late") and (offers := similar(web, web.sought[0])):
                 result["repairs"] = offers
+                if not former and result["diagnosis"]["source"] == "page" and offers[0]["score"] >= CLOSE:
+                    result["diagnosis"] = misnamed(page["wanted"], offers[0]["name"])
         except Exception as exc:
             runtime.log(f"Diagnosis unavailable: {exc}")
+
+    @staticmethod
+    def _may_come(page, former):
+        here = page.get("status") or 200
+        return not page["object"] and here < 400 and not page.get("gate") and (not (former or {}).get("page") or address(former["page"]) == address(page["url"]))
+
+    def _late(self, web, definition):
+        started = time.monotonic()
+        while (passed := time.monotonic() - started) < GRACE:
+            self.runtime.checkpoint()
+            if (object_state(web, web.sought[0]) or {}).get("visible"):
+                return math.ceil(float(definition.get("timeout") or self.runtime.timeout) + passed) + 3
+            web.active().wait_for_timeout(200)
+        return 0
 
     @staticmethod
     def _decision(action, output):

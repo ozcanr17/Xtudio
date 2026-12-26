@@ -133,6 +133,45 @@ class RepairTests(test_diagnosis.DiagnosisTests):
         self.steps[3]["target"] = relocated(self.steps[3]["target"], *best["locators"])
         self.assertIsNone(self.run_case())
 
+    def broken(self, button, **changes):
+        self.healthy()
+        self.steps[3] = {**self.steps[3], **changes}
+        self.assertIsNone(self.run_case())
+        Site.pages["/urun"] = (200, "<h1>Hoş geldin</h1>" + button)
+        return self.run_case()
+
+    def test_each_trouble_gets_its_own_answer(self):
+        sepet = BUTTON.format("sepet", "this.textContent='Eklendi'", "Sepete ekle")
+        hidden = self.broken(sepet.replace("<button", "<button hidden"))
+        self.assertEqual((hidden["diagnosis"]["source"], hidden.get("repairs")), ("hidden", None))
+        late = self.broken(f"<i id=s></i><script>setTimeout(()=>{{s.outerHTML=`{sepet}`}},2500)</script>")
+        self.assertEqual(late["diagnosis"]["source"], "slow")
+        self.assertRegex(late["diagnosis"]["advice"][0], r"[5-7] sn")
+        dead = self.broken(BUTTON.format("sepet", "yok.ekle()", "Sepete ekle"), params={"must_change": True})
+        self.assertEqual((dead["index"], dead["diagnosis"]["source"]), (4, "site"))
+        self.assertIn("tepki vermedi", dead["diagnosis"]["text"])
+
+    def test_fields_and_lists_explain_themselves(self):
+        page = "<h1>Hoş geldin</h1><input id=not {}><select id=renk><option>Siyah</option>{}</select>"
+        self.steps = [self.steps[0], new_step("web.navigate", params={"url": self.root + "/urun"}),
+                      {**new_step("object.select", {"engine": "web", "locator": {"kind": "id", "value": "renk"}}, {"value": "Beyaz"}), "timeout": 1},
+                      {**new_step("object.write", {"engine": "web", "locator": {"kind": "id", "value": "not"}}, {"value": "x"}), "timeout": 1},
+                      {**new_step("assert.text", {"engine": "web", "locator": {"kind": "id", "value": "yok"}}, {"expected": "x"}), "timeout": 1}]
+        Site.pages["/urun"] = (200, page.format("", "<option>Beyaz</option>"))
+        gone = self.run_case()
+        self.assertEqual((gone["index"], gone["status"]), (5, "FAIL"))
+        self.assertNotEqual(gone["diagnosis"]["source"], "value")
+        Site.pages["/urun"] = (200, page.format("readonly", "<option>Beyaz</option>"))
+        self.assertEqual(self.run_case()["diagnosis"]["source"], "busy")
+        Site.pages["/urun"] = (200, page.format("", ""))
+        self.assertIn("Listede şunlar var: Siyah.", self.run_case()["diagnosis"]["text"])
+
+    def test_a_typo_in_a_new_test_is_named(self):
+        Site.pages["/"] = (200, BUTTON.format("a", "", "Hesabımı görüntüle"))
+        self.steps = [*self.steps[:2], {**new_step("object.click", {"engine": "web", "locator": {"kind": "role", "value": "button", "name": "Hesabımı görüntle"}}), "timeout": 1}]
+        step = self.run_case()
+        self.assertEqual((step["diagnosis"]["source"], step["repairs"][0]["name"]), ("test", "Hesabımı görüntüle"))
+
 
 for name in [name for name in dir(test_diagnosis.DiagnosisTests) if name.startswith("test_")]:
     setattr(RepairTests, name, None)
