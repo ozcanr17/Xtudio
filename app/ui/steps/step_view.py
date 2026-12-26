@@ -9,7 +9,7 @@ from automation.labels import action_label
 from automation.messages import explain
 from automation.names import record_name
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
-from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE
+from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, SHARED
 
 from app.language import tr
 from app.projects.image_links import picture_for
@@ -36,7 +36,7 @@ KINDS = {
     "web.zoom": (tr("Tarayıcı"), "browser"), "web.viewport": (tr("Tarayıcı"), "browser"), "web.dialog": (tr("Tarayıcı"), "browser"),
     "web.storage": (tr("Tarayıcı"), "browser"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
-    "runtime.set": (tr("Değişken"), "text"), "runtime.log": (tr("Günlük"), "text"),
+    SHARED: (tr("Ortak adımlar"), "group"), "runtime.set": (tr("Değişken"), "text"), "runtime.log": (tr("Günlük"), "text"),
     **{action: (tr("Koşul"), "tree") for action in (*CONDITIONS, OTHERWISE)}, **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
 FIXED = {"object.click": tr("Tek tıklama"), "object.double_click": tr("Çift tıklama"), "object.right_click": tr("Sağ tıklama"),
@@ -180,7 +180,7 @@ RESULTS = {status: (label, glyph, color, False, "", background) for status, labe
     ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
 STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
 STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
-UNTIMED = {*HEADERS, "runtime.wait", "runtime.set", "runtime.log", "comment"}
+UNTIMED = {*HEADERS, SHARED, "runtime.wait", "runtime.set", "runtime.log", "comment"}
 
 
 def step_label(step):
@@ -282,6 +282,10 @@ def default_timeout(project):
         return 10
 
 
+def shared_names(project):
+    return {data["case_id"]: (data["name"], len(data.get("steps", []))) for _, data in project.catalog("shared_steps")} if project else {}
+
+
 class TestNames(StepNames):
     __test__ = False
 
@@ -290,7 +294,7 @@ class TestNames(StepNames):
             super().__init__(inspector)
         else:
             self.objects, self.pages, self.catalog = {}, {}, None
-        self.saved, self.private = {}, set()
+        self.saved, self.private, self.shared = {}, set(), shared_names(project)
         self.default_timeout = default_timeout(project)
         for _, item in project.catalog("objects"):
             name = short_text(record_name(item))
@@ -304,6 +308,9 @@ class TestNames(StepNames):
             self.saved[f'images.{item["key"]}'] = (item.get("name") or item["key"], {**item, "engine": "vision"})
 
     def object(self, step):
+        if step.get("action") == SHARED:
+            key = (step.get("params") or {}).get("shared", "")
+            return self.shared[key][0] if key in self.shared else key or tr("Henüz seçilmedi")
         target = step.get("target")
         if isinstance(target, str) and target:
             return self.saved[target][0] if target in self.saved else super().object(step) if is_image(target) else target
@@ -314,6 +321,9 @@ class TestNames(StepNames):
         return step.get("description") or step_label(step)
 
     def value(self, step):
+        if step.get("action") == SHARED:
+            key = (step.get("params") or {}).get("shared", "")
+            return tr("{} adım", self.shared[key][1]) if key in self.shared else tr("Projede yok")
         target = step.get("target")
         if isinstance(target, str) and target in self.private and step["action"] in {"object.write", "object.append"}:
             return tr("Gizli değer")

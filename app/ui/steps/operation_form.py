@@ -24,7 +24,7 @@ TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula"
 PATHS = {"file", "reference", "save", "program", "folder"}
 WIDE = {"color", *PATHS}
 RARE = {"endpoint", "profile"}
-CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id"), "image": ("images", "key")}
+CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id"), "image": ("images", "key"), "shared": ("shared_steps", "case_id")}
 
 
 def catalog_of(field):
@@ -65,7 +65,7 @@ def resource_choices(field, project):
         return []
     folder, key = CATALOGS[catalog_of(field)]
     try:
-        return [(relative if key == "path" else "images." + item["key"] if key == "key" else item["id"], item.get("name") or item.get("key") or relative)
+        return [(relative if key == "path" else "images." + item["key"] if key == "key" else item[key], item.get("name") or item.get("key") or relative)
                 for relative, item in project.catalog(folder)]
     except ValueError:
         return []

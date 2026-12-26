@@ -27,7 +27,7 @@ def trial(report):
         return True
     if len(report["cases"]) != 1:
         return False
-    numbers = sorted({step["index"] for step in all_steps(report["cases"][0]) if step.get("index") and step.get("action") != "python"})
+    numbers = sorted({step["index"] for step in all_steps(report["cases"][0]) if isinstance(step.get("index"), int) and step["index"] and step.get("action") != "python"})
     return bool(numbers) and numbers != list(range(1, len(numbers) + 1))
 
 

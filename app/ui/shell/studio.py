@@ -25,6 +25,7 @@ from app.projects.image_links import bring, lack, resolve
 from app.projects.libraries import create_library, generate_components
 from app.projects.project import ProjectError, FOLDERS, Project, new_step, read_json, slug
 
+from automation.steps import SHARED
 from automation.messages import explain
 from app.language import tr
 from app.browser.web_catalog import display_name
@@ -414,7 +415,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         return answer == "run" or answer == "fetch" and self.fetch_images(steps) and not steps.lacking()
 
     def warn_lost_images(self):
-        lost = [(relative, data["name"], step) for relative, data in self.project.catalog("test_cases")
+        lost = [(relative, data["name"], step) for relative, data in (*self.project.catalog("test_cases"), *self.project.catalog("shared_steps"))
                 for step in data.get("steps") or [] if lack(self.project, step)]
         if lost:
             relative, name, step = lost[0]
@@ -908,7 +909,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
 
         def open_path():
             path = self.project.path(relative)
-            if relative.startswith("test_cases/") and path.suffix == ".json":
+            if relative.startswith(("test_cases/", "shared_steps/")) and path.suffix == ".json":
                 editor = CaseEditor(self.project, relative, inspector=self.inspector, commands=self.case_commands)
                 editor.restore(self.run_results.get(editor.data["id"], {}), self.run_outcomes.get(editor.data["id"]))
             elif relative.startswith("test_suites/") and path.suffix == ".json":
@@ -925,6 +926,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 editor.steps.edited.connect(self.update_actions)
                 editor.steps.grid.filled.connect(self.update_problems)
                 editor.steps.noticed.connect(lambda text, step: self.footer.message(text, place=self.step_place(relative, step) if step else None))
+                editor.steps.shared_opened.connect(lambda key: self.open_editor(self.project.lookup("shared_steps", key)[0]))
+                editor.steps.shared_made.connect(lambda _: self.refresh_project())
                 editor.steps.run_requested.connect(lambda partial: self.run(partial=partial))
                 editor.image_requested.connect(self.show_image)
                 editor.converted.connect(self.open_converted)
@@ -965,6 +968,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         form.setContentsMargins(10, 10, 10, 10)
         if isinstance(editor, CaseEditor):
             self.active_case = editor
+            if editor.steps:
+                editor.steps.refresh_shared()
             form.addWidget(muted(tr("Adımları Testler ekranındaki sağ panelden düzenle.")))
         elif editor:
             form.addWidget(heading(Path(editor.relative).stem))
@@ -985,6 +990,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return True
         try:
             editor.save()
+            if editor.relative.startswith("shared_steps/") and self.active_case and self.active_case.steps:
+                self.active_case.steps.refresh_shared()
             if editor.relative == "project.json":
                 self.project.metadata = Project(self.project.root).metadata
                 self.caption.set_project(self.project.name)
@@ -1064,7 +1071,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def new_case(self, mode="steps", folder="test_cases"):
         if isinstance(mode, bool):
             mode = "steps"
-        self._resource(tr("Test adı"), lambda value: self.project.create_case(value, mode, folder))
+        self._resource(tr("Ortak adımların adı") if folder == "shared_steps" else tr("Test adı"), lambda value: self.project.create_case(value, mode, folder))
 
     def new_suite(self, cases=()):
         cases = () if isinstance(cases, bool) else cases
@@ -1076,6 +1083,29 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return relative
 
         self._resource(tr("Set adı"), create)
+
+    def prepend_shared(self, cases, key):
+        if not self.save_all():
+            return
+        documents = {relative: read_json(self.project.path(relative)) for relative in cases}
+        ready = {relative: data for relative, data in documents.items() if data.get("mode", "steps") == "steps" and not data.get("code_draft")
+                 and not any(step.get("action") == SHARED and (step.get("params") or {}).get("shared") == key for step in data.get("steps", []))}
+
+        def update():
+            for relative, data in ready.items():
+                self.project.save(relative, {**data, "steps": [new_step(SHARED, params={"shared": key}), *data.get("steps", [])]})
+            return True
+
+        if self.call(update):
+            current = self.current_editor().relative if self.current_editor() else ""
+            for index in range(self.tabs.count() - 1, 0, -1):
+                if self.tabs.widget(index).relative in ready:
+                    self.close_editor(index)
+            self.refresh_project()
+            if current in ready:
+                self.open_editor(current)
+            skipped = len(cases) - len(ready)
+            self.footer.message(tr("{} testin başına eklendi.", len(ready)) + (tr(" {} test atlandı, zaten kullanıyor veya Python testi.", skipped) if skipped else ""), 8000)
 
     def change_suite(self, relative, change):
         if not self.save_all():

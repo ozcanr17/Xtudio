@@ -16,20 +16,23 @@ from app.browser.web_catalog import page_label, page_name, short_text
 from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
 from .actions import ACTIONS
-from .diagnosis import History, diagnose, stamp
+from .diagnosis import MISSING, History, diagnose, stamp
 from .errors import AssertionFailure, AutomationError, Cancelled, Finished
 from .flow import load_rows
 from .labels import action_label
 from .messages import explain
 from .names import catalog_names, record_name
 from .operations import describe_step, is_image
+from .repair import similar
 from .reporting import save_report
 from .run_profile import merged
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
 from .trail import plain, wanted_texts
-from .steps import LOOPS, Walk, bounded_wait, is_header, orphans, running, settled
+from .steps import LOOPS, SHARED, Walk, bounded_wait, is_header, orphans, running, settled
 
+REPAIRABLE = {"site", "test", "unknown", "slow"}
+CARRIED = ("status", "message", "screenshot", "diagnosis", "evidence")
 CLICK_ACTIONS = {"object.click", "object.double_click", "object.right_click"}
 
 
@@ -82,6 +85,12 @@ class Control:
                 if self.ending:
                     self.ending = False
                     raise Finished("Execution finished.")
+
+
+class SharedFailure(AutomationError):
+    def __init__(self, step):
+        super().__init__(step.get("message") or tr("Beklenen: {}. Bulunan: {}", step.get("expected"), step.get("actual")))
+        self.step = step
 
 
 class DesktopLease:
@@ -155,6 +164,7 @@ class Runner:
         self.catalog_names = catalog_names(project)
         self.case_steps = None
         self.rounds, self.step_output = [], None
+        self.nest, self.prefix, self.number, self.inner = [], "", "", None
         self.history, self.case_id, self.last_click = History(self.output), "", None
         self.case_started = None
         self.case_timeout = None
@@ -168,6 +178,10 @@ class Runner:
                 raise AutomationError(f"Test case exceeded its {self.case_timeout:g} second timeout.")
 
     def _event(self, event):
+        if self.nest and event["type"] in {"step_start", "step_end"}:
+            if event["type"] == "step_end":
+                self.emit({"type": "log", "level": event["status"], "message": f"{event['index']}  {event['description']}"})
+            return
         self.emit(self.runtime.redact(event) if self.runtime else event)
 
     def _variables(self, suite):
@@ -188,6 +202,8 @@ class Runner:
     def _step_result(self, result, started):
         result["ended"] = timestamp()
         result["duration"] = elapsed(started)
+        if self.inner:
+            result["inner"], self.inner = self.inner, None
         safe = self.runtime.redact(result)
         self.case_steps.append(safe)
         self._event({"type": "step_end", **safe})
@@ -196,6 +212,8 @@ class Runner:
         if definition.get("description"):
             return definition["description"]
         operation, _ = describe_step(definition)
+        if definition.get("action") == SHARED:
+            return tr("Ortak adımlar: {}", self._shared((definition.get("params") or {}).get("shared"))[1])
         name, target = self.catalog_names.get(definition.get("catalog_id")) or definition.get("object_name", ""), definition.get("target")
         if not name and isinstance(target, str) and target:
             try:
@@ -224,6 +242,35 @@ class Runner:
         relative = f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{'_'.join(map(str, (ordinal, *self.rounds)))}.png"
         return self.runtime.screenshot_failure(relative, screen=self.on_screen or self.options.get("shot_area") == "screen")
 
+    def _shared(self, key):
+        try:
+            relative, data = self.project.lookup("shared_steps", str(key or ""))
+        except (OSError, ValueError):
+            return None, str(key or "")
+        return data, data.get("name") or relative
+
+    def _include(self, key):
+        data, name = self._shared(key)
+        if data is None:
+            raise ProjectError(tr("Ortak adımlar bulunamadı: {}. Adımda listeden yenisini seç.", name))
+        if data["id"] in self.nest or data["id"] == self.case_id:
+            raise ProjectError(tr("“{}” ortak adımları kendini çağırıyor. İçindeki bu adımı sil.", name))
+        steps, before = settled(data.get("steps", [])), (self.case_steps, self.rounds, self.debug, self.prefix, self.number)
+        self.nest.append(data["id"])
+        self.case_steps, self.debug, self.prefix, inner = [], False, f"{self.prefix}{self.step_id}/", []
+        try:
+            inner = self.case_steps
+            self._walk(data, steps, set(range(len(steps))), False, [], f"{self.number}.")
+        finally:
+            self.nest.pop()
+            self.case_steps, self.rounds, self.debug, self.prefix, self.number = before
+            self.inner, self.runtime.healing, self.on_screen = inner, None, False
+        if any(step["status"] == "CANCELLED" for step in inner):
+            raise Cancelled("Execution stopped.")
+        if broken := next((step for step in inner if step["status"] in {"FAIL", "ERROR"}), None):
+            raise SharedFailure(broken)
+        return len(inner)
+
     def _step(self, definition, ordinal, *, debug=False):
         runtime = self.runtime
         action = definition.get("action", "")
@@ -231,7 +278,8 @@ class Runner:
         description, self.step_output = self._spoken(definition), None
         if self.rounds:
             description += tr(" ({}. tur)", " / ".join(map(str, self.rounds)))
-        result = {"id": definition.get("id"), "index": ordinal, "description": description,
+        self.step_id, self.number = definition.get("id"), ordinal
+        result = {"id": f"{self.prefix}{definition['id']}" if self.prefix and definition.get("id") else definition.get("id"), "index": ordinal, "description": description,
                   "group": definition.get("group"), "action": action, "target": definition.get("target", ""),
                   "expected": definition.get("expected"), "started": timestamp(), "retries": []}
         result.update(self._setting(definition))
@@ -279,7 +327,7 @@ class Runner:
                     variable = runtime.expand(definition["params"]["name"])
                     before[variable] = runtime.variables[variable]
             finally:
-                runtime.variables = before
+                runtime.variables = dict(runtime.variables) if action == SHARED else before
             if capture:
                 runtime.variables[capture] = output
             if isinstance(output, dict) and {"expected", "actual", "passed"} <= output.keys():
@@ -289,11 +337,14 @@ class Runner:
                     result["screenshot"] = self._screenshot(ordinal)
             else:
                 self.step_output = output
-                result.update(status="PASS", actual=self._decision(action, output) if is_header(definition) else output)
+                result.update(status="PASS", actual=self._decision(action, output) if is_header(definition) or action == SHARED else output)
             if result["status"] == "PASS" and (shot := self._screenshot(ordinal, passed=True)):
                 result["screenshot"] = shot
             if pause := self.options.get("pause"):
                 runtime.wait(pause)
+        except SharedFailure as exc:
+            result.update({key: exc.step[key] for key in CARRIED if key in exc.step}, message=str(exc),
+                          inside=exc.step.get("inside") or f"{exc.step['index']}  {exc.step['description']}")
         except AssertionFailure as exc:
             result.update(status="FAIL", expected=exc.expected, actual=exc.actual, message=str(exc),
                           screenshot=self._screenshot(ordinal))
@@ -304,7 +355,7 @@ class Runner:
         except Exception as exc:
             result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}",
                           screenshot=self._screenshot(ordinal))
-        if result["status"] in {"FAIL", "ERROR"}:
+        if result["status"] in {"FAIL", "ERROR"} and "inside" not in result:
             self._investigate(definition, result)
         elif runtime.healing and result["status"] == "PASS":
             result["healed"] = runtime.healing
@@ -335,11 +386,15 @@ class Runner:
                 result["evidence"] = page
             former = self.history.last_pass(self.case_id, result["id"], result.get("rounds"), self.report["cases"] if self.report else ())
             result["diagnosis"] = diagnose(definition, runtime.redact(result), former, page, self.last_click)
+            if page and result["diagnosis"]["source"] in REPAIRABLE and MISSING.search(str(result.get("message") or "")) and web.sought and (offers := similar(web, web.sought[0])):
+                result["repairs"] = offers
         except Exception as exc:
             runtime.log(f"Diagnosis unavailable: {exc}")
 
     @staticmethod
     def _decision(action, output):
+        if action == SHARED:
+            return tr("{} adım", output)
         if action in LOOPS:
             return tr("{} tur", len(output))
         return tr("Koşul sağlandı") if output else tr("Koşul sağlanmadı")
@@ -404,7 +459,7 @@ class Runner:
             tried = [*tried, result["message"]]
             self._event({"type": "log", "level": "WARNING", "message": tr("“{}” yarım kaldı, baştan deneniyor: {}", case["name"], explain(result["message"]))})
 
-    def _walk(self, case, steps, active, partial, waiting):
+    def _walk(self, case, steps, active, partial, waiting, prefix=""):
         if lost := sorted(index for index in orphans(steps) & active if steps[index].get("enabled", True)):
             raise ProjectError(tr("{}. adımdaki “Değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
         walk, reply, bound = Walk(steps, active), None, {}
@@ -419,7 +474,7 @@ class Runner:
             bound = dict(walk.bound)
             self.runtime.variables.update(bound)
             definition, reply = steps[index], None
-            status = self._step(bounded_wait(steps, index) if live else {**definition, "enabled": False}, index + 1, debug=self.debug)
+            status = self._step(bounded_wait(steps, index) if live else {**definition, "enabled": False}, f"{prefix}{index + 1}" if prefix else index + 1, debug=self.debug)
             if index in waiting:
                 waiting.remove(index)
             if not live:
@@ -440,7 +495,8 @@ class Runner:
     def _case(self, case, variables, row, row_index, selection, from_step, attempt=1):
         runtime = self.runtime
         runtime.soft_failures.clear()
-        runtime.python_step = self._python_step
+        runtime.python_step, runtime.include = self._python_step, self._include
+        self.nest, self.prefix, self.inner = [], "", None
         runtime.variables = {**variables, **_dict(case.get("parameters", {}), "Case parameters"),
                              **_dict(case.get("variables", {}), "Case variables"), **self.overrides}
         if row is not None:
@@ -511,8 +567,9 @@ class Runner:
             raise ProjectError("Choose a suite or case selection.")
         started = time.monotonic()
         suite = self.project.lookup("test_suites", suite_key)[1] if suite_key else {}
+        shared = {key for path, data in self.project.catalog("shared_steps") for key in (path, data["id"])}
         selected = _suite_cases(self.project, suite) if suite_key else [
-            self.project.lookup("test_cases", case) for case in cases]
+            self.project.lookup("shared_steps" if case in shared else "test_cases", case) for case in cases]
         if not selected:
             raise ProjectError("No test cases are selected.")
         if (selection or from_step is not None) and len(selected) != 1:

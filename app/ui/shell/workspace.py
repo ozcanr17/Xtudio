@@ -55,13 +55,15 @@ class TestList(QFrame):
         layout.setSpacing(0)
         self.list = RowTree()
         self.sets = SetTree(self.list)
-        self.count, self.set_count = muted(""), muted("")
+        self.shared, self.shared_top = RowTree(), None
+        self.count, self.set_count, self.shared_count = muted(""), muted(""), muted("")
         self.add_btn = glyph_button("add", tr("Yeni test"), self.open_add)
         self.add_set_btn = glyph_button("add", tr("Yeni test seti"), lambda: studio.new_suite())
+        self.add_shared_btn = glyph_button("add", tr("Yeni ortak adımlar"), lambda: studio.new_case(folder="shared_steps"))
         self.set_hint = muted(tr("Birlikte çalışacak testleri seçip sağ tıkla veya buradan yeni set oluştur."))
         self.set_hint.setWordWrap(True)
         self.set_hint.setContentsMargins(15, 8, 12, 12)
-        for tree, title, count, add in ((self.list, tr("Testler"), self.count, self.add_btn), (self.sets, tr("Test setleri"), self.set_count, self.add_set_btn)):
+        for tree, title, count, add in ((self.list, tr("Testler"), self.count, self.add_btn), (self.shared, tr("Ortak adımlar"), self.shared_count, self.add_shared_btn), (self.sets, tr("Test setleri"), self.set_count, self.add_set_btn)):
             top, row = QWidget(), QHBoxLayout()
             top.setLayout(row)
             top.setProperty("section", True)
@@ -70,8 +72,10 @@ class TestList(QFrame):
             row.addWidget(heading(title))
             row.addWidget(count, 1)
             row.addWidget(add)
-            if tree is self.sets:
+            if tree is not self.list:
                 layout.addWidget(line())
+            if tree is self.shared:
+                self.shared_top = top
             layout.addWidget(top)
             layout.addWidget(line())
             tree.setHeaderHidden(True)
@@ -87,6 +91,8 @@ class TestList(QFrame):
             layout.addWidget(tree, tree is self.list)
         layout.addWidget(self.set_hint)
         self.list.setRootIsDecorated(False)
+        self.shared.setRootIsDecorated(False)
+        self.shared.setDragDropMode(self.shared.DragDropMode.NoDragDrop)
         self.list.setDragEnabled(True)
         self.list.setDragDropMode(self.list.DragDropMode.DragOnly)
         self.sets.setIndentation(scaled(18))
@@ -100,6 +106,12 @@ class TestList(QFrame):
         self.fit_sets()
 
     def fit_sets(self):
+        shown = self.shared.topLevelItemCount()
+        for control in (self.shared, self.shared_top):
+            control.setVisible(bool(shown))
+        if shown:
+            tall = self.shared.visualItemRect(self.shared.topLevelItem(0)).height() or scaled(32)
+            self.shared.setFixedHeight(max(tall, min(shown * tall + 8, self.height() // 4)))
         rows = sum(1 + (item.childCount() if item.isExpanded() else 0) for item in map(self.sets.topLevelItem, range(self.sets.topLevelItemCount())))
         self.sets.setVisible(bool(rows))
         self.set_hint.setVisible(not rows)
@@ -113,7 +125,7 @@ class TestList(QFrame):
 
     def items(self):
         found = []
-        for tree in (self.list, self.sets):
+        for tree in (self.list, self.shared, self.sets):
             for index in range(tree.topLevelItemCount()):
                 item = tree.topLevelItem(index)
                 found += [item, *(item.child(row) for row in range(item.childCount()))]
@@ -142,15 +154,18 @@ class TestList(QFrame):
     def refresh(self):
         project = self.studio.project
         self.setVisible(project is not None)
-        with QSignalBlocker(self.list), QSignalBlocker(self.sets):
-            self.list.clear()
-            self.sets.clear()
+        with QSignalBlocker(self.list), QSignalBlocker(self.shared), QSignalBlocker(self.sets):
+            for tree in (self.list, self.shared, self.sets):
+                tree.clear()
             if not project:
                 return
             cases, suites = self.read("test_cases"), self.read("test_suites")
             known = {data.get("id"): (name, relative) for name, relative, data in cases}
             for name, relative, data in cases:
                 self.add_item(self.list, name, relative, data.get("id", ""))
+            shared = self.read("shared_steps")
+            for name, relative, data in shared:
+                self.add_item(self.shared, name, relative, data.get("id", ""))
             for name, relative, data in suites:
                 owner = self.add_item(self.sets, name, relative, data.get("id", ""))
                 for identifier in data.get("cases", []):
@@ -158,6 +173,7 @@ class TestList(QFrame):
                         self.add_item(owner, *known[identifier], identifier)
                 owner.setExpanded(relative not in self.closed)
         self.count.setText(str(len(cases) or ""))
+        self.shared_count.setText(str(len(shared) or ""))
         self.set_count.setText(str(len(suites) or ""))
         self.fit_sets()
         self.show_states()
@@ -173,33 +189,33 @@ class TestList(QFrame):
                 status = "PAUSED" if studio.run_state == "PAUSED" else "RUNNING"
             if not relative:
                 continue
-            glyph, color = STATES.get(status) or (("set" if relative.startswith("test_suites") else "page"), "muted")
+            glyph, color = STATES.get(status) or ("set" if relative.startswith("test_suites") else "group" if relative.startswith("shared_steps") else "page", "muted")
             item.setIcon(0, icon(glyph, palette[color], size=scaled(17)))
 
     def picked(self):
-        return [*self.list.selectedItems(), *self.sets.selectedItems()]
+        return [*self.list.selectedItems(), *self.shared.selectedItems(), *self.sets.selectedItems()]
 
     def select(self, relative):
         self.current = relative
         if relative and any(item.data(0, ROLE) == relative for item in self.picked()):
             return
-        with QSignalBlocker(self.list), QSignalBlocker(self.sets):
-            self.list.clearSelection()
-            self.sets.clearSelection()
+        with QSignalBlocker(self.list), QSignalBlocker(self.shared), QSignalBlocker(self.sets):
+            for tree in (self.list, self.shared, self.sets):
+                tree.clearSelection()
             if item := next((item for item in self.items() if relative and item.data(0, ROLE) == relative), None):
                 item.treeWidget().setCurrentItem(item)
-        self.list.viewport().update()
-        self.sets.viewport().update()
+        for tree in (self.list, self.shared, self.sets):
+            tree.viewport().update()
 
     def chosen(self):
         return list(dict.fromkeys(relative for item in self.picked() if (relative := item.data(0, ROLE))))
 
     def chosen_changed(self, tree):
-        other = self.sets if tree is self.list else self.list
-        if tree.selectedItems() and other.selectedItems():
-            with QSignalBlocker(other):
-                other.clearSelection()
-            other.viewport().update()
+        for other in (self.list, self.shared, self.sets):
+            if other is not tree and tree.selectedItems() and other.selectedItems():
+                with QSignalBlocker(other):
+                    other.clearSelection()
+                other.viewport().update()
         chosen = self.chosen()
         if len(chosen) == 1 and len(self.picked()) == 1:
             self.studio.open_editor(chosen[0])
@@ -208,6 +224,8 @@ class TestList(QFrame):
         menu = Menu(parent=self)
         menu.addAction(tr("Yeni test"), self.studio.new_case)
         menu.addAction(tr("Yeni Python testi"), lambda: self.studio.new_case(mode="python"))
+        menu.addSeparator()
+        menu.addAction(tr("Yeni ortak adımlar"), lambda: self.studio.new_case(folder="shared_steps"))
         menu.exec(self.add_btn.mapToGlobal(self.add_btn.rect().bottomLeft()))
 
     def menu(self, tree, position):
@@ -220,10 +238,13 @@ class TestList(QFrame):
         cases = [path for path in chosen if path.startswith("test_cases/")]
         suites = [(path, name) for name, path, _ in self.read("test_suites")]
         many, owner = len(chosen) > 1, item.parent().data(0, ROLE) if item.parent() else ""
-        if cases and len(cases) == len(chosen) or not many:
+        common = relative.startswith("shared_steps/")
+        if common and not many:
+            menu.addAction(tr("Çalıştır"), lambda: studio.run(cases=(relative,))).setEnabled(free)
+        elif cases and len(cases) == len(chosen) or not many:
             menu.addAction(tr("Seçilen {} testi çalıştır", len(cases)) if many else tr("Çalıştır"),
                            lambda: studio.run(cases=tuple(cases)) if cases else studio.run_suite(relative)).setEnabled(free)
-        if not many:
+        if not many and not common:
             menu.addAction(tr("Zamanla…"), lambda: studio.open_schedules(relative))
         if cases:
             menu.addSeparator()
@@ -232,6 +253,11 @@ class TestList(QFrame):
             into.setEnabled(free and bool(suites))
             for path, name in suites:
                 into.addAction(name, lambda path=path: studio.add_to_suite(path, cases))
+            if shared := self.read("shared_steps"):
+                start = menu.addMenu(tr("Başına ortak adım ekle"))
+                start.setEnabled(free)
+                for name, _, data in shared:
+                    start.addAction(name, lambda key=data.get("case_id"): studio.prepend_shared(cases, key))
         if owner:
             menu.addAction(tr("Setten çıkar"), lambda: studio.drop_from_suite(owner, item.data(0, IDENTITY))).setEnabled(free)
         if not many:

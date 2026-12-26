@@ -14,14 +14,14 @@ from app.language import tr
 
 VERSION = 1
 FOLDERS = {
-    "Test Cases": "test_cases", "Test Suites": "test_suites",
+    "Test Cases": "test_cases", "Test Suites": "test_suites", "Shared Steps": "shared_steps",
     "Web Objects": "objects/web", "Windows Objects": "objects/windows",
     "Vision Objects": "objects/vision", "Images": "images", "Regions": "regions",
     "Project Libraries": "libraries", "Test Data": "resources/test_data",
     "Variables": "variables", "Configuration": "configuration",
     "Reports": "reports", "Screenshots": "screenshots", "Logs": "logs",
 }
-AUTHORING_FOLDERS = ("test_cases", "test_suites", "objects", "images", "regions",
+AUTHORING_FOLDERS = ("test_cases", "shared_steps", "test_suites", "objects", "images", "regions",
                      "libraries", "variables", "configuration", "resources")
 INTERNAL_FOLDERS = {".studio", "downloads", "logs", "reports", "screenshots", "__pycache__", ".git", ".svn"}
 DEFAULTS = {
@@ -31,7 +31,7 @@ DEFAULTS = {
     "configuration/windows.json": {}, "variables/environments/local.json": {},
 }
 REFERENCE_KEYS = {"target", "targets", "fallback", "region", "cases", "setup", "teardown",
-                  "data", "file", "script", "mask", "alternatives", "path", "library", "destination", "parent"}
+                  "data", "file", "script", "mask", "alternatives", "path", "library", "destination", "parent", "shared"}
 TOKEN = re.compile(r"\${[\w.:-]+}")
 
 
@@ -379,10 +379,12 @@ class Project:
                     if folder == "test_suites":
                         for case in data.get("cases", []):
                             self.lookup("test_cases", case)
-                    if folder == "test_cases":
+                    if folder in {"test_cases", "shared_steps"}:
                         issues += [tr("{}: {}. adımdaki “Değilse” bir koşulun hemen altında olmalı", relative, index + 1) for index in sorted(orphans(data.get("steps", [])))]
                         for step in data.get("steps", []):
                             action = ACTIONS.get(step.get("action"))
+                            if step.get("action") == "flow.shared" and not TOKEN.search(name := str((step.get("params") or {}).get("shared", ""))):
+                                self.lookup("shared_steps", name)
                             if step.get("action") == "comment":
                                 continue
                             if not step.get("action"):

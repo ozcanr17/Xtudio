@@ -11,6 +11,7 @@ from app.ui.steps.step_table import Cell, StepDelegate
 from app.ui.steps.step_view import RESULTS
 from automation.diagnosis import heading as heading_of
 from automation.messages import describe
+from automation.operations import ROLES, TYPES
 from automation.reporting import moment, stability, stability_text
 
 FAILED = {"FAIL", "ERROR"}
@@ -50,7 +51,7 @@ class Pill(QWidget):
 
 
 class ResultSheet(Sheet):
-    def __init__(self, parent, name, status, *, number="", message="", values=(), facts="", shot="", verdict=None, evidence=None, healed=None):
+    def __init__(self, parent, name, status, *, number="", message="", values=(), facts="", shot="", verdict=None, evidence=None, inside="", repairs=(), healed=None, adopt=None, actions=()):
         label, glyph, _, _, _, background = RESULTS.get(status, RESULTS[""])
         super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 1040 if shot else 540)
         failed = status in FAILED
@@ -86,6 +87,9 @@ class ResultSheet(Sheet):
             story_column.addWidget(text_label(verdict["text"]))
             if verdict.get("passed"):
                 story_column.addWidget(muted(tr("Son geçtiği koşu: {}", moment(verdict["passed"]))))
+        if inside:
+            story_column.insertWidget(0, muted(tr("Ortak adımların içinde: {}", inside)))
+            story_column.insertSpacing(1, 4)
         if healed:
             story_column.addWidget(text_label(tr("Nesnenin sayfadaki yeri değişmiş. Xtudio onu yazısından ve adresinden yeniden buldu. Doğru nesneyse yeni yerini kaydet, sonraki koşular daha hızlı ve güvenilir olur.")))
             self.heal_btn = button(tr("Yeni yerini kaydet"), lambda: (healed(), self.accept()), glyph="save")
@@ -101,6 +105,12 @@ class ResultSheet(Sheet):
                 row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
                 row.addWidget(text_label(text), 1)
                 story_column.addLayout(row)
+        if repairs and adopt:
+            story_column.addSpacing(6)
+            story_column.addWidget(heading(tr("Sayfadaki benzer nesneler")))
+            story_column.addWidget(muted(tr("Aradığın bunlardan biriyse seç, adım onu kullansın.")))
+            for item in repairs:
+                story_column.addLayout(self.repair_row(item, adopt))
         story_column.addStretch()
         if shot:
             self.preview = PictureView(shot)
@@ -127,11 +137,25 @@ class ResultSheet(Sheet):
         done = button(tr("Tamam"), self.accept, primary=True)
         done.setDefault(True)
         row.addStretch()
+        for label, callback, glyph in actions:
+            control = button(label, lambda callback=callback: (self.accept(), callback()), glyph=glyph)
+            control.setAutoDefault(False)
+            row.addWidget(control)
         row.addWidget(copy_button(self.summary))
         row.addWidget(done)
         self.body.addSpacing(4)
         self.body.addLayout(row)
         done.setFocus()
+
+    def repair_row(self, item, adopt):
+        row, name = QHBoxLayout(), text_label(f"“{item['name']}”  ·  {type_name(item['role'])}")
+        control = button(tr("Bunu kullan"), lambda: (self.accept(), adopt(item["locators"])))
+        control.setAutoDefault(False)
+        control.setAccessibleName(tr("Bunu kullan: {}", item["name"]))
+        row.setSpacing(8)
+        row.addWidget(name, 1)
+        row.addWidget(control, 0, Qt.AlignmentFlag.AlignTop)
+        return row
 
     @staticmethod
     def cause_card(cause, values):
@@ -165,8 +189,12 @@ def found_values(step):
     return ((tr("Beklenen"), str(step.get("expected"))), (tr("Bulunan"), str(step["actual"]))) if step["status"] == "FAIL" and "actual" in step else ()
 
 
+def type_name(role):
+    return TYPES[ROLES.get(role, "nesne")][0]
+
+
 def told(step):
-    return {"verdict": step.get("diagnosis"), "evidence": step.get("evidence")}
+    return {"verdict": step.get("diagnosis"), "evidence": step.get("evidence"), "inside": step.get("inside") or "", "repairs": step.get("repairs") or ()}
 
 
 def show_stability(parent, report):

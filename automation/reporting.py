@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from app.language import language, tr
 from app.projects.project import write_json, write_text
-from .diagnosis import heading
+from .diagnosis import flattened, heading
 from .labels import status_label
 
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}
@@ -70,18 +70,18 @@ def save_report(directory, report):
 
 
 def all_steps(case):
-    return [*case.get("steps", []), *case.get("remaining", [])]
+    return [*flattened(case.get("steps", [])), *case.get("remaining", [])]
 
 
 def tally(steps):
-    counts = Counter(step["status"] for step in steps)
+    counts = Counter(step["status"] for step in steps if not step.get("inner"))
     return ", ".join(f"{counts[status]} {status_label(status).lower()}" for status in STEP_ORDER if counts[status])
 
 
 def stability(report):
     cases, troubles = report["cases"], {}
     for case in cases:
-        if broken := next((step for step in case.get("steps") or [] if step["status"] in FAILURES), None):
+        if broken := next((step for step in flattened(case.get("steps") or []) if step["status"] in FAILURES and "inside" not in step), None):
             key = broken.get("id") or broken.get("index")
             troubles.setdefault(key, {"index": broken.get("index"), "description": broken["description"], "count": 0, "step": broken})["count"] += 1
     passed = sum(case["status"] == "PASS" for case in cases)

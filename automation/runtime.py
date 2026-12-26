@@ -22,7 +22,7 @@ from .flow import compared, rounds
 from .operations import IMAGE_TIMEOUT, is_image
 from .run_profile import browser_config
 from .screen_text import folded
-from .steps import loop_name
+from .steps import SHARED, loop_name
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
@@ -65,7 +65,7 @@ class Runtime:
         self._libraries = {}
         self.soft_failures = []
         self.python_step = None
-        self.names = self.healing = None
+        self.names = self.healing = self.include = None
         self.usual_timeout = self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
             raise ProjectError("Execution timeout must be positive.")
@@ -586,6 +586,10 @@ class Runtime:
             if name == "launch" and str(params["executable"]).startswith("project:"):
                 params["executable"] = str(self.project.path(params["executable"].removeprefix("project:")))
             return getattr(self.windows, name)(**params)
+        if action == SHARED:
+            if self.include is None:
+                raise AutomationError(tr("Ortak adımlar yalnız bir testin içinde çalışır."))
+            return self.include(params["shared"])
         if domain == "flow":
             return self.decide(name, target, params)
         if domain == "library":

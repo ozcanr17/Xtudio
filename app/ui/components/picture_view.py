@@ -1,6 +1,6 @@
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from app.language import tr
 from app.ui.components.placement import explain_with
@@ -21,9 +21,8 @@ class PictureView(QWidget):
 
     def __init__(self, path, free=False):
         super().__init__()
-        self.path, self.mark, self.free = path, read_mark(path), free
-        self.levels = [read_pixmap(path)]
-        self.zoom, self.center, self.held = 0, QPointF(), None
+        self.free = free
+        self.load(path)
         self.setMinimumSize(scaled(240), scaled(150))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -32,6 +31,11 @@ class PictureView(QWidget):
         self.setMouseTracking(free)
         if not free:
             explain_with(self, tr("Büyütmek için tıkla"))
+
+    def load(self, path):
+        self.path, self.mark, self.levels = path, read_mark(path), [read_pixmap(path)]
+        self.zoom, self.center, self.held = 0, QPointF(), None
+        self.update()
 
     @property
     def size_of(self):
@@ -186,9 +190,19 @@ class PictureView(QWidget):
         self.settle()
 
 
+class ElidedCaption(QLabel):
+    def __init__(self):
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setProperty("strong", True)
+        self.setMinimumWidth(1)
+
+
 class Lightbox(QDialog):
-    def __init__(self, parent, path, title):
+    def __init__(self, parent, path, title, shots=()):
         super().__init__(parent.window())
+        self.shots = list(shots) or [(path, title)]
+        self.place = next((index for index, shot in enumerate(self.shots) if shot[0] == path), 0)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(title)
@@ -196,14 +210,36 @@ class Lightbox(QDialog):
         layout.setContentsMargins(28, 10, 28, 12)
         self.view = PictureView(path, True)
         self.view.left_empty.connect(self.reject)
-        row.addStretch()
+        many = len(self.shots) > 1
+        self.caption = ElidedCaption()
+        self.back_btn = glyph_button("left", tr("Önceki adımın görüntüsü (Sol ok)"), lambda: self.go(-1))
+        self.next_btn = glyph_button("right", tr("Sonraki adımın görüntüsü (Sağ ok)"), lambda: self.go(1))
+        row.addWidget(self.caption, 1)
+        for control in (self.back_btn, self.next_btn):
+            control.setVisible(many)
+            row.addWidget(control)
         row.addWidget(glyph_button("close", tr("Kapat"), self.reject))
-        self.hint = muted(tr("Tekerlekle yakınlaştır, sürükleyerek gezin. Kapatmak için dışına tıkla veya Esc’ye bas."))
+        self.hint = muted(tr("Sol ve sağ okla adımlar arasında gez. Tekerlekle yakınlaştır, kapatmak için Esc’ye bas.") if many else tr("Tekerlekle yakınlaştır, sürükleyerek gezin. Kapatmak için dışına tıkla veya Esc’ye bas."))
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addLayout(row)
         layout.addWidget(self.view, 1)
         layout.addWidget(self.hint)
         self.view.setFocus()
+        self.go(0)
+
+    def go(self, change):
+        self.place = max(0, min(self.place + change, len(self.shots) - 1))
+        path, title = self.shots[self.place]
+        if path != self.view.path:
+            self.view.load(path)
+        self.setWindowTitle(title)
+        self.caption.setText(title + (f"   {self.place + 1} / {len(self.shots)}" if len(self.shots) > 1 else ""))
+        self.back_btn.setEnabled(self.place > 0)
+        self.next_btn.setEnabled(self.place < len(self.shots) - 1)
+
+    def keyPressEvent(self, event):
+        change = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
+        self.go(change) if change else super().keyPressEvent(event)
 
     def showEvent(self, event):
         self.setGeometry(client_area(self.parentWidget()))
@@ -223,5 +259,5 @@ def client_area(window):
     return QRect(window.mapToGlobal(QPoint(0, 0)), window.size())
 
 
-def show_image(parent, path, title):
-    Lightbox(parent, path, title).exec()
+def show_image(parent, path, title, shots=()):
+    Lightbox(parent, path, title, shots).exec()

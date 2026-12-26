@@ -251,7 +251,10 @@ class StepCommands:
 
     def open_shot(self, row):
         if 0 <= row < len(self.steps) and (path := self.shot(self.steps[row])):
-            show_image(self, path, tr("{}. adımın ekran görüntüsü", row + 1))
+            names = self.step_names()
+            shots = [(found, " · ".join(dict.fromkeys(filter(None, (tr("{}. adım", index + 1), names.object(step), step_label(step))))))
+                     for index, step in enumerate(self.steps) if (found := self.shot(step))]
+            show_image(self, path, tr("{}. adımın ekran görüntüsü", row + 1), shots)
 
     def show_step_result(self, row):
         if not 0 <= row < len(self.steps):
@@ -261,10 +264,16 @@ class StepCommands:
         name = "  ·  ".join(part for part in dict.fromkeys((step_label(step), names.object(step))) if part)
         facts = tr("Süre: {} sn", decimal(round(event["duration"], 1))) if event.get("duration") is not None else ""
         show_result(self, name, event.get("status") or "", number=row + 1, message=event.get("message") or "",
-                    values=compared(step, event), facts=facts, shot=self.shot(step), healed=self.healer(row, event), **told(event))
+                    values=compared(step, event), facts=facts, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event))
 
     def healer(self, row, event):
         return None
+
+    def repairer(self, row):
+        return None
+
+    def result_actions(self, row, event):
+        return ()
 
     def result_commands(self):
         row = self.grid.currentRow()
@@ -335,11 +344,17 @@ class StepCommands:
             form.choose(operation.name)
 
     def fill_ready_menu(self, menu):
-        for _, title, glyph, items in sections(free_operations()):
+        for key, title, glyph, items in sections(free_operations()):
+            if key == "shared":
+                self.fill_shared_menu(menu, title, glyph)
+                continue
             branch = menu.addMenu(title)
             branch.setIcon(self.action_icon(glyph))
             for operation in items:
                 branch.addAction(operation.label, lambda operation=operation: self.add_operation(operation)).setToolTip(operation.description)
+
+    def fill_shared_menu(self, menu, title, glyph):
+        return None
 
     @staticmethod
     def action_icon(glyph):

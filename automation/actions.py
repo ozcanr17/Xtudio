@@ -55,6 +55,7 @@ ACTIONS = {
     "flow.each_row": Action("For each row", params=("file", "name", "on_error"), retryable=False),
     "flow.each_value": Action("For each value", params=("values", "name", "on_error"), retryable=False),
     "flow.repeat": Action("Repeat", params=("count", "name", "on_error"), retryable=False),
+    "flow.shared": Action("Run shared steps", params=("shared",), retryable=False),
     "runtime.set": Action("Set runtime variable", params=("name", "value")),
     "runtime.log": Action("Write log message", params=("message",)),
     "runtime.wait": Action("Wait", params=("seconds", "until_next", "until")),

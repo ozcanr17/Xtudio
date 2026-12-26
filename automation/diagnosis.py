@@ -29,6 +29,12 @@ def shown(url):
     return text if len(text) < 60 else "…" + text[-58:]
 
 
+def flattened(steps):
+    for step in steps:
+        yield step
+        yield from flattened(step.get("inner") or [])
+
+
 class History:
     def __init__(self, folder):
         self.folder, self.reports = folder, None
@@ -49,7 +55,7 @@ class History:
         for cases in (current, *self.load()):
             for item in reversed(cases):
                 if item.get("id") == case:
-                    for found in reversed(item.get("steps") or []):
+                    for found in reversed(list(flattened(item.get("steps") or []))):
                         if found.get("id") == step and found.get("status") == "PASS":
                             if found.get("rounds") == rounds:
                                 return found

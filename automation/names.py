@@ -16,8 +16,8 @@ class NamedObject:
         self.source, self.details, self.private = source, details or {}, private
 
 
-def relocated(item, new):
-    others = [item["locator"], *item.get("alternatives", [])]
+def relocated(item, new, *more):
+    others = [*more, item["locator"], *item.get("alternatives", [])]
     return {**item, "locator": new, "alternatives": [other for index, other in enumerate(others) if other != new and other not in others[:index]][:6]}
 
 

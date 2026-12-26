@@ -77,7 +77,7 @@ def affected_tests(project, records):
     identifiers = {record[field] for record in records for field in ("id", "project_id") if record.get(field)}
     names = {record["variable"] for record in records if record.get("variable")}
     result = []
-    for relative, case in project.catalog("test_cases"):
+    for relative, case in (*project.catalog("test_cases"), *project.catalog("shared_steps")):
         content = json.dumps(case.get("steps", []), ensure_ascii=False)
         used = any(identifier in content for identifier in identifiers)
         script = project.path(case["script"]) if case.get("mode") == "python" and case.get("script") else None

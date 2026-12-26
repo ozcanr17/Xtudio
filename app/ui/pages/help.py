@@ -50,6 +50,10 @@ TOPICS = (
         ("table", tr("Satırdaki değeri kullan"), tr("Tekrarın içindeki adımda, kutunun yanındaki tablo düğmesine bas ve sütunu seç. Her turda o satırın değeri yazılır.")),
         ("right", tr("İçeri al, dışarı çıkar"), tr("Üstteki sol ve sağ oklarla adımı bir koşulun içine alır veya dışına çıkarırsın. Sürükleyerek de olur."))),
      tr("Excel tablosunu CSV olarak kaydedip kullanabilirsin.")),
+    ("group", tr("Ortak adımlar"), tr("Siteyi açmak, giriş yapmak gibi her testte yinelenen adımları bir kez yaz."), "tests", (
+        ("add", tr("Oluştur"), tr("Adımları seç, sağ tıkla ve Ortak adıma dönüştür’ü seç. Yerlerine tek bir adım gelir.")),
+        ("tests", tr("Testlere ekle"), tr("Soldaki listeden testleri seç, sağ tıkla ve Başına ortak adım ekle’yi seç.")),
+        ("pen", tr("Değiştir"), tr("Soldaki Ortak adımlar bölümünden aç. Değişiklik onu kullanan bütün testlere yansır."))), ""),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni adım listesinin altında yazar. Metni oradan seçip kopyalayabilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
         ("halt", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),

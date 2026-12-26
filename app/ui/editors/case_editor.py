@@ -498,7 +498,7 @@ class CaseEditor(Editor):
         menu.addAction(tr("Test ayarları"), self.edit_settings)
         menu.addAction(tr("Gelişmiş ayarlar"), self.show_settings)
         if self.steps:
-            menu.addAction(tr("Python testine dönüştür"), self.convert).setEnabled(bool(self.steps.steps) and not self.locked)
+            menu.addAction(tr("Python testine dönüştür"), self.convert).setEnabled(bool(self.steps.steps) and not self.locked and self.relative.startswith("test_cases/"))
         menu.exec(self.header.menu_btn.mapToGlobal(self.header.menu_btn.rect().bottomLeft()))
 
     def save(self):

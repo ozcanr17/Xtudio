@@ -6,6 +6,7 @@ WAIT_SECONDS = 5
 CONDITIONS = {"flow.if_visible", "flow.if_text", "flow.if_value"}
 LOOPS = {"flow.each_row": "satir", "flow.each_value": "deger", "flow.repeat": "sira"}
 OTHERWISE = "flow.else"
+SHARED = "flow.shared"
 HEADERS = {*CONDITIONS, *LOOPS, OTHERWISE}
 
 

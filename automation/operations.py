@@ -18,7 +18,7 @@ REQUIRED = {
     "object.upload": ("value",), "object.download": ("value",), "object.screenshot": ("value",),
     "object.scroll": ("value",), "object.scroll_element_to": ("point",), "object.cell": ("row", "column"),
     "object.media_seek": ("seconds",), "object.media_volume": ("percent",),
-    "flow.if_text": ("expected",), "flow.if_value": ("left",), "flow.each_row": ("file",), "flow.each_value": ("values",), "flow.repeat": ("count",),
+    "flow.shared": ("shared",), "flow.if_text": ("expected",), "flow.if_value": ("left",), "flow.each_row": ("file",), "flow.each_value": ("values",), "flow.repeat": ("count",),
     "runtime.wait": ("seconds",), "runtime.set": ("name", "value"), "runtime.log": ("message",),
     "assert.equal": ("expected", "actual"), "assert.range": ("minimum", "maximum", "actual"),
     "assert.text": ("expected",), "assert.text_contains": ("expected",), "assert.value": ("expected",),
@@ -163,6 +163,9 @@ SPECIFIC = (
         Field("kac_kez", tr("Kaç kez"), "count", "number", 2, required=True), ROUND_ERROR,
         Field("ad", tr("Sıranın adı"), "name", "advanced", "sira")), topic=tr("Tekrar"),
         description=tr("İçindeki adımları yazdığın sayı kadar çalıştırır.")),
+    Operation("ortak_adimlar", tr("Ortak adımları çalıştır"), USE, "flow.shared", (
+        Field("ad", tr("Hangi ortak adımlar?"), "shared", required=True, hint=tr("Listeden seç")),), topic=tr("Ortak adımlar"),
+        description=tr("Bir kez yazdığın ortak adımları bu testte çalıştırır. Onları değiştirince kullanan bütün testler değişir.")),
     Operation("yaz", tr("Yaz"), USE, {True: "object.write", False: "object.append"}, (
         Field("deger", tr("Yeni değer"), "value", required=True, blank=True),
         Field("once_temizle", tr("Önce alanı temizle"), kind="choice", default=True, choices=YES_NO)),
@@ -350,10 +353,10 @@ IMAGE_OPERATIONS = (
 )
 SECTIONS = {
     "browser": (tr("Tarayıcı"), "browser"), "page": (tr("Sayfa ve sekme"), "page"), "object": (tr("Nesne"), "target"), "check": (tr("Kontrol"), "check"),
-    "wait": (tr("Bekleme"), "clock"), "logic": (tr("Koşul ve tekrar"), "tree"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
+    "shared": (tr("Ortak adımlar"), "group"), "wait": (tr("Bekleme"), "clock"), "logic": (tr("Koşul ve tekrar"), "tree"), "screen": (tr("Ekran ve görsel"), "image"), "windows": (tr("Windows uygulaması"), "windows"),
     "sound": (tr("Ses"), "audio"), "flow": (tr("Değişken ve kütüphane"), "group"),
 }
-FAMILIES = {"logic": ("flow.",), "page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "flow": ("runtime.", "library.")}
+FAMILIES = {"shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "object": ("object.",), "screen": ("vision.",), "windows": ("windows.",), "sound": ("audio.",), "flow": ("runtime.", "library.")}
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",
            "tarayici_iletisim_kutusunu_yonet", "tarayici_depolamasini_yonet", "cerezleri_temizle")
 WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_yazi_gorunmesini_bekle", "gorseli_bekle", "gorselin_kaybolmasini_bekle"}
