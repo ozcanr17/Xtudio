@@ -323,7 +323,7 @@ class ImagesPage(QWidget):
             control.setAccessibleName(label)
             control.activated.connect(lambda *_, control=control, key=key: self.edit(**{key: control.currentData()}))
         self.scales = QCheckBox(tr("Farklı boyutlarda da ara"))
-        explain_with(self.scales, tr("Görsel aynı boyutta bulunamazsa yarısından iki katına kadar olan boyutlarda da aranır. Boyut değişince görüntü yeniden çizildiği için en az eşleşmenin 4 puan altı da kabul edilir."))
+        explain_with(self.scales, tr("Görsel aynı boyutta bulunamazsa %75 ile %150 arasındaki boyutlarda da aranır. Boyut değişince görüntü yeniden çizildiği için yalnız o zaman en az eşleşmenin 4 puan altı da kabul edilir, ama %90’ın altına inilmez."))
         self.scales.clicked.connect(lambda on: self.edit(scales=list(SCALES) if on else [1.0]))
         self.rows(grid, ((tr("Görünen ad"), self.name), (tr("Koddaki adı"), self.key), (tr("En az eşleşme"), self.match),
                          (tr("Aranacak yer"), self.region), (tr("Birden çok bulunursa"), self.ambiguity), (tr("Karşılaştırma"), self.strategy)))
@@ -719,7 +719,7 @@ class ImagesPage(QWidget):
         self.search_btn.setEnabled(False)
         self.show_btn.setEnabled(False)
         self.maximized = self.studio.isMaximized()
-        exclude_from_capture(True)
+        rest = 0 if exclude_from_capture(True) else AWAY
         self.studio.showMinimized()
 
         def run():
@@ -727,9 +727,9 @@ class ImagesPage(QWidget):
                 result = work(), None
             except Exception as exc:
                 result = None, exc
-            time.sleep(AWAY / 1000)
+            time.sleep(rest / 1000)
             self.found.emit(*result)
-        QTimer.singleShot(AWAY, lambda: threading.Thread(target=run, daemon=True).start())
+        QTimer.singleShot(rest, lambda: threading.Thread(target=run, daemon=True).start())
 
     def search(self):
         if self.record and not self.searching:

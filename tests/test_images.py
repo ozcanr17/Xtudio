@@ -126,7 +126,7 @@ class SizeSearchTests(unittest.TestCase):
         for row in range(4):
             left, top = 77 + 210 * row, 87 + 130 * row
             sample = whole[top:top + 47, left:left + 157].copy()
-            for scale in (.75, 1, 1.25, 1.5, 2):
+            for scale in (.75, 1, 1.25, 1.5):
                 with self.subTest(row=row, scale=scale):
                     hits = locate_all(self.scene(scale), sample, pattern=Pattern("a", .93, SCALES), every=False)
                     self.assertEqual(len(hits), 1)

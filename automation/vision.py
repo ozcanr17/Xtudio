@@ -18,9 +18,9 @@ from .screen_text import ScreenText, matches, region_of
 NEAREST, CLICKS = .5, ("click", "double_click", "right_click")
 COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
 COARSE_PEAKS, COARSE_FACTOR, COARSE_SLACK = 80, 2, .12
-SIZES = tuple(2 ** (step / 12) for step in range(-12, 13))
+SIZES = tuple(2 ** (step / 12) for step in range(-5, 8))
 SIZE_SIDE, SIZE_SPAN, SIZE_FACTOR, SIZE_FLOOR, SIZE_SLACK, SIZE_PEAKS, SIZE_LIMIT, SIZE_STARTS = 10, 18, 6, .4, .4, 8, 20, 3
-SAME_SIZE, REDRAWN, CLOSE_SIZE = .03, .04, .08
+SAME_SIZE, REDRAWN, REDRAWN_LEAST, CLOSE_SIZE = .03, .04, .9, .08
 WORKERS, STRIPE = min(8, os.cpu_count() or 1), 240
 
 
@@ -279,7 +279,7 @@ def _sized_hits(scene, tpl, similarity):
         score, x, y, width, height, scale = found
         same = abs(scale - 1) < SAME_SIZE
         score = score if same else _own_size(scene, tpl, score, x, y, width, height)
-        if score + 1e-7 >= similarity - (0 if same else REDRAWN):
+        if score + 1e-7 >= (similarity if same else max(similarity - REDRAWN, min(similarity, REDRAWN_LEAST))):
             hits.append((score, x, y, width, height, scale))
     return hits
 

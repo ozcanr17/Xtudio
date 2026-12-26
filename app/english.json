@@ -2510,7 +2510,7 @@
  "Eğer değilse: adım ekle": "Otherwise: add a step",
  "Eğer olursa": "If so",
  "Eğer olursa: adım ekle": "If so: add a step",
- "Görsel aynı boyutta bulunamazsa yarısından iki katına kadar olan boyutlarda da aranır. Boyut değişince görüntü yeniden çizildiği için en az eşleşmenin 4 puan altı da kabul edilir.": "If the image is not found at the same size, sizes from half to double are searched too. A resized image is drawn again, so up to 4 points below the minimum match is accepted.",
+ "Görsel aynı boyutta bulunamazsa %75 ile %150 arasındaki boyutlarda da aranır. Boyut değişince görüntü yeniden çizildiği için yalnız o zaman en az eşleşmenin 4 puan altı da kabul edilir, ama %90’ın altına inilmez.": "If the image is not found at the same size, sizes between 75% and 150% are searched too. A resized image is drawn again, so only then up to 4 points below the minimum match is accepted, but never below 90%.",
  "Görsel ve ekran": "Images and screen",
  "Her adım kendi nesnesini zaten bekler, bu yüzden kayda ara bekleme yazılmaz. Yalnız adres değiştirme veya sekme kapatma gibi nesnesi olmayan bir işlemden önce beklediysen süre adım olarak eklenir.": "Every step already waits for its own object, so no waits are recorded in between. Time is added as a step only if you waited before something without an object, such as changing the address or closing a tab.",
  "Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar ve sayfa geçişleri buraya düşer.": "Start recording, then go through your scenario in the browser. Clicks, typed text and page changes land here.",
