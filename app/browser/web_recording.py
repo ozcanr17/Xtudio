@@ -5,7 +5,7 @@ import copy
 from dataclasses import dataclass, field
 
 from app.projects.project import new_step
-from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, tidied
+from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, reach_of, tidied
 from app.language import tr
 
 CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
@@ -81,13 +81,13 @@ class BrowserRecording:
             if input_value and previous_value and prior.get("token") == entry.get("token") and when - prior["_last"] <= CLOCK_GROUP:
                 if kind == "change" and prior.get("value") == entry.get("value") and not entry.get("sensitive"):
                     continue
-                groups[-1] = {**entry, "_text":True, "_first":prior["_first"], "_last":when}
+                groups[-1] = {**{key: prior[key] for key in ("reach",) if key in prior}, **entry, "_text":True, "_first":prior["_first"], "_last":when}
             elif kind == "dblclick" and prior and prior.get("type") == "click" and prior.get("token") == entry.get("token"):
                 previous = groups[-2] if len(groups) >= 2 else None
                 if previous and previous.get("type") == "click" and previous.get("token") == entry.get("token"):
                     groups.pop()
                     prior = previous
-                groups[-1] = {**entry, "_first":prior["_first"], "_last":when}
+                groups[-1] = {**{key: prior[key] for key in ("reach",) if key in prior}, **entry, "_first":prior["_first"], "_last":when}
             else:
                 groups.append({**entry, "_text":input_value, "_first":when, "_last":when})
 
@@ -139,7 +139,7 @@ class BrowserRecording:
             else:
                 locators = entry["locators"]
                 target = {"engine":"web","locator":copy.deepcopy(locators[0]),
-                          "alternatives":copy.deepcopy(locators[1:]), **({"place":entry["place"]} if entry.get("place") else {})}
+                          "alternatives":copy.deepcopy(locators[1:]), **{key: copy.deepcopy(entry[key]) for key in ("place", "reach") if entry.get(key)}}
                 if kind in TEXT_EVENTS:
                     if "selectedValues" in entry:
                         value = entry["selectedValues"]
@@ -201,7 +201,7 @@ def repaired(step, entry, name):
     first, *others = copy.deepcopy(entry["locators"])
     fixed = {key: value for key, value in step.items() if key not in {"description", "missing"}}
     return {**fixed, "action": CLICKS.get(step.get("missing"), "object.click"), "params": {}, "catalog_id": entry["id"], "object_name": name,
-            "target": {"engine": "web", "locator": first, "alternatives": others}}
+            "target": {"engine": "web", "locator": first, "alternatives": others, **reach_of(entry)}}
 
 
 def python_script(steps, catalog):

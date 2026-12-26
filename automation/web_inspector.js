@@ -8,7 +8,7 @@
         return ids.get(el);
     };
     const clean = (value, limit = 160) => String(value || '').trim().replace(/\s+/g, ' ').slice(0, limit);
-    const generated = /(?:^[\d-]+$|[0-9]{4}|[a-f0-9]{8}|^:r|^«|auto-?id-?\d|^(?:ember|react-|radix-|mui-|headlessui-|yui_|ext-gen|jqx?|aria-|input-|gwt-uid-)[\w-]*\d|_ngcontent)/i;
+    const generated = /(?:^[\d-]+$|(?:^|-)_?[rR]_[a-z0-9]+_(?:$|-)|:[rR][a-z0-9]*:|-uuid-|[0-9]{4}|[a-f0-9]{8}|^:r|^«|auto-?id-?\d|^(?:ember|react-|radix-|mui-|headlessui-|yui_|ext-gen|jqx?|aria-|input-|gwt-uid-)[\w-]*\d|_ngcontent)/i;
     const stable = value => value && value.length <= 120 && !generated.test(value);
     const passing = /\d{1,2}:\d{2}|[₺$€£]|\d\s*TL\b|%\s*\d|\d\s*%/;
     const amount = /^[\s\d.,:%₺$€£+-]*(?:TL|sa|dk)?\s*$/i;
@@ -218,6 +218,68 @@
         }
         return chain.join(' >> ');
     }
+    const quoted = text => !text.includes('"') ? '"' + text + '"' : !text.includes("'") ? "'" + text + "'" : '';
+    const spaced = node => String(node.textContent || '').replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '');
+    const headings = 'h1,h2,h3,h4,h5,h6,legend,dt';
+    const headed = headings.split(',').map(tag => 'self::' + tag).join(' or ');
+    function kept(cache, key, make) {
+        if (!cache.has(key)) cache.set(key, make());
+        return cache.get(key);
+    }
+    const passingClass = /(?:^|[-_])(?:active|disabled|hover|focus|focused|open|opened|closed|selected|current|show|shown|hidden|visible|loading|loaded|lock|pressed|checked|animate|animated)(?:$|[-_])/;
+    function lastingClasses(el) {
+        return Array.from(el.classList).filter(name => /^[a-z]+(?:[-_]{1,2}[a-z]+)*$/.test(name) && !passingClass.test(name));
+    }
+    function alone(el, rootList, cache) {
+        const text = spaced(el);
+        if (!text || text.length > 80 || passing.test(text) || !['a','button','summary','label'].includes(el.localName)) return false;
+        return kept(cache, '\0alone:' + el.localName, () => rootList.flatMap(root => Array.from(root.querySelectorAll(el.localName), spaced)))
+            .filter(item => item === text).length === 1;
+    }
+    function titles(cache) {
+        return kept(cache, '\0titles', () => {
+            const list = Array.from(document.querySelectorAll(headings), node => ({node, title:spaced(node)})), counts = new Map();
+            for (const {node, title} of list) counts.set(node.localName + title, (counts.get(node.localName + title) || 0) + 1);
+            for (const item of list) item.usable = item.title.length > 2 && item.title.length <= 80 && !passing.test(item.title) && quoted(item.title)
+                && counts.get(item.node.localName + item.title) === 1;
+            return list;
+        });
+    }
+    function turnOf(el, last, fits) {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT), passed = [];
+        walker.currentNode = el;
+        for (let steps = 0, node; (node = walker.previousNode()) !== last; steps++) {
+            if (!node || steps > 500) return 0;
+            if (last.contains(node) || !fits(node)) continue;
+            if (node.contains(el)) return 0;
+            while (passed.length && node.contains(passed[passed.length - 1])) passed.pop();
+            passed.push(node);
+        }
+        return passed.length < 4 ? passed.length + 1 : 0;
+    }
+    function beside(el, cache) {
+        if (el.getRootNode() !== document || el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || el.closest(headings)) return null;
+        const heads = titles(cache), text = spaced(el), label = el.getAttribute('aria-label') || '';
+        let low = 0, high = heads.length;
+        while (low < high) {
+            const middle = low + high >> 1;
+            if (heads[middle].node.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) low = middle + 1;
+            else high = middle;
+        }
+        const back = [1, 2, 3].find(step => heads[low - step]?.usable && heads[low - step].node.checkVisibility());
+        if (!back) return null;
+        const worded = text && text.length <= 80 && !passing.test(text) && quoted(text);
+        const named = !worded && label && label.length <= 80 && quoted(label);
+        const fits = node => node.localName === el.localName && (!worded || spaced(node) === text) && (!named || node.getAttribute('aria-label') === label);
+        const turn = turnOf(el, heads[low - 1].node, fits);
+        if (!turn) return null;
+        const own = worded ? '[normalize-space()=' + worded + ']' : named ? '[@aria-label=' + named + ']' : '';
+        const head = heads[low - back], over = '/following::*[' + headed + '][1]';
+        const step = '/following::*[' + headed + ' or self::' + el.localName + own + '][1][self::' + el.localName + ']';
+        const value = '//' + head.node.localName + '[normalize-space()=' + quoted(head.title) + ']' + over.repeat(back - 1) + step.repeat(turn);
+        const found = document.evaluate(value, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE).singleNodeValue;
+        return found === el ? {value, sure:!!own, under:{title:head.title, back}} : null;
+    }
     const shapes = {
         link:'a[href], [role=link]', tab:'[role=tab]', menuitem:'[role=menuitem]', treeitem:'[role=treeitem]',
         button:'button, [role=button], input[type=button], input[type=submit], input[type=reset]'
@@ -379,7 +441,12 @@
         }
         if (!target.some(spec => spec._local?.correct && spec.kind !== 'role')) {
             const steady = anchored(el, rootList, cache);
-            if (steady) add('css', steady, steady);
+            if (steady) add('css', steady, steady, steady.includes(':nth-of-type(') ? {fragile:true, steady:true} : {});
+        }
+        let near = null;
+        if (!sensitive && !target.some(spec => spec._local?.correct)) {
+            near = beside(el, cache);
+            if (near) target.push({kind:'xpath', value:near.value, ...(near.sure ? {} : {fragile:true}), _local:{count:1, correct:true}});
         }
         if (fallback && (expectedText || Object.keys(evidence).length || destination || technical || label)) {
             if (fallback.includes('>>')) {
@@ -388,7 +455,7 @@
                 add('css', fallback, fallback, {fragile:true});
             }
         }
-        if (!target.some(spec => spec._local?.correct)) {
+        if (!target.some(spec => spec._local?.correct && spec.kind !== 'xpath')) {
             const path = exactPath(el);
             if (path !== fallback || immediate)
                 target.push({kind:'css', value:path, fragile:true, _local:path.includes('>>') && !immediate ? null
@@ -398,11 +465,19 @@
         for (const spec of target) {
             if (spec.fragile) {
                 spec.expectedTag = tag;
+                if (near && destination.length < 2) spec.expectedUnder = near.under;
+                if (destination) spec.expectedPath = destination;
+                if (spec.steady) {
+                    delete spec.steady;
+                    spec.expectedText = /\d/.test(expectedText) ? '' : expectedText;
+                    continue;
+                }
                 spec.expectedText = expectedText;
+                if (immediate && !destination && alone(el, rootList, cache)) spec.expectedAlone = true;
                 spec.expectedName = sensitive ? '' : String(el.getAttribute('aria-label') || el.getAttribute('name') || '');
                 spec.expectedAttributes = spec.kind === 'id' ? {...evidence,id:el.id} : evidence;
                 if (label) spec.expectedLabel = label;
-                if (destination) spec.expectedPath = destination;
+                if (!expectedText && !destination && !label && !Object.keys(evidence).length) spec.expectedClasses = lastingClasses(el);
             }
         }
         const visible = geometry?.visible ?? rendered(el, bounds);
@@ -424,7 +499,17 @@
         };
     }
     let revision = 0, count = 0;
-    const observer = new MutationObserver(() => revision++);
+    let wander = [], stood = null;
+    const changed = new WeakMap();
+    const observer = new MutationObserver(records => {
+        revision++;
+        if (!wander.length) return;
+        const now = Date.now();
+        for (const record of records.slice(0, 400)) {
+            if (record.type === 'childList') record.addedNodes.forEach(node => changed.set(node, now));
+            else if (/^(?:style|class|hidden|open|aria-hidden)$/.test(record.attributeName)) changed.set(record.target, now);
+        }
+    });
     const observed = {subtree:true,childList:true,characterData:true,attributes:true,
         attributeFilter:['open','hidden','inert','style','class','disabled','aria-hidden','aria-expanded','aria-selected',
             'aria-checked','aria-disabled','aria-label','aria-labelledby','aria-current','role','value','id','name',
@@ -490,8 +575,32 @@
             if (queue.length > 800) queue.shift();
         }
     };
+    function follow(nodes) {
+        if (nodes[0] === stood) return;
+        stood = nodes[0];
+        const el = nodes.find(node => node.matches(queryable) && meaningful(node)) || nodes[0], now = Date.now();
+        const last = wander[wander.length - 1];
+        if (!el || last?.el === el) return;
+        if (last) last.left = now;
+        wander.push({el, at:now});
+        if (wander.length > 30) wander.shift();
+    }
+    function appeared(el) {
+        for (let node = el; node && node !== document.body; node = node.parentElement || node.getRootNode().host)
+            if (changed.get(node) >= wander[0].at || getComputedStyle(node).position === 'absolute') return true;
+        return false;
+    }
+    function witness(el, whole = true) {
+        const rootList = roots(), cache = new Map(), found = describe(el, rootList, whole, cache), now = Date.now();
+        if (!wander.length || !appeared(el)) return found;
+        const reach = wander.filter(step => step.el !== el && step.el.isConnected && !el.contains(step.el) &&
+            (step.left ?? now) - step.at >= 60).slice(-6)
+            .map(step => describe(step.el, rootList, true, cache).candidates.filter(spec => spec._local?.correct).slice(0, 2))
+            .filter(specs => specs.length);
+        return reach.length ? {...found, reach} : found;
+    }
     function change(el, event) {
-        const metadata = describe(el, roots(), true);
+        const metadata = witness(el);
         if (metadata.sensitive && event.type === 'input') return;
         const kind = el.type || (el.isContentEditable ? 'editable' : '');
         if (kind === 'file') {
@@ -560,13 +669,16 @@
             setTimeout(() => pressThrough(nodes[0], event));
             return;
         }
-        emit({type:'pick', ...describe(el, roots())}, true);
+        emit({type:'pick', ...witness(el, false)}, true);
+        wander = [];
         if (mode === 'collect') flash(el);
         else globalThis.__studioInspector.mode = '';
     }
     function listen(event) {
         if (['input','change'].includes(event.type)) revision++;
         const mode = globalThis.__studioInspector.mode;
+        if (event.type === 'pointermove' && event.isTrusted && (mode === 'record' || picking.includes(mode)))
+            follow(event.composedPath().filter(node => node.nodeType === 1));
         if (!mode || !event.isTrusted || pointing.includes(event.type) && !picking.includes(mode)) return;
         if (picking.includes(mode) && (event.type === 'scroll' || event.type === 'mouseout')) {
             if (event.type === 'scroll' || !event.relatedTarget) hover(null);
@@ -617,8 +729,10 @@
                 'input:not([type=button],[type=submit],[type=reset]),[contenteditable=true]')
         )) return;
         if (event.type === 'keydown' && !['Enter','Escape','Tab'].includes(event.key)) return;
-        const metadata = describe(el, roots(), true);
+        const metadata = witness(el);
         if (event.type === 'keydown' && metadata.sensitive) return;
+        wander = [];
+        stood = null;
         if (event.type === 'keydown' && event.key === 'Enter') activatedAt = Date.now();
         emit({type:event.type, ...metadata, pressed:event.type==='keydown' ? event.key : null});
     }

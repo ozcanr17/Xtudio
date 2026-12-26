@@ -23,7 +23,7 @@ from .flow import compared, number, rounds
 from .operations import IMAGE_TIMEOUT, WINDOW_VALUES, is_image
 from .run_profile import browser_config
 from .screen_text import contains
-from .steps import CONDITIONS, SHARED, loop_name, patience
+from .steps import CONDITIONS, SHARED, loop_name, patience, reach_of
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
@@ -307,7 +307,7 @@ class Runtime:
             raise AutomationError(f"Unknown object engine: {engine}")
         binding = self.web if engine == "web" else self.windows
         if engine == "web":
-            binding.spot = definition.get("place")
+            binding.spot, binding.reach = definition.get("place"), reach_of(definition).get("reach", [])
             self.healing = None
             timeout = timeout if stay and self.web.context is not None else self.open_object_page(definition, timeout)
         else:

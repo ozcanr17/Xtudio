@@ -13,6 +13,11 @@ CONDITION_SECONDS = 5
 BRIEF = ("object.", "assert.", "vision.")
 
 
+def reach_of(source):
+    found = source.get("reach") or (source.get("metadata") or {}).get("reach")
+    return {"reach": found} if found else {}
+
+
 def loop_name(action, params):
     name = str((params or {}).get("name") or "")
     return name if name.isidentifier() and not iskeyword(name) else LOOPS[action]

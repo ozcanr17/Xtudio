@@ -14,7 +14,7 @@ from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, READERS, R
 from automation.script import NOTE
 from automation.flow import assigned, offered
 from automation.inspection import ascii_key
-from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, PLAIN, block_end, chain_end, is_condition, is_header, level_of, nested, patience, wait_params
+from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, PLAIN, block_end, chain_end, is_condition, is_header, level_of, nested, patience, reach_of, wait_params
 from app.browser.web_recording import repaired
 from app.language import tr
 from app.ui.components.delegates import RowTree, TreeDelegate
@@ -900,7 +900,7 @@ class StepPanel(QFrame):
         if choice.target:
             return {"object_name": choice.label, **embedded(self.project, {"target": choice.target})}
         first, *others = choice.entry["locators"]
-        return {"target": {"engine": choice.engine, "locator": first, "alternatives": others},
+        return {"target": {"engine": choice.engine, "locator": first, "alternatives": others, **reach_of(choice.entry)},
                 "catalog_id": choice.entry["id"], "object_name": choice.label}
 
     def built(self, *, focus=False):

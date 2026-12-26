@@ -168,24 +168,41 @@ class WebInspector:
         self.web.others.discard(chosen)
         return chosen
 
+    def _scope_of(self, frame):
+        scope, child = [], frame
+        try:
+            while child.parent_frame:
+                selector = child.frame_element().evaluate(FRAME_SELECTOR)
+                if not selector:
+                    return None
+                scope.insert(0, selector)
+                child = child.parent_frame
+        except Exception:
+            if frame.is_detached():
+                return None
+            raise
+        self.frame_scopes[frame] = scope
+        return scope
+
     def _frames(self, page):
         for frame in page.frames:
-            scope = []
-            child = frame
-            try:
-                while child.parent_frame:
-                    selector = child.frame_element().evaluate(FRAME_SELECTOR)
-                    if not selector:
-                        break
-                    scope.insert(0, selector)
-                    child = child.parent_frame
-            except Exception:
-                if frame.is_detached():
-                    continue
-                raise
-            if child.parent_frame is None:
-                self.frame_scopes[frame] = scope
+            scope = self._scope_of(frame)
+            if scope is not None:
                 yield frame, scope
+
+    def _place_late(self):
+        for entry in self.activity:
+            frame = entry.pop("late_frame", None)
+            if frame is None:
+                continue
+            try:
+                scope = self._scope_of(frame)
+            except Exception:
+                scope = None
+            if scope is None:
+                entry.update(type="unresolved", locators=[], candidates=[])
+            else:
+                self._resolve(entry, scope, immediate=True)
 
     @staticmethod
     def _frame_shown(page, frame):
@@ -242,11 +259,7 @@ class WebInspector:
         if self.active_mode != "record":
             return
         frame, page = source["frame"], source["page"]
-        if frame not in self.frame_scopes and frame.parent_frame:
-            # Page-level capture can continue while a child frame is being attached.
-            self.activity.append({"type":"unresolved", "time":entry.get("time"),
-                                  "name":brief(entry.get("name"))})
-            return
+        late = frame not in self.frame_scopes and frame.parent_frame is not None
         scope = self.frame_scopes.get(frame, [])
         entry["frames"] = scope
         document_url = entry.pop("document_url", None)
@@ -259,7 +272,10 @@ class WebInspector:
         entry["index"] = self.record_tabs.setdefault(page, len(self.record_tabs))
         if len(self.activity) >= 8000:
             return
-        self._resolve(entry, scope, immediate=True)
+        if late:
+            entry["late_frame"] = frame
+        else:
+            self._resolve(entry, scope, immediate=True)
         self.activity.append(entry)
 
     def _window_shape(self):
@@ -383,6 +399,8 @@ class WebInspector:
     def mode(self, value):
         if value not in {"", "pick", "collect", "record", "live"}:
             raise AutomationError(f"Unknown Inspector mode: {value}")
+        from playwright.sync_api import Error as PlaywrightError
+
         self.web.page = self.foreground_page()
         self._bootstrap()
         self.active_mode = value
@@ -398,8 +416,12 @@ class WebInspector:
         for page in self._pages():
             self._page_details(page)
             for frame, _ in self._frames(page):
-                self._prepare(frame)
-                frame.evaluate("mode => globalThis.__studioInspector.mode = mode", value)
+                try:
+                    self._prepare(frame)
+                    frame.evaluate("mode => globalThis.__studioInspector.mode = mode", value)
+                except PlaywrightError:
+                    if frame.parent_frame is None and not frame.is_detached():
+                        raise
         return value
 
     def _resolve(self, entry, scope, immediate=False):
@@ -432,6 +454,9 @@ class WebInspector:
             if health["unique"]:
                 locators.append({key: value for key, value in spec.items() if key != "health"})
         entry["locators"] = locators
+        if entry.get("reach"):
+            entry["reach"] = [[{**{key: value for key, value in spec.items() if key != "_local"}, **({"frames": scope} if scope else {})}
+                               for spec in specs] for specs in entry["reach"]]
         return entry
 
     def scan(self, limit=None, only_new=False, *, include_hidden=None, details=None):
@@ -551,6 +576,7 @@ class WebInspector:
         if self.active_mode == "record":
             self._watch_window()
             self._name_pages()
+            self._place_late()
             activity.extend(self.activity)
             self.activity.clear()
             activity.sort(key=lambda entry: entry.get("time") or 0)

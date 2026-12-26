@@ -4,6 +4,7 @@ from app.projects.project import new_id, read_json, write_text
 from app.projects.references import replace_in_code
 from automation.names import CodeNames
 from automation.script import HIDDEN_NAME, dotted
+from automation.steps import reach_of
 from app.language import tr
 
 HEADER = "from automation import *\n\n\n"
@@ -25,7 +26,7 @@ def python_source(source, project, names, save):
     for name in used_names(tree, names):
         found = names.find(name)
         if isinstance(found.target, dict):
-            relative = project.capture_object(found.engine, name, found.target["locator"], {"name": found.label},
+            relative = project.capture_object(found.engine, name, found.target["locator"], {"name": found.label, **reach_of(found.target)},
                                               found.target.get("alternatives", ()))
             identifiers[name] = read_json(project.path(relative))["id"]
         elif found.target is None:

@@ -71,10 +71,15 @@ _PROOF = r"""(el, proof) => {
         copy.querySelectorAll('input,select,textarea,button,output,style,script,noscript,template').forEach(child => child.remove());
         return copy.textContent;
     }).join(' ').trim().replace(/\s+/g, ' ').slice(0,160) : '';
+    const under = proof.expectedUnder;
+    const above = under ? Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,legend,dt')).filter(head =>
+        !head.contains(el) && head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-under.back) : null;
     return (!proof.expectedTag || el.localName === proof.expectedTag) &&
+        (!under || String(above?.textContent || '').trim().replace(/\s+/g, ' ') === under.title) &&
         (!proof.expectedText || text === proof.expectedText) &&
         (!proof.expectedName || (el.getAttribute('aria-label') || el.getAttribute('name')) === proof.expectedName) &&
         Object.entries(proof.expectedAttributes || {}).every(([key, value]) => el.getAttribute(key) === value) &&
+        (proof.expectedClasses || []).every(name => el.classList.contains(name)) &&
         (!proof.expectedLabel || labels === proof.expectedLabel) &&
         (!proof.expectedPath || url && url.pathname + url.hash === proof.expectedPath);
 }"""
@@ -162,6 +167,19 @@ SHIFTING = ("Execution context was destroyed", "Cannot find context with specifi
 WINDOW_STATES = {"fullscreen", "maximized", "normal"}
 DEFAULT_WINDOW = 1296, 816
 ALLOW_LIMIT, SETTLE, HEAL = 60, 2, 1
+REVEAL_AFTER, REVEAL_TRIES, REVEAL_STEPS, STOP_WAIT, POPUP_TIME = 1.2, 2, 6, .3, .6
+POINTED = {"click", "double_click", "right_click", "hover", "write", "append", "clear", "select", "check", "uncheck", "press", "focus", "download", "open_tab", "drag_by"}
+SAME_ADDRESS = "(els, picks) => new Set(picks.map(index => els[index].href)).size === 1"
+_HOLDER = """(el, tried) => {
+    const parent = node => node.parentElement || node.getRootNode().host;
+    for (let node = parent(el); node; node = parent(node)) {
+        if (tried.includes(node) || node === document.documentElement) continue;
+        if (node === document.body) return null;
+        const box = node.getBoundingClientRect();
+        if (box.width > 1 && box.height > 1 && node.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return node;
+    }
+    return null;
+}"""
 POPUP_WAIT, SCROLL_WAIT = 4, 2000
 SCROLL_WHEN_READY = """async ([point, limit]) => {
     const until = performance.now() + limit;
@@ -207,6 +225,7 @@ class Web:
 
     def forget_aim(self):
         self.touched = self.sought = self.spot = None
+        self.reach, self.pointed = [], False
 
     def open(self, browser=None, *, endpoint=None, profile=None, executable=None, offline=None,
              window_bounds=None, maximized=False):
@@ -901,7 +920,7 @@ class Web:
             raise AutomationError(f"Missing value for {kind} locator.")
         if kind == "role":
             options = {"name": spec["name"], "exact": True} if "name" in spec else {}
-            role = scope.get_by_role(value, **options)
+            role = scope.get_by_role(value, include_hidden=bool(spec.get("unseen")), **options)
             return role.and_(scope.locator(spec["shape"])) if spec.get("shape") else role
         if kind in {"label", "text", "placeholder"}:
             return getattr(scope, f"get_by_{kind}")(value, exact=True)
@@ -959,18 +978,94 @@ class Web:
 
     def _moved(self, specs):
         for spec in specs:
-            if not isinstance(spec, dict) or not spec.get("fragile") or len(spec.get("expectedPath") or "") < 2 or not (
-                    spec.get("expectedText") or spec.get("expectedName")):
+            if not isinstance(spec, dict) or not spec.get("fragile"):
+                continue
+            linked = len(spec.get("expectedPath") or "") > 1
+            if not linked and not (self.pointed and spec.get("expectedAlone")):
                 continue
             for scope in filter(None, (container_of(spec), "body")):
                 found = self.locator({"kind": "css", "value": f"{scope} {spec['expectedTag']}", "frames": spec.get("frames", [])})
                 alike = found.evaluate_all(_ALIKE, spec)
-                if len(alike) == 1:
+                if len(alike) == 1 or alike and linked and found.evaluate_all(SAME_ADDRESS, alike):
                     self.healed, moved = True, found.nth(alike[0])
                     place = moved.evaluate(_ADDRESS)
                     self.moved = {**spec, "kind": "css", "value": place} if place else None
                     return moved
         return None
+
+    def _shown(self, specs, locator=None):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            locator = locator or self._look(specs, 0)
+            return locator if locator.is_visible() else None
+        except (MissingTarget, AmbiguousTarget, PlaywrightError):
+            return None
+
+    def _waits_for(self, specs, seconds):
+        deadline = time.monotonic() + seconds
+        while not (locator := self._shown(specs)) and time.monotonic() < deadline:
+            self.checkpoint()
+            self.active().wait_for_timeout(40)
+        return locator
+
+    def _reveal(self, specs, locator, deadline):
+        from playwright.sync_api import Error as PlaywrightError
+
+        for stop in self.reach:
+            if time.monotonic() >= deadline:
+                return None
+            try:
+                self._look(stop, STOP_WAIT).hover(timeout=round(POPUP_TIME * 1000))
+            except (MissingTarget, AmbiguousTarget, PlaywrightError):
+                continue
+            if found := self._waits_for(specs, STOP_WAIT):
+                return found
+        if self.reach and (found := self._waits_for(specs, POPUP_TIME)):
+            return found
+        tried = []
+        for _ in range(REVEAL_STEPS if locator is not None else 0):
+            if time.monotonic() >= deadline:
+                break
+            try:
+                holder = locator.evaluate_handle(_HOLDER, tried, timeout=round(POPUP_TIME * 1000)).as_element()
+                if holder is None:
+                    break
+                tried.append(holder)
+                holder.hover(timeout=round(POPUP_TIME * 1000))
+            except PlaywrightError:
+                continue
+            if found := self._waits_for(specs, POPUP_TIME):
+                return found
+        return None
+
+    def _unseen(self, specs):
+        for spec in specs:
+            if isinstance(spec, dict) and spec.get("kind") == "role":
+                locator = self.locator({**spec, "unseen": True})
+                if locator.count() == 1:
+                    return locator
+        return None
+
+    def _reachable(self, specs, timeout):
+        deadline, left = time.monotonic() + timeout, lambda: max(0, deadline - time.monotonic())
+        for _ in range(REVEAL_TRIES):
+            try:
+                locator = self._locate(specs, min(left(), REVEAL_AFTER))
+                if found := self._shown(specs, locator) or self._waits_for(specs, min(left(), REVEAL_AFTER)):
+                    return found
+            except (MissingTarget, AmbiguousTarget) as problem:
+                locator = None if isinstance(problem, AmbiguousTarget) else self._unseen(specs)
+                if not left():
+                    raise
+                if isinstance(problem, AmbiguousTarget) or locator is None and not self.reach:
+                    break
+            if not left():
+                break
+            if found := self._reveal(specs, locator, deadline):
+                self.touched = found, self.active().url
+                return found
+        return self._locate(specs, left())
 
     def _locate(self, specs, timeout):
         self.touched, self.sought, self.healed, self.moved = None, (specs, self.spot), False, None
@@ -1014,6 +1109,8 @@ class Web:
                     if len(alike) == 1:
                         return locator.nth(alike[0])
             if crowded and time.monotonic() >= min(deadline, deadline - timeout + SETTLE):
+                if moved := self._moved(specs):
+                    return moved
                 raise AmbiguousTarget(f"Locator matched {crowded[0][0]} elements: {crowded[0][2]}")
             if not crowded and time.monotonic() >= min(deadline, deadline - timeout + HEAL) and (moved := self._moved(specs)):
                 return moved
@@ -1068,7 +1165,11 @@ class Web:
                 raise AmbiguousTarget(f"Multiple matches for {specs[0]}")
             locator.wait_for(state="hidden" if operation == "wait_hidden" else "detached", timeout=max(1, timeout * 1000))
             return True
-        locator = self._locate(specs, timeout)
+        self.pointed = operation in POINTED
+        try:
+            locator = (self._reachable if self.pointed else self._locate)(specs, timeout)
+        finally:
+            self.pointed = False
         if highlight and (locator.is_visible() or operation in {
             "click", "double_click", "right_click", "write", "append", "clear", "select", "check",
             "uncheck", "press", "focus", "drag", "drag_by", "hover", "download", "wait_visible",

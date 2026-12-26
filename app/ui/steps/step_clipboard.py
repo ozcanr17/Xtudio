@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication
 from app.projects.draft import copies
 from app.projects.image_links import bring, image_key, stamp
 from app.projects.project import ProjectError
+from automation.steps import reach_of
 
 FORMAT = "application/x-xtudio-steps"
 
@@ -45,7 +46,7 @@ def embedded(project, step):
         return step
     metadata = item.get("metadata") or {}
     source = {"id": item["id"], "root": str(project.root)}
-    return {**step, "target": {"engine": item["engine"], "locator": item["locator"], "alternatives": item.get("alternatives", [])},
+    return {**step, "target": {"engine": item["engine"], "locator": item["locator"], "alternatives": item.get("alternatives", []), **reach_of(item)},
             "catalog_id": metadata.get("id") or item["id"], "object_name": metadata.get("name") or item.get("name") or item["key"],
             "copied_from": source}
 

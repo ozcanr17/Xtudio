@@ -3,6 +3,7 @@ from app.projects.project import new_step, read_json
 from app.browser.web_catalog import display_name
 from automation.inspection import suggest_key
 from automation.operations import registry, type_label
+from automation.steps import reach_of
 from app.language import tr
 from app.ui.components.widgets import text_value
 
@@ -37,7 +38,7 @@ class ObjectActions:
         if not entry or not locator:
             return None
         return {"engine": self.engine, "locator": locator, "id": entry["id"],
-                "alternatives": [item for item in entry.get("locators", []) if item != locator],
+                "alternatives": [item for item in entry.get("locators", []) if item != locator], **reach_of(entry),
                 "scope": {key: entry.get(key) for key in ("page_id", "page_url")}}
 
     def highlight(self):
@@ -220,7 +221,7 @@ class ObjectActions:
         if not payload or self.engine != "web":
             return
         try:
-            step = self.built_step({key: payload[key] for key in ("engine", "locator", "alternatives")},
+            step = self.built_step({key: payload[key] for key in ("engine", "locator", "alternatives", "reach") if key in payload},
                                    catalog_id=entry["id"], object_name=display_name(entry))
             url = self.replay_url(entry.get("page_url") or self.connected_url)
             self.studio.recording_page.append_step(step, self.browser_channel or self.browser.currentData(), url)
