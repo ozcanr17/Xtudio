@@ -33,7 +33,7 @@ If the folder is read-only, logs and the sample project are kept in `%LOCALAPPDA
 
 1. Change `VERSION` in `app/identity.py`. The window, the reports, the folder name and the updater all read it from there.
 2. Write what changed at the top of `CHANGELOG.md`.
-3. Run `py -3.13 -m unittest discover -s tests` and wait for the green check of **Actions** on GitHub.
+3. Run the tests, each file in its own process, and wait for the green check of **Actions** on GitHub: `Get-ChildItem tests -Filter test_*.py | ForEach-Object { py -3.13 -m unittest discover -s tests -p $_.Name }`
 4. Build with the command below. Extract the ZIP into a folder with Turkish letters in its name, start `Xtudio.exe` and run one test.
 5. Upload both ZIP files to a new release: `gh release create v<version> <full.zip> <update.zip> --title "Xtudio <version>" --notes-file notes.md`.
 6. People update by extracting the new ZIP into an empty folder and opening `Kur.bat`. The application does not look for updates by itself and sends nothing anywhere.
