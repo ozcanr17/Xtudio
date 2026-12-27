@@ -70,6 +70,8 @@ class StepFieldTests(test_feedback.StudioCase):
         editor = self.open_steps(new_step("runtime.log", params={"message": "a"}))
         for width, status in ((1400, True), (1000, False), (1400, True)):
             self.studio.resize(width, 700)
+            if self.studio.width() < width:
+                self.skipTest("Ekran dar")
             for _ in range(20):
                 QTest.qWait(80)
                 if editor.header.badge.isHidden() != status:
