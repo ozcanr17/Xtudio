@@ -1,6 +1,3 @@
-"""Standalone test runner. Run python -m automation --help."""
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -9,7 +6,7 @@ import threading
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from app.projects.project import Project, ProjectError, read_json
+from app.projects.project import Project, read_json
 from .channel import incoming
 from .runner import Control, Runner
 

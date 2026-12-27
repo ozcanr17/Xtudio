@@ -1,6 +1,4 @@
-"""Project library discovery without running user code."""
 import ast
-from pathlib import Path
 
 from app.identity import FORMER_NAME, NAME
 from app.projects.project import write_text

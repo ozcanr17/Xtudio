@@ -1,6 +1,3 @@
-"""Measure local Studio, DOM and visual workloads without comparing different hardware."""
-from __future__ import annotations
-
 import json
 import statistics
 import sys
@@ -32,7 +29,6 @@ def sample(callback, count=5):
 
 
 def calculate(with_display=False):
-    import cv2
     import numpy as np
     import psutil
     from PySide6.QtWidgets import QApplication

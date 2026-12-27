@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from app.language import tr
 from app.projects.project import ProjectError, read_json, set_aside, write_json
-from .errors import AutomationError
+from .errors import ComputerError, StepError
 from .privacy import HIDDEN, string_values
 
 MARK, FOLDER, PLAIN_PORTS = "parola:", "RPA_STUDIO_PASSWORDS", {"http": 80, "https": 443}
@@ -126,13 +126,13 @@ def forget(name):
 def reveal(name, address):
     record, here = records().get(name), place_of(address)
     if record is None:
-        raise AutomationError(tr("“{}” parolası bu bilgisayarda kayıtlı değil. Adımı aç ve parolayı kaydet.", name))
+        raise ComputerError(tr("“{}” parolası bu bilgisayarda kayıtlı değil. Adımı aç ve parolayı kaydet.", name))
     if here != record["place"]:
-        raise AutomationError(tr("“{}” parolası {} için kayıtlı, burası {}. Parola yazılmadı.", name, record["place"], here or address))
+        raise StepError(tr("“{}” parolası {} için kayıtlı, burası {}. Parola yazılmadı.", name, record["place"], here or address))
     try:
         return crypt("CryptUnprotectData", base64.b64decode(record["data"]), binding(name, record["place"])).decode("utf-8")
     except (OSError, ValueError) as exc:
-        raise AutomationError(tr("“{}” parolası açılamadı. Kayıtlı parola yalnız onu kaydeden Windows hesabında açılır. Parolayı yeniden kaydet.", name)) from exc
+        raise ComputerError(tr("“{}” parolası açılamadı. Kayıtlı parola yalnız onu kaydeden Windows hesabında açılır. Parolayı yeniden kaydet.", name)) from exc
 
 
 def reference(name):

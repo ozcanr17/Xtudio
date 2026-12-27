@@ -1,6 +1,3 @@
-"""Portable project storage shared by the Studio and CLI."""
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -42,14 +39,14 @@ TOKEN = re.compile(r"\$\{\s*\w[^{}$\n]*}")
 
 
 class ProjectError(ValueError):
-    """Invalid project, resource or reference."""
+    pass
 
 
-def new_id() -> str:
+def new_id():
     return uuid.uuid4().hex
 
 
-def read_json(path: Path):
+def read_json(path):
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
@@ -77,7 +74,7 @@ def set_aside(path):
     return place
 
 
-def write_text(path: Path, content: str) -> None:
+def write_text(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
@@ -97,7 +94,7 @@ def write_text(path: Path, content: str) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
-def write_json(path: Path, data) -> None:
+def write_json(path, data):
     write_text(path, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
@@ -146,7 +143,7 @@ def archive(root, target, excluded=OUTPUT_FOLDERS, skipped=lambda relative: rela
     return target
 
 
-def slug(name: str) -> str:
+def slug(name):
     value = re.sub(r"[^\w.-]+", "_", name.strip(), flags=re.UNICODE).strip("._-")[:LONGEST_NAME].rstrip("._-")
     if not value or value.split(".")[0].upper() in {
         "CON", "PRN", "AUX", "NUL", *(f"{prefix}{i}" for prefix in ("COM", "LPT") for i in range(10)),
@@ -219,7 +216,7 @@ class Project:
         write_json(root / "project.json", {"version": VERSION, "id": new_id(), "name": name.strip()})
         return cls(root)
 
-    def path(self, relative) -> Path:
+    def path(self, relative):
         path = Path(relative)
         if path.is_absolute() or path.anchor or any(":" in part for part in path.parts):
             raise ProjectError(f"Expected a project-relative path: {relative}")
@@ -228,7 +225,7 @@ class Project:
             raise ProjectError(f"Path escapes project: {relative}")
         return candidate
 
-    def relative(self, path) -> str:
+    def relative(self, path):
         return Path(path).resolve().relative_to(self.root).as_posix()
 
     def save(self, relative, data):

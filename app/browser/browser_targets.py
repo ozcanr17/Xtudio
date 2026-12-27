@@ -1,6 +1,3 @@
-"""Discover Chromium-family installations and map test windows to a monitor."""
-from __future__ import annotations
-
 import ctypes
 import os
 import sys

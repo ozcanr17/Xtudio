@@ -1,10 +1,7 @@
-"""Physical desktop bounds, including monitors with negative origins."""
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from app.language import tr
-from .errors import AutomationError
+from .errors import StepError
 
 SCALES = (1.0, .9, 1.1, .8, 1.25, 1.5)
 
@@ -61,7 +58,6 @@ class Region:
 
 
 def to_physical(rect, *, origin=(0, 0), factor=1.0):
-    """Convert offsets from a known origin, with scale supplied by that coordinate space."""
     if factor <= 0:
         raise ValueError("Coordinate scale must be positive.")
     x, y, width, height = rect
@@ -74,5 +70,5 @@ def offset(at):
     try:
         across, down = (float(part) for part in (at.split(",") if isinstance(at, str) else at))
     except (TypeError, ValueError) as exc:
-        raise AutomationError(tr("Tıklanacak noktayı iki sayıyla yaz. Örnek: 40, -25")) from exc
+        raise StepError(tr("Tıklanacak noktayı iki sayıyla yaz. Örnek: 40, -25")) from exc
     return across, down

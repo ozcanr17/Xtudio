@@ -1,4 +1,3 @@
-"""Operations presented by the inspector for the selected component."""
 COMMON = ("exists", "visible", "enabled", "bounds", "highlight", "wait_exists", "wait_visible",
           "wait_hidden")
 WEB_TYPES = {

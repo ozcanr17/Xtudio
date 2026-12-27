@@ -1,6 +1,3 @@
-"""Windows UI Automation and physical desktop actions."""
-from __future__ import annotations
-
 import ctypes
 import subprocess
 import sys
@@ -11,7 +8,7 @@ from contextlib import contextmanager
 from ctypes import wintypes
 
 from app.language import tr
-from .errors import AmbiguousTarget, AutomationError, MissingTarget
+from .errors import AmbiguousTarget, ComputerError, MissingTarget, StepError, TargetError
 from .fields import refused
 from .geometry import Region, offset
 from .keys import MODIFIERS, windows_keys
@@ -33,7 +30,7 @@ UNFIT = {"write": tr("Bu nesneye yazı yazılamıyor. Bir metin alanı seç."), 
 
 def _windows_only():
     if sys.platform != "win32":
-        raise AutomationError("Windows desktop automation requires a Windows session.")
+        raise ComputerError("Windows desktop automation requires a Windows session.")
 
 
 def store_window(handle):
@@ -85,7 +82,7 @@ class Window:
             if time.monotonic() >= deadline:
                 if operation == "close":
                     break
-                raise AutomationError(f"Window did not reach the requested state: {self.title}")
+                raise TargetError(f"Window did not reach the requested state: {self.title}")
             checkpoint()
             time.sleep(.05)
         return result
@@ -115,16 +112,16 @@ class Window:
         if client:
             origin = wintypes.POINT()
             if not user.GetClientRect(handle, ctypes.byref(rect)) or not user.ClientToScreen(handle, ctypes.byref(origin)):
-                raise AutomationError("Could not determine client bounds.")
+                raise ComputerError("Could not determine client bounds.")
             return Region(origin.x, origin.y, rect.right, rect.bottom)
         if not user.GetWindowRect(handle, ctypes.byref(rect)):
-            raise AutomationError("Could not determine window bounds.")
+            raise ComputerError("Could not determine window bounds.")
         return Region(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
 
     def frame(self):
         handle, rect = self.handle(), wintypes.RECT()
         if ctypes.windll.user32.IsIconic(handle):
-            raise AutomationError(f"Window is minimized: {self.title}")
+            raise ComputerError(f"Window is minimized: {self.title}")
         if ctypes.windll.dwmapi.DwmGetWindowAttribute(handle, 9, ctypes.byref(rect), ctypes.sizeof(rect)):
             return self.bounds()
         return Region(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
@@ -156,10 +153,10 @@ class Window:
 
     def _place(self, x, y, width, height):
         if min(width, height) < 1:
-            raise AutomationError(tr("Pencere en az 1 x 1 piksel olmalı."))
+            raise StepError(tr("Pencere en az 1 x 1 piksel olmalı."))
         handle, user = self.handle(), ctypes.windll.user32
         if not user.MoveWindow(handle, int(x), int(y), int(width), int(height), True):
-            raise AutomationError("Cannot move or resize this window.")
+            raise TargetError("Cannot move or resize this window.")
 
 
 def running_programs():
@@ -181,10 +178,9 @@ class Windows:
     def _desktop():
         _windows_only()
         if not getattr(_COM_THREADS, "ready", False):
-            # A GUI host or the provider may have initialized this thread as STA already.
             result = ctypes.windll.ole32.CoInitializeEx(None, 0)
             if result < 0 and result != -2147417850:
-                raise AutomationError(f"Could not initialize COM for UI Automation: {result:#x}")
+                raise ComputerError(f"Could not initialize COM for UI Automation: {result:#x}")
             _COM_THREADS.ready = True
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="Revert to STA COM threading mode")
@@ -211,7 +207,7 @@ class Windows:
             return True
 
         if not user.EnumWindows(collect, 0) and not handles and ctypes.windll.kernel32.GetLastError() == 5:
-            raise AutomationError("Could not enumerate the desktop.")
+            raise ComputerError("Could not enumerate the desktop.")
         return handles
 
     @staticmethod
@@ -246,7 +242,7 @@ class Windows:
         try:
             process = subprocess.Popen(command, cwd=cwd)
         except OSError as exc:
-            raise AutomationError(tr("Bu program açılamadı: {}. Dosyanın yerini kontrol et.", executable)) from exc
+            raise StepError(tr("Bu program açılamadı: {}. Dosyanın yerini kontrol et.", executable)) from exc
         self.owned.append(process)
         return process.pid
 
@@ -263,11 +259,11 @@ class Windows:
 
     def _matches(self, spec):
         if not isinstance(spec, dict) or not spec.get("window"):
-            raise AutomationError("A Windows locator requires a window title.")
+            raise StepError("A Windows locator requires a window title.")
         root = self.window(spec["window"], exact=spec.get("exact", True))._wrapper()
         filters = {"auto_id": "automation_id", "class_name": "class_name", "name": "name"}
         if not any(key in spec for key in (*filters, "control_type")):
-            raise AutomationError("A Windows locator requires control criteria.")
+            raise StepError("A Windows locator requires control criteria.")
         criteria = {"control_type": spec["control_type"]} if spec.get("control_type") else {}
         matches = [item for item in root.descendants(**criteria)
                    if all(getattr(item.element_info, attr, None) == spec[key]
@@ -387,7 +383,7 @@ class Windows:
             self.point((x, y))
             return mouse.scroll(coords=(x, y), wheel_dist=WHEEL[operation] * int(amount)) if operation in WHEEL else mouse.move(coords=(x, y))
         if operation not in {"click", "double_click", *BUTTONS}:
-            raise AutomationError(f"Unknown mouse operation: {operation}")
+            raise StepError(f"Unknown mouse operation: {operation}")
         return self.tap(BUTTONS.get(operation, "left"), (x, y), 2 if operation == "double_click" else 1)
 
     @staticmethod
@@ -397,7 +393,7 @@ class Windows:
             if user.SetCursorPos(*spot) and user.GetCursorPos(ctypes.byref(place)) and max(abs(place.x - spot[0]), abs(place.y - spot[1])) <= 1:
                 return
             time.sleep(.05)
-        raise AutomationError(tr("Fare {}, {} noktasına götürülemedi. Ekran kilitli olabilir veya nokta ekranın dışında kalıyor.", *spot))
+        raise ComputerError(tr("Fare {}, {} noktasına götürülemedi. Ekran kilitli olabilir veya nokta ekranın dışında kalıyor.", *spot))
 
     def tap(self, button, spot, times):
         user = ctypes.windll.user32
@@ -435,7 +431,7 @@ class Windows:
                 break
             except win32clipboard.error as exc:
                 if attempt == 19:
-                    raise AutomationError(tr("Pano başka bir programda kilitli. O programı kapatıp yeniden dene.")) from exc
+                    raise ComputerError(tr("Pano başka bir programda kilitli. O programı kapatıp yeniden dene.")) from exc
                 time.sleep(.05)
         try:
             if text is None:
@@ -469,7 +465,7 @@ class Windows:
         try:
             return self._toggled(item) if operation == "checked" else bool(item.iface_selection_item.CurrentIsSelected)
         except self._native_errors() as exc:
-            raise AutomationError(UNFIT["check"] if operation == "checked" else UNFIT["select"]) from exc
+            raise StepError(UNFIT["check"] if operation == "checked" else UNFIT["select"]) from exc
 
     def _settle(self, reached, seconds=STATE_WAIT):
         deadline = time.monotonic() + seconds
@@ -485,14 +481,14 @@ class Windows:
             return wanted
         if not hasattr(item, "toggle"):
             if not wanted:
-                raise AutomationError(tr("Seçenek düğmesinin işareti kaldırılamaz. Aynı gruptan başka bir seçeneği işaretle."))
+                raise StepError(tr("Seçenek düğmesinin işareti kaldırılamaz. Aynı gruptan başka bir seçeneği işaretle."))
             item.iface_selection_item.Select()
         for _ in range(3 if hasattr(item, "toggle") else 1):
             if hasattr(item, "toggle"):
                 item.toggle()
             if self._settle(lambda: self._state(item, "checked") == wanted):
                 return wanted
-        raise AutomationError(tr("Kutunun işareti istenen duruma gelmedi."))
+        raise TargetError(tr("Kutunun işareti istenen duruma gelmedi."))
 
     @staticmethod
     def _chosen(item):
@@ -537,7 +533,7 @@ class Windows:
                     self.checkpoint()
                     time.sleep(.05)
             if not found:
-                raise AutomationError(UNFIT["select"])
+                raise StepError(UNFIT["select"])
             yield found
         finally:
             if opened:
@@ -578,7 +574,7 @@ class Windows:
             classic.select(place)
             index = getattr(classic, "selected_index", None) or (lambda: classic.selected_indices()[0])
             if not self._settle(lambda: index() == place):
-                raise AutomationError(tr("“{}” listede seçili duruma gelmedi.", names[place]))
+                raise TargetError(tr("“{}” listede seçili duruma gelmedi.", names[place]))
             return names[place]
         with self._choices(item) as choices:
             names = [choice.element_info.name for choice in choices]
@@ -597,7 +593,7 @@ class Windows:
             with self._choices(item) as choices:
                 self._pick(choices[place], held, place)
         if not self._settle(held):
-            raise AutomationError(tr("“{}” listede seçili duruma gelmedi.", names[place]))
+            raise TargetError(tr("“{}” listede seçili duruma gelmedi.", names[place]))
         return names[place]
 
     def _pick(self, choice, held, place, keys=False):
@@ -630,16 +626,16 @@ class Windows:
     def _write(self, item, text):
         native = self._native_errors()
         if item.element_info.control_type in WORDLESS:
-            raise AutomationError(UNFIT["write"])
+            raise StepError(UNFIT["write"])
         try:
             value = item.iface_value
             locked = bool(value.CurrentIsReadOnly)
         except native:
             if hasattr(item, "set_edit_text"):
                 return item.set_edit_text(text)
-            raise AutomationError(UNFIT["write"]) from None
+            raise StepError(UNFIT["write"]) from None
         if locked:
-            raise AutomationError("element is not editable")
+            raise TargetError("element is not editable")
         value.SetValue(text)
         if self.sensitive(item):
             return None
@@ -650,12 +646,12 @@ class Windows:
 
     def _write_sealed(self, item, sealed):
         if not self.sensitive(item):
-            raise AutomationError(tr("Bu alan yazılanı gösteriyor, kayıtlı parola yazılmadı. Kayıtlı parola yalnız parola alanına yazılır."))
+            raise StepError(tr("Bu alan yazılanı gösteriyor, kayıtlı parola yazılmadı. Kayıtlı parola yalnız parola alanına yazılır."))
         password = sealed.open(self.program_of(item.element_info.process_id))
         try:
             item.iface_value.SetValue(password)
         except self._native_errors():
-            raise AutomationError(tr("Parola bu alana yazılamadı. Program dışarıdan yazılmasına izin vermiyor.")) from None
+            raise TargetError(tr("Parola bu alana yazılamadı. Program dışarıdan yazılmasına izin vermiyor.")) from None
 
     @staticmethod
     def sensitive(item):
@@ -669,7 +665,7 @@ class Windows:
         try:
             return self._perform(operation, specs, value=value, timeout=timeout, **options)
         except native as exc:
-            raise AutomationError(UNFIT.get({"append": "write", "clear": "write", "uncheck": "check", "options": "select"}.get(operation, operation)) or
+            raise StepError(UNFIT.get({"append": "write", "clear": "write", "uncheck": "check", "options": "select"}.get(operation, operation)) or
                                   tr("Bu işlem bu Windows nesnesinde yapılamadı. Nesneyi yeniden seç veya başka bir işlem dene.")) from exc
 
     def _find(self, specs):
@@ -701,7 +697,7 @@ class Windows:
                 break
             if time.monotonic() >= deadline:
                 if idle:
-                    raise AutomationError("element is not enabled")
+                    raise TargetError("element is not enabled")
                 raise MissingTarget(f"Windows control did not reach requested state: {specs[0]}")
             time.sleep(0.1)
         if operation in {"wait_visible", "wait_exists"}:
@@ -737,4 +733,4 @@ class Windows:
             return self._select(item, value, options.get("by"))
         if operation == "options":
             return self._options(item)
-        raise AutomationError(f"Unsupported Windows operation: {operation}")
+        raise StepError(f"Unsupported Windows operation: {operation}")

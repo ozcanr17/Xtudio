@@ -1,6 +1,3 @@
-"""Frame-aware DOM capture and event collection for an owned browser session."""
-from __future__ import annotations
-
 import keyword
 import re
 import time
@@ -9,10 +6,10 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from .errors import AutomationError, MissingTarget
+from .errors import AutomationError, MissingTarget, StepError
 from app.language import tr
 from .site_facts import SiteFacts, brief as outlined
-from .web import Web, beside
+from .web import beside
 
 CROWD = 250
 INSPECT_JS = Path(__file__).with_name("web_inspector.js")
@@ -75,7 +72,6 @@ def suggest_key(entry):
 
 
 def safe_url(url):
-    """Preserve normal navigations while removing credentials in addresses."""
     parsed = urlsplit(url)
     if parsed.scheme not in {"http", "https", "file", "about"}:
         return ""
@@ -91,7 +87,7 @@ ZOOM_LEVELS = 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300
 
 
 class WebInspector:
-    def __init__(self, web: Web, stopped=lambda: False):
+    def __init__(self, web, stopped=lambda: False):
         self.web = web
         self.stopped = stopped
         self.guest = False
@@ -434,7 +430,7 @@ class WebInspector:
 
     def mode(self, value):
         if value not in {"", "pick", "collect", "record", "live"}:
-            raise AutomationError(f"Unknown Inspector mode: {value}")
+            raise StepError(f"Unknown Inspector mode: {value}")
         from playwright.sync_api import Error as PlaywrightError
 
         self.web.page = self.foreground_page()

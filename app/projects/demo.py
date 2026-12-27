@@ -1,5 +1,3 @@
-"""Create a portable local demonstration project."""
-from pathlib import Path
 import shutil
 
 from app.bootstrap import ROOT

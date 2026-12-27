@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 from app.bootstrap import ROOT
-from .errors import AutomationError
+from .errors import AutomationError, ComputerError
 from .geometry import Region
 
 READER = Path(__file__).with_name("screen_text.ps1")
@@ -24,6 +24,10 @@ def folded(text):
 
 def plain(text):
     return "".join(letter for letter in unicodedata.normalize("NFD", folded(text)) if not unicodedata.combining(letter))
+
+
+def squeezed(text):
+    return "".join(plain(text).split())
 
 
 def contains(text, wanted):
@@ -100,7 +104,7 @@ class ScreenText:
 
     def windows(self, path, lang):
         if os.name != "nt":
-            raise AutomationError("Set RPA_TESSERACT to a local Tesseract executable to enable OCR.")
+            raise ComputerError("Set RPA_TESSERACT to a local Tesseract executable to enable OCR.")
         if self.process is None or self.process.poll() is not None:
             self.process = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(READER)],
                                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
@@ -110,9 +114,9 @@ class ScreenText:
             self.process.stdin.flush()
             answer = json.loads(self.answer())
         except (OSError, ValueError) as exc:
-            raise AutomationError("Windows text reader did not answer.") from exc
+            raise ComputerError("Windows text reader did not answer.") from exc
         if "error" in answer:
-            raise AutomationError(f"Windows text reader: {answer['error']}")
+            raise ComputerError(f"Windows text reader: {answer['error']}")
         return answer["lines"]
 
     def answer(self):
@@ -136,9 +140,9 @@ class ScreenText:
             done = subprocess.run([str(executable), "stdin", "stdout", *(["--tessdata-dir", home.name] if own else []), "-l", lang or "eng", "tsv"], input=path.read_bytes(),
                                   capture_output=True, timeout=30, cwd=BUNDLED.parent if own else None, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise AutomationError("Text reader did not answer.") from exc
+            raise ComputerError("Text reader did not answer.") from exc
         if done.returncode:
-            raise AutomationError(done.stderr.decode("utf-8", "replace").strip())
+            raise ComputerError(done.stderr.decode("utf-8", "replace").strip())
         rows = {}
         for row in csv.DictReader(io.StringIO(done.stdout.decode("utf-8", "replace")), delimiter="\t", quoting=csv.QUOTE_NONE):
             if (row.get("text") or "").strip():

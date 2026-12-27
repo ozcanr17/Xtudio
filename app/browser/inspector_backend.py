@@ -1,6 +1,3 @@
-"""Process-owned Inspector engines and line-based local RPC."""
-from __future__ import annotations
-
 import ctypes
 import json
 import os

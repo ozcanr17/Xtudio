@@ -1,6 +1,3 @@
-"""Region-limited, multi-scale matching with explicit ambiguity handling."""
-from __future__ import annotations
-
 import math
 import os
 import sys
@@ -12,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.projects.project import ProjectError
-from .errors import AmbiguousTarget, AutomationError, MissingTarget
+from .errors import AmbiguousTarget, AutomationError, ComputerError, MissingTarget, StepError
 from .geometry import SCALES, Region, to_physical
 from .screen_text import ScreenText, contains, matches, plain, region_of
 
@@ -138,9 +135,9 @@ def read_image(path):
     try:
         image = cv2.imdecode(np.frombuffer(Path(path).read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
     except (OSError, cv2.error) as exc:
-        raise AutomationError(f"Could not read image: {path}") from exc
+        raise StepError(f"Could not read image: {path}") from exc
     if image is None:
-        raise AutomationError(f"Invalid image: {path}")
+        raise StepError(f"Invalid image: {path}")
     return image
 
 
@@ -150,7 +147,7 @@ def write_image(path, image):
     path.parent.mkdir(parents=True, exist_ok=True)
     success, encoded = cv2.imencode(path.suffix or ".png", image)
     if not success:
-        raise AutomationError(f"Could not encode image: {path}")
+        raise ComputerError(f"Could not encode image: {path}")
     path.write_bytes(encoded.tobytes())
 
 
@@ -188,7 +185,6 @@ def _compared(scene, tpl, method, weights, spread):
 def _agreement(scene, tpl, weights, spread=True):
     import cv2
     import numpy as np
-    # Correlation has no meaningful variance for solid-color templates.
     deviation = cv2.meanStdDev(tpl, mask=weights)[1].max()
     if deviation < 1:
         heat = _compared(scene, tpl, cv2.TM_SQDIFF, weights, spread)
@@ -372,7 +368,7 @@ def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30, 
     if pattern.strategy == "edge":
         scene = _edges(scene)
     if mask is not None and (mask.shape != template.shape[:2] or not np.any(mask)):
-        raise AutomationError("The image mask must match the template and have visible pixels.")
+        raise StepError("The image mask must match the template and have visible pixels.")
     candidates, reduced = [], {}
     loose = pattern.scales == SCALES and mask is None and pattern.strategy != "edge" and cv2.meanStdDev(template)[1].max() >= COARSE_CONTRAST
     for scale in (1.0,) if loose else pattern.scales:
@@ -491,7 +487,7 @@ class Vision:
         kind = value.get("type", "screen")
         identity = value.get("id")
         if identity and identity in visited:
-            raise AutomationError("Circular region reference.")
+            raise StepError("Circular region reference.")
         if kind == "monitor":
             index = int(value.get("monitor", 1))
             areas = self.monitors()
@@ -522,14 +518,14 @@ class Vision:
             x, y, w, h = value["rect"]
             return Region(parent.x + x, parent.y + y, w, h)
         if kind != "screen":
-            raise AutomationError(f"Unknown region type: {kind}")
+            raise StepError(f"Unknown region type: {kind}")
         return self.fitted(Region(*map(int, value["rect"])), value.get("monitor_area"))
 
     def screenshot(self, path=None, region=None):
         import numpy as np
         bounds = self.region(region)
         if bounds.intersect(self.monitors()[0]) != bounds:
-            raise AutomationError(f"Region is outside the virtual desktop: {bounds}")
+            raise StepError(f"Region is outside the virtual desktop: {bounds}")
         shot = np.array(self.capture().grab(bounds.as_dict()))[:, :, :3].copy()
         if path is not None:
             path = Path(path)
@@ -550,7 +546,7 @@ class Vision:
         if isinstance(value, dict):
             return Pattern.from_record(value)
         if not isinstance(value, str):
-            raise AutomationError("Expected an image pattern or repository key.")
+            raise StepError("Expected an image pattern or repository key.")
         key = value.removeprefix("images.")
         try:
             _, data = self.project.lookup("images", key)
@@ -565,7 +561,7 @@ class Vision:
         try:
             info = path.stat()
         except OSError as exc:
-            raise AutomationError(f"Image file is unavailable: {relative}") from exc
+            raise StepError(f"Image file is unavailable: {relative}") from exc
         fingerprint = (info.st_mtime_ns, info.st_size)
         cached = self._templates.get(path)
         if cached is None or cached[0] != fingerprint:
@@ -675,7 +671,6 @@ class Vision:
         raise MissingTarget(f"Image was not confirmed in {frames} consecutive frames: {pattern.file}")
 
     def video_find(self, target, *, source, similarity=None, region=None, frames=3, movement=24, stride=1, timeout=10):
-        """Find a stable template on an explicitly selected camera or local video file."""
         import cv2
         pattern, best = self.pattern(target), 0
         if similarity is not None:
@@ -684,7 +679,7 @@ class Vision:
         stream = cv2.VideoCapture(*((source, cv2.CAP_MSMF) if type(source) is int and sys.platform == "win32" else (index_or_path,)))
         try:
             if not stream.isOpened():
-                raise AutomationError(f"Could not open {'camera' if type(source) is int else 'video source'}: {source}")
+                raise ComputerError(f"Could not open {'camera' if type(source) is int else 'video source'}: {source}")
             stride = int(stride)
             if not 1 <= stride <= 120:
                 raise ValueError("Frame stride must be 1–120.")
@@ -723,7 +718,7 @@ class Vision:
         if operation in {"find_text", "wait_text", "click_text"}:
             action = options.pop("how", "click") if operation == "click_text" else operation.removesuffix("_text")
             if action not in {"find", "wait", *CLICKS}:
-                raise AutomationError(f"Unsupported image operation: {action}")
+                raise StepError(f"Unsupported image operation: {action}")
             return self.text_on_screen(action, value, region=region, timeout=timeout, **options)
         pattern, similarity = self.pattern(target), options.pop("similarity", None)
         if similarity is not None:
@@ -780,7 +775,7 @@ class Vision:
         if operation in {"click", "right_click", "double_click", "middle_click", "hover"}:
             with self.windows().holding(options.get("held")):
                 return self.windows().mouse(operation, *hit.point)
-        raise AutomationError(f"Unsupported image operation: {operation}")
+        raise StepError(f"Unsupported image operation: {operation}")
 
     def text_lines(self, region=None, lang=None, second=False):
         bounds = self.region(region)

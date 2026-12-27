@@ -1,4 +1,3 @@
-"""Validate the prepared runtime and local automation capabilities."""
 import ctypes
 import importlib
 import platform

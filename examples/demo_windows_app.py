@@ -1,12 +1,11 @@
-"""Native Windows QA fixture with actionable UIA controls."""
 from app.bootstrap import prepare
 
 prepare()
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLineEdit,
     QMainWindow, QMessageBox, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem,
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )

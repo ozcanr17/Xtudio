@@ -1,4 +1,3 @@
-"""Display names for structured actions. Saved automation keys stay language-independent."""
 from automation.actions import ACTIONS
 from app.language import tr
 
@@ -7,7 +6,7 @@ ACTION_NAMES = {
     "web.recorded_page": "Kayıtlı sayfaya geç", "web.scroll_to": "Sayfayı kaydır",
     "web.wait_load": "Sayfanın yüklenmesini bekle", "web.wait_text": "Sayfada yazı bekle", "web.type": "Klavyeden yaz", "web.wheel": "Fare tekerleğini çevir",
     "web.dialog_text": "Uyarı kutusunun yazısını oku", "web.pdf": "Sayfayı PDF olarak kaydet", "windows.type_text": "Açık pencereye yaz",
-    "assert.dialog": "Uyarı kutusunun yazısını doğrula", "assert.file": "Dosyanın bulunduğunu doğrula",
+    "assert.dialog": "Uyarı kutusunun yazısını doğrula", "assert.file": "Dosyanın bulunduğunu doğrula", "assert.pdf_text": "PDF’te yazı olduğunu doğrula",
     "web.tab": "Sekmeleri yönet", "web.history": "Sayfa geçmişinde gezin",
     "web.viewport": "Tarayıcı görünümünü boyutlandır", "web.zoom": "Sayfayı yakınlaştır",
     "web.dialog": "Tarayıcı iletişim kutusunu yönet", "web.storage": "Tarayıcı depolamasını yönet",
@@ -26,7 +25,7 @@ ACTION_NAMES = {
     "vision.compare": "Görselleri karşılaştır", "library.call": "Kütüphane işlevini çalıştır",
     "flow.if_visible": "Nesne görünüyorsa", "flow.if_text": "Sayfada yazı varsa", "flow.if_value": "Değer uyuyorsa", "flow.if_variable": "Değişken varsa", "flow.else": "Eğer değilse",
     "flow.shared": "Ortak adımları çalıştır", "flow.each_row": "Dosyadaki her satır için", "flow.each_value": "Listedeki her değer için", "flow.repeat": "Tekrarla",
-    "runtime.set": "Değişken ata", "data.part": "Yazının bir bölümünü al", "data.calculate": "Hesapla", "data.make": "Değer üret", "runtime.log": "İşlem günlüğüne yaz", "data.line": "Dosyaya satır ekle",
+    "runtime.set": "Değişken ata", "data.part": "Yazının bir bölümünü al", "data.calculate": "Hesapla", "data.make": "Değer üret", "data.pdf_text": "PDF yazısını oku", "data.request": "API isteği gönder", "runtime.log": "İşlem günlüğüne yaz", "data.line": "Dosyaya satır ekle",
     "runtime.wait": "Bekle", "comment": "Not ekle",
     "assert.equal": "Değerlerin eşitliğini doğrula", "assert.text": "Öğe metnini doğrula",
     "assert.text_contains": "Metnin bir bölümünü doğrula", "assert.visible": "Öğenin göründüğünü doğrula",
@@ -43,7 +42,7 @@ ACTION_NAMES = {
     "assert.table_rows": "Satır sayısını doğrula", "assert.table_cell": "Hücre metnini doğrula",
     "assert.window_exists": "Pencerenin açık olduğunu doğrula", "assert.similarity": "Görsel benzerliğini doğrula",
     "assert.ocr": "Ekrandaki yazıyı doğrula", "assert.screenshot": "Ekran görüntüsünü karşılaştır",
-    "assert.response": "Sunucu yanıtını doğrula",
+    "assert.response": "Sunucu yanıtını doğrula", "assert.request": "API yanıtını doğrula",
 }
 
 OBJECT_OPERATIONS = {
@@ -71,7 +70,7 @@ SHOWN = {
     "assert.color": "Ekran rengini kontrol et", "assert.audio": "Windows sesini kontrol et", "assert.equal": "İki değer eşit mi",
     "assert.range": "Sayı aralıkta mı", "assert.window_exists": "Pencere açık mı", "assert.image": "Ekranda görsel var mı",
     "assert.similarity": "Görselin benzerliğini kontrol et", "assert.ocr": "Ekrandaki yazıyı kontrol et", "assert.screenshot": "Ekran görüntüsünü karşılaştır",
-    "assert.response": "Sunucu yanıtını kontrol et", "assert.attribute": "HTML özelliğini kontrol et", "assert.css": "CSS özelliğini kontrol et",
+    "assert.response": "Sunucu yanıtını kontrol et", "assert.request": "API yanıtını kontrol et", "assert.pdf_text": "PDF’te yazı var mı", "assert.attribute": "HTML özelliğini kontrol et", "assert.css": "CSS özelliğini kontrol et",
     "assert.table_rows": "Satır sayısını kontrol et", "assert.table_cell": "Hücredeki yazıyı kontrol et", "object.read_attribute": "HTML özelliğini oku",
     "object.exists": "Var mı, sonucu oku", "object.visible": "Görünür mü, sonucu oku", "object.enabled": "Etkin mi, sonucu oku",
     "object.checked": "İşaretli mi, sonucu oku", "object.selected": "Seçili mi, sonucu oku",
@@ -86,6 +85,7 @@ FIELD_NAMES = {
     "how": "Ne alınsın?", "mark": "Hangi yazı?", "end": "Nereye kadar?", "sign": "İşlem", "kind": "Ne üretilsin?", "length": "Kaç karakter?", "days": "Kaç gün sonra? (0 bugün, -1 dün)", "form": "Yazılışı",
     "exact": "Pencere adı eşleşmesi", "to_x": "Bırakılacak yatay", "to_y": "Bırakılacak dikey", "amount": "Miktar",
     "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "must_change": "Tıkladıktan sonra sayfa değişmeli", "held": "Basılı tutulacak tuş", "at": "Nesnenin neresine?", "keep": "Sayfa zaten açıksa", "must_open": "Bu sürede açılmazsa", "calm": "Ne zaman tamam sayılsın?", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
+    "method": "Yöntem", "body": "Gönderilecek veri", "field": "Yanıttaki alan", "headers": "Başlıklar", "status": "Beklenen yanıt kodu",
     "shared": "Ortak adımlar", "file": "Veri dosyası", "values": "Değerler", "count": "Kaç kez", "on_error": "Bir turda hata olursa",
     "variable": "Değişken", "url": "Sayfa adresi", "value": "Değer", "expected": "Beklenen değer",
     "actual": "Karşılaştırılan değer", "browser": "Tarayıcı", "endpoint": "CDP adresi",

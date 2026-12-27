@@ -1,6 +1,3 @@
-"""Convenience API for Python automation scripts and project libraries."""
-from __future__ import annotations
-
 from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
@@ -45,32 +42,27 @@ def told(key, named=True):
 
 
 @told("web.open", False)
-def open_browser(browser: str = "chrome", **options):
-    """Open an isolated browser session using an installed browser."""
+def open_browser(browser="chrome", **options):
     return current().action("web.open", params={"browser": browser, **options})
 
 
 @told("web.navigate")
-def navigate(url: str):
-    """Navigate to a URL or a project-relative project: URI."""
+def navigate(url):
     return current().action("web.navigate", params={"url": url})
 
 
 @told("object.click")
 def click(target, **options):
-    """Click a unique logical object or image pattern."""
     return current().operate("click", target, **options)
 
 
 @told("object.write")
-def write(target, value: str, *, timeout: float | None = None):
-    """Replace the target field value."""
+def write(target, value, *, timeout=None):
     return current().action("object.write", target, {"value": value}, timeout)
 
 
 @told("object.select")
-def select(target, value, *, by: str = "label"):
-    """Select a dropdown option by label, value or index."""
+def select(target, value, *, by="label"):
     return current().operate("select", target, value=value, by=by)
 
 
@@ -85,37 +77,37 @@ def read_value(target):
 
 
 @told("object.wait_visible")
-def wait_visible(target, timeout: float | None = None):
+def wait_visible(target, timeout=None):
     return current().operate("wait_visible", target, timeout=timeout)
 
 
 @told("object.wait_hidden")
-def wait_hidden(target, timeout: float | None = None):
+def wait_hidden(target, timeout=None):
     return current().operate("wait_hidden", target, timeout=timeout)
 
 
 @told("object.exists")
-def exists(target) -> bool:
+def exists(target):
     return current().operate("exists", target)
 
 
 @told("assert.visible")
-def expect_visible(target, *, soft: bool = False, timeout: float | None = None):
+def expect_visible(target, *, soft=False, timeout=None):
     return current().action("assert.visible", target, {"soft": soft}, timeout)
 
 
 @told("assert.text")
-def expect_text(target, expected: str, *, soft: bool = False, timeout: float | None = None):
+def expect_text(target, expected, *, soft=False, timeout=None):
     return current().action("assert.text", target, {"expected": expected, "soft": soft}, timeout)
 
 
 @told("assert.equal", False)
-def expect_equal(expected, actual, *, soft: bool = False):
+def expect_equal(expected, actual, *, soft=False):
     return current().assertion(expected, actual, soft=soft)
 
 
 @told("web.window", False)
-def maximize_window(title: str | None = None):
+def maximize_window(title=None):
     if title:
         return Window(title).maximize()
     page = current().web.active()
@@ -129,17 +121,16 @@ def maximize_window(title: str | None = None):
 
 
 @told("web.zoom", False)
-def set_zoom(percent: int = 100):
+def set_zoom(percent=100):
     return current().web.zoom(percent)
 
 
 @told("vision.find")
-def find(pattern, *, region=None, timeout: float = 0) -> Match:
+def find(pattern, *, region=None, timeout=0):
     return current().vision.perform("find", pattern, region=region, timeout=timeout)
 
 
-def var(name: str):
-    """Get a scoped or env: variable."""
+def var(name):
     return current().lookup_variable(name)
 
 
@@ -148,8 +139,7 @@ def log(message):
 
 
 @told("")
-def action(name: str, /, target="", *, timeout: float | None = None, condition: bool = False, **params):
-    """Call any registered action from a Python test."""
+def action(name, /, target="", *, timeout=None, condition=False, **params):
     runtime = current()
     if condition:
         return runtime.meets(name, target, params, timeout)[0]
@@ -158,13 +148,12 @@ def action(name: str, /, target="", *, timeout: float | None = None, condition: 
 
 
 @told("runtime.library")
-def library(name: str, *args, **kwargs):
+def library(name, *args, **kwargs):
     return current().library(name, args, kwargs)
 
 
 @contextmanager
-def step(description: str):
-    """Write a structured Python step to the active test report."""
+def step(description):
     runtime = current()
     if runtime.python_step is None:
         yield

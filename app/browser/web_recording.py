@@ -1,6 +1,3 @@
-"""Turn captured browser events into independently editable replay steps."""
-from __future__ import annotations
-
 import copy
 from dataclasses import dataclass, field
 

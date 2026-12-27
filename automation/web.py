@@ -1,6 +1,3 @@
-"""Lazy Playwright browser session. Keep all calls on its owning thread."""
-from __future__ import annotations
-
 import base64
 import json
 import math
@@ -18,7 +15,7 @@ from . import browser_host, highlight as marker
 from .aim import container_of
 from .geometry import offset
 from .keys import lone_letter, page_keys, unknown_keys
-from .errors import AmbiguousTarget, AssertionFailure, AutomationError, MissingTarget, NoPage, StillThere, shifting
+from .errors import AmbiguousTarget, AssertionFailure, ComputerError, Mismatch, MissingTarget, NoPage, shifting, StepError, StillThere, TargetError
 from .fields import fitting, kept, refused
 from .passwords import Sealed
 from .screen_text import folded
@@ -313,25 +310,25 @@ class Web:
     def open(self, browser=None, *, endpoint=None, profile=None, executable=None, offline=None,
              window_bounds=None, maximized=False):
         if self.driver is not None:
-            raise AutomationError("A browser session is already open.")
+            raise StepError("A browser session is already open.")
         from playwright.sync_api import sync_playwright
 
         self.retired = False
         channel = self.config.get("chosen_browser") or browser or self.config.get("browser", "chrome")
         if channel not in BROWSER_CHANNELS:
-            raise AutomationError(f"Unknown browser channel: {channel}")
+            raise StepError(f"Unknown browser channel: {channel}")
         channel = self.channel = channel if executable else available(channel)
         connect = self.config.get("connect", "own")
         if not endpoint and not profile and not self.headless and connect != "own":
             endpoint = self.config.get("endpoint") if connect == "address" else browser_host.user_endpoint(channel, self.config.get("open_folder"), self.checkpoint)
             if not endpoint:
-                raise AutomationError(browser_host.not_allowed(channel))
+                raise StepError(browser_host.not_allowed(channel))
         if self.config.get("keep_open") and not (endpoint or profile or executable) and not self.phone():
             return self.open_kept(channel, offline)
         if not endpoint and not profile and self.config.get("kept_profile"):
             profile = Path(self.config["kept_profile"]) / channel
         if endpoint and urlparse(endpoint).hostname not in {"localhost", "127.0.0.1", "::1"}:
-            raise AutomationError("Use a local CDP endpoint for an explicitly prepared test profile.")
+            raise ComputerError("Use a local CDP endpoint for an explicitly prepared test profile.")
         self.driver = sync_playwright().start()
         try:
             options = {"headless": self.headless, "chromium_sandbox": True, "args": ["--disable-background-networking", *browser_host.QUIET]}
@@ -377,7 +374,7 @@ class Web:
                 self._temporary_profile.cleanup()
                 self._temporary_profile = None
             if profile and self.config.get("kept_profile") and "existing browser session" in str(exc):
-                raise AutomationError(tr("Saklanan tarayıcı oturumu başka bir pencerede açık. O tarayıcı penceresini kapatıp yeniden dene.")) from exc
+                raise ComputerError(tr("Saklanan tarayıcı oturumu başka bir pencerede açık. O tarayıcı penceresini kapatıp yeniden dene.")) from exc
             raise
 
     def phone(self):
@@ -405,9 +402,9 @@ class Web:
         try:
             self.browser = self.driver.chromium.connect_over_cdp(endpoint, timeout=limit * 1000)
         except PlaywrightError as exc:
-            raise AutomationError(tr("Açık tarayıcıya bağlanılamadı. Tarayıcının açık olduğunu ve bağlantı iznini verdiğini kontrol et.")) from exc
+            raise ComputerError(tr("Açık tarayıcıya bağlanılamadı. Tarayıcının açık olduğunu ve bağlantı iznini verdiğini kontrol et.")) from exc
         if not self.browser.contexts:
-            raise AutomationError("The CDP connection has no test context.")
+            raise ComputerError("The CDP connection has no test context.")
         self.context = self.browser.contexts[0]
 
     def open_kept(self, channel, offline=None, resume=False):
@@ -644,7 +641,7 @@ class Web:
 
     def download_to(self, locator, value, timeout):
         if self.config.get("downloads") == "block" and not self.attached:
-            raise AutomationError(tr("Dosya indirme engelli. Ayarlar > Açılır istemler bölümünden izin ver."))
+            raise StepError(tr("Dosya indirme engelli. Ayarlar > Açılır istemler bölümünden izin ver."))
         self.expecting_download = True
         try:
             if self.asks_downloads():
@@ -668,7 +665,7 @@ class Web:
                 deadline = time.monotonic() + timeout
                 while "completed" not in states.values():
                     if "canceled" in states.values() or time.monotonic() > deadline:
-                        raise AutomationError(tr("Dosya süresi içinde indirilemedi."))
+                        raise TargetError(tr("Dosya süresi içinde indirilemedi."))
                     self.active().wait_for_timeout(50)
                 done = next(key for key, state in states.items() if state == "completed")
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -686,12 +683,12 @@ class Web:
         while self.saving:
             checkpoint()
             if time.monotonic() >= deadline:
-                raise AutomationError(tr("{} dosyanın indirilmesi {} saniyede bitmedi, dosya kaydedilmedi.", self.saving, f"{limit:g}"))
+                raise TargetError(tr("{} dosyanın indirilmesi {} saniyede bitmedi, dosya kaydedilmedi.", self.saving, f"{limit:g}"))
             if not self.pulse(.05):
                 break
         lost, self.lost = self.lost, []
         if lost:
-            raise AutomationError(tr("Dosya indirilemedi: {}", ", ".join(lost)))
+            raise TargetError(tr("Dosya indirilemedi: {}", ", ".join(lost)))
 
     def setup_page_scripts(self):
         scripts = self.scripts = []
@@ -780,7 +777,7 @@ class Web:
 
     def dialog(self, policy="dismiss", text=None):
         if policy not in {"accept", "dismiss", "error"}:
-            raise AutomationError(tr("Kutuya verilecek yanıt geçersiz: {}. Kabul et, Reddet veya Hata ver seç.", policy))
+            raise StepError(tr("Kutuya verilecek yanıt geçersiz: {}. Kabul et, Reddet veya Hata ver seç.", policy))
         self.dialog_policy, self.dialog_reply = policy, text
 
     @property
@@ -1039,7 +1036,7 @@ class Web:
         if index is None and self.context is not None:
             index = self.pages.index(self.active())
         if self.context is None or type(index) is not int or index < 0:
-            raise AutomationError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı aç."))
+            raise StepError(tr("Kayıtlı sekmeye geçmek için tarayıcıyı aç."))
         if follow and url and index == len(self.pages):
             self.await_page(index, min(POPUP_WAIT, timeout))
         pages = self.pages
@@ -1066,7 +1063,7 @@ class Web:
             for state in ("load", *(("networkidle",) if calm else ())):
                 page.wait_for_load_state(state, timeout=max(1, (deadline - time.monotonic()) * 1000))
         except PlaywrightTimeout as exc:
-            raise AutomationError(tr("Sayfa {} saniyede tam yüklenmedi.", f"{timeout:g}")) from exc
+            raise TargetError(tr("Sayfa {} saniyede tam yüklenmedi.", f"{timeout:g}")) from exc
         return page.url
 
     def wait_text(self, expected, present=True, timeout=10):
@@ -1080,7 +1077,7 @@ class Web:
 
     def wheel(self, direction="down", amount=3):
         if direction not in TURNS:
-            raise AutomationError(tr("Tekerleğin yönü geçersiz: {}. Aşağı, yukarı, sağa veya sola seç.", direction))
+            raise StepError(tr("Tekerleğin yönü geçersiz: {}. Aşağı, yukarı, sağa veya sola seç.", direction))
         page, (across, along) = self.active(), TURNS[direction]
         if self.steered is not page:
             page.mouse.move(*page.evaluate("() => [innerWidth / 2, innerHeight / 2]"))
@@ -1121,7 +1118,7 @@ class Web:
             raise MissingTarget("The target has no visible bounds.")
         spot = {"x": bounds["width"] / 2 + across, "y": bounds["height"] / 2 + down}
         if not (0 <= spot["x"] <= bounds["width"] and 0 <= spot["y"] <= bounds["height"]):
-            raise AutomationError(tr("Tıklanacak nokta nesnenin dışında kalıyor. Nesne {} x {} piksel.", round(bounds["width"]), round(bounds["height"])))
+            raise Mismatch(tr("Tıklanacak nokta nesnenin dışında kalıyor. Nesne {} x {} piksel.", round(bounds["width"]), round(bounds["height"])))
         return spot
 
     def drag_by(self, locator, x, y, timeout, at=None):
@@ -1184,7 +1181,7 @@ class Web:
         except PlaywrightTimeout as exc:
             address = locator.evaluate("el => (el.closest('a[href]') || el.querySelector('a[href]'))?.href || ''") if page.url else ""
             if not address:
-                raise AutomationError(tr("Bu öğe yeni sekmede açılmıyor. Bağlantısı olan bir öğe seç.")) from exc
+                raise StepError(tr("Bu öğe yeni sekmede açılmıyor. Bağlantısı olan bir öğe seç.")) from exc
             fresh = self.context.new_page()
             fresh.goto(address, wait_until="domcontentloaded")
         self.show_page(fresh)
@@ -1206,7 +1203,7 @@ class Web:
                 self.await_page(index, min(TAB_WAIT, timeout or TAB_WAIT))
             pages = self.pages
             if not 0 <= index < len(pages):
-                raise AutomationError(f"Tab index {index} is out of range.")
+                raise StepError(f"Tab index {index} is out of range.")
             return self.show_page(pages[index])
         if operation == "close_others":
             kept = self.active()
@@ -1220,7 +1217,7 @@ class Web:
             closing.close()
             self.page = None
             return self.show_page(following) if following else None
-        raise AutomationError(tr("Sekme için geçersiz işlem: {}", operation))
+        raise StepError(tr("Sekme için geçersiz işlem: {}", operation))
 
     def history(self, direction):
         page = self.active()
@@ -1234,25 +1231,25 @@ class Web:
             session.detach()
         place = trail["currentIndex"] + (1 if direction == "forward" else -1)
         if not 0 <= place < len(trail["entries"]) or trail["entries"][place]["url"] == "about:blank":
-            raise AutomationError(tr("Gidilecek sonraki sayfa yok.") if direction == "forward" else tr("Geri dönülecek sayfa yok."))
+            raise StepError(tr("Gidilecek sonraki sayfa yok.") if direction == "forward" else tr("Geri dönülecek sayfa yok."))
         (page.go_forward if direction == "forward" else page.go_back)(wait_until="commit")
         page.wait_for_function("document.readyState !== 'loading'")
         return page.url
 
     def viewport(self, width, height):
         if min(width, height) < SMALLEST_VIEW:
-            raise AutomationError(tr("Görünüm en az {} x {} piksel olmalı.", SMALLEST_VIEW, SMALLEST_VIEW))
+            raise StepError(tr("Görünüm en az {} x {} piksel olmalı.", SMALLEST_VIEW, SMALLEST_VIEW))
         self.active().set_viewport_size({"width": width, "height": height})
 
     def zoom(self, percent=100):
         if not 25 <= percent <= 500:
-            raise AutomationError(tr("Yakınlaştırma yüzde 25 ile 500 arasında olmalı."))
+            raise StepError(tr("Yakınlaştırma yüzde 25 ile 500 arasında olmalı."))
         self.active().evaluate(f"({_ZOOM})({percent})")
         self.context.add_init_script(f"({_ZOOM})({percent})")
 
     def window(self, state="fullscreen"):
         if state not in WINDOW_STATES:
-            raise AutomationError(tr("Tarayıcı penceresi için geçersiz durum: {}", state))
+            raise StepError(tr("Tarayıcı penceresi için geçersiz durum: {}", state))
         page = self.active()
         if self.headless:
             return state
@@ -1358,9 +1355,9 @@ class Web:
             if operation == "clear":
                 return self.context.clear_cookies()
         if area not in {"local", "session"} or operation not in {"read", "write", "clear"}:
-            raise AutomationError(tr("Tarayıcı deposu için geçersiz seçim. Yerel depolama, Oturum depolaması veya Çerezler seç."))
+            raise StepError(tr("Tarayıcı deposu için geçersiz seçim. Yerel depolama, Oturum depolaması veya Çerezler seç."))
         if operation == "write" and not key:
-            raise AutomationError(tr("Saklanacak değer için bir anahtar yaz."))
+            raise StepError(tr("Saklanacak değer için bir anahtar yaz."))
         return self.active().evaluate("""([area,op,k,v]) => {
             const s = area === 'local' ? localStorage : sessionStorage;
             if (op === 'write') return s.setItem(k, v);
@@ -1372,7 +1369,7 @@ class Web:
         if isinstance(spec, str):
             spec = {"kind": "css", "value": spec}
         if not isinstance(spec, dict) or spec.get("kind") not in LOCATOR_KEYS:
-            raise AutomationError(f"Invalid web locator: {spec!r}")
+            raise StepError(f"Invalid web locator: {spec!r}")
         page = self.active()
         scope = page
         for frame in spec.get("frames", []):
@@ -1384,7 +1381,7 @@ class Web:
             scope = scope.locator(spec["scope"])
         kind, value = spec["kind"], spec.get("value")
         if not isinstance(value, str) or not value:
-            raise AutomationError(f"Missing value for {kind} locator.")
+            raise StepError(f"Missing value for {kind} locator.")
         if kind == "role":
             options = {"name": spec["name"], "exact": True} if "name" in spec else {}
             role = scope.get_by_role(value, include_hidden=bool(spec.get("unseen")), **options)
@@ -1441,7 +1438,6 @@ class Web:
                 if not bound.count():
                     return self._present(locator, deadline)
         if remaining() >= 90:
-            # Let the browser paint the outline before a click can navigate away.
             self.active().wait_for_timeout(85)
         return bound if bound.count() else locator
 
@@ -1628,12 +1624,12 @@ class Web:
     def _fill_sealed(self, locator, sealed, **delay):
         address = locator.evaluate(PASSWORD_GUARD.read_text(encoding="utf-8"), **delay)
         if address is None:
-            raise AutomationError(tr("Bu alan yazılanı gösteriyor, kayıtlı parola yazılmadı. Kayıtlı parola yalnız parola alanına yazılır."))
+            raise StepError(tr("Bu alan yazılanı gösteriyor, kayıtlı parola yazılmadı. Kayıtlı parola yalnız parola alanına yazılır."))
         password = sealed.open(address)
         locator.fill(password, **delay)
         self.confirm(locator, "password", password, "", True)
         if locator.count() and locator.evaluate("el => el.type", timeout=1000) != "password":
-            raise AutomationError(tr("Sayfa parola alanını görünür yazıya çevirdi, yazılan parola silindi."))
+            raise TargetError(tr("Sayfa parola alanını görünür yazıya çevirdi, yazılan parola silindi."))
 
     def _fill(self, locator, value, secret, **delay):
         from playwright.sync_api import Error as PlaywrightError
@@ -1673,7 +1669,7 @@ class Web:
         while self.trail.silent(self):
             self.checkpoint()
             if time.monotonic() >= deadline:
-                raise AutomationError(tr("Tıklamadan sonra sayfada bir değişiklik olmadı."))
+                raise TargetError(tr("Tıklamadan sonra sayfada bir değişiklik olmadı."))
             self.active().wait_for_timeout(80)
 
     def in_row(self, table, row, deadline, column=0, part=None):
@@ -1794,12 +1790,12 @@ class Web:
         elif operation == "media_seek":
             seconds = float(options["seconds"])
             if seconds < 0:
-                raise ValueError(tr("Saniye sıfır veya daha büyük olmalıdır."))
+                raise ValueError(tr("Saniye sıfır veya daha büyük olmalı."))
             result = locator.evaluate(_SEEK, seconds, **delay)
         elif operation == "media_volume":
             percent = float(options["percent"])
             if not 0 <= percent <= 100:
-                raise ValueError(tr("Ses düzeyi 0 ile 100 arasında olmalıdır."))
+                raise ValueError(tr("Ses düzeyi 0 ile 100 arasında olmalı."))
             result = locator.evaluate("""(el, volume) => {
                 if (!(el instanceof HTMLMediaElement)) throw new TypeError('Expected HTML media.');
                 el.volume = volume; return Math.round(el.volume * 100);
@@ -1813,7 +1809,7 @@ class Web:
             else:
                 related = locator.get_attribute("aria-controls", **delay) or locator.get_attribute("aria-owns", **delay)
                 if not related:
-                    raise AutomationError(tr("Bu özel seçim alanı seçenek listesini erişilebilir olarak bağlamıyor."))
+                    raise TargetError(tr("Bu özel seçim alanı seçenek listesini erişilebilir olarak bağlamıyor."))
                 if locator.get_attribute("aria-expanded", **delay) != "true":
                     locator.click(**delay)
                 frame = locator.evaluate_handle("el => el.getRootNode()", **delay)
@@ -1882,8 +1878,8 @@ class Web:
                         ready:el.readyState, ended:el.ended};
             }""", operation, **delay)
         else:
-            raise AutomationError(f"Unsupported web operation: {operation}")
+            raise StepError(f"Unsupported web operation: {operation}")
         if self.dialog_note:
             message, self.dialog_note = self.dialog_note, ""
-            raise AutomationError(f"Unexpected browser dialog: {message}")
+            raise TargetError(f"Unexpected browser dialog: {message}")
         return result

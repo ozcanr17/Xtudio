@@ -1,4 +1,3 @@
-"""Initialize project-local dependencies without installing anything."""
 import ctypes
 import os
 import site

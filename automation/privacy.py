@@ -8,6 +8,10 @@ def secret_name(name):
     return bool(SECRET_WORDS.search(str(name).replace(" ", "_")))
 
 
+def secret_header(name):
+    return secret_name(name) or str(name).strip().lower() in {"authorization", "proxy-authorization", "cookie"}
+
+
 def secret_object(definition):
     if not isinstance(definition, dict):
         return False

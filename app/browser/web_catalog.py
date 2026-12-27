@@ -1,6 +1,3 @@
-"""Editable browser inventory with stable IDs, stored groups and stored variable names."""
-from __future__ import annotations
-
 import copy
 import json
 import re
@@ -111,6 +108,12 @@ def route_name(url):
     query = unquote(parts.query.replace("+", " ")).split("&")[0]
     view = unquote(parts.fragment.split("?")[0].strip("!/")).rsplit("/", 1)[-1] if parts.fragment.startswith(("/", "!/")) else ""
     return " ".join(part for part in ((view,) if view else (tail, query)) if part)[:40]
+
+
+def fine_route(url):
+    parts = urlsplit(url)
+    query = unquote(parts.query.replace("+", " ")).split("&", 1)[1:]
+    return " ".join(part for part in (*query, parts.fragment and "#" + unquote(parts.fragment)) if part)[:40]
 
 
 def step_page(title, url):
@@ -324,6 +327,9 @@ class WebCatalog:
             route = route_name(node.get("url") or "")
             if route and (twins or parent and same_name(name, display_name(parent))) and not name.endswith(route):
                 name = f"{name} · {route}"
+            detail = fine_route(node.get("url") or "")
+            if detail and any(route_name(group.get("url") or "") == route for group in twins):
+                name = f"{name} {detail}"
         elif parent and same_name(name, display_name(parent)):
             name += tr(" bölümü")
         return name
@@ -592,7 +598,7 @@ class WebCatalog:
             return self._without_variable(node)
         parts = name.strip().split(".")
         if any(not part or ascii_key(part, "x") != part for part in parts):
-            raise ProjectError(tr("Değişken adında küçük harf, rakam ve alt çizgi kullan. Ad bir harfle başlamalıdır."))
+            raise ProjectError(tr("Değişken adında küçük harf, rakam ve alt çizgi kullan. Ad bir harfle başlamalı."))
         if len(parts) == 1 and name.strip() in reserved_names():
             raise ProjectError(tr("{} adı Xtudio işlevlerine ayrılmış. Başka bir ad yaz.", name.strip()))
         name, old = ".".join(parts), node.get("variable") or ""

@@ -1,8 +1,7 @@
-"""Read Windows render peaks or measure HTML media PCM without a microphone."""
 import sys
 import time
 
-from .errors import AutomationError
+from .errors import ComputerError
 
 WEB_SIGNAL = """async (media, [duration, threshold]) => {
     if (!(media instanceof HTMLMediaElement) || typeof media.captureStream !== 'function')
@@ -53,14 +52,13 @@ def web_signal(locator, *, seconds=2, threshold=0.01, timeout=10):
     seconds, threshold = _settings(seconds, threshold)
     result = locator.evaluate(WEB_SIGNAL, [seconds, threshold], timeout=max(1, timeout * 1000))
     if not result["supported"]:
-        raise AutomationError(result["reason"])
+        raise ComputerError(result["reason"])
     return result
 
 
 def measure(*, process=None, seconds=2, threshold=0.01, checkpoint=lambda: None):
-    """Observe the default render device or render sessions matching an executable or PID."""
     if sys.platform != "win32":
-        raise AutomationError("Audio endpoint measurement requires Windows.")
+        raise ComputerError("Audio endpoint measurement requires Windows.")
     from comtypes import COMError
     from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
 
@@ -68,10 +66,10 @@ def measure(*, process=None, seconds=2, threshold=0.01, checkpoint=lambda: None)
     try:
         device = AudioUtilities.GetSpeakers()
         if device is None:
-            raise AutomationError("Windows has no default render endpoint.")
+            raise ComputerError("Windows has no default render endpoint.")
         endpoint = device._dev.Activate(IAudioMeterInformation._iid_, 1, None).QueryInterface(IAudioMeterInformation)
     except COMError as exc:
-        raise AutomationError("Windows has no accessible default render endpoint.") from exc
+        raise ComputerError("Windows has no accessible default render endpoint.") from exc
     deadline, refresh = time.monotonic() + seconds, 0
     peak, observed, meters = 0.0, set(), []
     while True:
