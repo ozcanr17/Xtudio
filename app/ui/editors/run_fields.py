@@ -13,7 +13,7 @@ from app.ui.components.sheet import SPACE, Sheet, text_label
 from app.ui.components.theme import scaled
 from app.ui.components.widgets import CodeEdit, button, combo, format_json, heading, muted, set_glyph
 
-CAPTION = scaled(178)
+CAPTION = 178
 BACKGROUND = ((False, tr("Tarayıcıyı göster")), (True, tr("Arka planda, göstermeden")))
 SESSION = ((True, tr("Temiz oturumla başla")), (False, tr("Girişleri ve çerezleri koru")))
 TABS = ((True, tr("Evet")), (False, tr("Hayır")))
@@ -58,7 +58,7 @@ class RunFields(QWidget):
             grid = QGridLayout()
             grid.setHorizontalSpacing(16)
             grid.setVerticalSpacing(8)
-            grid.setColumnMinimumWidth(0, CAPTION)
+            grid.setColumnMinimumWidth(0, scaled(CAPTION))
             grid.setColumnStretch(1, 1)
             grid.addWidget(caption, 0, 0, 1, 2)
             for row, (key, label, options, usual, tip) in enumerate(entries, 1):

@@ -35,7 +35,7 @@ KINDS = {
     "object.select": (tr("Seçim"), "combobox"), "object.check": (tr("İşaretleme"), "checkbox"), "object.uncheck": (tr("İşaretleme"), "checkbox"),
     "object.press": (tr("Tuş"), "textbox"), "object.upload": (tr("Dosya"), "upload"), "object.download": (tr("Dosya"), "download"),
     "object.drag": (tr("Sürükleme"), "pick"), "object.drag_by": (tr("Sürükleme"), "pick"), "web.scroll_to": (tr("Kaydırma"), "down"),
-    "object.click_row": (tr("Tıklama"), "pick"), "data.line": (tr("Dosya"), "download"), "object.cell": (tr("Okuma"), "table"), "object.row_count": (tr("Okuma"), "table"),
+    "object.click_row": (tr("Tıklama"), "pick"), "data.line": (tr("Dosya"), "download"), "data.pdf_text": (tr("Okuma"), "text"), "data.request": ("API", "link"), "object.cell": (tr("Okuma"), "table"), "object.row_count": (tr("Okuma"), "table"),
     "object.scroll_element_to": (tr("Kaydırma"), "down"), "runtime.wait": (tr("Bekleme"), "clock"), "comment": (tr("Not"), "text"),
     "object.wait_visible": (tr("Bekleme"), "clock"), "object.wait_hidden": (tr("Bekleme"), "clock"), "object.hover": (tr("Üzerine gelme"), "pick"),
     "library.call": (tr("Kütüphane"), "group"), "web.close": (tr("Tarayıcı"), "browser"), "web.window": (tr("Tarayıcı"), "browser"),
@@ -130,6 +130,13 @@ def value_text(step, default=10):
         if action == "web.wait_text":
             return f"{tr('“{}” görünsün', words) if shown else tr('“{}” kaybolsun', words)}, {longest(step, default)}"
         return tr("“{}” görünmeli", words) if shown else tr("“{}” görünmemeli", words)
+    if action in {"data.request", "assert.request"}:
+        asked = f"{params.get('method') or 'GET'}  {page_label(params['url']) if str(params.get('url') or '').startswith('http') else params.get('url') or ''}"
+        wanted = " = ".join(filter(None, (text_value(params.get("field") or ""), text_value(params.get("expected") or ""))))
+        return f"{asked}  ·  {wanted}" if wanted else asked
+    if action in {"data.pdf_text", "assert.pdf_text"}:
+        name, words = Path(str(params.get("path") or "")).name, text_value(params.get("expected") or "")
+        return f"{name}  ·  {tr('“{}” geçmeli', words)}" if words else name
     if action == "web.wait_load":
         return f"{tr('Arkadan gelen veriler de bitince') if params.get('calm') else tr('Sayfa yüklenince')}, {longest(step, default)}"
     if action == "web.open":
@@ -271,17 +278,16 @@ def compared(step, event):
     if event.get("status") != "FAIL" or "actual" not in event:
         return ()
     expected = value_text(step)
-    if "${" in expected:
+    if "${" in expected or step.get("action") == "assert.pdf_text":
         expected = text_value(event.get("expected"))
-    place = tr("Sayfada") if step["action"] not in {"assert.equal", "assert.range"} else tr("Bulunan")
-    return (tr("Beklenen"), expected), (place, actual_text(step, event["actual"]))
+    return (tr("Beklenen"), expected), (tr("Bulunan"), actual_text(step, event["actual"]))
 
 
 def result_note(step, event):
     status, parts = event.get("status"), []
     if values := compared(step, event):
-        (_, expected), (place, found) = values
-        parts = [(tr("Beklenen: {}. {}: ", expected, place), "text"), (found, "strong")]
+        (_, expected), (_, found) = values
+        parts = [(tr("Beklenen: {}. Bulunan: ", expected), "text"), (found, "strong")]
     elif status in {"FAIL", "ERROR"}:
         parts = [(explain(event.get("message") or ""), "error")]
     elif note := opinion_note(event):
@@ -378,8 +384,8 @@ class TestNames(StepNames):
         target = step.get("target")
         if isinstance(target, str) and target:
             return self.saved[target][0] if target in self.saved else super().object(step) if is_image(target) else target
-        if isinstance(target, dict) and step.get("catalog_id") not in self.objects:
-            return short_text(step.get("object_name") or "") or step.get("description") or tr("Gömülü seçici")
+        if target and isinstance(target, dict) and step.get("catalog_id") not in self.objects:
+            return short_text(step.get("object_name") or "") or step.get("description") or tr("Adsız nesne")
         if step["action"] in SPOKEN or isinstance(target, dict):
             return super().object(step)
         return step.get("description") or step_label(step)

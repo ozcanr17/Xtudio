@@ -1,13 +1,12 @@
 import math
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from app.bootstrap import ROOT
 from app.projects.demo import create_demo
-from app.projects.project import new_step, read_json
+from app.projects.project import new_step
 from automation.errors import AmbiguousTarget, AutomationError, MissingTarget
 from automation.geometry import Region, to_physical
 from automation.inspection import WebInspector

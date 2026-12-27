@@ -7,12 +7,12 @@ from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QStac
 
 from app.language import folded, tr
 from app.projects.project import read_json, slug
-from app.projects.run_history import FAILED, delete_run, export_run, film_of, grouped, outcome_of, runs
+from app.projects.run_history import FAILED, delete_run, drop_films, export_run, film_of, films_in, grouped, outcome_of, runs, runs_of, size_text
 from automation.labels import status_label
 from automation.messages import explain
 from automation.reporting import all_steps, moment, stability, stability_text, tally
 from app.ui.shell.footer import ElidedLabel
-from app.ui.components.film_view import film_choice, watch
+from app.ui.components.film_view import confirm_erase, film_choice, watch
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import ask
 from app.ui.steps.result_strip import ResultStrip
@@ -22,7 +22,7 @@ from app.ui.steps.step_view import RESULTS
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import Menu, Splitter, blank_page, button, clearable, combo, glyph_button, heading, muted
 
-FILTERS = ((tr("Hepsi"), "all"), (tr("Başarılı"), "passed"), (tr("Başarısız"), "failed"), (tr("Bakılacak"), "review"), (tr("Denemeler hariç"), "full"))
+FILTERS = ((tr("Hepsi"), "all"), (tr("Başarılı"), "passed"), (tr("Başarısız"), "failed"), (tr("Bakılacak"), "review"), (tr("Denemeler hariç"), "full"), (tr("Testi silinenler"), "gone"))
 FILES = ((tr("Tek dosya rapor (HTML)"), ".html"), (tr("Rapor ve görüntüler (ZIP)"), ".zip"), (tr("Tablo (CSV)"), ".csv"),
          (tr("JUnit (XML)"), ".xml"), (tr("Ham veri (JSON)"), ".json"))
 RECENT, CROWDED = 20, 12
@@ -196,6 +196,7 @@ class ResultsPage(QWidget):
     def refresh(self, select=""):
         self.root = self.studio.project_root()
         self.records = runs(self.project) if self.project else []
+        self.alive = {data.get("id") for _, data in self.project.catalog("test_cases")} if self.project else set()
         self.fill(select or (self.record or {}).get("id", ""))
 
     def show_run(self, identifier):
@@ -204,12 +205,17 @@ class ResultsPage(QWidget):
             self.kind.setCurrentIndex(0)
         self.refresh(identifier)
 
+    def gone(self, record):
+        return any(record["ids"]) and not self.alive & set(record["ids"])
+
+    def fits(self, record, kind):
+        return {"all": True, "full": not record["trial"], "review": record["waiting"], "gone": self.gone(record)}.get(kind, (record["status"] == "PASS") == (kind == "passed"))
+
     def fill(self, select=""):
         forced = bool(select)
         query, kind = folded(self.search.text()), self.kind.currentData()
         select = select or (self.record or {}).get("id", "")
-        self.shown = [record for record in self.records if query in folded(record["name"])
-                      and (kind == "all" or (not record["trial"] if kind == "full" else record["waiting"] if kind == "review" else (record["status"] == "PASS") == (kind == "passed")))]
+        self.shown = [record for record in self.records if query in folded(record["name"]) and self.fits(record, kind)]
         self.lines, spans = [], {}
         for block in grouped(self.shown):
             spans.setdefault(period(block[1][0]["started"]), []).append(block)
@@ -285,7 +291,7 @@ class ResultsPage(QWidget):
         if level:
             return Cell(self.moment_of(record), glyph, tone=color, level=1, mark="clock" if plan else "", aside=duration(record["duration"]))
         parts = [duration(record["duration"]), *([tr("deneme")] if record["trial"] else []),
-                 *([tr("set, {} test", record["cases"])] if record["suite"] else []), *self.look_parts(record)]
+                 *([tr("set, {} test", record["cases"])] if record["suite"] else []), *([tr("testi silinmiş")] if self.gone(record) else []), *self.look_parts(record)]
         return Cell(record["name"], glyph, strong=True, tone=color, sub=" · ".join(parts), mark="clock" if plan else "", aside=self.moment_of(record))
 
     @staticmethod
@@ -325,8 +331,26 @@ class ResultsPage(QWidget):
         if not chosen:
             menu.exec(self.list.viewport().mapToGlobal(position))
             return
-        menu.addAction(tr("Seçilen {} sonucu sil", len(chosen)) if len(chosen) > 1 else tr("Sonucu sil"), self.remove)
+        self.add_removals(menu)
         menu.exec(self.list.viewport().mapToGlobal(position))
+
+    def add_removals(self, menu):
+        chosen = self.chosen()
+        films = [film for record in chosen for film in films_in(self.project, record, self.case if record is self.record else None)]
+        if films:
+            size = size_text(sum(self.project.path(film).stat().st_size for film in films))
+            menu.addAction(tr("Yalnız videoyu sil ({})", size) if len(films) == 1 else tr("Yalnız {} videoyu sil ({})", len(films), size), lambda: self.remove_films(films))
+        menu.addAction(tr("Seçilen {} sonucu sil", len(chosen)) if len(chosen) > 1 else tr("Sonucu sil"), self.remove)
+        if len(chosen) == 1 and not chosen[0]["suite"] and len(set(chosen[0]["ids"])) == 1:
+            kin = [record for record in runs_of(self.project, chosen[0]["ids"][0]) if not record["suite"] and len(set(record["ids"])) == 1]
+            if len(kin) > 1:
+                menu.addAction(tr("Bu testin bütün sonuçlarını sil ({})", len(kin)), lambda: self.remove(kin))
+
+    def remove_films(self, films):
+        if confirm_erase(self, len(films)):
+            self.studio.call(lambda: drop_films(self.project, films))
+            self.refresh()
+            self.studio.footer.message(tr("{} video silindi.", len(films)))
 
     def selected(self):
         rows = self.list.rows()
@@ -381,6 +405,7 @@ class ResultsPage(QWidget):
         same = [entry for entry in self.records if entry["name"] == record["name"]][:RECENT]
         self.trend.show_records(same[::-1])
         self.film_btn.setVisible(bool(self.films()))
+        self.set_running(self.studio.is_running())
         self.show_steps()
 
     def shown_cases(self):
@@ -432,12 +457,16 @@ class ResultsPage(QWidget):
     def watch(self):
         films = self.films()
         if len(films) == 1:
-            watch(self, self.project, films[0], films[0]["name"])
+            self.play(films[0])
         elif films:
             menu = Menu("", self)
             for index, case in enumerate(films, 1):
-                menu.addAction(f"{index}.  {case['name']}  ·  {status_label(case['status'])}", lambda case=case: watch(self, self.project, case, case["name"]))
+                menu.addAction(f"{index}.  {case['name']}  ·  {status_label(case['status'])}", lambda case=case: self.play(case))
             menu.exec(self.film_btn.mapToGlobal(self.film_btn.rect().bottomLeft()))
+
+    def play(self, case):
+        if watch(self, self.project, case, case["name"]):
+            self.refresh()
 
     def show_in_test(self, case, step=None):
         results = {}
@@ -467,7 +496,7 @@ class ResultsPage(QWidget):
         menu.addAction(tr("Raporu tarayıcıda aç"), self.open_file)
         menu.addAction(tr("Sonuç klasörünü aç"), lambda: self.studio.open_external(Path(self.record["path"]).parent))
         menu.addSeparator()
-        menu.addAction(tr("Seçilen {} sonucu sil", len(self.chosen())) if len(self.chosen()) > 1 else tr("Sonucu sil"), self.remove)
+        self.add_removals(menu)
         menu.exec(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
 
     def open_file(self):
@@ -482,8 +511,8 @@ class ResultsPage(QWidget):
     def rerun(self):
         self.studio.run(cases=list(dict.fromkeys(case["id"] for _, case in self.shown_cases() if case.get("id"))))
 
-    def remove(self):
-        chosen = self.chosen()
+    def remove(self, records=None):
+        chosen = records or self.chosen()
         if not chosen or not ask(self, tr("Sonucu sil"), tr("“{}” sonucu, görüntüleri ve videoları silinsin mi? Bu işlem geri alınamaz.", chosen[0]["name"]) if len(chosen) == 1 else
                                  tr("Seçilen {} sonuç, görüntüleri ve videoları silinsin mi? Bu işlem geri alınamaz.", len(chosen)), tr("Sil"), tr("Vazgeç"), danger=True):
             return
@@ -495,5 +524,7 @@ class ResultsPage(QWidget):
         self.studio.footer.message(tr("{} sonuç silindi.", len(chosen)))
 
     def set_running(self, running):
-        self.again_btn.setEnabled(not running)
+        missing = bool(self.record) and self.gone(self.record)
+        self.again_btn.setEnabled(not running and not missing)
+        self.again_btn.setToolTip(tr("Bu test silinmiş, yeniden çalıştırılamaz.") if missing else "")
 

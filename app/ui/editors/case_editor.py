@@ -1,7 +1,7 @@
 import json
 import re
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from app.code_completion import Completer
@@ -456,7 +456,8 @@ class CaseEditor(Editor):
             self.show_summary()
 
     def watch(self):
-        watch(self, self.project, self.outcome, self.data["name"])
+        if watch(self, self.project, self.outcome, self.data["name"]):
+            self.show_summary()
 
     def finish(self, event):
         self.running, self.outcome = False, event
@@ -465,7 +466,10 @@ class CaseEditor(Editor):
         if self.steps:
             for key in [key for key, item in self.steps.results.items() if item["status"] == "RUNNING"]:
                 del self.steps.results[key]
-            self.steps.refresh()
+            shown = (self.panel.saved or {}).get("id")
+            self.steps.refresh(next((row for row, step in enumerate(self.steps.steps) if step["id"] == shown), None))
+            if not shown:
+                self.show_selected()
         if self.trace:
             for key in [key for key, item in self.trace.steps.items() if item["status"] == "RUNNING"]:
                 del self.trace.steps[key]
@@ -528,12 +532,6 @@ class CaseEditor(Editor):
             self.header.panel_btn.setVisible(steps and self.panel.isHidden())
         elif steps and not narrow and self.script is None:
             self.panel.show()
-        self.fit_steps()
-
-    def fit_steps(self):
-        if self.steps:
-            QTimer.singleShot(0, self, lambda: self.steps.set_narrow(self.steps.width() < scaled(560)))
-
 
     def toggle_panel(self):
         self.panel.setVisible(self.panel.isHidden())
@@ -541,7 +539,6 @@ class CaseEditor(Editor):
         if self.narrow:
             width = self.panel.minimumWidth()
             self.split.setSizes([max(1, self.width() - width - self.split.handleWidth()), width])
-        self.fit_steps()
 
     def open_menu(self):
         menu = Menu(parent=self)

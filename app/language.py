@@ -34,9 +34,8 @@ def translations():
     return json.loads(Path(__file__).with_name("english.json").read_text(encoding="utf-8"))
 
 
-def tr(text, *values, context=""):
-    known = translations()
-    text = known.get(f"{context}/{text}") or known.get(text, text)
+def tr(text, *values):
+    text = translations().get(text, text)
     if not values:
         return text
     text = text.format(*values)

@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QFileDialog, QLineEdit
 from app.projects.image_store import is_dynamic, open_windows, region_source, save_region, usages
 from app.projects.project import read_json
 from app.language import tr
-from app.ui.components.path_field import IMAGES
+from app.ui.components.path_field import FILTERS
 from app.ui.components.screen_overlay import choose_area, choose_pattern
 from app.ui.components.sheet import Sheet
 from app.ui.components.widgets import button, combo, muted
@@ -104,7 +104,7 @@ class Captures:
     def choose_pattern(self, name="", key=""):
         if not self.ensure_project_for_objects():
             return ""
-        path, _ = QFileDialog.getOpenFileName(self, tr("Görsel dosyası seç"), str(self.project.root), IMAGES)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Görsel dosyası seç"), str(self.project.root), FILTERS["reference"])
         return self.stored_image(path, name or None, key=key) if path else ""
 
     def take_reference(self):

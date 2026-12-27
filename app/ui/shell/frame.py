@@ -1,6 +1,3 @@
-"""Studio's window caption and native Windows resize hit testing."""
-from __future__ import annotations
-
 import ctypes
 import sys
 from ctypes import wintypes
@@ -13,7 +10,7 @@ from app.identity import mark_window
 from app.language import tr
 from app.ui.components.buttons import ToolButton
 from app.ui.components.focus import FocusRelease
-from app.ui.components.theme import colors, icon, icon_pixmap
+from app.ui.components.theme import colors, icon, icon_pixmap, scaled
 
 
 SAVING = {"saved": (tr("✓ Kaydedildi"), "success", False), "waiting": (tr("Kaydedilmedi"), "next", True), "failed": (tr("Kaydedilemedi"), "error", True)}
@@ -154,7 +151,7 @@ class WindowCaption(QWidget):
         palette = colors()
         self.text_color = palette["muted"]
         self.symbol.setPixmap(icon_pixmap("logo", palette["logo"], 18))
-        self.setFixedHeight(40)
+        self.setFixedHeight(max(40, scaled(40)))
         for control, glyph in self.glyphs.items():
             control.setIconSize(QSize(16, 16))
             history = glyph in {"undo", "redo"}

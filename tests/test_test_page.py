@@ -232,7 +232,7 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual(self.editor.header.badge.text(), "1 adım başarısız, 3 geçti")
         from app.ui.steps.step_table import NOTE
         note = "".join(text for text, _ in self.steps.grid.item(3, 0).data(NOTE))
-        self.assertIn("Beklenen: Eşittir tabak. Sayfada: kupa", note)
+        self.assertIn("Beklenen: Eşittir tabak. Bulunan: kupa", note)
         grid = self.steps.grid
         self.assertEqual(len({grid.rowHeight(row) for row in range(grid.rowCount())}), 1)
         problem, = self.steps.strip.failures
@@ -336,7 +336,7 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual(self.steps.steps[2]["params"]["value"], "bardak")
         QTest.keyClicks(self.panel.timeout, "abc")
         self.assertNotIn("timeout", self.steps.steps[2])
-        self.assertIn("Zaman aşımı", self.panel.error.text())
+        self.assertIn("En çok bekleme", self.panel.error.text())
         self.panel.timeout.clear()
         QTest.keyClicks(self.panel.timeout, "7")
         self.panel.save()

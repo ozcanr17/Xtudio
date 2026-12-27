@@ -1,18 +1,14 @@
 import os
-import subprocess
 import sys
 import tempfile
 import time
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from app.bootstrap import ROOT
 from app.projects.project import Project, new_step, read_json
-from automation.audio import measure
-from automation.errors import MissingTarget
 from automation.runner import Runner
-from automation.vision import Pattern, Vision, write_image
+from automation.vision import Vision, write_image
 from automation.windows import Window, Windows
 
 

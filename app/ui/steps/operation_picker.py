@@ -15,15 +15,20 @@ GLYPHS = {
     "tikla": "pick", "gorsele_tikla": "pick", "yaz": "textbox", "gorsele_yaz": "textbox", "temizle": "close", "sec": "combobox",
     "sayfaya_git": "arrow", "yeni_sekme_ac": "tabs", "sekmeye_gec": "tabs", "sekmeyi_kapat": "tabs", "yeni_sekmede_ac": "tabs",
     "tusa_bas": "keyboard", "tus_gonder": "keyboard", "sayfayi_yenile": "refresh", "onceki_sayfaya_don": "undo", "sonraki_sayfaya_git": "redo", "diger_sekmeleri_kapat": "tabs", "fare_tekerlegini_cevir": "down", "sayfayi_kaydir": "down",
-    "klavyeden_yaz": "textbox", "dosyayi_kontrol_et": "check", "sayfayi_pdf_olarak_kaydet": "download", "basili_tut": "pick",
+    "klavyeden_yaz": "textbox", "dosyayi_kontrol_et": "check", "pdf_yazisini_oku": "text", "api_istegi_gonder": "link", "sayfayi_pdf_olarak_kaydet": "download", "basili_tut": "pick",
     "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text", "secili_degeri_oku": "text", "hucreyi_oku": "table", "satirda_tikla": "pick", "dosyaya_yaz": "download", "ekrandaki_yaziyi_oku": "image", "islem_gunlugune_yaz": "text",
     "adresi_oku": "link", "dosya_yukle": "upload", "dosya_indir": "download", "isaretle": "check", "oynat": "run", "duraklat": "pause",
 }
 
 
+def begins(text, words):
+    return all(any(part.startswith(word) for part in text.split()) for word in words)
+
+
 def closeness(item, words):
     label = folded(item.label)
-    return not label.startswith(words[0]), not all(word in label for word in words), not all(word in f"{label} {KEYWORDS.get(item.name, '')}" for word in words)
+    known = f"{label} {KEYWORDS.get(item.name, '')}"
+    return not label.startswith(words[0]), not begins(label, words), not begins(known, words), not all(word in label for word in words), not all(word in known for word in words)
 
 
 class Row:

@@ -6,7 +6,8 @@ from PySide6.QtCore import QStringListModel, Qt
 from PySide6.QtWidgets import QCompleter, QFileDialog
 from app.language import tr
 
-IMAGES = tr("Görseller (*.png *.jpg *.jpeg *.bmp *.webp)")
+FILTERS = {"reference": tr("Görseller (*.png *.jpg *.jpeg *.bmp *.webp)"), "program": tr("Programlar (*.exe *.bat *.cmd);;Tüm dosyalar (*)"),
+           "pdf": tr("PDF dosyaları (*.pdf)"), "table": tr("Veri dosyaları (*.xlsx *.xlsm *.csv *.json *.txt)")}
 LIMIT = 200
 
 
@@ -25,8 +26,8 @@ def suggestions(text, root=None):
     except OSError:
         return []
     prefix = f"{folder}/" if folder or text.startswith("/") else ""
-    return [prefix + name + "/" * is_folder for is_folder, name in
-            sorted(entries, key=lambda item: (not item[0], item[1].casefold()))[:LIMIT]]
+    found = [prefix + name + "/" * is_folder for is_folder, name in sorted(entries, key=lambda item: (not item[0], item[1].casefold()))[:LIMIT]]
+    return [] if found == [text] else found
 
 
 class PathCompleter(QCompleter):
@@ -67,5 +68,4 @@ def browse(parent, title, kind, project, current=""):
         return QFileDialog.getSaveFileName(parent, title, start)[0]
     if kind == "folder":
         return QFileDialog.getExistingDirectory(parent, title, start)
-    filters = {"reference": IMAGES, "program": tr("Programlar (*.exe *.bat *.cmd);;Tüm dosyalar (*)")}
-    return QFileDialog.getOpenFileName(parent, title, start, filters.get(kind, ""))[0]
+    return QFileDialog.getOpenFileName(parent, title, start, FILTERS.get(kind, ""))[0]

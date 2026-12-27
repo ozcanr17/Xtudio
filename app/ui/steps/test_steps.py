@@ -1,6 +1,6 @@
 import copy
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import QDialog, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from app.projects.draft import StepList, copies
@@ -9,6 +9,7 @@ from app.language import alphabetic, tr
 from app.ui.objects.object_panel import line
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_dialog import StepDialog
+from app.ui.components.theme import scaled
 from app.ui.steps.step_list import RESULT, SHOT, StepCommands, step_cells
 from app.ui.steps.step_table import carried_shared
 from app.ui.components.film_view import film_choice
@@ -220,6 +221,7 @@ class StepsView(StepCommands, QWidget):
         if not self.locked and self.known is not None:
             self.find_strangers(self.known)
         self.show_results_column()
+        self.fit_columns()
         self.unfold(current)
         self.grid.set_rows([*self.folded(self.row(step, index) for index, step in enumerate(self.steps))], current)
         self.hide_folded()
@@ -238,7 +240,13 @@ class StepsView(StepCommands, QWidget):
         self.locked = self.grid.locked = locked
         self.update_bar()
 
-    def set_narrow(self, narrow):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self, self.fit_columns)
+
+    def fit_columns(self):
+        extra = sum(self.grid.plain_width(column) for column in (RESULT, SHOT) if not self.grid.isColumnHidden(column))
+        narrow = self.width() < scaled(560) + extra
         self.grid.tree_column = 2 if narrow else 1
         self.grid.setColumnHidden(1, narrow)
         self.fit_bar()

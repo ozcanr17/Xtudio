@@ -1,6 +1,3 @@
-"""Add or edit one test step with only its relevant controls."""
-from __future__ import annotations
-
 import copy
 import math
 import os
@@ -12,7 +9,7 @@ from app.projects.libraries import parameters
 from app.projects.project import new_step
 from automation.actions import ACTIONS
 from app.language import tr
-from app.ui.components.labels import action_label
+from automation.labels import action_label
 from app.ui.components.passwords import home_of
 from app.ui.steps.operation_form import OperationForm
 from automation.operations import IMAGE_NAMES, LibraryOperation, describe, is_image, registry
@@ -217,7 +214,7 @@ class StepDialog(Sheet):
                 self.target.addItem(name, value)
             index = self.target.findData(target) if isinstance(target, str) else -1
             if index < 0 and target:
-                self.target.addItem(tr("Gömülü seçici") if isinstance(target, dict) else target, target)
+                self.target.addItem(tr("Adsız nesne") if isinstance(target, dict) else target, target)
                 index = self.target.count() - 1
             self.target.setCurrentIndex(max(0, index))
 

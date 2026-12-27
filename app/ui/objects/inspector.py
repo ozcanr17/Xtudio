@@ -1,6 +1,3 @@
-"""Embedded object workspace for live Windows and web capture."""
-from __future__ import annotations
-
 import ctypes
 import json
 import time
@@ -165,9 +162,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         divider.setFixedSize(1, 28)
         controls.addWidget(divider)
         self.scan_btn = button(tr("Tara"), self.scan, glyph="scan")
-        self.live_btn = button(tr("Canlı Tarama"), lambda: self.studio.capture_objects("live"), glyph="live")
-        self.pick_btn = button(tr("Tıklayarak Seç"), lambda: self.studio.capture_objects("pick"), glyph="pick")
-        self.collect_btn = button(tr("Çoklu Seç"), lambda: self.studio.capture_objects("collect"), glyph="collect")
+        self.live_btn = button(tr("Canlı tarama"), lambda: self.studio.capture_objects("live"), glyph="live")
+        self.pick_btn = button(tr("Tıklayarak seç"), lambda: self.studio.capture_objects("pick"), glyph="pick")
+        self.collect_btn = button(tr("Çoklu seç"), lambda: self.studio.capture_objects("collect"), glyph="collect")
         self.collected = set()
         for control in (self.scan_btn, self.live_btn, self.pick_btn, self.collect_btn):
             controls.addWidget(control)
@@ -772,7 +769,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.studio.recording_page.error(value)
                 self.update_buttons()
                 return
-            purpose, self.run_purpose = self.run_purpose, ""
+            self.run_purpose = ""
             if requested == "web_open":
                 self.guest = self.leading = False
             if requested not in QUIET:
@@ -803,7 +800,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             elif capture:
                 self.set_mode(capture)
             else:
-                self.status.setText(tr("Sayfa açıldı. Tara, Canlı Tarama, Tıklayarak Seç veya Kayıt ile başla."))
+                self.status.setText(tr("Sayfa açıldı. Tara, Canlı tarama, Tıklayarak seç veya Kayıt ile başla."))
         elif command == "windows":
             previous = self.window_choice.currentText()
             self.window_choice.blockSignals(True)
@@ -823,7 +820,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             verified = sum(bool(entry.get("locators")) for entry in found if entry.get("visible"))
             self.status.setText(tr("{} görünür nesne · {} benzersiz seçici", visible, verified) if found else
                                 tr("Nesne bulunamadı. Nedeni sağda, Bilgiler’de yazıyor.") if sites else
-                                tr("Anlamlı nesne bulunamadı. Sayfa yüklenince Canlı Tarama’yı dene."))
+                                tr("Anlamlı nesne bulunamadı. Sayfa yüklenince Canlı tarama’yı dene."))
             if isinstance(value, dict) and value.get("problem"):
                 self.status.setText(explain(value["problem"]), True)
             if sites and not found and self.reveal(sites[-1]["id"]):
@@ -1021,13 +1018,10 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.empty_title.setText(tr("Eşleşen nesne yok") if filled else tr("Henüz nesne yok"))
         self.empty_list.setText(tr("Aramayı veya tür filtresini değiştir.") if filled else
                                 tr("Taradığın sayfalar burada site, sayfa ve site içi pencere altında gruplanır."))
-        if self.results.currentRow() >= 0 and self.results.isRowHidden(self.results.currentRow()):
-            self.results.clearSelection()
 
     def entry(self):
         row = self.results.currentRow()
-        return self.entries[row] if (0 <= row < len(self.entries) and self.results.selectedIndexes()
-                                     and not self.results.isRowHidden(row)) else None
+        return self.entries[row] if 0 <= row < len(self.entries) and self.results.selectedIndexes() else None
 
     def selected(self):
         entry = self.entry()
@@ -1113,19 +1107,19 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             control.setEnabled(ready and not busy)
         self.pick_btn.setEnabled((ready or self.engine == "windows") and not busy)
         live = self.mode == "live" or self.live_after_pick
-        name = tr("Canlı") if self.compact else tr("Canlı Tarama")
+        name = tr("Canlı") if self.compact else tr("Canlı tarama")
         self.live_btn.setText(name + tr(": açık") if live else name)
         set_flag(self.live_btn, "live", live)
         self.live_strip.run(live)
         picking = self.mode == "pick" and not self.live_after_pick
         self.pick_btn.setText(tr("İptal") if picking and self.compact else tr("Seçimi iptal et") if picking else
-                              tr("Seç") if self.compact else tr("Tıklayarak Seç"))
+                              tr("Seç") if self.compact else tr("Tıklayarak seç"))
         set_flag(self.pick_btn, "active", picking)
         collecting = self.mode == "collect"
         self.collect_btn.setVisible(self.engine == "web")
         self.collect_btn.setEnabled(ready and not busy)
         self.collect_btn.setText((tr("Bitir ({})", len(self.collected)) if self.compact else tr("Seçimi bitir ({})", len(self.collected))) if collecting else
-                                 tr("Çoklu") if self.compact else tr("Çoklu Seç"))
+                                 tr("Çoklu") if self.compact else tr("Çoklu seç"))
         set_glyph(self.collect_btn, "stop" if collecting else "collect")
         set_flag(self.collect_btn, "active", collecting)
         self.record_btn.setText(tr("Kaydı durdur") if self.mode == "record" else tr("Yeni kayıt başlat") if draft and draft.afresh else

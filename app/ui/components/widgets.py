@@ -1,6 +1,3 @@
-"""Shared editor widgets and local screen selection."""
-from __future__ import annotations
-
 import json
 import re
 
@@ -19,7 +16,7 @@ from app.ui.components.buttons import Button
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.components.placement import Tipped, keep_inside, offer_tip
 from app.ui.components.keys import key_text
-from app.ui.components.theme import FONT_SIZE, MONO_FAMILIES, colors, icon, scaled, smooth_font
+from app.ui.components.theme import MONO_FAMILIES, colors, font_size, icon, scaled, smooth_font
 
 GLIDE = 170
 
@@ -60,7 +57,7 @@ class Menu(QMenu):
         super().paintEvent(event)
         painter = QPainter(self)
         font = self.font()
-        font.setPixelSize(FONT_SIZE - 2)
+        font.setPixelSize(font_size() - 2)
         painter.setFont(font)
         painter.setPen(QColor(colors()["faint"]))
         for action in self.actions():

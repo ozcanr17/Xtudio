@@ -4,7 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
+    QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 from automation.cameras import allowed, cameras
@@ -22,7 +22,7 @@ from app.projects.sites import offered_addresses
 from app.ui.components.address_field import AddressCompleter
 from app.ui.components.path_field import PathCompleter, browse, into_project
 from app.ui.components.sheet import prompt_color
-from app.ui.components.theme import colors, icon
+from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import Menu, button, combo, glyph_button, muted, scalar, text_value
 
 REFERENCE = re.compile(r"\$\{[^}]+\}")
@@ -30,9 +30,10 @@ TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula"
 
 
 UNOFFERED = {"name", "shared"}
-PATHS = {"file", "reference", "save", "program", "folder"}
-WIDE = {"color", *PATHS}
-RARE = {"endpoint", "profile", "held", "at"}
+COPIED = {"file", "pdf", "table", "reference"}
+PATHS = {*COPIED, "save", "program", "folder"}
+WIDE = {"color", "lines", *PATHS}
+RARE = {"endpoint", "profile", "held", "at", "headers", "status"}
 POINTS = {"windows.window": {"x": "y"}, "windows.mouse": {"x": "y", "to_x": "to_y"}}
 SIGNED = {"x", "y", "to_x", "to_y", "minimum", "maximum", "value"}
 BROWSER_KEYS = {"Control+T", "Control+W", "Control+N", "Control+Shift+N", "Control+L", "Control+D", "Control+R", "Control+Tab", "Control+H", "Control+J",
@@ -53,7 +54,7 @@ def read_timeout(text):
     except ValueError:
         value = 0
     if not 0 < value <= 300:
-        raise ValueError(tr("Zaman aşımı 0 ile 300 saniye arasında olmalı."))
+        raise ValueError(tr("En çok bekleme 0 ile 300 saniye arasında olmalı."))
     return int(value) if value.is_integer() else value
 
 
@@ -149,8 +150,32 @@ class FlowLayout(QLayout):
             widget.deleteLater()
 
 
+class Lines(QPlainTextEdit):
+    def __init__(self, rows=3):
+        super().__init__()
+        self.setTabChangesFocus(True)
+        self.setFixedHeight(self.fontMetrics().lineSpacing() * rows + scaled(20))
+
+    def text(self):
+        return self.toPlainText().strip()
+
+    def setText(self, text):
+        self.setPlainText(text)
+
+    def insert(self, text):
+        self.insertPlainText(text)
+
+
+TYPED = (QLineEdit, Lines)
+
+
+class Missing(ValueError):
+    pass
+
+
 class FieldEditor(QWidget):
     changed = Signal()
+    touched = False
     reading = Signal()
     located = Signal(int, int)
 
@@ -199,6 +224,10 @@ class FieldEditor(QWidget):
             if field.kind == "process":
                 self.fill_programs()
                 self.editor.before_popup = self.fill_programs
+        elif field.kind == "lines":
+            self.editor = Lines()
+            self.editor.setPlaceholderText(field.hint)
+            self.editor.textChanged.connect(self.edited)
         else:
             self.editor = QLineEdit()
             self.editor.setPlaceholderText(field.hint)
@@ -221,6 +250,7 @@ class FieldEditor(QWidget):
             self.show_color()
         elif field.kind in PATHS:
             PathCompleter(self.editor, project.root if project else None)
+            self.editor.editingFinished.connect(self.settle)
             row.addWidget(glyph_button("open", tr("Klasör seç") if field.kind == "folder" else tr("Dosya gezgininde seç"), self.pick_file))
             if field.param == "source":
                 self.camera_btn = glyph_button("video", tr("Bağlı kameralardan seç"), self.show_cameras)
@@ -229,7 +259,7 @@ class FieldEditor(QWidget):
             self.list_btn = glyph_button("expand", tr("Hazır kısayollardan seç"), self.show_shortcuts)
             row.addWidget(self.list_btn)
         elif offers is not None and not secret and field.kind != "advanced" and field.param not in UNOFFERED and (
-                isinstance(self.editor, QLineEdit) or field.kind in {"editable", "options"}):
+                isinstance(self.editor, TYPED) or field.kind in {"editable", "options"}):
             self.offer_btn = glyph_button("variable", tr("Önceki adımlarda oluşan değişkenlerden seç") if field.kind == "variable" else tr("Değişken ekle: önceki adımların okuduğu değeri burada kullan"), lambda: self.show_offers(offers))
             row.addWidget(self.offer_btn)
         if field.kind == "reference" and capture:
@@ -356,13 +386,14 @@ class FieldEditor(QWidget):
             self.editor.setText(self.field.to_param(reference))
             self.edited()
             return
-        (self.editor if isinstance(self.editor, QLineEdit) else self.editor.lineEdit()).insert(reference)
+        (self.editor if isinstance(self.editor, TYPED) else self.editor.lineEdit()).insert(reference)
         self.edited()
         self.editor.setFocus()
 
     def edited(self):
         if self.field.kind == "shortcut":
             self.warn_keys()
+        self.touched = True
         self.show_error("")
         self.changed.emit()
 
@@ -390,7 +421,7 @@ class FieldEditor(QWidget):
         elif self.field.kind == "point" and isinstance(value, list):
             self.editor.setCurrentIndex(-1)
             self.editor.setEditText(", ".join(map(text_value, value)))
-        elif isinstance(self.editor, QLineEdit):
+        elif isinstance(self.editor, TYPED):
             self.editor.setText("" if value is None else text_value(value))
         else:
             index = next((row for row, choice in enumerate(self.choices)
@@ -410,7 +441,7 @@ class FieldEditor(QWidget):
             return self.typed()
         if self.flag:
             return self.editor.isChecked()
-        if not isinstance(self.editor, QLineEdit):
+        if not isinstance(self.editor, TYPED):
             index = self.editor.currentIndex()
             if index >= 0 and self.editor.currentText() == self.editor.itemText(index):
                 return self.editor.itemData(index)
@@ -421,10 +452,12 @@ class FieldEditor(QWidget):
             text = self.editor.text()
         if not text and not field.blank:
             if field.required:
-                raise ValueError(tr("{} alanını doldur.", field.label))
+                raise Missing(tr("{} alanını doldur.", field.label))
             return None
         if REFERENCE.search(text):
             return text
+        if (path := self.outside()) and not path.is_file():
+            raise ValueError(tr("Bu dosya bulunamadı. Projedeki bir dosyayı yaz veya yandaki düğmeyle seç."))
         if field.kind == "point":
             parts = [part.strip() for part in text.strip("[]").split(",")]
             if len(parts) != 2 or not all(part.lstrip("-").isdigit() for part in parts):
@@ -479,6 +512,16 @@ class FieldEditor(QWidget):
             self.choices.append((chosen[0], chosen[1], chosen[0]))
             self.editor.addItem(chosen[1], chosen[0])
             self.editor.setCurrentIndex(self.editor.count() - 1)
+
+    def outside(self):
+        if self.project is None or self.field.kind not in COPIED or self.field.param == "source":
+            return None
+        path = Path(self.editor.text().strip().strip('"'))
+        return path if path.is_absolute() else None
+
+    def settle(self):
+        if (path := self.outside()) and path.is_file():
+            self.use_file(path)
 
     def pick_file(self):
         kind = self.field.kind
@@ -621,7 +664,8 @@ class OperationForm(QWidget):
                 value = editor.value()
                 editor.show_error("")
             except ValueError as exc:
-                editor.show_error(str(exc))
+                editor.touched = editor.touched or focus
+                editor.show_error(str(exc) if editor.touched or not isinstance(exc, Missing) else "")
                 failure = failure or (exc, editor)
                 continue
             if value is not None:
@@ -632,7 +676,12 @@ class OperationForm(QWidget):
             raise failure[0]
         return result
 
+    def settle(self):
+        for editor in self.fields.values():
+            editor.settle()
+
     def build(self):
         if self.operation is None:
             raise ValueError(tr("Önce bir işlem seç."))
+        self.settle()
         return self.operation.build(self.values())

@@ -5,7 +5,7 @@ from PySide6.QtCore import QObject, QTimer
 from app.bootstrap import work_folder
 from app.language import tr
 from app.projects import schedules
-from app.ui.components.labels import status_label
+from automation.labels import status_label
 from app.ui.components.sheet import notify
 from automation.messages import explain
 

@@ -9,12 +9,13 @@ prepare()
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, QTimer, Qt
 from PySide6.QtGui import QColor, QImage, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication
 
 from app.projects.draft import Draft
 from automation.steps import spare_waits
 from app.projects.project import Project, new_step, read_json
 from app.ui.components.path_field import into_project, suggestions
+from app.ui.steps.step_view import TestNames
 from app.browser.web_recording import BrowserRecording
 
 
@@ -56,6 +57,13 @@ class DraftRecordingTests(unittest.TestCase):
         self.assertEqual((steps[4]["params"].get("follow"), steps[7]["params"], steps[8]["params"].get("follow")), (True, {"seconds": 12.5}, None))
 
 
+    def test_a_recorded_page_keeps_its_name_in_a_test(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = TestNames(Project.create(Path(folder) / "p", "p"))
+        page = {**new_step("web.recorded_page", target={}, params={"url": "https://a.test/ara?q=x"}), "page_title": "Arama - A"}
+        self.assertEqual(names.object(page), "Arama - A")
+        self.assertEqual(names.object(new_step("object.click", target={"engine": "web", "locator": {"kind": "css", "value": "a"}})), "Adsız nesne")
+
     def test_old_recorded_waits_can_be_found(self):
         gap = {**new_step("runtime.wait", params={"seconds": 1, "until_next": True}), "measured": .8}
         click, own = new_step("object.click", {"engine": "web", "locator": {}}), new_step("runtime.wait", params={"seconds": 1, "until_next": True})
@@ -71,6 +79,7 @@ class PathTests(unittest.TestCase):
             self.assertIn("images/", suggestions("ima", project.root))
             self.assertEqual(suggestions(f"{Path(folder).as_posix()}/li"), [outside.as_posix()])
             self.assertEqual(suggestions("yok/bir", project.root), [])
+            self.assertEqual(suggestions(outside.as_posix(), project.root), [])
             first, copied = into_project(project, outside, "resources/documents")
             self.assertEqual((first, copied), ("resources/documents/liste.txt", True))
             self.assertEqual(into_project(project, outside, "resources/documents")[0], "resources/documents/liste_2.txt")
@@ -124,6 +133,20 @@ class StepEditingTests(unittest.TestCase):
         self.assertEqual(control.text(), "Tıklayarak")
         for form in (self.panel, self.page.editor):
             self.assertTrue(form.save(), form.error.text())
+
+    def test_an_empty_field_is_told_only_after_it_was_touched_or_saved(self):
+        self.steps.add_step()
+        self.panel.choose("pdfte_yazi_var_mi")
+        first, second = [editor for editor in self.panel.form.fields.values() if editor.field.required][:2]
+        self.assertEqual((first.error.isHidden(), second.error.isHidden(), self.panel.error.text()), (True, True, ""))
+        QTest.keyClicks(second.editor, "a")
+        second.editor.selectAll()
+        QTest.keyClick(second.editor, Qt.Key.Key_Delete)
+        self.assertEqual((first.error.isHidden(), second.error.isHidden()), (True, False))
+        self.assertFalse(self.panel.save())
+        self.assertFalse(first.error.isHidden())
+        QTest.keyClicks(second.editor, "a")
+        self.assertEqual((first.error.isHidden(), second.error.isHidden(), self.panel.dirty), (False, True, True))
 
     def test_a_page_change_step_is_found_added_and_checks_the_address(self):
         self.steps.add_step()

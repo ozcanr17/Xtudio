@@ -325,7 +325,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(scan.live_btn.text(), "Canlı: açık")
         studio.resize(1280, 720)
         QTest.qWait(30)
-        self.assertEqual(scan.live_btn.text(), "Canlı Tarama: açık")
+        self.assertEqual(scan.live_btn.text(), "Canlı tarama: açık")
         studio.resize(920, 610)
         QTest.qWait(30)
         QTest.mouseClick(scan.live_btn, Qt.MouseButton.LeftButton)

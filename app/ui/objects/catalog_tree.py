@@ -1,4 +1,3 @@
-"""Object hierarchy with explicit drop feedback and row-level updates."""
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QAbstractItemView, QTreeWidgetItem

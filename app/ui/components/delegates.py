@@ -1,5 +1,5 @@
 from PySide6.QtCore import QEvent, QPersistentModelIndex, QPoint, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget
 
 from app.ui.components.placement import offer_tip
@@ -106,7 +106,7 @@ class SelectionDelegate(QStyledItemDelegate):
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
         option.state &= ~QStyle.StateFlag.State_HasFocus
-        option.textElideMode = Qt.TextElideMode.ElideRight
+        option.textElideMode = Qt.TextElideMode.ElideMiddle if " · " in option.text else Qt.TextElideMode.ElideRight
         if 0 < option.decorationSize.width() <= scaled(24) and option.features & QStyleOptionViewItem.ViewItemFeature.HasDecoration:
             option.decorationSize = QSize(option.decorationSize.width() + scaled(5), option.decorationSize.height())
             option.decorationAlignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter

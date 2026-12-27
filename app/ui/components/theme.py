@@ -1,5 +1,5 @@
-"""Offline typography, Studio palettes and toolbar icons."""
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -16,7 +16,10 @@ COLORS = {
 }
 RADIUS = 7
 DENSITY = .86
-FONT_SIZE = 14
+FONT_SIZE, FONT_REACH = 14, 4
+FONT_SIZES = tuple(range(FONT_SIZE - FONT_REACH, FONT_SIZE + FONT_REACH + 1))
+CHOSEN = {"size": FONT_SIZE}
+MEASURES = re.compile(r"((?:min|max)-(?:height|width): )(\d+)px")
 WEIGHT, STRONG = QFont.Weight.DemiBold, QFont.Weight.Bold
 PLATFORM = ("-platform", "windows:fontengine=freetype")
 FONT_FAMILIES = ("Figtree", "Noto Sans")
@@ -31,14 +34,25 @@ def colors():
     return COLORS
 
 
+def font_size():
+    return CHOSEN["size"]
+
+
+def choose_font_size(value):
+    try:
+        CHOSEN["size"] = min(FONT_SIZES[-1], max(FONT_SIZES[0], int(value)))
+    except (TypeError, ValueError):
+        CHOSEN["size"] = FONT_SIZE
+
+
 def scaled(value):
-    return round(value * DENSITY)
+    return round(value * DENSITY * font_size() / FONT_SIZE)
 
 
-def smooth_font(families, size=FONT_SIZE):
+def smooth_font(families):
     font = QFont()
     font.setFamilies(list(families))
-    font.setPixelSize(size)
+    font.setPixelSize(font_size())
     font.setWeight(WEIGHT)
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
@@ -124,7 +138,7 @@ def icon(name, color, disabled=None, size=16):
 
 
 def stylesheet(chosen=""):
-    c, size, control = COLORS, FONT_SIZE, 26
+    c, size, control = COLORS, font_size(), 26
     small = size - 1
     mono = ", ".join(f'"{family}"' for family in MONO_FAMILIES)
     text = ", ".join(f'"{family}"' for family in font_families(chosen))
@@ -308,4 +322,4 @@ def stylesheet(chosen=""):
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     """
     style = style.replace("ICONS/", (Path(__file__).resolve().parents[2] / "assets" / "icons").as_posix() + "/")
-    return style
+    return MEASURES.sub(lambda found: f"{found[1]}{round(int(found[2]) * size / FONT_SIZE)}px", style)

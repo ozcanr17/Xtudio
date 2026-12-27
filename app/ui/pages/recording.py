@@ -1,6 +1,3 @@
-"""A scratch recording can be edited, played and exported without a project."""
-from __future__ import annotations
-
 import copy
 import time
 from pathlib import Path

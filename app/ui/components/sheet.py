@@ -158,9 +158,9 @@ def unsaved(parent, text):
     return choose(parent, tr("Kaydedilmemiş değişiklikler var"), text, (("save", tr("Kaydet")), ("drop", tr("Kaydetmeden çık")), ("", tr("Vazgeç"))))
 
 
-def ask(parent, title, text, accept, refuse, *, detail="", danger=False):
+def ask(parent, title, text, accept, refuse, *, detail="", danger=False, extra=None):
     options = ((False, refuse), (True, accept)) if danger else ((True, accept), (False, refuse))
-    return bool(choose(parent, title, text, options, detail=detail, **({"glyph": "warning", "role": "logo", "risky": True} if danger else {})))
+    return bool(choose(parent, title, text, options, detail=detail, extra=extra, **({"glyph": "warning", "role": "logo", "risky": True} if danger else {})))
 
 
 def copy_button(text):

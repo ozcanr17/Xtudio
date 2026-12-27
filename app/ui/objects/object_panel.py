@@ -6,17 +6,17 @@ from PySide6.QtWidgets import (
 )
 
 from app.browser.object_info import rows
-from automation.operations import CHECK, USE, object_operations, type_label
+from automation.operations import CHECK, USE, object_operations, sections, type_label
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_brackets
 from app.ui.components.passwords import home_of
 from app.ui.steps.operation_form import FlowLayout, OperationForm
-from app.ui.components.theme import colors, icon_pixmap, scaled
+from app.ui.components.theme import colors, icon, icon_pixmap, scaled
 from app.ui.components.widgets import GlideRow, Menu, button, format_json, glyph_button, heading, muted, set_flag, set_glyph
 
 STEPS = ((tr("Sayfayı aç"), tr("Adresi yaz, Aç düğmesine bas.")),
-         (tr("Nesneleri tara"), tr("Tara tek sefer çalışır. Canlı Tarama sen gezindikçe ağacı günceller.")),
-         (tr("Bir nesne seç"), tr("Ağaçtan seç veya Tıklayarak Seç ile sayfada üzerine tıkla.")))
+         (tr("Nesneleri tara"), tr("Tara tek sefer çalışır. Canlı tarama sen gezindikçe ağacı günceller.")),
+         (tr("Bir nesne seç"), tr("Ağaçtan seç veya Tıklayarak seç ile sayfada üzerine tıkla.")))
 INTRO = ((tr("Bir web sayfası açarak başla"), tr("Adresi yukarıdaki alana yaz. Sayfa ayrı bir tarayıcı penceresinde açılır, tarama ise sen isteyince başlar.")),
          (tr("Şimdi sayfadaki nesneleri tara"), tr("Sayfa açık. Tara düğmesi görünen nesneleri ağaca ekler.")),
          (tr("Ağaçtan bir nesne seç"), tr("Seçtiğin nesnenin bilgileri ve yapılabilecekler burada görünür.")))
@@ -567,10 +567,11 @@ class ObjectPanel(QFrame):
 
     def open_others(self):
         menu = Menu(parent=self)
-        for group in (USE, CHECK):
-            menu.addSection(group)
-            for operation in sorted((item for item in self.others if item.group == group), key=lambda item: item.label):
-                menu.addAction(operation.label, lambda key=operation.name: self.pick(key))
+        for _, title, glyph, items in sections(self.others):
+            part = menu.addMenu(title)
+            part.setIcon(icon(glyph, colors()["muted"], size=scaled(17)))
+            for operation in items:
+                part.addAction(operation.label, lambda key=operation.name: self.pick(key))
         menu.exec(self.others_btn.mapToGlobal(self.others_btn.rect().bottomLeft()))
 
     def pick(self, name):

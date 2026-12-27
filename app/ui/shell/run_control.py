@@ -17,7 +17,7 @@ from app.ui.editors.case_editor import CaseEditor
 from app.ui.editors.schedule_editor import ScheduleEditor
 from app.ui.editors.suite_editor import SuiteEditor
 from app.ui.shell.guidance import guide
-from app.ui.components.labels import status_label
+from automation.labels import status_label
 from app.ui.components.sheet import prompt_number
 from app.ui.steps.result_sheet import show_stability
 from automation.messages import explain
@@ -302,7 +302,7 @@ class RunControl:
             if not previous or previous["status"] == "PASS":
                 self.run_outcomes[event["id"]] = outcome_of(event)
             elif event["status"] in {"FAIL", "ERROR"}:
-                self.run_outcomes[event["id"]].update(video=event.get("video"), steps=event.get("steps"))
+                self.run_outcomes[event["id"]].update({key: event.get(key) for key in ("size", "video", "band", "steps")})
             self.run_cases[event["id"]] = True
         else:
             results = self.run_results.setdefault(self.run_case, {})

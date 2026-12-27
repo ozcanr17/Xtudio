@@ -170,9 +170,9 @@ class ObjectActions:
         try:
             timeout = float(self.panel.timeout.text().replace(",", "."))
         except ValueError:
-            raise ValueError(tr("Zaman aşımını saniye olarak yaz.")) from None
+            raise ValueError(tr("En çok beklemeyi saniye olarak yaz.")) from None
         if not 0 < timeout <= 300:
-            raise ValueError(tr("Zaman aşımı 0 ile 300 saniye arasında olmalı."))
+            raise ValueError(tr("En çok bekleme 0 ile 300 saniye arasında olmalı."))
         return timeout
 
     def run_operation(self):

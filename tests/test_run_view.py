@@ -16,6 +16,7 @@ from app.projects.run_history import runs
 from app.ui.components.picture_view import Lightbox
 from app.ui.components.sheet import field_values
 from app.ui.steps.result_sheet import ResultSheet
+from app.ui.steps.step_view import compared
 from test_feedback import StudioCase
 
 
@@ -103,6 +104,26 @@ class RunViewTests(StudioCase):
         self.assertEqual([step["status"] for step in editor.trace.listed()], ["PASS", "PASS", "FAIL"], editor.trace.listed())
         self.assertIs(editor.pages.currentWidget(), editor.trace)
         self.assertEqual(editor.trace.table.rowCount(), 3)
+
+    def test_the_list_and_the_panel_show_the_same_step_after_a_run(self):
+        note = [new_step("comment", params={"text": str(number)}) for number in range(3)]
+        checks = [new_step("assert.equal", params={"expected": "a", "actual": "a"}) for _ in range(3)]
+        editor = self.studio.open_editor(self.save("Uzun", [*note, *checks]))
+        editor.steps.grid.selectRow(1)
+        self.assertEqual(editor.panel.saved["id"], note[1]["id"])
+        self.studio.run()
+        self.finish()
+        self.assertEqual((editor.outcome["status"], editor.steps.current(), editor.panel.saved["id"]), ("PASS", 1, note[1]["id"]))
+
+    def test_a_check_tells_what_was_read(self):
+        step = new_step("assert.pdf_text", params={"path": "a.pdf", "expected": "9"})
+        values = compared(step, {"status": "FAIL", "expected": "“9” PDF’te var", "actual": "“9” PDF’te yok"})
+        self.assertEqual([text for _, text in values], ["“9” PDF’te var", "“9” PDF’te yok"])
+        for message, wanted in (("“9” PDF’te yok. Okunan yazı: Fatura 8", "Fatura 8"), ("Beklenen: 9. Bulunan: 8", None)):
+            sheet = ResultSheet(self.studio, "Adım", "FAIL", message=message, values=values)
+            self.addCleanup(sheet.deleteLater)
+            self.assertEqual(bool(sheet.detail), bool(wanted))
+            self.assertTrue(not wanted or wanted in sheet.detail.toPlainText())
 
     def test_the_result_window_closes_after_its_picture_was_seen(self):
         shot = self.picture(self.project.path("screenshots/a.png"))

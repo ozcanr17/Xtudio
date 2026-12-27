@@ -15,7 +15,7 @@ from app.ui.steps.operation_form import swatch_icon
 from automation import browser_host
 from automation.highlight import COLORS as HIGHLIGHT
 from app.ui.components.sheet import ask
-from app.ui.components.theme import font_choices, scaled
+from app.ui.components.theme import FONT_SIZE, FONT_SIZES, font_choices, font_size, scaled
 from app.ui.components.widgets import button, combo, heading, muted, set_flag
 
 LANGUAGES = (("tr", "Türkçe"), ("en", "English"))
@@ -147,6 +147,9 @@ class StudioPreferences(SidePage):
         self.font_choice = self.select(column, tr("Yazı tipi"), font_choices(), self.settings.value("ui_font", "") or QFontInfo(self.font()).family())
         self.font_choice.setObjectName("fontChoice")
         self.font_choice.setToolTip(tr("Yeni yazı tipi, Ayarları kaydet düğmesine basınca uygulanır."))
+        sizes = [(size, tr("{} (normal)", size) if size == FONT_SIZE else str(size)) for size in FONT_SIZES]
+        self.size_of_text = self.select(column, tr("Yazı boyutu"), sizes, font_size())
+        self.size_of_text.setToolTip(tr("Yeni boyut, Xtudio yeniden açılınca görünür."))
         self.autosave = QCheckBox(tr("Test ve belge değişikliklerini otomatik kaydet"))
         self.autosave.setChecked(self.settings.value("autosave", True, type=bool))
         column.addWidget(self.autosave)
@@ -331,7 +334,7 @@ class StudioPreferences(SidePage):
     def values(self):
         return {"web_startup": self.startup.text().strip(), "web_endpoint": self.endpoint.text().strip(), "web_screen": self.screen_choice.currentData(),
                 "web_size": self.size_choice.currentData(), "autosave": self.autosave.isChecked(),
-                "language": self.language.currentData(), "ui_font": self.font_choice.currentData(),
+                "language": self.language.currentData(), "ui_font": self.font_choice.currentData(), "ui_size": self.size_of_text.currentData(),
                 **({"web_browser": self.browser.currentData()} if self.browser.currentData() else {}),
                 **{key: field.isChecked() for key, field in self.flags.items()},
                 **{key: field.currentData() for key, field in self.choices.items()}}
@@ -359,7 +362,7 @@ class StudioPreferences(SidePage):
         browser_session.apply_highlight(self.settings)
         if restyled:
             self.studio.apply_theme()
-        relaunch = values["language"] != language() and self.ask_relaunch()
+        relaunch = (values["language"] != language() or values["ui_size"] != font_size()) and self.ask_relaunch()
         inspector = self.studio.inspector
         inspector.apply_browser_preferences(update_url=True)
         self.studio.message(tr("Ayarlar kaydedildi. Tarayıcı ayarları bir sonraki açılışta uygulanır.") if inspector.connected
@@ -371,5 +374,5 @@ class StudioPreferences(SidePage):
             self.studio.relaunch()
 
     def ask_relaunch(self):
-        return ask(self, tr("Dili değiştir"), tr("Dil değişikliği, Xtudio yeniden açılınca görünür."),
+        return ask(self, tr("Xtudio’yu yeniden aç"), tr("Dil ve yazı boyutu, Xtudio yeniden açılınca değişir."),
                    tr("Şimdi yeniden aç"), tr("Sonra"))

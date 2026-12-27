@@ -52,6 +52,14 @@ with tempfile.TemporaryDirectory() as folder:
 '''
 
 
+def written():
+    code = {node.value for root in ("app", "automation", "scripts") for path in (ROOT / root).rglob("*.py")
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    pages = "\n".join(path.read_text(encoding="utf-8", errors="replace") for root in ("app", "automation", "examples")
+                      for path in (ROOT / root).rglob("*") if path.suffix in {".js", ".html", ".css"})
+    return lambda text: text in code or text in pages
+
+
 def run(code, language):
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
                             stdin=subprocess.DEVNULL, env={**os.environ, "RPA_STUDIO_LANGUAGE": language, "PYTHONIOENCODING": "utf-8"})
@@ -61,6 +69,10 @@ def run(code, language):
 
 
 class LanguageTests(unittest.TestCase):
+    def test_no_translation_is_left_without_its_text(self):
+        used = written()
+        self.assertEqual([text for text in ENGLISH if not used(text)], [])
+
     def test_every_text_has_an_english_counterpart(self):
         texts = {value for names in (ACTION_NAMES, OBJECT_OPERATIONS, FIELD_NAMES, STATUS_NAMES) for value in names.values()}
         texts |= {message for _, message in RULES} | {line for _, lines in ADVICE for line in lines}
@@ -72,11 +84,11 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(sorted(texts - set(ENGLISH)), [])
         self.assertEqual([key for key, value in ENGLISH.items() if key.count("{") != value.count("{")], [])
 
-    def test_english_forms_and_context(self):
+    def test_english_forms(self):
         with patch("app.language.translations", return_value=ENGLISH), patch("app.language.language", return_value="en"):
             self.assertEqual([tr("{} adım", count) for count in (0, 1, 2, 11)], ["0 steps", "1 step", "2 steps", "11 steps"])
-            self.assertEqual((tr("Bağlantı"), tr("Bağlantı", context="ayar")), ("Link", "Connection"))
-        self.assertEqual((tr("{} adım", 1), tr("Bağlantı", context="ayar")), ("1 adım", "Bağlantı"))
+            self.assertEqual(tr("Bağlantı"), "Link")
+        self.assertEqual((tr("{} adım", 1), tr("Bağlantı")), ("1 adım", "Bağlantı"))
 
     def test_code_names_do_not_depend_on_the_language(self):
         self.assertEqual(run(NAMES, "en"), run(NAMES, "tr"))

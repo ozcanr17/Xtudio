@@ -2,7 +2,7 @@ import copy
 import re
 from collections import namedtuple
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
@@ -12,7 +12,7 @@ from app.projects.project import new_step, read_json
 from app.browser.web_catalog import display_name
 from app.projects.sites import current_site, filled, page_at, site_of, values_of
 from app.projects.image_links import SOURCE, image_key
-from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, READERS, READING, TYPES, USE, describe_step, element_type, free_operations,
+from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, KEYWORDS, READERS, READING, TYPES, USE, describe_step, element_type, free_operations,
                                    object_operations, registry, sections, type_label)
 from automation import passwords
 from automation.script import NOTE
@@ -24,7 +24,7 @@ from app.language import alphabetic, folded, tr
 from app.ui.components.delegates import RowTree, TreeDelegate
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
-from app.ui.steps.operation_form import OperationForm, read_timeout
+from app.ui.steps.operation_form import Missing, OperationForm, read_timeout
 from app.ui.steps.operation_picker import OperationPicker, operation_row
 from app.ui.steps.step_clipboard import embedded
 from app.ui.steps.step_dialog import called, target_options
@@ -224,9 +224,10 @@ class StepPanel(QFrame):
         content.setContentsMargins(12, 12, 12, 12)
         content.setSpacing(10)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Katalogda ara"))
-        self.search.setAccessibleName(tr("Katalogda ara"))
+        self.search.setPlaceholderText(tr("Nesne ara"))
+        self.search.setAccessibleName(tr("Nesne ara"))
         self.search.textChanged.connect(self.filter)
+        self.search.installEventFilter(self)
         content.addWidget(self.search)
         self.list = RowTree()
         self.list.setAccessibleName(tr("Nesne kataloğu"))
@@ -242,8 +243,8 @@ class StepPanel(QFrame):
         self.list.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setProperty("roomy", True)
-        self.list.itemClicked.connect(lambda *_: self.catalog_box.hide())
-        self.list.itemActivated.connect(lambda *_: self.catalog_box.hide())
+        self.list.itemClicked.connect(self.take)
+        self.list.itemActivated.connect(self.take)
         self.list.currentItemChanged.connect(self.picked)
         content.addWidget(self.list)
         self.empty = muted(tr("Bu adla nesne yok. Nesneler ekranından ekleyebilirsin."))
@@ -640,6 +641,37 @@ class StepPanel(QFrame):
         for caption, keys in self.captions:
             caption.setHidden(all(self.items[key].isHidden() for key in keys))
         self.empty.setVisible(not found)
+        if words:
+            self.point_at(next(iter(self.listed()), None))
+
+    def listed(self):
+        return [item for index in range(self.list.topLevelItemCount()) if not (item := self.list.topLevelItem(index)).isHidden() and item.data(0, ROLE) in self.choices]
+
+    def point_at(self, item):
+        with QSignalBlocker(self.list):
+            self.list.setCurrentItem(item)
+        if item:
+            self.list.scrollToItem(item)
+
+    def point(self, direction):
+        shown, now = self.listed(), self.list.currentItem()
+        if shown:
+            self.point_at(shown[max(0, min(len(shown) - 1, shown.index(now) + direction))] if now in shown else shown[0])
+
+    def eventFilter(self, watched, event):
+        if watched is self.search and event.type() == QEvent.Type.KeyPress:
+            if event.key() in {Qt.Key.Key_Down, Qt.Key.Key_Up}:
+                self.point(1 if event.key() == Qt.Key.Key_Down else -1)
+                return True
+            if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
+                self.take(self.list.currentItem())
+                return True
+        return super().eventFilter(watched, event)
+
+    def take(self, item, *_):
+        if item in self.listed():
+            self.catalog_box.hide()
+            self.picked(item)
 
     def mark_choice(self):
         with QSignalBlocker(self.list):
@@ -659,13 +691,13 @@ class StepPanel(QFrame):
         self.chosen_icon.setPixmap(icon_pixmap(name, colors()["focus" if kind else "faint"], 17))
 
     def resolve(self, step):
-        target, action = step.get("target"), step["action"]
+        target = step.get("target")
         if isinstance(target, dict) and target:
             key = step.get("catalog_id")
             if key in self.choices:
                 return self.choices[key]
             linked = next((choice for choice in self.choices.values() if (choice.entry or {}).get("id") == key and key), None)
-            return linked or Choice("embedded", step.get("object_name") or tr("Gömülü seçici"), tr("Nesne"), target.get("engine", "web"), {}, target)
+            return linked or Choice("embedded", step.get("object_name") or tr("Adsız nesne"), tr("Nesne"), target.get("engine", "web"), {}, target)
         if isinstance(target, str) and target and (operation := describe_step(step)[0]) and operation.target_kind == "object":
             key = self.aliases.get(target, target)
             lost = image_key(step)
@@ -689,9 +721,10 @@ class StepPanel(QFrame):
         self.edited.emit()
 
     def save(self, *_):
+        self.form.settle()
         if not self.dirty:
             return True
-        self.commit()
+        self.commit(focus=True)
         if self.invalid:
             return False
         self.saved = copy.deepcopy(self.step)
@@ -701,7 +734,10 @@ class StepPanel(QFrame):
 
     def discard(self, *_):
         if self.dirty:
+            shown = self.operation
             self.show_step(self.saved, self.number, self.lonely)
+            if self.operation is not shown:
+                self.scroll.verticalScrollBar().setValue(0)
 
     def set_project(self, project):
         if self.project is not project:
@@ -780,7 +816,7 @@ class StepPanel(QFrame):
         if choice.entry is None:
             names = registry()
             uses = [names[name] for name in (PAGE_USES if choice.url else FREE) if name in names]
-            plain = [item for item in names.values() if item.target_kind == "object" and item.topic != tr("Diğer") and item.name not in IMAGE_NAMES]
+            plain = [item for item in names.values() if item.target_kind == "object" and (item.topic != tr("Diğer") or item.name in KEYWORDS) and item.name not in IMAGE_NAMES]
             return uses, [item for item in (*free_operations(), *plain) if item not in uses]
         uses, checks, others = object_operations(choice.engine, choice.entry)
         if element_type(choice.entry) == "nesne":
@@ -1044,7 +1080,7 @@ class StepPanel(QFrame):
             step.update({key: value for key, value in self.embedded_target().items() if key != "copied_from"})
         return step
 
-    def commit(self):
+    def commit(self, focus=False):
         if self.fresh or self.step is None:
             self.show_error("")
             return
@@ -1054,11 +1090,11 @@ class StepPanel(QFrame):
             self.show_changes()
             return
         try:
-            step = self.built()
+            step = self.built(focus=focus)
         except (OSError, ValueError) as exc:
             shown = any(not editor.error.isHidden() for editor in self.form.fields.values())
             self.invalid = True
-            self.show_error("" if shown else str(exc))
+            self.show_error("" if shown or isinstance(exc, Missing) else str(exc))
             self.show_changes()
             return
         self.invalid = False
@@ -1070,6 +1106,7 @@ class StepPanel(QFrame):
         self.show_changes()
 
     def add(self):
+        self.form.settle()
         try:
             step = self.built(focus=True)
         except (OSError, ValueError) as exc:

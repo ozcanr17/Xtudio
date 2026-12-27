@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 
 from app.bootstrap import prepare
 prepare()
@@ -62,7 +62,7 @@ class ImageLinkTests(Workspaces):
             first = {**wrong, **({"on_failure": own} if own else {})}
             self.new.save(relative, {**data, "steps": [first, new_step("comment", params={"text": "a"}), {**wrong, "id": "son"}]})
             with patch.dict(os.environ, {"RPA_STUDIO_RUN_OPTIONS": options}):
-                report = Runner(self.new).run(cases=[relative])[0]
+                report = Runner(self.new, headless=True).run(cases=[relative])[0]
             failed = [step for step in report["cases"][0]["steps"] if step["status"] in {"FAIL", "ERROR"}]
             self.assertEqual((len(failed), report["cases"][0]["status"] in {"FAIL", "ERROR"}), (count, True))
 
@@ -113,7 +113,7 @@ class ImageWarningTests(Workspaces):
 
     def test_missing_image_warns_first_and_can_be_brought(self):
         steps, footer = self.editor.steps, self.studio.footer
-        self.assertTrue(any("projede yok" in notice.text for notice in footer.past))
+        self.assertTrue(any("projede bulunamadı" in notice.text for notice in footer.past))
         self.assertEqual((len(footer.problems), footer.problems[0].warning), (1, True))
         self.assertIn("1. adım", footer.past_btn.text())
         labels = []

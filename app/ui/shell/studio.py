@@ -1,7 +1,3 @@
-"""Single-window test automation workspace."""
-from __future__ import annotations
-
-import datetime as dt
 import json
 import os
 import sys
@@ -13,17 +9,19 @@ from shiboken6 import isValid
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QProcess, QProcessEnvironment, QSettings, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QDockWidget, QFileDialog, QFormLayout, QHBoxLayout,
+    QApplication, QCheckBox, QDockWidget, QFileDialog, QFormLayout, QHBoxLayout,
     QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QPushButton,
     QScrollArea, QStackedWidget, QTableWidget, QTabWidget, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from app import journal
 from app.bootstrap import ROOT, application_python, work_folder
 from app.browser.browser_session import CHOICES, apply_highlight, choice, flag
 from app.projects.image_links import bring, image_key, lack, resolve
 from app.projects.libraries import create_library, generate_components
 from app.projects.project import ProjectError, FOLDERS, Project, new_step, placed, read_json, slug
+from app.projects.run_history import delete_run, films_folder, films_weight, forget_case, runs_of, runs_of_set, size_text, weight
 from app.projects.uses import used_steps, without_steps
 
 from automation.steps import SHARED
@@ -56,7 +54,7 @@ from app.ui.shell.project_files import ProjectFiles
 from app.ui.pages.recording import RecordingPage
 from app.ui.pages.results_page import ResultsPage
 from app.ui.shell.run_control import RunControl
-from app.ui.components.theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
+from app.ui.components.theme import COLORS, DEFAULT_WINDOW, FONT_SIZE, apply_palette, choose_font_size, icon, load_typography, stylesheet
 from app.ui.components.widgets import GlideRow, CodeEdit, Menu, Splitter, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
 from app.ui.shell.scheduler import Scheduler
 from app.ui.shell.workspace import TestList, TestSplit, Workspace
@@ -81,6 +79,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = QSettings()
+        choose_font_size(self.settings.value("ui_size", FONT_SIZE))
         self.project = self.claim = self.run_target = None
         self.process_id, self.turn = os.getpid(), 0
         self.demo_desktop = None
@@ -90,7 +89,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.run_results, self.run_outcomes = {}, {}
         self.run_case, self.run_cases = "", {}
         self.run_place = {"order": 1, "total": 1, "size": 0, "step": 0, "name": ""}
-        self.buffer = b""
+        self.buffer, self.troubles = b"", {}
         self.closing = False
         self.task_started = 0.0
         self.actions = []
@@ -104,6 +103,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.resize(min(DEFAULT_WINDOW[0], screen.width()), min(DEFAULT_WINDOW[1], screen.height()))
         self.setDockOptions(QMainWindow.DockOption.AllowNestedDocks | QMainWindow.DockOption.AllowTabbedDocks)
         self.tabs = QTabWidget()
+        self.tabs.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.tabs.setObjectName("editors")
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
@@ -435,15 +435,16 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         found = self.found_images(steps) if self.project else []
         options = [*([("fetch", tr("Görselleri getir"))] if found else []), ("run", tr("Yine de çalıştır")), (None, tr("Vazgeç"))]
         lines = [tr("{}. adım: {}", row + 1, text) for row, text in lacking]
-        answer = choose(self, tr("Eksik görsel var"), tr("{} adım bu hâliyle hata verir.", len(lacking)), options, detail="\n".join(lines[:8]), glyph="warning", role="next")
+        answer = choose(self, tr("Testte eksik var"), tr("{} adım bu hâliyle hata verir.", len(lacking)), options, detail="\n".join(lines[:8]), glyph="warning", role="next")
         return answer == "run" or answer == "fetch" and self.fetch_images(steps) and not steps.lacking()
 
     def warn_lost_images(self):
-        lost = [(relative, data["name"], step) for relative, data in (*self.project.catalog("test_cases"), *self.project.catalog("shared_steps"))
-                for step in data.get("steps") or [] if lack(self.project, step)]
+        lost = [(relative, data["name"], step, text) for relative, data in (*self.project.catalog("test_cases"), *self.project.catalog("shared_steps"))
+                for step in data.get("steps") or [] if (text := lack(self.project, step))]
         if lost:
-            relative, name, step = lost[0]
-            self.footer.message(tr("{} adımın görseli veya bölgesi projede yok. İlki “{}” testinde.", len(lost), name), 12000, True, self.step_place(relative, step["id"]))
+            relative, name, step, text = lost[0]
+            shown = f"{name}: {text}" if len(lost) == 1 else tr("{} adımda eksik var. İlki {}: {}", len(lost), name, text)
+            self.footer.message(shown, 12000, True, self.step_place(relative, step["id"]))
 
     def follow_guide(self, action):
         {"transfer": self.recording_page.transfer, "end_collection": self.inspector.halt, "show_tests": self.show_tests, "show_recording": lambda: self.pages.setCurrentWidget(self.recording_page),
@@ -530,15 +531,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         return self.inspector.reveal(identifier)
 
     def unexpected(self, kind, value, trace):
-        lines = "".join(traceback.format_exception(kind, value, trace))
-        self.console.appendPlainText(lines)
-        try:
-            with (work_folder("logs") / "errors.log").open("a", encoding="utf-8") as stream:
-                stream.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}\n{lines}\n")
-        except OSError:
-            pass
+        self.console.appendPlainText("".join(traceback.format_exception(kind, value, trace)))
         where = traceback.extract_tb(trace)[-1:] if trace else []
         detail = f"{kind.__name__}: {value}" + "".join(f"\n{Path(frame.filename).name}:{frame.lineno}, {frame.name}" for frame in where)
+        if detail not in self.troubles:
+            self.troubles[detail] = journal.report(work_folder("logs"), kind, value, trace, PAGES[self.pages.currentIndex()])
+        if path := self.troubles[detail]:
+            detail += "\n\n" + tr("Hata raporu kaydedildi: {}. Klasörü Yardım menüsünden açabilirsin.", path.name)
         self.footer.message(tr("Uygulamada beklenmeyen bir sorun çıktı, son işlem tamamlanmadı. Ayrıntıyı görmek için tıkla."),
                             0, True, place=lambda: False, detail=detail)
 
@@ -584,9 +583,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         save = self.action(tr("Kaydet"), self.save_current, "Ctrl+S", "save")
         new_case = self.action(tr("Yeni test"), self.new_case, "Ctrl+N", "add", self.project_actions)
         inspect = self.action(tr("Nesneler"), self.show_inspector, "Ctrl+I", "objects")
-        self.action(tr("Canlı Tarama"), lambda: self.capture_objects("live"), "Ctrl+2", "live")
-        self.action(tr("Tıklayarak Seç"), lambda: self.capture_objects("pick"), "Ctrl+1", "pick")
-        self.action(tr("Çoklu Seç"), lambda: self.capture_objects("collect"), "Ctrl+3", "collect")
+        self.action(tr("Canlı tarama"), lambda: self.capture_objects("live"), "Ctrl+2", "live")
+        self.action(tr("Tıklayarak seç"), lambda: self.capture_objects("pick"), "Ctrl+1", "pick")
+        self.action(tr("Çoklu seç"), lambda: self.capture_objects("collect"), "Ctrl+3", "collect")
         capture = self.action(tr("Görüntü yakala"), self.capture_image, "Ctrl+Shift+C", "capture", self.project_actions)
         record = self.action(tr("İşlemleri kaydet"), self.record, "Ctrl+Shift+R", "record")
         run = self.action(tr("Testi çalıştır"), self.run, "F5", "run", self.run_actions)
@@ -607,6 +606,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.export_project_action = self.action(tr("ZIP olarak dışa aktar"), self.export_zip, group=self.project_actions)
         self.backup_action = self.action(tr("Raporlarla yedekle"), lambda: self.export_zip(True), group=self.project_actions)
         file.addActions([self.export_project_action, self.backup_action])
+        file.addSeparator()
+        self.films_action = self.action(tr("Ekran videoları klasörü"), self.open_films, group=self.project_actions)
+        file.addAction(self.films_action)
+        file.aboutToShow.connect(self.weigh_films)
         file.addSeparator()
         for menu in (project, test, tools, edit, view, help):
             file.addMenu(menu)
@@ -659,6 +662,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             view.addAction(dock.toggleViewAction())
         help.addAction(self.action(tr("Xtudio nasıl kullanılır?"), self.show_help, "F1", "help"))
         help.addAction(self.action(tr("Tanılama"), self.diagnostics))
+        help.addAction(self.action(tr("Günlük ve hata raporları klasörü"), lambda: self.open_external(work_folder("logs"))))
         self.caption = WindowCaption(self, file, self.open_settings, (
             (tr("Nesneler"), "objects"), (tr("Görseller"), "image"), (tr("Kayıt"), "recording"), (tr("Testler"), "tests"), (tr("Koşum"), "results")))
 
@@ -691,6 +695,18 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if self.project is None:
             self.new_project()
 
+    def weigh_films(self):
+        size = films_weight(self.project) if self.project else 0
+        self.films_action.setText(tr("Ekran videoları klasörü ({})", size_text(size)) if size else tr("Ekran videoları klasörü"))
+
+    def open_films(self):
+        place = films_folder(self.project)
+        if place:
+            self.open_external(place)
+        else:
+            notify(self, tr("Ekran videoları klasörü"), tr("Bu projede henüz ekran videosu yok. Bir test hata verince videosu kaydedilir."),
+                   detail=tr("Hangi testlerin videosunun saklanacağını Ayarlar, Çalıştırma sayfasından seçebilirsin."))
+
     def open_external(self, path):
         return QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).resolve())))
 
@@ -699,6 +715,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.console.appendPlainText(str(content))
             raw, content = str(content), explain(content) if isinstance(content, Exception) else content
             detail = raw if raw != str(content) else ""
+            journal.LOG.warning("%s%s", content, f"  [{detail}]" if detail else "")
             self.footer.message(str(content).splitlines()[0], 8000, True, detail=detail)
             notify(self, tr("Bir sorun var"), str(content), error=True, detail=detail)
         else:
@@ -1240,10 +1257,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if page.commit() and self.save_editor(page):
             self.shed(page)
 
-    def _resource(self, label, creator):
+    def _resource(self, title, label, creator):
         if not self.project:
             return
-        name = self.prompt(tr("Yeni kayıt"), label)
+        name = self.prompt(title, label)
         if name:
             relative = self.call(lambda: creator(name))
             if relative:
@@ -1253,7 +1270,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def new_case(self, mode="steps", folder="test_cases"):
         if isinstance(mode, bool):
             mode = "steps"
-        self._resource(tr("Ortak adımların adı") if folder == "shared_steps" else tr("Test adı"), lambda value: self.project.create_case(value, mode, folder))
+        title, label = (tr("Yeni ortak adımlar"), tr("Ortak adımların adı")) if folder == "shared_steps" else (tr("Yeni test"), tr("Test adı"))
+        self._resource(title, label, lambda value: self.project.create_case(value, mode, folder))
 
     def new_suite(self, cases=()):
         cases = () if isinstance(cases, bool) else cases
@@ -1264,7 +1282,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 self.project.save(relative, {**read_json(self.project.path(relative)), "cases": [read_json(self.project.path(case))["id"] for case in cases]})
             return relative
 
-        self._resource(tr("Set adı"), create)
+        self._resource(tr("Yeni set"), tr("Set adı"), create)
 
     def prepend_shared(self, cases, key):
         if not self.save_all():
@@ -1467,7 +1485,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 notify(self, tr("Silinemedi"), tr("“{}” başka yerlerde kullanılıyor. Önce oralardan kaldır.", name), detail="\n".join(map(self.title_of, users)))
                 return
             text = tr("“{}” şu setlerden de çıkarılıp silinsin mi? {}", name, ", ".join(map(self.title_of, users))) if users else tr("“{}” silinsin mi?", name)
-            if not ask(self, tr("Sil"), text, tr("Sil"), tr("Vazgeç"), detail=tr("Bu işlem geri alınamaz."), danger=True):
+            kept, extra = self.kept_results(relative)
+            if not ask(self, tr("Sil"), text, tr("Sil"), tr("Vazgeç"), detail=" ".join((tr("Bu işlem geri alınamaz."), *([tr("Kutuyu işaretlemezsen sonuçları Koşum ekranında kalır.")] if kept else []))),
+                       danger=True, extra=extra):
                 return
 
             def callback():
@@ -1475,7 +1495,15 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 for path in users:
                     data = read_json(project.path(path))
                     project.save(path, {**data, "cases": [key for key in data.get("cases", []) if key not in gone]})
+                identifier = read_json(project.path(relative)).get("id") if kept else ""
                 project.delete(relative)
+                if extra and extra.isChecked():
+                    if relative.startswith("test_cases/"):
+                        forget_case(project, identifier)
+                    else:
+                        for record in kept:
+                            delete_run(project, record)
+                self.results_page.refresh()
                 return ""
 
         else:
@@ -1488,6 +1516,15 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.refresh_project()
             if target:
                 self.open_editor(target)
+
+    def kept_results(self, relative):
+        if not relative.endswith(".json") or not relative.startswith(("test_cases/", "test_suites/")):
+            return [], None
+        data = read_json(self.project.path(relative))
+        kept = runs_of(self.project, data.get("id")) if relative.startswith("test_cases/") else runs_of_set(self.project, data.get("name"))
+        if not kept:
+            return [], None
+        return kept, QCheckBox(tr("Sonuçlarını ve videolarını da sil ({} sonuç, {})", len(kept), size_text(weight(self.project, kept))))
 
     def delete_shared(self, relative, name):
         used = used_steps(self.project, relative)
@@ -1705,4 +1742,5 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.settings.setValue("object_dock_state", self.saveState())
         self.settings.setValue("window_geometry", self.saveGeometry())
         self.settings.setValue("columns", json.dumps(StepTable.chosen))
+        self.settings.sync()
         event.accept()

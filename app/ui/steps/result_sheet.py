@@ -11,8 +11,8 @@ from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import button, heading, muted, set_glyph
 from app.ui.steps.step_table import Cell, StepDelegate
 from app.ui.steps.step_view import RESULTS, decimal
-from automation.diagnosis import heading as heading_of, shown as short_address
-from automation.messages import describe, explain
+from automation.diagnosis import heading as heading_of, origin, shown as short_address
+from automation.messages import compares, describe, explain
 from automation.operations import ROLES, TYPES
 from automation.reporting import moment, stability, stability_text
 
@@ -153,7 +153,8 @@ class ResultSheet(Sheet):
         advice = () if values and verdict else (WRONG_VALUE,) if values else told.advice if told else ()
         if verdict:
             advice = tuple(dict.fromkeys((*verdict["advice"], *(advice if verdict["source"] == "unknown" or not verdict["advice"] else ()))))[:3]
-        detail = "\n".join(filter(None, (told.detail if told else "", *(page_facts(evidence) if failed else ()))))
+        note = "" if not told else told.detail or (message if values and not compares(message) else "")
+        detail = "\n".join(filter(None, (note, *(page_facts(evidence) if failed else ()))))
         took = tr("{} sn", decimal(round(seconds, 1))) if seconds is not None else ""
         self.head(name, test, " · ".join(filter(None, (act, took))), Pill(label, glyph, TONES.get(status, "muted"), background))
         self.story, self.preview, self.detail = QVBoxLayout(), None, None
@@ -179,8 +180,7 @@ class ResultSheet(Sheet):
             why.addWidget(text_label(heading_of(verdict)))
             why.itemAt(why.count() - 1).widget().setProperty("strong", True)
             why.addWidget(text_label(verdict["text"]))
-            if verdict.get("passed"):
-                why.addWidget(muted(tr("Son geçtiği koşu: {}", moment(verdict["passed"]))))
+            why.addLayout(rows_of(((tr("Kaynağı"), origin(verdict)), *(((tr("Son geçtiği koşu"), moment(verdict["passed"])),) if verdict.get("passed") else ()))))
         if healed:
             place = self.group(tr("Nesnenin yeri değişmiş"), "target")
             place.addWidget(text_label(tr("Xtudio onu yazısından ve adresinden yeniden buldu. Doğru nesneyse yeni yerini kaydet, sonraki koşular daha hızlı ve güvenilir olur.")))
@@ -225,7 +225,7 @@ class ResultSheet(Sheet):
             self.body.addWidget(self.detail)
             row.addWidget(self.detail_btn)
         self.summary = "\n".join(part for part in (test, f"{self.windowTitle()}: {label}", " · ".join(filter(None, (name, act, took))), cause, *(f"{key}: {value}" for key, value in values),
-                                                   *((heading_of(verdict), verdict["text"]) if verdict else ()), *advice, detail) if part)
+                                                   *((heading_of(verdict), verdict["text"], tr("Kaynağı: {}", origin(verdict))) if verdict else ()), *advice, detail) if part)
         self.editable = self.careful = bool(self.look and judged)
         done = button(tr("Kaydet") if self.editable else tr("Tamam"), self.accept, primary=True)
         done.setDefault(True)
@@ -354,6 +354,7 @@ def show_stability(parent, report):
                            (tr("Öneri"), tr("Adımın en çok bekleme süresini artır veya öncesine nesneyi bekleyen bir adım ekle."))))
         elif verdict:
             values.append((tr("Neden"), f"{heading_of(verdict)}. {verdict['text']}"))
+            values.append((tr("Kaynağı"), origin(verdict)))
             if verdict["advice"]:
                 values.append((tr("Öneri"), verdict["advice"][0]))
         sheet.body.addWidget(cause_card(name, values))

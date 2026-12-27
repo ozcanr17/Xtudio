@@ -149,6 +149,13 @@ class SiteScreens(StudioCase):
         self.assertEqual([caption.text(0) for caption, _ in panel.captions], ["ikinci.test:8080", "birinci.test"])
         panel.search.setText("birinci")
         self.assertEqual([caption.isHidden() for caption, _ in panel.captions], [True, False])
+        panel.toggle_list()
+        QTest.keyClicks(panel.search, "nesne")
+        first, second = panel.listed()[:2]
+        self.assertIs(panel.list.currentItem(), first)
+        QTest.keyClick(panel.search, Qt.Key.Key_Down)
+        QTest.keyClick(panel.search, Qt.Key.Key_Return)
+        self.assertEqual((panel.catalog_box.isVisible(), panel.choice.label), (False, second.text(0)))
 
 
 if __name__ == "__main__":

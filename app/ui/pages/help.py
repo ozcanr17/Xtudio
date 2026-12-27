@@ -18,9 +18,9 @@ TOPICS = (
         ("arrow", tr("Teste aktar"), tr("Beğendiysen Teste aktar de. Testler ekranında istediğin zaman F5 ile çalıştırırsın."))),
      tr("Nereden başlayacağını bilmiyorsan alt çubuğa bak. Solda sıradaki iş yazar, sağdaki sarı düğme onu yapar.")),
     ("objects", tr("Nesneler"), tr("Nesne, sayfadaki bir düğme, kutu veya yazıdır. Xtudio onları bulup ada göre listeler."), "objects", (
-        ("scan", tr("Tara"), tr("Görünen nesneleri bir kez listeler. Canlı Tarama ise sen gezindikçe listeyi yeniler.")),
-        ("pick", tr("Tıklayarak Seç"), tr("Aradığını listede bulmak zorsa tarayıcıda üzerine tıkla, listede seçili gelir.")),
-        ("collect", tr("Çoklu Seç"), tr("Sen durdurana kadar tıkladığın her nesne listeye eklenir. Bir menüyü açmak veya sayfa değiştirmek için Ctrl ile tıkla, bitirmek için Esc tuşuna bas.")),
+        ("scan", tr("Tara"), tr("Görünen nesneleri bir kez listeler. Canlı tarama ise sen gezindikçe listeyi yeniler.")),
+        ("pick", tr("Tıklayarak seç"), tr("Aradığını listede bulmak zorsa tarayıcıda üzerine tıkla, listede seçili gelir.")),
+        ("collect", tr("Çoklu seç"), tr("Sen durdurana kadar tıkladığın her nesne listeye eklenir. Bir menüyü açmak veya sayfa değiştirmek için Ctrl ile tıkla, bitirmek için Esc tuşuna bas.")),
         ("run", tr("Şimdi çalıştır"), tr("Bir işlemi teste eklemeden önce hemen deneyebilirsin. Sonucu düğmenin altında görürsün.")),
         ("text", tr("Adını değiştir"), tr("Görünen ad listede ve adımlarda, değişken adı kodda kullanılır. Anlaşılır adlar testi okumayı kolaylaştırır.")),
         ("group", tr("Ağacı düzenle"), tr("Ctrl veya Shift ile birkaç nesne seç, birlikte taşı, grupla veya sil. Sağ tık menüsünde sıralama, grubu dağıtma ve nesneyi kullanan testler de var.")),
@@ -48,6 +48,7 @@ TOPICS = (
         ("page", tr("Doğru sayfa açıldı mı"), tr("Tıklama adımından sonra Sayfa geçişini bekle adımını ekle ve beklediğin adresi yaz. Adresin bir bölümü de yeterlidir. O sayfa açılmazsa adım hata verir.")),
         ("pick", tr("Haritada veya resimde bir nokta"), tr("Haritadaki işaret listede varsa onu seç. Harita veya görüntü tek parça çizimse Tıklayarak ile o noktaya tıkla. Adım, nesnenin tam o noktasına tıklar.")),
         ("image", tr("Gözünle bakman gerekenler"), tr("Testin yorumlayamadığı yerlere Sayfanın, Nesnenin veya Ekranın görüntüsünü al adımını koy ve neye bakacağını yaz. Test bitince Koşum ekranında Bakılacak yazar. Görüntüyü açıp Uygun ya da Sorunlu de, istersen yorum ekle. Kararın testin kendi sonucunu değiştirmez.")),
+        ("page", tr("PDF, Excel ve API"), tr("İndirilen faturada bir yazının geçtiğini PDF’te yazı var mı ile, bir servisin yanıtını API yanıtını kontrol et ile doğrularsın. Excel’deki her satır için de testi yineleyebilirsin.")),
         ("table", tr("Tabloda satır bulmak"), tr("Satırı sırasıyla değil, içinde geçen yazıyla seç. Örnek: “Ayşe” satırındaki “Sil” düğmesi veya “Ayşe” satırının “Tutar” sütunu. Satırların yeri değişse de doğru satır bulunur.")),
         ("download", tr("Değerleri dosyada toplamak"), tr("Okuduğun değeri değişkende sakla, sonra Dosyaya satır ekle adımında ${ad} yazarak kullan. Dosya Excel’de açılır.")),
         ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
@@ -59,7 +60,7 @@ TOPICS = (
         ("refresh", tr("Tekrar"), tr("İçindeki adımlar yazdığın sayı kadar, listendeki her değer için veya bir dosyanın her satırı için çalışır.")),
         ("table", tr("Satırdaki değeri kullan"), tr("Tekrarın içindeki adımda, kutunun yanındaki tablo düğmesine bas ve sütunu seç. Her turda o satırın değeri yazılır.")),
         ("right", tr("İçeri al, dışarı çıkar"), tr("Üstteki sol ve sağ oklarla adımı bir koşulun içine alır veya dışına çıkarırsın. Sürükleyerek de olur."))),
-     tr("Excel tablosunu CSV olarak kaydedip kullanabilirsin.")),
+     tr("Excel dosyasını olduğu gibi kullanabilirsin. İlk sayfası okunur, ilk satırı sütun adlarıdır.")),
     ("group", tr("Ortak adımlar"), tr("Siteyi açmak, giriş yapmak gibi her testte yinelenen adımları bir kez yaz."), "tests", (
         ("add", tr("Oluştur"), tr("Adımları seç, sağ tıkla ve Ortak adıma dönüştür’ü seç. Yerlerine tek bir adım gelir.")),
         ("tests", tr("Testlere ekle"), tr("Soldaki listeden açık testin adımları arasına sürükle. Birçok teste birden eklemek için testleri seçip sağ tıkla.")),
@@ -74,7 +75,7 @@ TOPICS = (
         ("image", tr("Ekran görüntüsü"), tr("Geçti veya Hata yazısına tıkla. Ne olduğu, ne yapabileceğin ve o andaki ekran görüntüsü açılır.")),
         ("help", tr("Sorun kimde?"), tr("Hata penceresi adımı son geçtiği koşuyla karşılaştırır. Site mi değişti, test mi, yoksa bilgisayar mı, yorum olarak yazar.")),
         ("refresh", tr("Kararlılık denemesi"), tr("Testin … menüsündedir. Testi arka arkaya çalıştırır, bazen kalan adımları gösterir."))),
-     tr("En alttaki çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını engelleyen sorunları gösterir.")),
+     tr("En alttaki çubuk uygulamanın kendi hatalarını gösterir. Bunların raporu menüde Yardım altındaki Günlük ve hata raporları klasöründe durur.")),
     ("set", tr("Test setleri"), tr("Birden çok testi bir araya getirip tek düğmeyle sırayla çalıştırırsın."), "tests", (
         ("add", tr("Set oluştur"), tr("Test listesinde Ctrl ile birkaç test seç, sağ tıkla ve Seçilenlerden set oluştur de. Set, testlerini altında gösterir.")),
         ("menu", tr("Sırala"), tr("Testleri soldaki listede setin içine veya bir setten diğerine sürükle. Ctrl basılıyken test iki sette de kalır.")),
@@ -91,7 +92,7 @@ TOPICS = (
         ("trash", tr("Sil"), tr("Ctrl veya Shift ile birden çok sonuç seç, Delete tuşuna bas. Birkaç adımlık denemeler aynı gün için tek satırda toplanır.")),
         ("save", tr("Paylaş"), tr("Dışa aktar düğmesi görüntüleri içinde taşıyan tek bir HTML dosyası veya ZIP oluşturur. Alıcının Xtudio kurması gerekmez.")),
         ("run", tr("Yeniden çalıştır"), tr("Seçili sonuçtaki testleri bugünkü hâlleriyle yeniden çalıştırır.")),
-        ("video", tr("Videosunu izle"), tr("Geçmeyen testin ekran videosu saklanır. Videoyu izle düğmesine bas, kırmızı işaret hatanın yerini gösterir.")),
+        ("video", tr("Videosunu izle"), tr("Bütün test tek bir MP4 dosyasıdır, altında o anki adım yazar. Yukarı ve aşağı oklarla adım adım gezebilirsin. Dosyalar menüdeki Ekran videoları klasöründe durur.")),
         ("settings", tr("Ne kadar saklansın"), tr("Ayarlar, Çalıştırma bölümünden görüntü ve videoların ne zaman saklanacağını, kaç sonucun tutulacağını seçebilirsin."))), ""),
     ("text", tr("Kod görünümü"), tr("Aynı test Türkçe kod olarak da görünür. İki görünüm birbirini izler."), "tests", (
         ("text", tr("Yazmaya başla"), tr("Birkaç harf yaz, önerilerden seç. Önce nesne, sonra işlem, sonra değer gelir.")),
@@ -112,8 +113,8 @@ TOPICS = (
      tr("Yedekler %LOCALAPPDATA%\\Xtudio\\yedek klasöründe durur. İstediğin zaman silebilirsin.")),
 )
 KEYS = ((tr("Testi çalıştır"), "F5"), (tr("Adım adım çalıştır"), "F6"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
-        (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak Seç"), "Ctrl+1"), (tr("Çoklu Seç"), "Ctrl+3"),
-        (tr("Canlı Tarama"), "Ctrl+2"), (tr("Görüntü yakala"), "Ctrl+Shift+C"), (tr("İşlemleri kaydet"), "Ctrl+Shift+R"),
+        (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak seç"), "Ctrl+1"), (tr("Çoklu seç"), "Ctrl+3"),
+        (tr("Canlı tarama"), "Ctrl+2"), (tr("Görüntü yakala"), "Ctrl+Shift+C"), (tr("İşlemleri kaydet"), "Ctrl+Shift+R"),
         (tr("Adımı taşı"), "Alt+Up"), (tr("Komut ara"), "Ctrl+P"), (tr("Kaydet"), "Ctrl+S"), (tr("Bu sayfa"), "F1"))
 
 
