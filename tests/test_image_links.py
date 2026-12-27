@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from app.bootstrap import prepare
 prepare()
@@ -83,7 +83,7 @@ class ImageLinkTests(Workspaces):
         self.assertTrue(runner._on_screen(new_step("object.click", "dugme")))
         self.assertFalse(runner._on_screen(new_step("web.navigate", params={"url": "https://a.test"})))
         for area, screen, expected in (("step", False, False), ("step", True, True), ("screen", False, True)):
-            runner.options, runner.on_screen, runner.runtime, runner.report = {"shot_area": area, "screenshots": "all"}, screen, Mock(), {"cases": []}
+            runner.options, runner.on_screen, runner.runtime, runner.report = {"shot_area": area, "screenshots": "all"}, screen, MagicMock(), {"cases": []}
             runner.runtime.config.return_value = {}
             runner._screenshot(1, True)
             self.assertEqual(runner.runtime.screenshot_failure.call_args.kwargs, {"screen": expected})

@@ -2,10 +2,10 @@ import json
 
 from app.projects.project import read_json
 from .inspection import ascii_key
+from .privacy import secret_object
 
 FORMER_IMAGES = "gorseller"
 SPECIAL = {"Durum", "nesne", "not_ekle", "bos_adim", "gizli_deger", "action", "self"}
-PRIVATE_WORDS = ("password", "secret", "token", "parola", "şifre")
 
 
 class NamedObject:
@@ -27,10 +27,7 @@ def reserved_names():
     return {*api, *SPECIAL, *(operation.name for operation in free_operations())}
 
 
-def is_private(item):
-    entry = item.get("metadata") or {}
-    name = str(entry.get("name") or item.get("name") or item.get("key") or "").lower()
-    return bool(entry.get("sensitive")) or any(word in name for word in PRIVATE_WORDS)
+is_private = secret_object
 
 
 def code_name(key, reserved, fallback="nesne"):

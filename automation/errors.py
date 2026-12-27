@@ -39,6 +39,22 @@ class NoPage(AutomationError):
     pass
 
 
+class StillThere(AutomationError):
+    pass
+
+
+class Frozen(AutomationError):
+    def __init__(self):
+        super().__init__(tr("Sayfa yanıt vermeyi bıraktı, tarayıcı kapatıldı. Sayfa donmuş olabilir."))
+
+
+SHIFTING = ("Execution context was destroyed", "Cannot find context with specified id", "Frame was detached", "Element is not attached", "because of a navigation")
+
+
+def shifting(error):
+    return any(sign in str(error) for sign in SHIFTING)
+
+
 class BrowserGone(AutomationError):
     def __init__(self):
         super().__init__("The browser has been closed during the run.")
@@ -53,10 +69,11 @@ class Cancelled(AutomationError):
 
 
 class AssertionFailure(AssertionError):
-    def __init__(self, expected, actual):
+    def __init__(self, expected, actual, note=""):
         self.expected = expected
         self.actual = actual
-        super().__init__(difference(expected, actual) + ".")
+        self.note = note
+        super().__init__(note or difference(expected, actual) + ".")
 
 
 class Finished(Cancelled):

@@ -27,7 +27,11 @@ def save(project, plans):
 
 
 def outcomes(project):
-    return read(project, OUTCOMES, {})
+    from automation.browser_host import alive
+
+    found = read(project, OUTCOMES, {})
+    return {key: {**outcome, "status": "ERROR", "cut": True, "message": tr("Koşu yarıda kesildi.")} if outcome.get("status") == "RUNNING" and not alive(outcome.get("process") or 0) else outcome
+            for key, outcome in found.items() if isinstance(outcome, dict)}
 
 
 def note(project, identifier, outcome):

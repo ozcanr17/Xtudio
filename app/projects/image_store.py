@@ -128,7 +128,8 @@ def search_screen(project, record, timeout, checkpoint=lambda: None):
     started = time.monotonic()
     try:
         while True:
-            hits = vision.find_all(pattern, limit=5)
+            checkpoint()
+            hits = vision.find_all(pattern, limit=5) or vision.find_by_wording(pattern)
             spent = time.monotonic() - started
             if hits:
                 show_matches(hits)

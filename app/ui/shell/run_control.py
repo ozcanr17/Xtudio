@@ -21,7 +21,7 @@ from app.ui.components.labels import status_label
 from app.ui.components.sheet import prompt_number
 from app.ui.steps.result_sheet import show_stability
 from automation.messages import explain
-from automation.reporting import waits_look
+from automation.reporting import recover, waits_look
 
 
 class RunControl:
@@ -110,6 +110,7 @@ class RunControl:
         self.console.clear()
         self.results.clear()
         self.last_report, self.run_problem, self.run_empty = None, "", ""
+        self.run_ended, self.run_id = False, ""
         self.footer.release()
         self.run_cases, self.run_failures, self.run_case = {}, {}, ""
         self.run_place = {"order": 1, "total": 1, "size": 0, "step": 0, "name": ""}
@@ -241,6 +242,7 @@ class RunControl:
                 elif isinstance(editor, SuiteEditor) and editor is self.run_target:
                     editor.pause(self.run_state == "PAUSED")
             if event.get("run_id") and self.project:
+                self.run_id = event["run_id"]
                 self.run_log_path = self.project.path(f'logs/{event["run_id"]}.jsonl')
             self.update_actions()
         if hasattr(self, "run_log_path"):
@@ -267,6 +269,7 @@ class RunControl:
             status = status_label(event["status"])
             self.results.addItem(tr("{}   {}   ·   {} sn", status, event['name'], event['duration']))
         elif kind == "finished":
+            self.run_ended = True
             self.last_report = Path(event["report"])
             self.run_problem, self.run_empty = event.get("message", ""), event.get("empty", "")
             status = status_label(event["status"])
@@ -341,15 +344,17 @@ class RunControl:
             self.open_report()
 
     def finish_results(self, code):
-        failed = bool(self.run_problem) or self.last_report is None and self.run_state != "Stopping"
+        failed = bool(self.run_problem) or not self.run_ended and self.run_state != "Stopping"
         lines = [explain(self.run_problem)] if self.run_problem else self.console.toPlainText().strip().splitlines()
         outcome = {"status": "ERROR", "message": lines[-1] if lines else tr("Test başlatılamadı. Çıkış kodu {}.", code)} if failed else {
             "status": "CANCELLED", "message": ""}
         if failed:
             self.footer.message(outcome["message"], 0, True)
             outcome["message"] = ""
-        elif self.last_report and self.trial:
+        elif self.run_ended and self.trial:
             QTimer.singleShot(0, lambda: self.call(self.report_stability))
+        elif not self.run_ended:
+            pass
         elif self.run_empty:
             QTimer.singleShot(0, self.fill_here)
         elif self.last_report:
@@ -379,11 +384,22 @@ class RunControl:
             self.update_actions()
             self.scheduler.ended(False)
 
+    def recover_report(self):
+        if self.last_report is None and self.run_id and self.project:
+            self.last_report = self.call(lambda: recover(self.project.path("reports"), self.run_id))
+            if self.last_report:
+                self.trial = False
+                self.results_page.refresh(self.last_report.stem)
+                self.execution_log.appendPlainText(tr("Çalıştırma yarıda kesildi. Kesilene kadar biten adımlar sonuçlara kaydedildi."))
+        self.run_id = ""
+
     def process_finished(self, code, status):
         self.read_events()
         self.read_console()
         self.stop_timer.stop()
-        if self.last_report is None:
+        ended = self.last_report is not None
+        self.recover_report()
+        if not ended:
             self.state_label.setText(tr("Durduruldu") if self.run_state == "Stopping" else tr("Çıkış kodu {}", code))
         self.finish_results(code)
         stopped, self.run_state = self.run_state == "Stopping", "Idle"

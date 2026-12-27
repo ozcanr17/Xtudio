@@ -1,5 +1,8 @@
 import re
 
+from app.language import tr
+from .errors import AutomationError
+
 NAMED = {"Enter": "ENTER", "Tab": "TAB", "Escape": "ESC", "Space": "SPACE", "Backspace": "BACKSPACE", "Delete": "DELETE", "Insert": "INSERT",
          "Home": "HOME", "End": "END", "PageUp": "PGUP", "PageDown": "PGDN", "ArrowUp": "UP", "ArrowDown": "DOWN", "ArrowLeft": "LEFT",
          "ArrowRight": "RIGHT", "PrintScreen": "PRTSC", "Pause": "PAUSE", "CapsLock": "CAPSLOCK", **{f"F{number}": f"F{number}" for number in range(1, 25)}}
@@ -8,6 +11,9 @@ SHOWN = {"Control": "Ctrl", "Meta": "Win", "Escape": "Esc", "PageUp": "Page Up",
          "ArrowDown": "\u2193", "ArrowLeft": "\u2190", "ArrowRight": "\u2192", "PrintScreen": "Print Screen", "CapsLock": "Caps Lock"}
 SPECIAL = set("+^%~(){}[]")
 COMBINATION = re.compile(rf"((?:(?:{'|'.join(MODIFIERS)})\+)*)(.+)", re.DOTALL)
+
+
+JOINED = re.compile(rf"(?:{'|'.join(MODIFIERS)})\+")
 
 
 def split_keys(keys):
@@ -20,6 +26,8 @@ def split_keys(keys):
 def windows_keys(keys):
     found = split_keys(keys)
     if found is None:
+        if JOINED.match(str(keys)):
+            raise unknown_keys(keys)
         return str(keys)
     held, last = found
     if last in MODIFIERS:
@@ -30,6 +38,15 @@ def windows_keys(keys):
         last = last.lower() if held else last
         press = last if last not in SPECIAL else f"{{{last} down}}{{{last} up}}" if held else f"{{{last}}}"
     return "".join(f"{{{MODIFIERS[key]} down}}" for key in held) + press + "".join(f"{{{MODIFIERS[key]} up}}" for key in reversed(held))
+
+
+def unknown_keys(keys):
+    return AutomationError(tr("“{}” diye bir tuş yok. Tuşu listeden seç veya klavyede bas.", keys))
+
+
+def lone_letter(keys):
+    text = str(keys)
+    return len(text) == 1 and ord(text) > 126
 
 
 def page_keys(keys):

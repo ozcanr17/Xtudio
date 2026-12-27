@@ -6,15 +6,10 @@ from datetime import datetime, timedelta
 from app.language import tr
 from app.projects.project import ProjectError
 from .errors import AutomationError
-from .flow import number
+from .flow import number, tidy
 
 DATES = {"nokta": "%d.%m.%Y", "cizgi": "%Y-%m-%d", "egik": "%d/%m/%Y"}
 LONGEST = 200
-
-
-def tidy(value):
-    value = round(value, 10)
-    return int(value) if float(value).is_integer() else value
 
 
 def place(text, mark):
@@ -76,6 +71,19 @@ def line(path, text, how="add"):
     path, fresh = path if path.suffix else path.with_suffix(".csv"), how == "new"
     path.parent.mkdir(parents=True, exist_ok=True)
     start = fresh or not path.exists() or not path.stat().st_size
+    coding, before = ("utf-8", b"\xef\xbb\xbf" if path.suffix.lower() == ".csv" else b"") if start else ending(path)
     with path.open("wb" if start else "ab") as stream:
-        stream.write((b"\xef\xbb\xbf" if start and path.suffix.lower() == ".csv" else b"") + str(text).encode("utf-8") + b"\r\n")
+        stream.write(before + str(text).encode(coding, "replace") + b"\r\n")
     return path.name
+
+
+def ending(path):
+    raw = path.read_bytes()
+    try:
+        raw.decode("utf-8")
+        coding = "utf-8"
+    except UnicodeDecodeError:
+        coding = "utf-16-le" if raw.startswith(b"\xff\xfe") else "cp1254"
+    if coding == "utf-16-le":
+        raise ProjectError(tr("{} dosyası UTF-16 ile kaydedilmiş. Dosyayı UTF-8 olarak kaydedip yeniden dene.", path.name))
+    return coding, b"" if raw.endswith((b"\n", b"\r")) else b"\r\n"

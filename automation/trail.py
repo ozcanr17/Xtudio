@@ -72,11 +72,13 @@ class Trail:
             self.add("request", plain(request.url), reason=reason)
 
     def listen(self, web, locator):
-        self.clicked = time.monotonic()
-        try:
-            self.echo = locator.evaluate_handle(ECHO, timeout=1000), web.active(), web.active().url, len(web.context.pages), self.sent, len(web.dialogs)
-        except Exception:
-            self.echo = None
+        self.clicked, self.echo = time.monotonic(), None
+        for _ in range(2):
+            try:
+                self.echo = locator.evaluate_handle(ECHO, timeout=1000), web.active(), web.active().url, len(web.context.pages), self.sent, len(web.dialogs)
+                return
+            except Exception:
+                continue
 
     def silent(self, web):
         if self.echo is None:

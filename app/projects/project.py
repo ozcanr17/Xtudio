@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -24,15 +25,18 @@ FOLDERS = {
 AUTHORING_FOLDERS = ("test_cases", "shared_steps", "test_suites", "objects", "images", "regions",
                      "libraries", "variables", "configuration", "resources")
 INTERNAL_FOLDERS = {".studio", "downloads", "logs", "reports", "screenshots", "__pycache__", ".git", ".svn"}
+LOCAL_VALUES = "variables/environments/local.json"
 DEFAULTS = {
     "variables/global.json": {}, "configuration/browser.json": {"browser": "chrome"},
     "configuration/execution.json": {"timeout": 10, "screenshot_on_failure": True},
     "configuration/vision.json": {"similarity": 0.95},
-    "configuration/windows.json": {}, "variables/environments/local.json": {},
+    "configuration/windows.json": {}, LOCAL_VALUES: {},
 }
 REFERENCE_KEYS = {"target", "targets", "fallback", "region", "cases", "setup", "teardown",
                   "data", "file", "script", "mask", "alternatives", "path", "library", "destination", "parent", "shared"}
-TOKEN = re.compile(r"\${[\w.:-]+}")
+LONGEST_NAME, REPLACE_TRIES, REMEMBERED = 80, 12, 20000
+SEEN = {}
+TOKEN = re.compile(r"\$\{\s*\w[^{}$\n]*}")
 
 
 class ProjectError(ValueError):
@@ -56,7 +60,15 @@ def write_text(path: Path, content: str) -> None:
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(content)
-        Path(temporary).replace(path)
+        for attempt in range(REPLACE_TRIES):
+            try:
+                Path(temporary).replace(path)
+                break
+            except PermissionError:
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(.05)
+        SEEN.pop(str(path), None)
     finally:
         Path(temporary).unlink(missing_ok=True)
 
@@ -65,8 +77,34 @@ def write_json(path: Path, data) -> None:
     write_text(path, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
+def stored(entry):
+    details, key = entry.stat(), entry.path
+    sign = details.st_mtime_ns, details.st_size
+    found = SEEN.get(key)
+    if found is None or found[0] != sign:
+        if len(SEEN) >= REMEMBERED:
+            SEEN.clear()
+        text = Path(key).read_text(encoding="utf-8-sig")
+        found = SEEN[key] = sign, text, json.loads(text)
+    return found
+
+
+def json_files(folder):
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return
+    for entry in entries:
+        if entry.is_symlink() or entry.is_junction():
+            continue
+        if entry.is_dir():
+            yield from json_files(entry.path)
+        elif entry.name.lower().endswith(".json"):
+            yield entry
+
+
 def slug(name: str) -> str:
-    value = re.sub(r"[^\w.-]+", "_", name.strip(), flags=re.UNICODE).strip("._-")
+    value = re.sub(r"[^\w.-]+", "_", name.strip(), flags=re.UNICODE).strip("._-")[:LONGEST_NAME].rstrip("._-")
     if not value or value.split(".")[0].upper() in {
         "CON", "PRN", "AUX", "NUL", *(f"{prefix}{i}" for prefix in ("COM", "LPT") for i in range(10)),
     }:
@@ -103,6 +141,7 @@ class Project:
         version = self.metadata.get("version", VERSION)
         if type(version) is not int or not 1 <= version <= VERSION:
             raise ProjectError(f"Unsupported project format: {version}")
+        self.broken = {}
 
     @property
     def name(self):
@@ -156,21 +195,34 @@ class Project:
         self.metadata = updated
         return True
 
+    def _stored(self, folder):
+        base, start = self.path(folder), len(str(self.root)) + 1
+        former = {relative for relative in self.broken if relative.startswith(f"{folder}/")}
+        for entry in sorted(json_files(base), key=lambda entry: entry.path.lower().split(os.sep)):
+            relative = entry.path[start:].replace(os.sep, "/")
+            try:
+                _, text, data = stored(entry)
+            except (OSError, ValueError) as exc:
+                self.broken[relative] = f"{entry.name}: {exc}"
+                former.discard(relative)
+                continue
+            yield relative, text, data
+        for relative in former:
+            self.broken.pop(relative, None)
+
     def documents(self, folder):
-        base = self.path(folder)
-        for path in sorted(base.rglob("*.json")):
-            if path.is_file() and path.resolve().is_relative_to(self.root):
-                yield self.relative(path), read_json(path)
+        for relative, text, _ in self._stored(folder):
+            yield relative, json.loads(text)
 
     def catalog(self, folder):
-        result = []
-        for relative, data in self.documents(folder):
-            if isinstance(data, dict) and "id" in data:
-                result.append((relative, data))
-        return result
+        return [(relative, json.loads(text)) for relative, text, data in self._stored(folder) if isinstance(data, dict) and "id" in data]
 
     def lookup(self, folder, key):
-        entries = self.catalog(folder)
+        texts, entries = {}, []
+        for relative, text, data in self._stored(folder):
+            if isinstance(data, dict) and "id" in data:
+                texts[relative] = text
+                entries.append((relative, data))
         exact = [(path, item) for path, item in entries if key in (path, item["id"])]
         matches = exact or [(path, item) for path, item in entries if key in (
             item.get("key"), item.get("case_id"), item.get("name"), Path(path).stem,
@@ -181,25 +233,28 @@ class Project:
                        if item.get("engine") == engine and (item.get("key") == name or name in item.get("aliases", []))]
         if folder == "objects" and not matches:
             matches = [(path, item) for path, item in entries if key in item.get("aliases", [])]
+        for relative, reason in () if matches else self.broken.items():
+            if relative.startswith(f"{folder}/") and key in (relative, Path(relative).stem, f"{Path(relative).parent.name}.{Path(relative).stem}"):
+                raise ProjectError(reason)
         if len(matches) != 1:
             reason = "Ambiguous" if matches else "Unknown"
             choices = f" ({', '.join(path for path, _ in matches)})" if matches else ""
             raise ProjectError(f"{reason} {folder} reference: {key}{choices}")
-        return matches[0]
+        return matches[0][0], json.loads(texts[matches[0][0]])
 
-    def allocate(self, folder, name, suffix=".json"):
+    def allocate(self, folder, name, suffix=".json", beside=()):
         stem = slug(name)
         for index in range(1, 10000):
             tag = "" if index == 1 else f"_{index}"
             relative = f"{folder}/{stem}{tag}{suffix}"
-            if not self.path(relative).exists():
+            if not any(self.path(f"{folder}/{stem}{tag}{ending}").exists() for ending in (suffix, *beside)):
                 return relative
         raise ProjectError(f"Too many files named {stem}")
 
     def create_case(self, name, mode="steps", folder="test_cases"):
         if mode not in {"steps", "python"}:
             raise ProjectError(f"Invalid case mode: {mode}")
-        relative = self.allocate(folder, name)
+        relative = self.allocate(folder, name, beside=(".py",) if mode == "python" else ())
         data = {"id": new_id(), "case_id": Path(relative).stem, "name": name, "mode": mode, "steps": []}
         if mode == "python":
             data["script"] = str(Path(relative).with_suffix(".py").as_posix())
@@ -267,7 +322,10 @@ class Project:
         keys = {relative}
         path = self.path(relative)
         if path.suffix == ".json" and path.is_file():
-            item = read_json(path)
+            try:
+                item = read_json(path)
+            except ProjectError:
+                item = None
             if isinstance(item, dict) and item.get("id"):
                 keys.update(filter(None, (item.get("id"), item.get("key"), item.get("case_id"),
                                           item.get("name"), path.stem)))
@@ -323,10 +381,18 @@ class Project:
                        or json.dumps(relative, ensure_ascii=False) in self.path(path).read_text(encoding="utf-8"))]
         if python_refs:
             raise ProjectError(f"Update Python path references before moving: {', '.join(python_refs)}")
+        script, moved = self.script_of(relative), destination.rpartition(".")[0] + ".py"
+        if script and self.path(moved).exists():
+            raise ProjectError(tr("Yeni yerde aynı adlı bir kod dosyası var: {}. Başka bir ad yaz.", moved))
         new.parent.mkdir(parents=True, exist_ok=True)
         old.rename(new)
         applied = []
         try:
+            if script:
+                self.path(script).rename(self.path(moved))
+                updates = [(path, before, _replace_reference(after, script, moved)) for path, before, after in updates if path != relative]
+                before = read_json(new)
+                updates.append((relative, before, {**_replace_reference(before, relative, destination), "script": moved}))
             for path, before, after in updates:
                 target = destination if path == relative else path
                 self.save(target, after)
@@ -334,8 +400,20 @@ class Project:
         except Exception:
             for target, before in reversed(applied):
                 self.save(target, before)
+            if script and self.path(moved).exists():
+                self.path(moved).rename(self.path(script))
             new.rename(old)
             raise
+
+    def script_of(self, relative):
+        if not relative.startswith(("test_cases/", "shared_steps/")) or not relative.endswith(".json"):
+            return ""
+        try:
+            script = str(read_json(self.path(relative)).get("script") or "")
+        except (ValueError, AttributeError):
+            return ""
+        shared = any(data.get("script") == script for path, data in self.catalog("test_cases") if path != relative)
+        return script if script and not shared and self.path(script).is_file() else ""
 
     def delete(self, relative, used=False):
         if relative == "project.json":
@@ -343,7 +421,10 @@ class Project:
         usages = () if used else sorted({path for path, _, _ in self.search(relative, references=True)})
         if usages:
             raise ProjectError(f"Resource still in use: {', '.join(usages)}")
+        script = self.script_of(relative)
         self.path(relative).unlink()
+        if script:
+            self.path(script).unlink(missing_ok=True)
 
     def duplicate(self, relative):
         path = self.path(relative)
@@ -414,7 +495,13 @@ class Project:
                     issues.append(f"{relative}: {exc}")
         return issues
 
-    def export(self, target, include_outputs=False):
+    def private_values(self):
+        try:
+            return bool(read_json(self.path(LOCAL_VALUES)))
+        except ValueError:
+            return False
+
+    def export(self, target, include_outputs=False, include_local=False):
         target = Path(target).expanduser().resolve()
         if target.is_relative_to(self.root):
             raise ProjectError("Save the archive outside the project folder.")
@@ -426,6 +513,8 @@ class Project:
                 excluded = {".git", ".svn", ".studio", "__pycache__"} if include_outputs else INTERNAL_FOLDERS
                 for path in sorted(self.root.rglob("*")):
                     parts = path.relative_to(self.root).parts
+                    if "/".join(parts) == LOCAL_VALUES and not include_local:
+                        continue
                     if path.is_file() and not excluded.intersection(parts) and path.resolve().is_relative_to(self.root):
                         archive.write(path, Path(*parts).as_posix())
             staging.replace(target)

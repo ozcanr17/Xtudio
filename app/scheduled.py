@@ -10,6 +10,8 @@ from app.bootstrap import prepare
 
 prepare()
 
+LONGEST_RUN, MISSED = 11.5 * 3600, "missed_schedules.log"
+
 
 class Tee(io.StringIO):
     def __init__(self, channel):
@@ -38,15 +40,32 @@ def browser_ready(session, folder):
     return bool(address and browser_host.linked(browser_host.link_folder(folder, channel), address))
 
 
+def lost(root, identifier, problem):
+    from app.bootstrap import work_folder
+    from app.language import tr
+
+    message = f"{dt.datetime.now().isoformat(timespec='seconds')}  " + tr("Zamanlanmış koşu başlayamadı. Proje: {}. {}", root, problem)
+    print(message, file=sys.stderr)
+    with (work_folder("logs") / MISSED).open("a", encoding="utf-8") as stream:
+        stream.write(message + "\n")
+    return 1
+
+
 def main(root, identifier, *flags):
+    from app.language import tr
     from app.projects import schedules
     from app.projects.project import Project
 
-    project = Project(root)
+    try:
+        project = Project(root)
+    except (OSError, ValueError) as exc:
+        return lost(root, identifier, str(exc))
     plan = next((plan for plan in schedules.load(project) if plan["id"] == identifier), None)
     if plan is None:
-        return 0
+        return lost(root, identifier, tr("Bu zamanlama projede artık yok."))
+    os.environ.setdefault("RPA_STUDIO_RUN_LIMIT", str(LONGEST_RUN))
     started = dt.datetime.now().isoformat(timespec="seconds")
+    schedules.note(project, identifier, {"started": started, "status": "RUNNING", "run": "", "message": "", "process": os.getpid()})
     os.environ["RPA_STUDIO_RUN_SOURCE"] = "schedule"
     os.environ["RPA_STUDIO_RUN_PLAN"] = plan["name"]
     live = "--events" in flags

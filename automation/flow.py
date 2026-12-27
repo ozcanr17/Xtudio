@@ -1,5 +1,7 @@
 import csv
 import io
+import math
+import operator
 import re
 
 from app.language import tr
@@ -8,8 +10,9 @@ from .screen_text import folded
 from .steps import LOOPS, SHARED, ensured, loop_name, owners
 
 LIMIT = 10_000
-REFERENCE = re.compile(r"\$\{([\w.:-]+)}")
-THOUSANDS = re.compile(r"[-+]?\d{1,3}(?:[.,]\d{3})+")
+REFERENCE = re.compile(r"\$\{\s*(\w[^{}$\n]*?)\s*}")
+THOUSANDS = re.compile(r"[-+]?[1-9]\d{0,2}(?:([.,])\d{3})(?:\1\d{3})*")
+GROUPS = re.compile(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))")
 
 
 def read_text(file):
@@ -32,7 +35,7 @@ def load_rows(project, path):
         text = read_text(file)
         first = text.partition("\n")[0]
         mark = max((",", ";", "\t"), key=first.count)
-        return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=mark))
+        return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=mark, restval=""))
     if kind == ".txt":
         return read_text(file).splitlines()
     raise ProjectError(tr("Veri dosyası CSV, JSON veya TXT olmalı."))
@@ -138,10 +141,10 @@ def value_list(values):
 def number(value):
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
-    found = re.search(r"[-+]?\d[\d.,]*", str(value).replace("\u00a0", "").replace(" ", ""))
+    found = re.search(r"[-+]?\d[\d.,]*", GROUPS.sub("", str(value)))
     text = found.group().rstrip(".,") if found else ""
     if not text:
-        raise ProjectError(tr("“{}” bir sayı değil, büyük veya küçük diye karşılaştırılamaz.", value))
+        raise ProjectError(tr("“{}” bir sayı değil.", value))
     if "." in text and "," in text:
         text = text.replace("." if text.rfind(",") > text.rfind(".") else ",", "")
     elif THOUSANDS.fullmatch(text):
@@ -149,7 +152,25 @@ def number(value):
     try:
         return float(text.replace(",", "."))
     except ValueError:
-        raise ProjectError(tr("“{}” bir sayı değil, büyük veya küçük diye karşılaştırılamaz.", value)) from None
+        raise ProjectError(tr("“{}” bir sayı değil.", value)) from None
+
+
+def tidy(value):
+    value = round(value, 10)
+    return int(value) if math.isfinite(value) and float(value).is_integer() else value
+
+
+def measured(value):
+    if isinstance(value, bool):
+        raise ProjectError(tr("“{}” bir sayı değil.", value))
+    return value if isinstance(value, (int, float)) else tidy(number(value))
+
+
+def ordered(left, right):
+    try:
+        return number(left), number(right)
+    except ProjectError as exc:
+        raise ProjectError(tr("{} Büyük veya küçük diye yalnız sayılar karşılaştırılabilir.", exc)) from None
 
 
 COMPARISONS = {
@@ -157,8 +178,8 @@ COMPARISONS = {
     "different": lambda left, right: folded(left) != folded(right),
     "contains": lambda left, right: folded(right) in folded(left),
     "lacks": lambda left, right: folded(right) not in folded(left),
-    "greater": lambda left, right: number(left) > number(right),
-    "less": lambda left, right: number(left) < number(right),
+    "greater": lambda left, right: operator.gt(*ordered(left, right)),
+    "less": lambda left, right: operator.lt(*ordered(left, right)),
     "empty": lambda left, right: not folded(left),
     "filled": lambda left, right: bool(folded(left)),
 }

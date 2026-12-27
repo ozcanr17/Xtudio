@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import threading
 from contextlib import redirect_stdout
@@ -89,6 +90,10 @@ def main(argv=None):
                         output=args.report_dir, emit=emit, control=control, debug=args.debug or args.events,
                         retry_override=args.retry)
         runner.until_empty = args.until_empty
+        if limit := float(os.environ.get("RPA_STUDIO_RUN_LIMIT") or 0):
+            clock = threading.Timer(limit, runner.expire, (limit,))
+            clock.daemon = True
+            clock.start()
         with redirect_stdout(sys.stderr):
             report, location = runner.run(cases=cases, suite_key=args.suite, repeat=args.repeat,
                                           selection=[step - 1 for step in args.step],

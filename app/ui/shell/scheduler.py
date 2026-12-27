@@ -55,7 +55,7 @@ class Scheduler(QObject):
             return
         (project, plan), self.active = self.active, None
         outcome = schedules.outcomes(project).get(plan["id"], {})
-        if outcome.get("started", "") < self.begun:
+        if outcome.get("started", "") < self.begun or outcome.get("cut"):
             outcome = {"started": self.begun, "status": "CANCELLED" if stopped else "ERROR", "run": "", "message": ""}
             schedules.note(project, plan["id"], outcome)
         self.told()

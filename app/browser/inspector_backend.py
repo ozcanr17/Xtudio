@@ -14,7 +14,7 @@ from app.browser.browser_targets import placement
 from app.projects.project import Project
 from automation import browser_host
 from automation.actions import PICTURES
-from automation.errors import BrowserGone
+from automation.errors import BrowserGone, Cancelled
 from automation.survival import needs_browser
 from automation.channel import incoming
 from automation.inspection import WebInspector
@@ -56,7 +56,17 @@ class InspectorWorker:
                 self.replay_storage.cleanup()
                 self.replay_storage = None
 
+    def check(self):
+        if self.cancelled.is_set():
+            raise Cancelled("Execution stopped.")
+
     def begin_replay(self, payload):
+        ready = self.prepare_replay(payload)
+        self.replay_runtime.checkpoint = self.replay_runtime.web.checkpoint = self.check
+        self.replay_runtime.halted = self.cancelled.is_set
+        return ready
+
+    def prepare_replay(self, payload):
         self.close_replay()
         try:
             if payload.get("project"):
@@ -120,6 +130,7 @@ class InspectorWorker:
             return False
         play.context = self.replay_context
         play.prepare_context()
+        play.processes = active.processes
         return True
 
     def run_action(self, payload):

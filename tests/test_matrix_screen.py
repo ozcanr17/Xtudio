@@ -44,11 +44,16 @@ class Glass:
 
 class Hands:
     def __init__(self):
-        self.done, self.fails = [], False
+        self.done, self.fails, self.spot = [], False, (0, 0)
 
     def SetCursorPos(self, x, y):
         self.done.append(("git", x, y))
+        self.spot = (x, y)
         return 0 if self.fails else 1
+
+    def GetCursorPos(self, place):
+        place.x, place.y = self.spot
+        return 1
 
     def mouse_event(self, flag, *rest):
         self.done.append(("tus", flag))
@@ -145,10 +150,10 @@ TEXT, CORNER = [390, 90, 330, 160], [0, 0, 380, 260]
 yes("vision.find", "düğme bulunur", "images.kaydet", wanted=at("kaydet"))
 no("vision.find", "ekranda yok", "images.yabanci", said="görsel ekranda bulunamadı")
 no("vision.find", "iki yerde aynı düğme", "images.sil", said="Birden fazla")
-no("vision.find", "çok soluk düğme eşleşmez", "images.gonder", said="görsel ekranda bulunamadı", known="A2-8", timeout=.4)
+no("vision.find", "çok soluk düğme eşleşmez", "images.gonder", said="görsel ekranda bulunamadı", timeout=.4)
 edge("vision.find", "sonradan çıkan", "images.kaydet", before=lambda bench: (shown("bos")(bench), changed(.5, "ilk")(bench)), wanted=at("kaydet"))
 edge("vision.find", "ekran %125 ölçekli, simge", "images.top", before=shown("buyuk"), wanted=lambda bench, match: abs(match.x - 1154) <= 2 and abs(match.scale - 1.25) < .06)
-edge("vision.find", "ekran %125 ölçekli, yazılı düğme", "images.kaydet", before=shown("buyuk"), wanted=lambda bench, match: abs(match.x - 212) <= 2, known="A3-9")
+edge("vision.find", "ekran %125 ölçekli, yazılı düğme", "images.kaydet", before=shown("buyuk"), wanted=lambda bench, match: abs(match.x - 212) <= 2)
 edge("vision.find", "aranan bölgenin dışında", "images.kaydet", {"region": [300, 0, 300, 300]}, said="görsel ekranda bulunamadı")
 edge("vision.find", "art arda üç karede", "images.kaydet", {"frames": 3}, wanted=at("kaydet"))
 yes("vision.find_all", "iki düğme", "images.sil", wanted=lambda bench, found: len(found) == 2)
@@ -182,7 +187,7 @@ no("assert.image", "görünmüyor", "images.yabanci", said="Bulunan: Hayır")
 edge("assert.image", "sonradan çıkan", "images.kaydet", before=lambda bench: (shown("bos")(bench), changed(.5, "ilk")(bench)), wanted=passes)
 yes("assert.similarity", "yeterince benziyor", "images.kaydet", {"expected": 90}, passes)
 no("assert.similarity", "farklı düğme", "images.yabanci", {"expected": 90}, said="", timeout=1)
-edge("assert.similarity", "iki yerde aynı düğme", "images.sil", {"expected": 90}, passes, known="A2-9")
+edge("assert.similarity", "iki yerde aynı düğme", "images.sil", {"expected": 90}, passes)
 yes("assert.ocr", "yazı var", params={"expected": "Toplam 1.249,50", "region": TEXT}, wanted=passes)
 no("assert.ocr", "yazı yok", params={"expected": "Bitti", "region": TEXT}, said="Beklenen: Bitti")
 edge("assert.ocr", "Türkçe harf farkı hoş görülür", params={"expected": "SIPARIS NUMARASI", "region": TEXT}, wanted=passes)
@@ -195,9 +200,9 @@ for action, flags in (("object.click", LEFT), ("object.double_click", (*LEFT, *L
     no(action, "görsel ekranda yok", "images.yabanci", said="görsel ekranda bulunamadı")
 yes("object.click_if_visible", "görsel görünüyorsa", "images.kaydet", wanted=tapped("kaydet", *LEFT))
 edge("object.click_if_visible", "görsel yoksa", "images.yabanci", {"seconds": .2}, wanted=lambda bench, result: result is False and not bench.hands.done)
-yes("object.hover", "görselin üzerine", "images.kaydet", wanted=did(("tasi", 170, 122)))
+yes("object.hover", "görselin üzerine", "images.kaydet", wanted=did(("git", 170, 122), ("tasi", 170, 122)))
 yes("object.write", "görselin yerine yazar", "images.kaydet", {"value": "Aş+(1)"}, lambda bench, _: bench.hands.done[-1] == ("yaz", "Aş{+}{(}1{)}"))
-yes("object.drag", "görselden görsele", "images.kaydet", {"destination": "images.top"}, lambda bench, _: bench.hands.done[0] == ("bas", 170, 122) and bench.hands.done[-1][0] == "birak" and abs(bench.hands.done[-1][1] - 923) <= 1)
+yes("object.drag", "görselden görsele", "images.kaydet", {"destination": "images.top"}, lambda bench, _: bench.hands.done[:2] == [("git", 170, 122), ("bas", 170, 122)] and bench.hands.done[-1][0] == "birak" and abs(bench.hands.done[-1][1] - 923) <= 1)
 yes("object.wait_hidden", "görsel kayboldu", "images.kaydet", before=changed(.4, "bos"), wanted=True)
 no("object.wait_hidden", "görsel duruyor", "images.kaydet", said="Görsel hâlâ ekranda")
 yes("object.screenshot", "görselin görüntüsü", "images.kaydet", {"value": "images/kesit.png"}, lambda bench, _: bench.size("images/kesit.png") == (44, 140))
@@ -205,28 +210,28 @@ yes("assert.visible", "görsel görünüyor", "images.kaydet", wanted=passes)
 yes("assert.hidden", "görsel görünmüyor", "images.yabanci", wanted=passes)
 
 yes("windows.keyboard", "birlikte basılan tuşlar", params={"keys": "Control+S"}, wanted=did(("yaz", "{VK_CONTROL down}s{VK_CONTROL up}")))
-no("windows.keyboard", "olmayan tuş", params={"keys": "Control+Uçan"}, said="", known="A3-10")
+no("windows.keyboard", "olmayan tuş", params={"keys": "Control+Uçan"}, said="")
 edge("windows.keyboard", "pywinauto için özel harf", params={"keys": "Control++"}, wanted=lambda bench, _: "+" in bench.hands.done[-1][1])
 yes("windows.type_text", "yazıyı yazar", params={"text": "İĞ ü"}, wanted=did(("yaz", "İĞ ü")))
 no("windows.type_text", "olmayan değişken", params={"text": "${hic}"}, said="hic")
 edge("windows.type_text", "özel işaretler ve satır sonu", params={"text": "a{b}\r\n%"}, wanted=did(("yaz", "a{{}b{}}{ENTER}{%}")))
 yes("windows.clipboard", "yazılan okunur", params={"operation": "read"}, before=lambda bench: bench.act("windows.clipboard", params={"operation": "write", "text": "çay"}), wanted="çay")
-no("windows.clipboard", "pano başka programda kilitli", params={"operation": "read"}, before=lambda bench: bench.swap("win32clipboard.OpenClipboard", bench.locked), said="Pano", known="A2-54", timeout=1)
+no("windows.clipboard", "pano başka programda kilitli", params={"operation": "read"}, before=lambda bench: bench.swap("win32clipboard.OpenClipboard", bench.locked), said="Pano", timeout=1)
 edge("windows.clipboard", "panoda yazı yok", params={"operation": "read"}, wanted="")
 yes("windows.mouse", "tıklar", params={"operation": "click", "x": 5, "y": 6}, wanted=did(("git", 5, 6), ("tus", 2), ("tus", 4)))
-yes("windows.mouse", "sürükler", params={"operation": "drag", "x": 0, "y": 0, "to_x": 120, "to_y": 60}, wanted=lambda bench, _: bench.hands.done[0] == ("bas", 0, 0) and bench.hands.done[-1] == ("birak", 120, 60) and len(bench.hands.done) == 14)
-no("windows.mouse", "Windows işlemi yapamadı", params={"operation": "click", "x": 5, "y": 6}, before=lambda bench: setattr(bench.hands, "fails", True), said="", known="A2-57")
-no("windows.mouse", "sayı olmayan yer", params={"operation": "click", "x": "sol", "y": 6}, said="sayı", known="A2-54")
-edge("windows.mouse", "metin olarak gelen sayı", params={"operation": "hover", "x": "15", "y": "16"}, wanted=did(("tasi", 15, 16)))
-edge("windows.mouse", "tekerlek aşağı", params={"operation": "scroll_down", "x": 1, "y": 2, "amount": 4}, wanted=did(("tasi", 1, 2), ("cevir", -4)))
-edge("windows.mouse", "ondalıklı yer", params={"operation": "hover", "x": "15.0", "y": 16}, wanted=did(("tasi", 15, 16)), known="A2-24")
+yes("windows.mouse", "sürükler", params={"operation": "drag", "x": 0, "y": 0, "to_x": 120, "to_y": 60}, wanted=lambda bench, _: bench.hands.done[:2] == [("git", 0, 0), ("bas", 0, 0)] and bench.hands.done[-1] == ("birak", 120, 60) and len(bench.hands.done) == 15)
+no("windows.mouse", "Windows işlemi yapamadı", params={"operation": "click", "x": 5, "y": 6}, before=lambda bench: setattr(bench.hands, "fails", True), said="")
+no("windows.mouse", "sayı olmayan yer", params={"operation": "click", "x": "sol", "y": 6}, said="sayı")
+edge("windows.mouse", "metin olarak gelen sayı", params={"operation": "hover", "x": "15", "y": "16"}, wanted=did(("git", 15, 16), ("tasi", 15, 16)))
+edge("windows.mouse", "tekerlek aşağı", params={"operation": "scroll_down", "x": 1, "y": 2, "amount": 4}, wanted=did(("git", 1, 2), ("cevir", -4)))
+edge("windows.mouse", "ondalıklı yer", params={"operation": "hover", "x": "15.0", "y": 16}, wanted=did(("git", 15, 16), ("tasi", 15, 16)))
 
 for action, wanted in (("audio.signal", lambda bench, result: result["active"] is True), ("assert.audio", passes)):
     yes(action, "ses duyuluyor", params={"seconds": .3}, before=sound(0, .4), wanted=wanted)
     yes(action, "yalnız seçilen program", params={"seconds": .3, "process": "oynatici.exe"}, before=sound(0, programs=[("Oynatici.exe", [.3])]), wanted=wanted)
     no(action, "ses aygıtı yok", params={"seconds": .3}, before=sound(silent=True), said="Ses çıkış aygıtı bulunamadı")
     edge(action, "eşikle aynı ses", params={"seconds": .3, "threshold": .25}, before=sound(.25), wanted=wanted)
-no("audio.signal", "geçersiz eşik", params={"threshold": 2}, before=sound(0), said="", known="A2-54")
+no("audio.signal", "geçersiz eşik", params={"threshold": 2}, before=sound(0), said="")
 edge("audio.signal", "başka programın sesi sayılmaz", params={"seconds": .2, "process": "benim.exe"}, before=sound(.9, programs=[("oteki.exe", [.9])]), wanted=lambda bench, result: result["active"] is False)
 no("assert.audio", "sessiz", params={"seconds": .2}, before=sound(0), said="Bulunan: Hayır")
 edge("assert.audio", "sessiz olması bekleniyor", params={"seconds": .2, "expected": False}, before=sound(0), wanted=passes)
@@ -269,7 +274,7 @@ class ScreenActionMatrix(Bench):
         self.glass, self.hands, self.board = Glass(self.scenes["ilk"]), Hands(), Board()
         self.runtime.vision._capture = self.glass
         done = self.hands.done
-        self.swap("automation.windows.ctypes", types.SimpleNamespace(windll=types.SimpleNamespace(user32=self.hands)))
+        self.swap("automation.windows.ctypes", types.SimpleNamespace(windll=types.SimpleNamespace(user32=self.hands), byref=lambda place: place))
         self.swap("automation.windows.Windows._desktop", staticmethod(lambda: None))
         for name, value in {"pywinauto.keyboard.send_keys": lambda keys, **options: done.append(("yaz", keys)), "pywinauto.mouse.move": lambda coords: done.append(("tasi", *coords)),
                             "pywinauto.mouse.press": lambda coords: done.append(("bas", *coords)), "pywinauto.mouse.release": lambda coords: done.append(("birak", *coords)),

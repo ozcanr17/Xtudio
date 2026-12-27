@@ -9,7 +9,7 @@ from app.projects.references import rename_in_code
 from automation.messages import explain
 from automation.names import CodeNames
 from app.language import tr
-from app.ui.components.sheet import Sheet
+from app.ui.components.sheet import Sheet, ask
 
 
 def image_names(project):
@@ -40,7 +40,7 @@ class ProjectFiles:
             def duplicate():
                 with tempfile.TemporaryDirectory() as directory:
                     path = Path(directory) / "project.zip"
-                    self.project.export(path)
+                    self.project.export(path, include_local=True)
                     copy = Project.import_zip(path, Path(folder) / slug(name))
                     copy.save("project.json", {**copy.metadata, "id": new_id(), "name": name})
                     self.open_project(copy.root)
@@ -63,7 +63,9 @@ class ProjectFiles:
                                             str(self.project.root.parent / (self.project.root.name + ".zip")),
                                             "Projeler (*.zip)")
         if path:
-            self.call(lambda: (self.project.export(path, include_outputs), self.message(tr("Dışa aktarıldı: {}", path))))
+            private = self.project.private_values() and ask(self, tr("Projeyi dışa aktar"), tr("Bu bilgisayara özel değişkenler de pakete girsin mi?"), tr("Pakete ekle"), tr("Ekleme"),
+                                                            detail=tr("Bu değişkenler arasında gizli bilgi olabilir. Paketi başkasına vereceksen ekleme."))
+            self.call(lambda: (self.project.export(path, include_outputs, private), self.message(tr("Dışa aktarıldı: {}", path))))
 
     def validate_project(self):
         if self.save_all():

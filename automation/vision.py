@@ -5,6 +5,7 @@ import math
 import os
 import sys
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -13,7 +14,7 @@ from pathlib import Path
 from app.projects.project import ProjectError
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .geometry import SCALES, Region, to_physical
-from .screen_text import ScreenText, matches, region_of
+from .screen_text import ScreenText, contains, matches, plain, region_of
 
 NEAREST, CLICKS = .5, ("click", "double_click", "right_click")
 COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
@@ -22,6 +23,9 @@ SIZES = tuple(2 ** (step / 12) for step in range(-5, 8))
 SIZE_SIDE, SIZE_SPAN, SIZE_FACTOR, SIZE_FLOOR, SIZE_SLACK, SIZE_PEAKS, SIZE_LIMIT, SIZE_STARTS = 10, 18, 6, .4, .4, 8, 20, 3
 SAME_SIZE, REDRAWN, REDRAWN_LEAST, CLOSE_SIZE = .03, .04, .9, .08
 WORKERS, STRIPE = min(8, os.cpu_count() or 1), 240
+STRAY, TILE, TILE_FLOOR = 40, 64, .08
+PALE, SHIFTED, READ_NEAR, READ_LIMIT, READ_MARGIN = .5, 70, .55, 5, 8
+LOOKALIKES, GLYPHS, GLYPH_LEAST = str.maketrans("1|l0", "iiio"), {"", "o", "c", "d", "i", "j", "u", "ci", "di", "i3", "io"}, .7
 
 
 @dataclass(frozen=True)
@@ -90,11 +94,32 @@ class Match:
         return self.point[1]
 
 
+def _strays(first, second):
+    import cv2
+    import numpy as np
+    around = np.ones((3, 3), np.uint8)
+    beyond = cv2.max(cv2.subtract(first, cv2.dilate(second, around)), cv2.subtract(cv2.erode(second, around), first))
+    return beyond.max(axis=2) > STRAY
+
+
+def _content(image):
+    import cv2
+    import numpy as np
+    around = np.ones((3, 3), np.uint8)
+    return cv2.subtract(cv2.dilate(image, around), cv2.erode(image, around)).max(axis=2) > STRAY
+
+
 def image_agreement(first, second):
     import cv2
     import numpy as np
-    difference = cv2.absdiff(first, second).max(axis=2)
-    return 100 * float(np.count_nonzero(difference <= 16)) / difference.size
+    soft = [cv2.blur(image, (3, 3)) for image in (first, second)]
+    strays = _strays(first, second) | _strays(second, first) | _strays(*soft) | _strays(*reversed(soft))
+    if not strays.any():
+        return 100.0
+    matter = strays | _content(first) | _content(second)
+    side = min(TILE, *first.shape[:2])
+    window = lambda mask: cv2.boxFilter(mask.astype(np.float32), -1, (side, side), normalize=False, borderType=cv2.BORDER_CONSTANT)
+    return 100 * (1 - min(1.0, float((window(strays) / np.maximum(window(matter), side * side * TILE_FLOOR)).max())))
 
 
 def closest_agreement(first, second, slack=2):
@@ -231,6 +256,15 @@ def _alike(first, second):
     return float(cv2.matchTemplate(first, second, cv2.TM_CCOEFF_NORMED)[0, 0])
 
 
+def _loosely_alike(first, second):
+    import cv2
+    if cv2.meanStdDev(first)[1].max() < COARSE_CONTRAST and cv2.meanStdDev(second)[1].max() < COARSE_CONTRAST:
+        return 1.0
+    soft = [cv2.GaussianBlur(image, (3, 3), 0) for image in (first, second)]
+    slack = min(2, (min(second.shape[:2]) - 4) // 2)
+    return float(cv2.matchTemplate(soft[0], soft[1][slack:second.shape[0] - slack, slack:second.shape[1] - slack], cv2.TM_CCOEFF_NORMED).max())
+
+
 def _own_size(scene, tpl, score, x, y, width, height):
     own_height, own_width = tpl.shape[:2]
     if width < own_width:
@@ -302,6 +336,25 @@ def _sized_hits(scene, tpl, similarity):
     return hits
 
 
+def _shades(image, weights=None):
+    import cv2
+    import numpy as np
+    average, spread = cv2.meanStdDev(image, mask=weights)
+    return np.asarray(average).ravel(), float(np.asarray(spread).max())
+
+
+def _true_shade(scene, template, mask, match, origin):
+    region = match.region
+    x, y = region.x - origin[0], region.y - origin[1]
+    patch = _resized(scene[y:y + region.height, x:x + region.width], template.shape[1], template.shape[0])
+    (wanted, strong), (seen, shown) = _shades(template, mask), _shades(patch, mask)
+    contrast = shown / strong if strong >= COARSE_CONTRAST else 1.0
+    drift = float(abs(wanted - seen).max())
+    keep = min(1.0, (contrast + 1 - PALE)) if contrast < PALE else 1.0
+    keep *= SHIFTED / drift if drift > SHIFTED else 1.0
+    return match if keep >= 1 else replace(match, confidence=match.confidence * keep)
+
+
 def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30, every=True):
     import cv2
     import numpy as np
@@ -348,6 +401,9 @@ def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30, 
         candidates += [Match(Region(origin[0] + x, origin[1] + y, width, height), min(score, 1.0), scale, pattern.file, pattern.offset)
                        for score, x, y, width, height, scale in sized
                        if every or score >= best[0] - REDRAWN and abs(scale / best[5] - 1) < CLOSE_SIZE]
+    if pattern.strategy != "edge":
+        shaded = [(candidate, _true_shade(scene, template, mask, candidate, origin)) for candidate in candidates]
+        candidates = [seen for found, seen in shaded if seen is found or seen.confidence >= pattern.similarity]
     result = []
     for candidate in sorted(candidates, key=lambda match: (-match.confidence, abs(match.scale - 1))):
         if all(_intersection_ratio(candidate.region, match.region) < 0.55 for match in result):
@@ -387,6 +443,7 @@ class Vision:
         self._templates = {}
         self._capture = None
         self.reader = ScreenText()
+        self._words, self._seen = {}, None
         self.forget_aim()
 
     def forget_aim(self):
@@ -537,6 +594,65 @@ class Vision:
                 result.append(hit)
         return result[:limit]
 
+    def _said(self, image):
+        import cv2
+        around = cv2.copyMakeBorder(_bgr(image), READ_MARGIN, READ_MARGIN, READ_MARGIN, READ_MARGIN, cv2.BORDER_REPLICATE)
+        try:
+            read = [("".join(letter for letter in plain(word).translate(LOOKALIKES) if letter.isalnum()), box) for words in self.reader.lines(around) for word, box in words]
+        except (AutomationError, OSError):
+            read = []
+        whole, core = "".join(word for word, _ in read), list(read)
+        while core and core[0][0] in GLYPHS:
+            core.pop(0)
+        while core and core[-1][0] in GLYPHS:
+            core.pop()
+        edges = [(core[0][1][0] - READ_MARGIN) / image.shape[1], (core[-1][1][0] + core[-1][1][2] - READ_MARGIN) / image.shape[1]] if core else [0, 1]
+        return whole, "".join(word for word, _ in core), edges
+
+    def _same_wording(self, image, template, wording):
+        whole, core, edges = wording
+        seen, seen_core, _ = self._said(image)
+        if seen == whole:
+            return True
+        if len(core) < 3 or seen_core != core:
+            return False
+        height, width = template.shape[:2]
+        fitted, start, end = _resized(_bgr(image), width, height), round(edges[0] * width) - 1, round(edges[1] * width) + 1
+        parts = [(0, start)] * (start >= COARSE_SIDE) + [(end, width)] * (width - end >= COARSE_SIDE)
+        return all(_loosely_alike(fitted[:, left:right], _bgr(template)[:, left:right]) >= GLYPH_LEAST for left, right in parts)
+
+    def _wording(self, file):
+        image = self._load(file)
+        key = zlib.crc32(image.tobytes())
+        if key not in self._words:
+            self._words[key] = self._said(image)
+        return self._words[key]
+
+    def find_by_wording(self, value, region=None):
+        pattern = self.pattern(value)
+        if pattern.scales != SCALES or pattern.mask or pattern.strategy == "edge":
+            return []
+        bounds = self.region(region or pattern.region)
+        scene = self.screenshot(region=bounds)
+        mark = (pattern.file, bounds, zlib.crc32(scene.tobytes()))
+        if self._seen and self._seen[0] == mark:
+            return self._seen[1]
+        hits = []
+        for file in (pattern.file, *pattern.alternatives):
+            wording = self._wording(file)
+            if len(wording[0]) < 2:
+                continue
+            loose = replace(pattern, file=file, similarity=READ_NEAR)
+            for near in locate_all(scene, self._load(file), pattern=loose, origin=(bounds.x, bounds.y), limit=READ_LIMIT):
+                self.checkpoint()
+                x, y, area = near.region.x - bounds.x, near.region.y - bounds.y, near.region
+                if _true_shade(_bgr(scene), _bgr(self._load(file)), None, near, (bounds.x, bounds.y)) is not near:
+                    continue
+                if self._same_wording(scene[y:y + area.height, x:x + area.width], self._load(file), wording):
+                    hits.append(replace(near, confidence=max(near.confidence, min(pattern.similarity, REDRAWN_LEAST))))
+        self._seen = mark, hits
+        return hits
+
     def _confirmed(self, captures, pattern, *, frames, movement, deadline):
         if not 1 <= int(frames) <= 60 or movement < 0:
             raise ValueError("Frames must be 1–60 and movement must be nonnegative.")
@@ -628,7 +744,7 @@ class Vision:
                                    movement=options.get("movement", 24), deadline=deadline)
         while True:
             self.checkpoint()
-            hits = self.find_all(pattern, region, limit=2)
+            hits = self.find_all(pattern, region, limit=2) or self.find_by_wording(pattern, region)
             self.aimed = ("found", hits[0].region) if hits else ("expected", self.region(region or pattern.region))
             if operation in {"exists", "visible"}:
                 return bool(hits)
@@ -641,7 +757,7 @@ class Vision:
                     raise MissingTarget(f"Image is still on the screen: {pattern.file}")
                 raise MissingTarget(f"Image did not reach the requested state: {pattern.file}.{self.nearest(pattern, region)}")
             time.sleep(0.12)
-        if len(hits) > 1 and pattern.ambiguity == "unique":
+        if len(hits) > 1 and pattern.ambiguity == "unique" and operation != "similarity":
             raise AmbiguousTarget(f"Multiple matches for image {pattern.file}. Limit its search region.")
         hit = hits[0]
         if operation in {"find", "wait_visible", "wait_exists"}:
@@ -666,19 +782,28 @@ class Vision:
                 return self.windows().mouse(operation, *hit.point)
         raise AutomationError(f"Unsupported image operation: {operation}")
 
-    def text_lines(self, region=None, lang=None):
+    def text_lines(self, region=None, lang=None, second=False):
         bounds = self.region(region)
-        return self.reader.lines(self.screenshot(region=bounds), lang), bounds
+        return self.reader.lines(self.screenshot(region=bounds), lang, second), bounds
 
-    def ocr(self, region=None, lang=None):
-        return "\n".join(" ".join(word for word, _ in words) for words in self.text_lines(region, lang)[0])
+    def ocr(self, region=None, lang=None, second=False):
+        return "\n".join(" ".join(word for word, _ in words) for words in self.text_lines(region, lang, second)[0])
+
+    def says(self, wanted, region=None, lang=None):
+        read = self.ocr(region, lang)
+        if contains(read, wanted) or self.reader.readers < 2:
+            return read
+        again = self.ocr(region, lang, True)
+        return again if contains(again, wanted) else read
 
     def text_on_screen(self, operation, wanted, *, region=None, lang=None, timeout=0):
         deadline = time.monotonic() + timeout
         while True:
             self.checkpoint()
-            lines, bounds = self.text_lines(region, lang)
-            places = [region_of(box, bounds) for box in matches(lines, wanted)]
+            for second in range(self.reader.readers):
+                lines, bounds = self.text_lines(region, lang, bool(second))
+                if places := [region_of(box, bounds) for box in matches(lines, wanted)]:
+                    break
             self.aimed = ("found", places[0]) if places else ("expected", bounds)
             if places:
                 break

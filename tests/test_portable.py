@@ -67,7 +67,7 @@ class PortableTests(unittest.TestCase):
                 patch.object(reader, "tesseract", return_value=[]) as own:
             reader.local(self.root / "a.png", "tur")
             reader.local(self.root / "a.png", "tur")
-        self.assertEqual((windows.call_count, own.call_count), (1, 2))
+        self.assertEqual((windows.call_count, own.call_count), (2, 2))
 
     def test_a_region_of_a_missing_screen_is_searched_on_this_one(self):
         vision = Vision(None)

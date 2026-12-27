@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import contextvars
+import glob
 import importlib.util
 import json
+import math
 import os
-import re
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
@@ -18,19 +20,27 @@ from . import values as made
 from .actions import ACTIONS, PICTURES
 from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
-from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget, NoPage
-from .flow import compared, number, rounds
+from .errors import AmbiguousTarget, AssertionFailure, AutomationError, Cancelled, Frozen, MissingTarget, NoPage, StillThere, shifting
+from .flow import REFERENCE, compared, measured, number, rounds
 from .operations import IMAGE_TIMEOUT, WINDOW_VALUES, is_image
+from .privacy import HIDDEN, secret_name, secret_object, string_values
 from .run_profile import browser_config
 from .screen_text import contains
 from .steps import CONDITIONS, SHARED, loop_name, patience, reach_of
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
-_REFERENCE = re.compile(r"\$\{([\w.:-]+)}")
 SAME_PAGE_WAIT = 2
-MISTAKES = (Cancelled, ProjectError, NoPage, AttributeError, NameError, TypeError, ImportError)
-_SECRET_WORDS = re.compile(r"secret|password|(?:^|[_.-])pwd(?:$|[_.-])|token|credential|api[_-]?key|parola|[sş]ifre", re.I)
+MISTAKES = (Cancelled, ProjectError, NoPage, Frozen, AttributeError, NameError, TypeError, ImportError)
+MEASURES = {"seconds", "threshold", "index", "width", "height", "percent", "x", "y", "to_x", "to_y", "amount", "frames", "movement", "stride", "similarity", "tolerance"}
+COUNTS = {"index", "width", "height", "amount", "frames", "stride", "x", "y", "to_x", "to_y"}
+MEASURED = {("object.scroll", "value"), ("assert.response", "expected"), ("assert.table_rows", "expected"), ("assert.similarity", "expected"), ("assert.screenshot", "expected"),
+            ("assert.object_image", "minimum"), ("assert.object_color", "minimum"), ("assert.color", "minimum")}
+WATCHED = {"exists", "visible", "enabled", "checked", "selected", "wait_visible", "wait_hidden", "wait_exists", "wait_detached"}
+STIRRING = {"click", "click_if_visible", "click_row", "double_click", "right_click", "middle_click", "hold", "press", "select", "check", "uncheck", "drag", "drag_by", "open", "navigate", "history", "recorded_page",
+            "upload", "download", "open_tab", "keyboard", "mouse", "click_text", "type"}
+WEB_ENGINES = {"web", "object", "assert", "audio", "flow"}
+RESPONSE_LIMIT, STOP_LIMIT, GUARD_BEAT, LONGEST_LIST = 20, 3, .25, 1000
 
 
 def current():
@@ -45,15 +55,8 @@ def percent(value):
     return value * 100 if value <= 1 else value
 
 
-def string_values(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, (tuple, list)):
-        for child in value:
-            yield from string_values(child)
-    elif isinstance(value, dict):
-        for child in value.values():
-            yield from string_values(child)
+def operation_reads(name):
+    return name in {"value", "value_contains", "attribute", "text", "text_contains"}
 
 
 class Runtime:
@@ -77,6 +80,9 @@ class Runtime:
         self.names = self.healing = self.include = self.picture_place = None
         self.asked = ""
         self.staying = False
+        self.halted = self.resting = lambda: False
+        self.guarded = self.guard = None
+        self.froze = False
         self.usual_timeout = self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
             raise ProjectError("Execution timeout must be positive.")
@@ -103,7 +109,13 @@ class Runtime:
             finally:
                 _ACTIVE.reset(token)
 
+    def finish(self):
+        web = self._engines.get("web")
+        if web and web.context is not None and not web.vanished():
+            web.finish_downloads(self.checkpoint)
+
     def close(self):
+        self.guarded = None
         for engine in reversed(list(self._engines.values())):
             try:
                 getattr(engine, "release", engine.close)()
@@ -147,6 +159,42 @@ class Runtime:
                                              lambda: self.web, self.acquire_desktop)
         return self._engines["vision"]
 
+    def _watch(self):
+        while True:
+            time.sleep(GUARD_BEAT)
+            job, moment = self.guarded, time.monotonic()
+            if job is None or self.resting():
+                if job is not None:
+                    job["until"] += GUARD_BEAT
+                continue
+            if self.halted():
+                job["until"] = min(job["until"], moment + STOP_LIMIT)
+            if moment >= job["until"] and not job["broken"]:
+                job["broken"] = self.froze = True
+                job["web"].break_free()
+
+    @contextmanager
+    def guarding(self, domain, timeout, params, grace=None):
+        web = self._engines.get("web")
+        if self.guarded or domain not in WEB_ENGINES or web is None or web.context is None or not hasattr(web, "break_free"):
+            yield
+            return
+        spent = sum(float(params[key]) for key in ("seconds",) if isinstance(params.get(key), (int, float)))
+        job = self.guarded = {"web": web, "until": time.monotonic() + timeout + spent + (RESPONSE_LIMIT if grace is None else grace), "broken": False}
+        if self.guard is None:
+            self.guard = threading.Thread(target=self._watch, daemon=True)
+            self.guard.start()
+        try:
+            yield
+        except Exception as exc:
+            if not job["broken"]:
+                raise
+            if self.halted():
+                raise Cancelled("Execution stopped.") from exc
+            raise Frozen() from exc
+        finally:
+            self.guarded = None
+
     def redact(self, value):
         if is_dataclass(value):
             return self.redact(asdict(value))
@@ -156,15 +204,17 @@ class Runtime:
             for secret in sorted(self.secrets, key=len, reverse=True):
                 if len(secret) < 3:
                     if value == secret:
-                        return "***"
+                        return HIDDEN
                 else:
-                    value = value.replace(secret, "***")
-            return value
+                    value = value.replace(secret, HIDDEN)
+            return value.encode("utf-8", "replace").decode("utf-8")
         if isinstance(value, dict):
-            return {str(key): "***" if _SECRET_WORDS.search(str(key)) else self.redact(item)
+            return {self.redact(str(key)): HIDDEN if secret_name(key) and not isinstance(item, (bool, int, float, dict, list, type(None))) else self.redact(item)
                     for key, item in value.items()}
         if isinstance(value, (tuple, list)):
-            return [self.redact(item) for item in value[:1000]]
+            return [self.redact(item) for item in value[:LONGEST_LIST]] + ([tr("… {} öğe daha", len(value) - LONGEST_LIST)] if len(value) > LONGEST_LIST else [])
+        if type(value) is float and not math.isfinite(value):
+            return str(value)
         if value is None or type(value) in {bool, int, float}:
             return value
         if hasattr(value, "shape"):
@@ -173,8 +223,13 @@ class Runtime:
 
     def keep(self, name, value):
         self.variables[name] = value
-        if _SECRET_WORDS.search(name):
-            self.secrets.update(item for item in string_values(value) if item)
+        if secret_name(name):
+            self.hide(value)
+
+    def hide(self, value):
+        self.secrets.update(item for item in string_values(value) if item)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            self.secrets.add(str(value))
 
     def lookup_variable(self, key):
         if key.startswith("env:"):
@@ -194,16 +249,15 @@ class Runtime:
                     value = getattr(value, part) if is_dataclass(value) and not part.startswith("_") else value[int(part)] if isinstance(value, (list, tuple)) else value[part]
                 except (AttributeError, KeyError, IndexError, ValueError, TypeError) as exc:
                     raise ProjectError(f"Variable is not defined: {key}") from exc
-        if _SECRET_WORDS.search(key):
-            self.secrets.update(item for item in string_values(value) if item)
+        if secret_name(key):
+            self.hide(value)
         return value
 
     def expand(self, item):
         if isinstance(item, str):
-            match = _REFERENCE.fullmatch(item)
-            if match:
-                return self.lookup_variable(match.group(1))
-            return _REFERENCE.sub(lambda hit: str(self.lookup_variable(hit.group(1))), item)
+            given = lambda name: "" if (value := self.lookup_variable(name)) is None else value
+            match = REFERENCE.fullmatch(item)
+            return given(match.group(1)) if match else REFERENCE.sub(lambda hit: str(given(hit.group(1))), item)
         if isinstance(item, list):
             return [self.expand(value) for value in item]
         if isinstance(item, dict):
@@ -239,7 +293,7 @@ class Runtime:
         try:
             self.operate("wait_visible" if wanted else "wait_hidden", target, timeout=max(.05, float(seconds)), stay=True, **params)
         except Exception as exc:
-            if isinstance(exc, MissingTarget) or type(exc).__name__ == "TimeoutError":
+            if isinstance(exc, (MissingTarget, StillThere)) or type(exc).__name__ == "TimeoutError":
                 return False
             raise
         return True
@@ -273,10 +327,8 @@ class Runtime:
         former, self.staying = self.staying, True
         try:
             output = self.action(action, target, {key: value for key, value in (params or {}).items() if key != "soft"}, limit)
-        except MISTAKES:
-            raise
         except Exception as exc:
-            if isinstance(exc, ValueError) and action != "library.call":
+            if not (isinstance(exc, (MissingTarget, StillThere, AssertionFailure)) or type(exc).__name__ == "TimeoutError" or action == "library.call" and not isinstance(exc, MISTAKES)):
                 raise
             return False, None, str(exc)
         finally:
@@ -286,10 +338,12 @@ class Runtime:
 
     def looping(self, action, params, items):
         name = loop_name(action, params)
+        former = {name: self.variables[name]} if name in self.variables else {}
         for item in items:
             self.variables[name] = item
             yield item
         self.variables.pop(name, None)
+        self.variables.update(former)
 
     def click_if_visible(self, target, *, timeout=None, seconds=2, **params):
         if not self.appears(target, seconds, **params):
@@ -313,6 +367,9 @@ class Runtime:
         if engine == "web":
             binding.spot, binding.reach = definition.get("place"), reach_of(definition).get("reach", [])
             self.healing = None
+            params["secret"] = secret_object(definition) if name in {"write", "append"} else None
+            params = {key: value for key, value in params.items() if key != "secret" or value}
+            stay = stay or name in WATCHED and self.web.context is not None and not self.web.blank()
             timeout = timeout if stay and self.web.context is not None else self.open_object_page(definition, timeout)
         else:
             params.pop("must_change", None)
@@ -349,10 +406,23 @@ class Runtime:
             return self.vision.perform(name, definition["fallback"], region=definition.get("region"),
                                        timeout=timeout, **fallback_params)
 
+    def elsewhere(self, target):
+        try:
+            definition = self.resolve(target)
+            url = (definition.get("metadata") or {}).get("page_url")
+            if definition["engine"] != "web" or not url or self.web.context is None:
+                return ""
+            route = browser_url(self.project, url)
+            if self.web.stands(route, [definition["locator"], *definition.get("alternatives", [])], 0):
+                return ""
+            return tr("Nesnenin sayfası açık değil. Beklenen: {}. Açık olan: {}. Önce o sayfaya giden bir adım ekle.", route.split("?")[0], self.web.active().url.split("?")[0])
+        except (AutomationError, ProjectError):
+            return ""
+
     def log(self, message):
         self.emit({"type": "log", "level": "INFO", "message": self.redact(str(message))})
 
-    def assertion(self, expected, actual, *, comparison="equal", soft=False):
+    def assertion(self, expected, actual, *, comparison="equal", soft=False, note=""):
         successful = {
             "equal": lambda: actual == expected,
             "contains": lambda: str(expected) in str(actual),
@@ -360,16 +430,16 @@ class Runtime:
             "minimum": lambda: actual >= expected,
         }[comparison]()
         if not successful:
-            error = AssertionFailure(expected, actual)
+            error = AssertionFailure(expected, actual, note)
             if not soft:
                 raise error
             self.soft_failures.append(error)
-        return {"expected": expected, "actual": actual, "passed": successful, "soft": soft}
+        return {"expected": expected, "actual": actual, "passed": successful, "soft": soft, **({"note": note} if note and not successful else {})}
 
     def _assert_action(self, name, target, timeout, params):
         soft = params.pop("soft", False)
         expected = params.pop("expected", True)
-        comparison = "equal"
+        comparison, note = "equal", ""
         if name == "equal":
             actual = params["actual"]
             if type(actual) is not type(expected) and isinstance(actual, (str, int, float)) and str(actual).strip() == str(expected).strip():
@@ -378,7 +448,7 @@ class Runtime:
             expected = [number(params["minimum"]), number(params["maximum"])]
             actual, comparison = number(params["actual"]), "range"
         elif name in {"url", "title", "url_contains", "title_contains", "page_text"}:
-            read = {"url": lambda _: self.web.active().url, "title": lambda _: self.web.active().title(),
+            read = {"url": lambda _: self.web.now().url, "title": lambda _: self.web.title(),
                     "page_text": lambda _: self.web.page_text()}[name.removesuffix("_contains")]
             comparison = "equal" if name in {"url", "title"} else "contains"
             wanted = str(expected)
@@ -391,11 +461,12 @@ class Runtime:
             expected, actual = tr("“{}” görünmüyor", wanted), tr("“{}” görünüyor", wanted) if found else tr("“{}” görünmüyor", wanted)
         elif name == "dialog":
             wanted, comparison = str(expected), "contains"
-            actual = self._until(timeout, lambda _: self.web.dialog_text(), lambda text: wanted in text) or tr("Kutu çıkmadı")
+            actual = self._until(timeout, lambda _: self.web.dialog_text(fresh=True), lambda text: bool(text) and wanted in text) or tr("Kutu çıkmadı")
         elif name == "file":
             wanted, expected = self.project.path(params["path"]), bool(expected)
-            present = lambda _: next((True for found in wanted.parent.glob(wanted.name) if found.is_file()), False)
+            present = lambda _: wanted.is_file() or any(found.is_file() for found in wanted.parent.glob(glob.escape(wanted.name).replace("[*]", "*").replace("[?]", "?")))
             actual = self._until(timeout, present, lambda found: found == expected)
+            note = tr("“{}” dosyası yok.", params["path"]) if expected else tr("“{}” dosyası hâlâ duruyor.", params["path"])
         elif name == "window_exists":
             actual = self.windows.window(target, **params).wait(timeout, self.checkpoint)
         elif name == "image":
@@ -405,7 +476,7 @@ class Runtime:
             actual = round(self.vision.perform("similarity", target, timeout=timeout, similarity=min(expected, 50), **params) * 100, 1)
         elif name == "ocr":
             wanted = str(expected)
-            read = self._until(timeout, lambda _: self.vision.ocr(**params), lambda text: contains(text, wanted))
+            read = self._until(timeout, lambda _: self.vision.says(wanted, **params), lambda text: contains(text, wanted))
             actual, comparison = wanted if contains(read, wanted) else read, "contains"
         elif name == "screenshot":
             expected, comparison = percent(expected), "minimum"
@@ -422,14 +493,8 @@ class Runtime:
             if matches(actual):
                 return {"expected": expected, "actual": actual, "passed": True, "soft": soft}
         elif name == "response":
-            from urllib.error import HTTPError
             expected = 200 if expected is True else int(expected)
-            try:
-                with urlopen(params["url"], timeout=timeout) as response:
-                    actual = response.status
-            except HTTPError as exc:
-                actual = exc.code
-                exc.close()
+            actual = self._answer_code(str(params["url"]), timeout)
         else:
             methods = {"not_exists": "exists", "hidden": "visible", "disabled": "enabled",
                        "text": "read_text", "text_contains": "read_text", "value": "read_value", "value_contains": "read_value",
@@ -438,31 +503,64 @@ class Runtime:
                 expected = False
             if name in {"text_contains", "value_contains"}:
                 comparison = "contains"
-            operation = methods.get(name, name)
+            operation, hidden = methods.get(name, name), operation_reads(name) and secret_object(self.resolve(target))
             deadline = time.monotonic() + timeout
             while True:
                 remaining = max(0.25, deadline - time.monotonic())
+                late = time.monotonic() >= deadline
                 try:
-                    actual = self.operate(operation, target, timeout=remaining, **params)
+                    actual = self.operate(operation, target, timeout=remaining, stay=self._standing(), **params)
                     if actual is False and name in {"disabled", "checked", "selected"} and not self.operate("exists", target, timeout=remaining):
                         actual = None
                 except MissingTarget:
                     actual = None
+                except Exception as exc:
+                    if late or not (shifting(exc) or isinstance(exc, AmbiguousTarget)):
+                        raise
+                    self.wait(min(0.1, remaining))
+                    continue
+                if hidden and isinstance(actual, str):
+                    self.hide(actual)
                 if name == "table_rows":
                     expected = int(expected)
-                if name in {"value", "attribute", "css", "table_cell"} and isinstance(actual, str):
+                if name in {"text", "value", "attribute", "css", "table_cell"} and isinstance(actual, str):
                     expected = str(expected)
                 same = str(expected) in str(actual) if comparison == "contains" else actual == expected
                 if same or time.monotonic() >= deadline:
                     break
                 self.wait(min(0.1, remaining))
-        return self.assertion(expected, actual, comparison=comparison, soft=soft)
+            note = "" if same else self.elsewhere(target)
+        return self.assertion(expected, actual, comparison=comparison, soft=soft, note=note)
+
+    def _standing(self):
+        web = self._engines.get("web")
+        return bool(web and web.context is not None and not web.blank())
+
+    @staticmethod
+    def _answer_code(url, timeout):
+        from urllib.error import HTTPError, URLError
+        if not url.startswith(("http://", "https://")):
+            raise AutomationError(tr("Adresi https:// ile başlayarak yaz: {}", url))
+        try:
+            with urlopen(url, timeout=timeout) as response:
+                return response.status
+        except HTTPError as exc:
+            exc.close()
+            return exc.code
+        except (URLError, OSError, ValueError) as exc:
+            raise AutomationError(tr("Sunucuya ulaşılamadı: {}. Adresi ve bağlantıyı kontrol et.", url)) from exc
 
     def _until(self, timeout, observe, matches):
         deadline = time.monotonic() + timeout
         while True:
-            remaining = max(0.25, deadline - time.monotonic())
-            actual = observe(remaining)
+            remaining, late = max(0.25, deadline - time.monotonic()), time.monotonic() >= deadline
+            try:
+                actual = observe(remaining)
+            except Exception as exc:
+                if late or not (shifting(exc) or isinstance(exc, AmbiguousTarget)):
+                    raise
+                self.wait(min(0.1, remaining))
+                continue
             if matches(actual) or time.monotonic() >= deadline:
                 return actual
             self.wait(min(0.1, remaining))
@@ -515,14 +613,12 @@ class Runtime:
         return self.operate("media_signal", definition, timeout=timeout, **params)
 
     def compare_images(self, reference, actual=None, region=None):
-        import cv2
-        import numpy as np
-        from .vision import _bgr, read_image
+        from .vision import _bgr, image_agreement, read_image
         origin = _bgr(read_image(self.project.path(reference)))
         observed = (_bgr(read_image(self.project.path(actual))) if actual else self.vision.screenshot(region=region))
         if origin.shape != observed.shape:
             return 0.0
-        return 1.0 - float(np.mean(cv2.absdiff(origin, observed))) / 255
+        return image_agreement(origin, observed) / 100
 
     def library(self, target, args=(), kwargs=None):
         module, dot, name = target.partition(".")
@@ -572,8 +668,13 @@ class Runtime:
             self.checkpoint()
             if until and self.visible_now(until):
                 break
-            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+            self.rest(min(0.05, max(0, deadline - time.monotonic())))
         self.forget_aim()
+
+    def rest(self, seconds):
+        web = self._engines.get("web")
+        if not (web and hasattr(web, "pulse") and web.pulse(seconds)):
+            time.sleep(max(0, seconds))
 
     def forget_aim(self):
         for name in {"web", "vision"}.intersection(self._engines):
@@ -585,13 +686,29 @@ class Runtime:
             raise ProjectError(tr("Bu adım boş. İşlemini seç veya adımı sil."))
         if action not in ACTIONS:
             raise ProjectError(f"Unknown automation action: {action}")
-        params = self.expand(params or {})
+        params = self.measured(action, self.expand(params or {}))
         target = self.expand(target)
         domain, name = action.split(".", 1)
         self.forget_aim()
-        timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(timeout)
+        timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(measured(timeout))
         if timeout <= 0:
             raise ProjectError("Action timeout must be positive.")
+        with self.guarding(domain, timeout, params):
+            if name in STIRRING and domain != "assert" and "web" in self._engines and hasattr(self.web, "stir"):
+                self.web.stir()
+            return self._act(action, domain, name, target, timeout, params)
+
+    @staticmethod
+    def measured(action, params):
+        result = dict(params)
+        for key, value in params.items():
+            if isinstance(value, str) and value.strip() and (key in MEASURES and action != "assert.range" or (action, key) in MEASURED):
+                result[key] = measured(value)
+            if key in COUNTS and isinstance(result[key], float) and result[key].is_integer():
+                result[key] = int(result[key])
+        return result
+
+    def _act(self, action, domain, name, target, timeout, params):
         if action in PICTURES:
             return self.picture(action, target, timeout, params)
         if domain == "assert":
@@ -603,10 +720,16 @@ class Runtime:
                 supplied = params["value"]
                 values = supplied if isinstance(supplied, list) else [supplied]
                 resolved = [str(self.project.path(value)) for value in values]
+                if name == "upload" and (absent := next((value for value, path in zip(values, resolved) if not Path(path).is_file()), None)):
+                    raise AutomationError(tr("Yüklenecek dosya bulunamadı: {}", absent))
                 params["value"] = resolved if isinstance(supplied, list) else resolved[0]
-            if name in {"write", "append"} and isinstance(target, str) and _SECRET_WORDS.search(target):
-                self.secrets.add(str(params["value"]))
-            return self.operate(name, target, timeout=timeout, **params)
+            private = name in {"write", "append", "read_value", "read_attribute", "read_text"} and secret_object(self.resolve(target))
+            if private and "value" in params and name in {"write", "append"}:
+                self.hide(str(params["value"]))
+            result = self.operate(name, target, timeout=timeout, **params)
+            if private and isinstance(result, str) and name != "read_text":
+                self.hide(result)
+            return result
         if domain == "web":
             if name == "open":
                 if params.get("profile"):
@@ -616,21 +739,24 @@ class Runtime:
                     self.web.navigate(browser_url(self.project, str(self.expand(self.profile["start"]))))
                 return opened
             if name == "url":
-                return self.web.active().url
-            if name == "title":
-                return self.web.active().title()
+                return self.web.now().url
             if name == "pdf":
                 params["path"] = self.project.path(params["path"])
             if name in {"navigate", "recorded_page", "tab"} and params.get("url"):
                 params["url"] = browser_url(self.project, params["url"])
+            if name == "close":
+                self.finish()
             if self.web.context is not None:
                 if name == "close" and self.more and self.web.kept:
                     return self.web.retire()
                 self.web.context.set_default_timeout(timeout * 1000)
-                if name in {"recorded_page", "wait_load", "wait_text"}:
+                if name in {"recorded_page", "wait_load", "wait_text", "tab"}:
                     params["timeout"] = timeout
                 try:
-                    return getattr(self.web, name)(**params)
+                    result = getattr(self.web, name)(**params)
+                    if name == "storage":
+                        self._hide_stored(params, result)
+                    return result
                 finally:
                     if self.web.context is not None:
                         self.web.context.set_default_timeout(self.timeout * 1000)
@@ -678,6 +804,12 @@ class Runtime:
             return self.wait(**params)
         self.variables[params["name"]] = params["value"]
         return params["value"]
+
+    def _hide_stored(self, params, result):
+        if params.get("area") == "cookies" and isinstance(result, list):
+            self.hide([item.get("value") for item in result if isinstance(item, dict) and len(str(item.get("value") or "")) >= 6])
+        elif isinstance(result, str) and secret_name(params.get("key") or ""):
+            self.hide(result)
 
     def picture(self, action, target, timeout, params):
         kept, self.asked = (str(params.pop(key, None) or "").strip() for key in (PICTURES[action], "note"))

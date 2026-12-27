@@ -83,6 +83,22 @@ def alive(process):
     return code.value == 259
 
 
+def end(process):
+    if sys.platform != "win32":
+        try:
+            os.kill(process, 9)
+        except OSError:
+            pass
+        return
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    if handle := kernel.OpenProcess(1, False, process):
+        kernel.TerminateProcess(ctypes.c_void_p(handle), 1)
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def allowed(channel):
     folder = user_folder(channel)
     try:

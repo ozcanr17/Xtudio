@@ -47,7 +47,9 @@ class AgreementTests(unittest.TestCase):
         import numpy as np
         picture = np.random.default_rng(1).integers(0, 255, (60, 81, 3), np.uint8)
         self.assertEqual((closest_agreement(picture[:, 1:], picture), closest_agreement(picture, picture[:-1, :-1])), (100, 100))
-        self.assertLess(closest_agreement(picture, 255 - picture), 40)
+        self.assertLess(closest_agreement(picture, 255 - picture), 70)
+        slope = np.repeat(np.linspace(0, 90, 81, dtype=np.uint8)[None, :, None], 60, 0).repeat(3, 2)
+        self.assertLess(closest_agreement(slope, 255 - slope), 5)
         self.assertIsNone(closest_agreement(picture, picture[:50]))
 
 

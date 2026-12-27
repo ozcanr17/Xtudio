@@ -683,6 +683,7 @@ class RecordingPage(StepCommands, QWidget):
 
     def stop(self):
         if self.running:
+            self.studio.inspector.drop_request()
             if self.index and not self.paused:
                 self.results.pop(self.snapshot[self.index - 1]["id"], None)
             self.completed(tr("Taslak durduruldu."))

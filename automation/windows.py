@@ -10,15 +10,24 @@ import warnings
 from contextlib import contextmanager
 from ctypes import wintypes
 
+from app.language import tr
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
+from .fields import refused
 from .geometry import Region, offset
 from .keys import MODIFIERS, windows_keys
+from .screen_text import folded
 
 _COM_THREADS = threading.local()
 SETTLE = 3
 WHEEL = {"scroll_up": 1, "scroll_down": -1}
+HOME_KEY, DOWN_KEY, ENTER_KEY = 0x24, 0x28, 0x0D
 PRESSES = {"left": (2, 4), "right": (8, 16), "middle": (32, 64)}
 BUTTONS = {"right_click": "right", "middle_click": "middle"}
+USED = {"click", "double_click", "right_click", "middle_click", "write", "append", "clear", "check", "uncheck", "select", "press"}
+LISTED, CHOICE_WAIT, STATE_WAIT = {"ListItem", "TreeItem", "DataItem", "TabItem", "MenuItem"}, 1.5, 1
+WORDLESS = {"Button", "CheckBox", "RadioButton", "Text", "Image", "Hyperlink", "MenuItem", "TabItem", "List", "ListItem", "Tree", "TreeItem", "ProgressBar", "SplitButton"}
+UNFIT = {"write": tr("Bu nesneye yazı yazılamıyor. Bir metin alanı seç."), "check": tr("Bu nesne işaretlenemiyor. Bir onay kutusu seç."),
+         "select": tr("Bu nesnede seçenek yok. Bir liste seç.")}
 
 
 def _windows_only():
@@ -41,7 +50,7 @@ class Window:
 
     def matches(self):
         hits = [entry for entry in Windows.list_windows() if
-                (entry["title"] == self.title if self.exact else self.title.casefold() in entry["title"].casefold())
+                (entry["title"] == self.title if self.exact else folded(self.title) in folded(entry["title"]))
                 and (self.process is None or entry["process"] == self.process)]
         kinds = {entry["handle"]: store_window(entry["handle"]) for entry in hits}
         hits = [entry for entry in hits if kinds[entry["handle"]] != "closed"]
@@ -145,7 +154,7 @@ class Window:
 
     def _place(self, x, y, width, height):
         if min(width, height) < 1:
-            raise ValueError("Window dimensions must be positive.")
+            raise AutomationError(tr("Pencere en az 1 x 1 piksel olmalı."))
         handle, user = self.handle(), ctypes.windll.user32
         if not user.MoveWindow(handle, int(x), int(y), int(width), int(height), True):
             raise AutomationError("Cannot move or resize this window.")
@@ -191,7 +200,7 @@ class Windows:
                     handles.append({"handle": handle, "title": title.value, "process": process.value})
             return True
 
-        if not user.EnumWindows(collect, 0):
+        if not user.EnumWindows(collect, 0) and not handles and ctypes.windll.kernel32.GetLastError() == 5:
             raise AutomationError("Could not enumerate the desktop.")
         return handles
 
@@ -224,7 +233,10 @@ class Windows:
 
     def launch(self, executable, args=(), cwd=None):
         command = [executable, *map(str, args)] if isinstance(args, (list, tuple)) else f"{subprocess.list2cmdline([executable])} {args}"
-        process = subprocess.Popen(command, cwd=cwd)
+        try:
+            process = subprocess.Popen(command, cwd=cwd)
+        except OSError as exc:
+            raise AutomationError(tr("Bu program açılamadı: {}. Dosyanın yerini kontrol et.", executable)) from exc
         self.owned.append(process)
         return process.pid
 
@@ -361,21 +373,28 @@ class Windows:
             return self.drag((x, y), (int(to_x), int(to_y)))
         self._desktop()
         from pywinauto import mouse
-        if operation == "hover":
-            return mouse.move(coords=(x, y))
-        if operation in WHEEL:
-            mouse.move(coords=(x, y))
-            return mouse.scroll(coords=(x, y), wheel_dist=WHEEL[operation] * int(amount))
+        if operation == "hover" or operation in WHEEL:
+            self.point((x, y))
+            return mouse.scroll(coords=(x, y), wheel_dist=WHEEL[operation] * int(amount)) if operation in WHEEL else mouse.move(coords=(x, y))
         if operation not in {"click", "double_click", *BUTTONS}:
             raise AutomationError(f"Unknown mouse operation: {operation}")
         return self.tap(BUTTONS.get(operation, "left"), (x, y), 2 if operation == "double_click" else 1)
+
+    @staticmethod
+    def point(spot):
+        user, place = ctypes.windll.user32, wintypes.POINT()
+        for _ in range(3):
+            if user.SetCursorPos(*spot) and user.GetCursorPos(ctypes.byref(place)) and max(abs(place.x - spot[0]), abs(place.y - spot[1])) <= 1:
+                return
+            time.sleep(.05)
+        raise AutomationError(tr("Fare {}, {} noktasına götürülemedi. Ekran kilitli olabilir veya nokta ekranın dışında kalıyor.", *spot))
 
     def tap(self, button, spot, times):
         user = ctypes.windll.user32
         if user.GetSystemMetrics(23):
             button = {"left": "right", "right": "left"}.get(button, button)
         time.sleep(max(0, self.tapped + user.GetDoubleClickTime() / 1000 + .05 - time.monotonic()))
-        user.SetCursorPos(*spot)
+        self.point(spot)
         time.sleep(.03)
         for _ in range(times):
             for flag in PRESSES[button]:
@@ -387,6 +406,7 @@ class Windows:
     def drag(self, start, destination):
         self._desktop()
         from pywinauto import mouse
+        self.point(start)
         mouse.press(coords=start)
         try:
             for step in range(1, 13):
@@ -403,9 +423,9 @@ class Windows:
             try:
                 win32clipboard.OpenClipboard()
                 break
-            except win32clipboard.error:
+            except win32clipboard.error as exc:
                 if attempt == 19:
-                    raise
+                    raise AutomationError(tr("Pano başka bir programda kilitli. O programı kapatıp yeniden dene.")) from exc
                 time.sleep(.05)
         try:
             if text is None:
@@ -421,32 +441,244 @@ class Windows:
         show([(bounds, .5)], fill=fill)
         return bounds
 
+    @staticmethod
+    def _native_errors():
+        from comtypes import COMError
+        from pywinauto.uia_defines import NoPatternInterfaceError
+        return COMError, NoPatternInterfaceError, AttributeError, OSError
+
+    @staticmethod
+    def _toggled(item):
+        if hasattr(item, "get_toggle_state"):
+            return item.get_toggle_state() == 1
+        return bool(item.iface_selection_item.CurrentIsSelected)
+
+    def _state(self, item, operation):
+        if operation in {"visible", "enabled"}:
+            return bool(getattr(item, f"is_{operation}")())
+        try:
+            return self._toggled(item) if operation == "checked" else bool(item.iface_selection_item.CurrentIsSelected)
+        except self._native_errors() as exc:
+            raise AutomationError(UNFIT["check"] if operation == "checked" else UNFIT["select"]) from exc
+
+    def _settle(self, reached, seconds=STATE_WAIT):
+        deadline = time.monotonic() + seconds
+        while not reached():
+            self.checkpoint()
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(.04)
+        return True
+
+    def _check(self, item, wanted):
+        if self._state(item, "checked") == wanted:
+            return wanted
+        if not hasattr(item, "toggle"):
+            if not wanted:
+                raise AutomationError(tr("Seçenek düğmesinin işareti kaldırılamaz. Aynı gruptan başka bir seçeneği işaretle."))
+            item.iface_selection_item.Select()
+        for _ in range(3 if hasattr(item, "toggle") else 1):
+            if hasattr(item, "toggle"):
+                item.toggle()
+            if self._settle(lambda: self._state(item, "checked") == wanted):
+                return wanted
+        raise AutomationError(tr("Kutunun işareti istenen duruma gelmedi."))
+
+    @staticmethod
+    def _chosen(item):
+        picked = item.iface_selection.GetCurrentSelection()
+        return [picked.GetElement(index).CurrentName for index in range(picked.Length)]
+
+    def _value(self, item):
+        native = self._native_errors()
+        if item.element_info.control_type in {"ComboBox", "List"}:
+            for read in (lambda: ", ".join(self._chosen(item)), lambda: item.iface_value.CurrentValue):
+                try:
+                    if text := read():
+                        return text
+                except native:
+                    continue
+        try:
+            return item.iface_value.CurrentValue
+        except native:
+            return item.window_text()
+
+    @staticmethod
+    def _listed(item):
+        found = [child for child in item.descendants() if child.element_info.control_type in LISTED]
+        return [child for child in found if child.element_info.name]
+
+    @contextmanager
+    def _choices(self, item):
+        native, opened, found = self._native_errors(), False, self._listed(item)
+        try:
+            pull = item.iface_expand_collapse if item.element_info.control_type == "ComboBox" else None
+        except native:
+            pull = None
+        try:
+            if pull is not None and pull.CurrentExpandCollapseState == 0:
+                pull.Expand()
+                opened, deadline = True, time.monotonic() + CHOICE_WAIT
+                while not (found := self._listed(item) or self._popped(item)) and time.monotonic() < deadline:
+                    self.checkpoint()
+                    time.sleep(.05)
+            if not found:
+                raise AutomationError(UNFIT["select"])
+            yield found
+        finally:
+            if opened:
+                try:
+                    if pull.CurrentExpandCollapseState != 0:
+                        pull.Collapse()
+                except native:
+                    pass
+
+    def _popped(self, item):
+        own = item.top_level_parent().element_info.handle
+        for window in self._desktop().windows(process=item.element_info.process_id):
+            if window.element_info.handle != own and (found := self._listed(window)):
+                return found
+        return []
+
+    @staticmethod
+    def _place_of(names, value, by):
+        if by == "index":
+            place = int(value)
+            if not 0 <= place < len(names):
+                raise MissingTarget(tr("Listede {} seçenek var, {}. sırada seçenek yok. İlk seçenek 0.", len(names), place))
+            return place
+        alike = [index for index, name in enumerate(names) if name == str(value)] or [index for index, name in enumerate(names) if folded(name) == folded(value)]
+        if len(alike) != 1:
+            raise (AmbiguousTarget if alike else MissingTarget)(tr("Seçenek benzersiz bulunamadı: {}", value))
+        return alike[0]
+
+    def _options(self, item):
+        if (classic := self._classic(item)) and (names := classic.item_texts()):
+            return names
+        with self._choices(item) as choices:
+            return [choice.element_info.name for choice in choices]
+
+    def _select(self, item, value, by):
+        if (classic := self._classic(item)) and (names := classic.item_texts()):
+            place = self._place_of(names, value, by)
+            classic.select(place)
+            index = getattr(classic, "selected_index", None) or (lambda: classic.selected_indices()[0])
+            if not self._settle(lambda: index() == place):
+                raise AutomationError(tr("“{}” listede seçili duruma gelmedi.", names[place]))
+            return names[place]
+        with self._choices(item) as choices:
+            names = [choice.element_info.name for choice in choices]
+            place = self._place_of(names, value, by)
+            choice, folding = choices[place], item.element_info.control_type == "ComboBox"
+            held = lambda: self._value(item) == names[place] if folding else bool(choice.iface_selection_item.CurrentIsSelected)
+            if folding and item.element_info.framework_id == "Qt":
+                self._pick(choice, held, place, keys=True)
+            else:
+                try:
+                    choice.iface_scroll_item.ScrollIntoView()
+                except self._native_errors():
+                    pass
+                choice.iface_selection_item.Select()
+        if not self._settle(held) and folding:
+            with self._choices(item) as choices:
+                self._pick(choices[place], held, place)
+        if not self._settle(held):
+            raise AutomationError(tr("“{}” listede seçili duruma gelmedi.", names[place]))
+        return names[place]
+
+    def _pick(self, choice, held, place, keys=False):
+        native, user, area = self._native_errors(), ctypes.windll.user32, choice.rectangle()
+        own = choice.top_level_parent().element_info.handle
+
+        def enter():
+            popup = next((window.element_info.handle for window in self._desktop().windows(process=choice.element_info.process_id) if window.element_info.handle != own), own)
+            for key in (HOME_KEY, *[DOWN_KEY] * place, ENTER_KEY):
+                for message in (0x100, 0x101):
+                    user.PostMessageW(wintypes.HWND(popup), message, key, 0)
+
+        press, touch = lambda: choice.iface_invoke.Invoke(), lambda: self.mouse("click", *Region(area.left, area.top, area.width(), area.height()).center)
+        for way in (enter, press, touch) if keys else (press, enter, touch):
+            try:
+                way()
+            except native:
+                continue
+            if self._settle(held, .5):
+                return
+
+    @staticmethod
+    def _classic(item):
+        from pywinauto.controls.win32_controls import ComboBoxWrapper, ListBoxWrapper
+        info = item.element_info
+        kind = str(info.class_name).casefold()
+        wrapper = ComboBoxWrapper if "combobox" in kind else ListBoxWrapper if "listbox" in kind else None
+        return wrapper(info.handle) if wrapper and info.handle else None
+
+    def _write(self, item, text):
+        native = self._native_errors()
+        if item.element_info.control_type in WORDLESS:
+            raise AutomationError(UNFIT["write"])
+        try:
+            value = item.iface_value
+            locked = bool(value.CurrentIsReadOnly)
+        except native:
+            if hasattr(item, "set_edit_text"):
+                return item.set_edit_text(text)
+            raise AutomationError(UNFIT["write"]) from None
+        if locked:
+            raise AutomationError("element is not editable")
+        value.SetValue(text)
+        if self.sensitive(item):
+            return None
+        shown = lambda: item.iface_value.CurrentValue.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n") == text.replace("\r\n", "\n").rstrip("\n")
+        if not self._settle(shown):
+            raise refused("text", text, item.iface_value.CurrentValue)
+        return None
+
+    @staticmethod
+    def sensitive(item):
+        try:
+            return bool(item.element_info.element.CurrentIsPassword)
+        except (AttributeError, OSError):
+            return False
+
     def perform(self, operation, specs, *, value=None, timeout=0, **options):
+        native = self._native_errors()
+        try:
+            return self._perform(operation, specs, value=value, timeout=timeout, **options)
+        except native as exc:
+            raise AutomationError(UNFIT.get({"append": "write", "clear": "write", "uncheck": "check", "options": "select"}.get(operation, operation)) or
+                                  tr("Bu işlem bu Windows nesnesinde yapılamadı. Nesneyi yeniden seç veya başka bir işlem dene.")) from exc
+
+    def _find(self, specs):
+        for spec in specs:
+            try:
+                if matches := self._matches(spec):
+                    return matches
+            except (MissingTarget, *self._native_errors()):
+                continue
+        return []
+
+    def _perform(self, operation, specs, *, value=None, timeout=0, **options):
         deadline = time.monotonic() + timeout
         while True:
             self.checkpoint()
-            matches = []
-            for spec in specs:
-                try:
-                    matches = self._matches(spec)
-                except MissingTarget:
-                    continue
-                if matches:
-                    break
+            matches = self._find(specs)
             if len(matches) > 1:
                 raise AmbiguousTarget(f"Windows locator matched {len(matches)} controls.")
             item = matches[0] if matches else None
             if operation == "exists":
                 return bool(item)
             if operation in {"visible", "enabled", "checked", "selected"}:
-                method = {"checked": "get_toggle_state", "selected": "is_selected"}.get(operation, f"is_{operation}")
-                return bool(item and getattr(item, method)())
+                return bool(item and self._state(item, operation))
+            idle = bool(item) and operation in USED and not item.is_enabled()
             if operation in {"wait_hidden", "wait_detached"}:
                 if not item or (operation == "wait_hidden" and not item.is_visible()):
                     return True
-            elif item and (operation != "wait_visible" or item.is_visible()):
+            elif item and not idle and (operation != "wait_visible" or item.is_visible()):
                 break
             if time.monotonic() >= deadline:
+                if idle:
+                    raise AutomationError("element is not enabled")
                 raise MissingTarget(f"Windows control did not reach requested state: {specs[0]}")
             time.sleep(0.1)
         if operation in {"wait_visible", "wait_exists"}:
@@ -465,26 +697,19 @@ class Windows:
             with self.holding(held):
                 return self.mouse(operation, *(round(middle + shift) for middle, shift in zip(bounds.center, across)))
         if operation in {"read_text", "read_value"}:
-            return item.get_value() if operation == "read_value" and hasattr(item, "get_value") else item.window_text()
+            return self._value(item) if operation == "read_value" else item.window_text()
         if operation in {"check", "uncheck"}:
-            wanted = operation == "check"
-            for _ in range(3):
-                if item.get_toggle_state() == int(wanted):
-                    return wanted
-                item.toggle()
-            raise AutomationError("The control did not reach the requested toggle state.")
+            return self._check(item, operation == "check")
         if operation in {"write", "clear", "append"}:
             text = "" if operation == "clear" else str(value)
-            if operation == "append":
-                text = item.get_value() + text
-            return item.set_edit_text(text)
+            return self._write(item, self._value(item) + text if operation == "append" else text)
         if operation == "focus":
             return item.set_focus()
         if operation == "press":
             item.set_focus()
             return self.keyboard(str(value))
         if operation == "select":
-            return item.select(int(value) if options.get("by") == "index" else value)
+            return self._select(item, value, options.get("by"))
         if operation == "options":
-            return item.item_texts()
+            return self._options(item)
         raise AutomationError(f"Unsupported Windows operation: {operation}")

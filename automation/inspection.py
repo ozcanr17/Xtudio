@@ -1,7 +1,6 @@
 """Frame-aware DOM capture and event collection for an owned browser session."""
 from __future__ import annotations
 
-import json
 import keyword
 import re
 import time

@@ -9,6 +9,7 @@ from automation.keys import shown_keys
 from automation.labels import action_label
 from automation.messages import explain
 from automation.names import record_name
+from automation.privacy import secret_object
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
 from automation.reporting import waits_look
 from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, SHARED, is_condition, patience
@@ -359,8 +360,7 @@ class TestNames(StepNames):
         self.default_timeout = default_timeout(project)
         for _, item in project.catalog("objects"):
             name = short_text(record_name(item))
-            secret = item.get("metadata", {}).get("sensitive") or any(
-                word in name.lower() for word in ("password", "secret", "token", "parola", "şifre"))
+            secret = secret_object({**item, "name": name})
             for key in (item["id"], f'{item["engine"]}.{item["key"]}'):
                 self.saved[key] = (name, item)
                 if secret:

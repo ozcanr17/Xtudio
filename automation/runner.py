@@ -10,32 +10,35 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from functools import partial
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app.browser.web_catalog import page_label, short_text, step_page
 from app.language import tr
-from app.projects.project import ProjectError, new_id, read_json, write_text
+from app.projects.project import ProjectError, new_id, read_json
 from .actions import ACTIONS, PICTURES
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
-from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, Finished, difference, unmet
-from .flow import load_rows
+from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, Finished, Frozen, difference, unmet
+from .flow import load_rows, reachable
 from .inspection import safe_url
 from .labels import action_label
 from .messages import explain
 from .names import catalog_names, record_name
-from .operations import describe_step, is_image
+from .operations import IMAGE_TIMEOUT, describe_step, is_image
 from .repair import similar
-from .reporting import save_report
+from .reporting import save_draft, save_report, thinned
 from .run_profile import merged
 from .objects import script_globals
-from .runtime import Runtime, _SECRET_WORDS, string_values
+from .privacy import secret_name, string_values
+from .runtime import Runtime
 from .survival import engine_of, needs_browser, pointless, worth_going_on
 from .trail import object_state, plain, wanted_texts
 from .steps import LOOPS, SHARED, Walk, bounded_wait, is_condition, is_header, orphans, running, settled
 
 REPAIRABLE = {"site", "test", "unknown", "slow"}
 GRACE, CLOSE = 4, 85
+DRAFT_EVERY, SHORTEST, LOOK_LIMIT = 3, .25, 12
 CARRIED = ("status", "message", "screenshot", "diagnosis", "evidence")
 CLICK_ACTIONS = {"object.click", "object.double_click", "object.right_click", "object.middle_click"}
 
@@ -91,6 +94,10 @@ class Control:
                     raise Finished("Execution finished.")
 
 
+def ended(code):
+    return str(code) if isinstance(code, str) else tr("Python kodu {} çıkış koduyla bitti.", code)
+
+
 class SharedFailure(AutomationError):
     def __init__(self, step):
         super().__init__(step.get("message") or difference(step.get("expected"), step.get("actual")))
@@ -136,9 +143,16 @@ def _dict(data, name):
 def _suite_cases(project, suite):
     listed = suite.get("cases", [])
     tags = set(suite.get("tags", []))
-    candidates = ([project.lookup("test_cases", key) for key in listed]
+    candidates = ([_found(project, "test_cases", key) for key in listed]
                   if listed else project.catalog("test_cases") if tags else [])
-    return [(path, case) for path, case in candidates if not tags or tags.intersection(case.get("tags", []))]
+    return [(path, case) for path, case in candidates if not tags or "problem" in case or tags.intersection(case.get("tags", []))]
+
+
+def _found(project, folder, key):
+    try:
+        return project.lookup(folder, key)
+    except (OSError, ValueError) as exc:
+        return key, {"id": "", "name": Path(key).stem, "problem": str(exc)}
 
 
 def _status(cases):
@@ -174,6 +188,7 @@ class Runner:
         self.case_timeout = None
         self.pause_at_case_start = 0.0
         self.until_empty, self.unfilled, self.gone, self.walked = False, "", False, ()
+        self.report, self.case_result, self.drafted, self.overdue = None, None, 0, ""
 
     def checkpoint(self):
         self.control.checkpoint()
@@ -212,6 +227,19 @@ class Runner:
         safe = self.runtime.redact(result)
         self.case_steps.append(safe)
         self._event({"type": "step_end", **safe, **self._after()})
+        if time.monotonic() - self.drafted > DRAFT_EVERY:
+            self._draft()
+
+    def _draft(self):
+        self.drafted = time.monotonic()
+        if not self.report:
+            return
+        running = [{**self.case_result, "steps": thinned(self.case_result["steps"]), "status": "CANCELLED", "duration": elapsed(self.case_started)}] if self.case_result and self.case_started else []
+        cases = [*self.report["cases"], *running]
+        try:
+            save_draft(self.output, {**self.report, "cases": cases, "status": "CANCELLED", "duration": elapsed(self.began), "ended": timestamp()})
+        except (OSError, ValueError) as exc:
+            self.runtime.log(f"Draft report unavailable: {exc}")
 
     def _after(self):
         web = self.runtime._engines.get("web")
@@ -246,7 +274,16 @@ class Runner:
         wanted = self.options.get("screenshots", "failure")
         if wanted == "never" or passed and wanted != "all" or not self.runtime.config("execution").get("screenshot_on_failure", True):
             return None
-        return self.runtime.screenshot_failure(self._shot_place(ordinal), screen=self.on_screen or self.options.get("shot_area") == "screen")
+        with self._looking():
+            return self.runtime.screenshot_failure(self._shot_place(ordinal), screen=self.on_screen or self.options.get("shot_area") == "screen")
+
+    @contextmanager
+    def _looking(self):
+        try:
+            with self.runtime.guarding("web", LOOK_LIMIT, {}, grace=0):
+                yield
+        except (Frozen, Cancelled):
+            return
 
     def _shot_place(self, ordinal):
         return f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{'_'.join(map(str, (ordinal, *self.rounds)))}.png"
@@ -282,6 +319,13 @@ class Runner:
             raise SharedFailure(broken)
         return len(inner)
 
+    def _patience(self, definition):
+        own = definition.get("timeout") or None
+        if not self.case_timeout:
+            return own
+        left = self.case_timeout - elapsed(self.case_started) + self.control.pause_duration - self.pause_at_case_start
+        return min(float(own or (IMAGE_TIMEOUT if is_image(definition.get("target")) else self.runtime.timeout)), max(SHORTEST, left))
+
     def _step(self, definition, ordinal, *, debug=False):
         runtime = self.runtime
         action = definition.get("action", "")
@@ -311,6 +355,7 @@ class Runner:
             self._step_result(result, start)
             return "SKIP"
         self._event({"type": "step_start", **result})
+        note = ""
         try:
             self.control.checkpoint(boundary=debug and not halted)
             self.checkpoint()
@@ -334,7 +379,7 @@ class Runner:
                         if conditional:
                             result["met"], output, why = runtime.meets(*given, definition.get("timeout"))
                         else:
-                            output = runtime.action(*given, definition.get("timeout") or self.case_timeout or None)
+                            output = runtime.action(*given, self._patience(definition))
                         self.checkpoint()
                         break
                     except (Cancelled, KeyboardInterrupt):
@@ -359,7 +404,8 @@ class Runner:
                 result.update(expected=output["expected"], actual=output["actual"],
                               status="PASS" if output["passed"] else "FAIL")
                 if result["status"] == "FAIL":
-                    result["screenshot"] = self._screenshot(ordinal)
+                    note = output.get("note", "")
+                    result.update(screenshot=self._screenshot(ordinal), **({"message": note} if note else {}))
             else:
                 self.step_output = output
                 result.update(status="PASS", actual=self._decision(action, output) if is_header(definition) or action == SHARED else output)
@@ -373,21 +419,25 @@ class Runner:
             result.update({key: exc.step[key] for key in CARRIED if key in exc.step}, message=str(exc),
                           inside=exc.step.get("inside") or f"{exc.step['index']}  {exc.step['description']}")
         except AssertionFailure as exc:
+            note = exc.note
             result.update(status="FAIL", expected=exc.expected, actual=exc.actual, message=str(exc),
                           screenshot=self._screenshot(ordinal))
         except Finished:
             raise
         except Cancelled as exc:
             result.update(status="CANCELLED", message=str(exc))
+        except Frozen as exc:
+            result.update(status="ERROR", message=str(exc))
         except Exception as exc:
             result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}",
                           screenshot=self._screenshot(ordinal))
-        if result["status"] == "FAIL" and (told := unmet(action, result.get("expected"), result.get("actual"), result["target"])):
+        if result["status"] == "FAIL" and not note and (told := unmet(action, result.get("expected"), result.get("actual"), result["target"])):
             result["message"] = told
-        if result["status"] in {"FAIL", "ERROR"} and self._closed(definition):
-            result.update(status="ERROR", message=f"BrowserGone: {BrowserGone()}")
+        if result["status"] in {"FAIL", "ERROR"} and not self.gone and self._closed(definition):
+            result.update(status="ERROR", message=str(Frozen()) if runtime.froze else f"BrowserGone: {BrowserGone()}")
         if result["status"] in {"FAIL", "ERROR"} and "inside" not in result:
-            self._investigate(definition, result)
+            with self._looking():
+                self._investigate(definition, result)
         elif runtime.healing and result["status"] == "PASS":
             result["healed"] = runtime.healing
         if action in CLICK_ACTIONS and result["status"] == "PASS":
@@ -484,6 +534,10 @@ class Runner:
         except Cancelled as exc:
             result.update(status="CANCELLED", message=str(exc))
             raise
+        except SystemExit as exc:
+            if exc.code:
+                result.update(status="ERROR", message=ended(exc.code), screenshot=self._screenshot(ordinal))
+            raise
         except Exception as exc:
             result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}", screenshot=self._screenshot(ordinal))
             raise
@@ -504,9 +558,10 @@ class Runner:
         try:
             runpy.run_path(str(script), script_globals(self.runtime), "__main__")
         except (Exception, SystemExit) as exc:
-            if isinstance(exc, Finished) or self.case_steps and self.case_steps[-1]["status"] in {"FAIL", "ERROR", "CANCELLED"}:
+            leaving = isinstance(exc, SystemExit)
+            if isinstance(exc, Finished) or not (leaving and not exc.code) and self.case_steps and self.case_steps[-1]["status"] in {"FAIL", "ERROR", "CANCELLED"}:
                 raise
-            broken = exc
+            broken = exc if not leaving else AutomationError(ended(exc.code)) if exc.code else None
         if broken or not self.case_steps or self.runtime.soft_failures and all(step["status"] == "PASS" for step in self.case_steps):
             with self._python_step(script.name):
                 if broken:
@@ -518,12 +573,16 @@ class Runner:
         if isinstance(reference, str):
             self.runtime.library(reference)
         elif isinstance(reference, list):
-            for index in range(len(reference)):
-                status = self._step(bounded_wait(reference, index), len(self.case_steps) + 1)
-                if status == "CANCELLED":
-                    raise Cancelled("Execution stopped.")
-                if status in {"FAIL", "ERROR"}:
-                    raise AutomationError("A setup or teardown step failed.")
+            steps, first, walked, rounds = settled(reference), len(self.case_steps), self.walked, self.rounds
+            try:
+                self._walk({"failure_policy": "stop"}, steps, set(range(len(steps))), False, [], offset=first)
+            finally:
+                self.walked, self.rounds = walked, rounds
+            statuses = {step["status"] for step in self.case_steps[first:]}
+            if "CANCELLED" in statuses:
+                raise Cancelled("Execution stopped.")
+            if statuses & {"FAIL", "ERROR"}:
+                raise AutomationError("A setup or teardown step failed.")
         else:
             raise ProjectError("Setup and teardown expect a library function or a step list.")
 
@@ -544,10 +603,10 @@ class Runner:
             tried = [*tried, result["message"]]
             self._event({"type": "log", "level": "WARNING", "message": tr("“{}” yarım kaldı, baştan deneniyor: {}", case["name"], explain(result["message"]))})
 
-    def _walk(self, case, steps, active, partial, waiting, prefix=""):
+    def _walk(self, case, steps, active, partial, waiting, prefix="", offset=0):
         if lost := sorted(index for index in orphans(steps) & active if steps[index].get("enabled", True)):
             raise ProjectError(tr("{}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
-        walk, reply, bound = Walk(steps, active), None, {}
+        walk, reply, bound, covered = Walk(steps, active), None, {}, {}
         self.walked = steps
         visits, self.rounds = walk.visits(), walk.rounds
         while True:
@@ -557,13 +616,16 @@ class Runner:
                 return
             for name in bound.keys() - walk.bound.keys():
                 self.runtime.variables.pop(name, None)
+                if name in covered:
+                    self.runtime.variables[name] = covered.pop(name)
+            covered.update({name: self.runtime.variables[name] for name in walk.bound.keys() - bound.keys() if name in self.runtime.variables})
             bound = dict(walk.bound)
             self.runtime.variables.update(bound)
             definition, reply = steps[index], None
             if live and self.until_empty and not definition.get("action") and definition.get("enabled", True):
                 self.unfilled = self.control.finished = definition.get("id") or True
                 raise Finished("Execution finished.")
-            status = self._step(bounded_wait(steps, index) if live else {**definition, "enabled": False}, f"{prefix}{index + 1}" if prefix else index + 1, debug=self.debug)
+            status = self._step(bounded_wait(steps, index) if live else {**definition, "enabled": False}, f"{prefix}{index + 1}" if prefix else offset + index + 1, debug=self.debug)
             if index in waiting:
                 waiting.remove(index)
             if not live:
@@ -586,6 +648,7 @@ class Runner:
     def _case(self, case, variables, row, row_index, selection, from_step, attempt=1):
         runtime = self.runtime
         runtime.soft_failures.clear()
+        runtime.froze = False
         runtime.python_step, runtime.include = self._python_step, self._include
         self.nest, self.prefix, self.inner = [], "", None
         runtime.variables = {**variables, **_dict(case.get("parameters", {}), "Case parameters"),
@@ -593,7 +656,7 @@ class Runner:
         if row is not None:
             runtime.variables.update(data=row, data_index=row_index)
         runtime.secrets.update(value for key, item in runtime.variables.items()
-                               if _SECRET_WORDS.search(key) for value in string_values(item) if value)
+                               if secret_name(key) for value in string_values(item) if value)
         started = time.monotonic()
         self.case_started, self.case_timeout = started, float(case.get("timeout") or 0)
         self.pause_at_case_start = self.control.pause_duration
@@ -601,6 +664,7 @@ class Runner:
         result = {"id": case["id"], "case_id": case.get("case_id") or case["id"], "name": case["name"],
                   "data_index": row_index if row is not None else None, "started": timestamp(),
                   "status": "SKIP", "steps": self.case_steps}
+        self.case_result = result
         waiting = []
         size = len(case.get("steps") or ()) if case.get("mode", "steps") == "steps" else 0
         self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": attempt, "order": self.order, "total": self.total, "size": size})
@@ -625,13 +689,17 @@ class Runner:
                 self._walk(case, steps, active, bool(selection), waiting)
             else:
                 raise ProjectError(f"Invalid test case mode: {mode}")
+            runtime.finish()
         except Finished:
             pass
         except Cancelled as exc:
             result.update(status="CANCELLED", message=str(exc))
         except AssertionFailure as exc:
             result.update(status="FAIL", message=str(exc))
-        except (Exception, SystemExit) as exc:
+        except SystemExit as exc:
+            if exc.code:
+                result.update(status="ERROR", message=ended(exc.code))
+        except Exception as exc:
             result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}")
         finally:
             self.case_timeout = None
@@ -650,17 +718,34 @@ class Runner:
                                     "description": self._spoken(case["steps"][index])} for index in waiting]
             result.update(ended=timestamp(), duration=elapsed(started))
             runtime.close()
-            self.case_started = None
-        return runtime.redact(result)
+            self.case_started = self.case_result = None
+        return {**runtime.redact({**result, "steps": [], "remaining": []}), "steps": thinned(self.case_steps),
+                "remaining": [{**step, "description": runtime.redact(step["description"])} for step in result["remaining"]]}
+
+    def _rows(self, case):
+        if "problem" in case:
+            return [(None, None, case["problem"])]
+        if not case.get("data"):
+            return [(0, None, "")]
+        try:
+            rows = load_rows(self.project, case["data"])
+        except (OSError, ValueError) as exc:
+            return [(None, None, str(exc))]
+        return [(index, reachable(row), "") for index, row in enumerate(rows)] or [(None, None, tr("Veri dosyasında satır yok: {}", case["data"]))]
+
+    def _unready(self, case, message):
+        self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": 1, "order": self.order, "total": self.total, "size": 0})
+        return {"id": case["id"], "case_id": case.get("case_id") or case["id"], "name": case["name"], "data_index": None, "started": timestamp(), "ended": timestamp(),
+                "status": "ERROR", "duration": 0, "message": message, "steps": [], "remaining": []}
 
     def run(self, *, cases=(), suite_key=None, selection=(), from_step=None, repeat=1):
         if suite_key and cases:
             raise ProjectError("Choose a suite or case selection.")
-        started = time.monotonic()
+        started = self.began = time.monotonic()
         suite = self.project.lookup("test_suites", suite_key)[1] if suite_key else {}
         shared = {key for path, data in self.project.catalog("shared_steps") for key in (path, data["id"])}
         selected = _suite_cases(self.project, suite) if suite_key else [
-            self.project.lookup("shared_steps" if case in shared else "test_cases", case) for case in cases]
+            (self.project.lookup if len(cases) == 1 else partial(_found, self.project))("shared_steps" if case in shared else "test_cases", case) for case in cases]
         if not selected:
             raise ProjectError("No test cases are selected.")
         if (selection or from_step is not None) and len(selected) != 1:
@@ -682,6 +767,7 @@ class Runner:
         runtime = Runtime(self.project, headless=self.headless, checkpoint=self.checkpoint, emit=self._event)
         # Desktop engines acquire the same lease even during headless web runs.
         runtime.acquire_desktop = self.lease.acquire
+        runtime.halted, runtime.resting = lambda: self.control.stopped, lambda: self.control.paused
         self.runtime = runtime
         problem = ""
         repetitions = int(suite.get("repeat", 1)) * int(repeat)
@@ -695,37 +781,54 @@ class Runner:
             with runtime.activate():
                 self.case_steps = []
                 runtime.variables = variables.copy()
-                self._hook(suite.get("setup"))
-                queue = [(case, index, row) for _, case in selected
-                         for index, row in enumerate(load_rows(self.project, case["data"]) if case.get("data") else [None])] * repetitions
-                self.total = len(queue)
-                for self.order, (case, row_index, row) in enumerate(queue, 1):
-                    if self.control.stopped:
-                        break
-                    runtime.more = self.order < self.total
-                    result = self._attempts(suite, case, variables, row, row_index, selection, from_step)
-                    self.report["cases"].append(result)
-                    self._event({"type": "case_end", **result})
-                    if self.control.finished or result["status"] == "CANCELLED" or (
-                            suite.get("stop_on_failure") and result["status"] in {"FAIL", "ERROR"}):
-                        break
+                try:
+                    self._hook(suite.get("setup"))
+                    variables = {**variables, **runtime.variables}
+                    queue = [(case, *found) for _, case in selected for found in self._rows(case)] * repetitions
+                    self.total = len(queue)
+                    for self.order, (case, row_index, row, missing) in enumerate(queue, 1):
+                        if self.control.stopped:
+                            break
+                        runtime.more = self.order < self.total
+                        result = self._unready(case, runtime.redact(missing)) if missing else self._attempts(suite, case, variables, row, row_index, selection, from_step)
+                        self.report["cases"].append(result)
+                        self._event({"type": "case_end", **result})
+                        self._draft()
+                        if self.control.finished or result["status"] == "CANCELLED" or (
+                                suite.get("stop_on_failure") and result["status"] in {"FAIL", "ERROR"}):
+                            break
+                except Cancelled:
+                    self.control.stopped = True
+                except (Exception, SystemExit) as exc:
+                    problem = self._broke(suite, exc)
                 if suite.get("teardown") and not self.control.stopped:
                     self.case_steps = []
+                    runtime.variables = variables.copy()
                     self._hook(suite["teardown"])
         except Cancelled:
             self.control.stopped = True
         except (Exception, SystemExit) as exc:
-            problem = runtime.redact(f"{type(exc).__name__}: {exc}")
-            self.report["cases"].append({"id": "", "case_id": "", "name": suite.get("name") or "Execution",
-                                         "status": "ERROR", "duration": 0, "message": problem, "steps": []})
+            problem = self._broke(suite, exc)
         finally:
             self.lease.close()
-        status = "CANCELLED" if self.control.stopped else _status(self.report["cases"])
+        if self.overdue:
+            problem = self._broke(suite, AutomationError(self.overdue))
+        status = "ERROR" if self.overdue else "CANCELLED" if self.control.stopped else _status(self.report["cases"])
         if self.unfilled:
             self.report["partial"] = True
         self.report.update(status=status, duration=elapsed(started), ended=timestamp())
         location = save_report(self.output, self.report)
-        self._event({"type": "finished", "status": status, "report": str(location),
-                     "cases": len(self.report["cases"]), "duration": self.report["duration"],
-                     **({"message": problem} if problem else {}), **({"empty": self.unfilled} if self.unfilled else {})})
+        self.emit({"type": "finished", "status": status, "report": str(location),
+                   "cases": len(self.report["cases"]), "duration": self.report["duration"],
+                   **({"message": problem} if problem else {}), **({"empty": self.unfilled} if self.unfilled else {})})
         return self.report, location
+
+    def expire(self, seconds):
+        self.overdue = tr("Koşu {} dakikalık toplam süre sınırına ulaştığı için durduruldu.", round(seconds / 60) or 1)
+        self.control.command("stop")
+
+    def _broke(self, suite, error):
+        problem = self.runtime.redact(f"{type(error).__name__}: {error}")
+        self.report["cases"].append({"id": "", "case_id": "", "name": suite.get("name") or "Execution",
+                                     "status": "ERROR", "duration": 0, "message": problem, "steps": thinned(self.case_steps or [])})
+        return problem

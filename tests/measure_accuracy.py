@@ -56,7 +56,7 @@ def squeezed(picture, quality):
     return cv2.imdecode(cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, quality])[1], cv2.IMREAD_COLOR)
 
 
-def finding(browser):
+def finding(browser, turn=0, turns=1):
     plain, boxes = shoot(browser, page_of(WORDS, SHAPES))
     cuts = [plain[round(y) - 2:round(y + height) + 2, round(x) - 2:round(x + width) + 2] for x, y, width, height in boxes]
     kinds = ["yazılı düğme"] * len(WORDS) + ["simge"] * len(SHAPES) + ["kutu ve yazı"] * 12
@@ -67,7 +67,7 @@ def finding(browser):
               "uzak masaüstü sıkıştırması": (squeezed(plain, 50), 1), "gürültülü": (np.clip(plain + noise, 0, 255).astype(np.uint8), 1),
               "soluk (kapalı görünüm)": (shoot(browser, page_of(WORDS, SHAPES, "opacity:.25"))[0], 1), "başka sayfa, benzer öğeler": (shoot(browser, page_of(OTHERS, MORE))[0], 0)}
     vision, rows = Vision(None), {}
-    for name, (scene, factor) in scenes.items():
+    for name, (scene, factor) in list(scenes.items())[turn::turns]:
         vision.screenshot = lambda region=None, scene=scene: scene
         vision.monitors = lambda scene=scene: [Region(0, 0, scene.shape[1], scene.shape[0])] * 2
         tally, spent = {}, []
@@ -99,7 +99,7 @@ def lettered(text, wanted, letters):
     return kept, asked
 
 
-def reading(browser):
+def reading(browser, turn=0, turns=1):
     engines, rows = {"kendi seçimi": None, "Windows": ScreenText.windows, "Tesseract": lambda reader, path, lang: reader.tesseract(BUNDLED, path, lang)}, {}
     looks = {**{f"Segoe UI {size}": f"font:{size}px 'Segoe UI'" for size in (10, 12, 14, 18, 28)}, "Arial 14": "font:14px Arial", "Consolas 14": "font:14px Consolas", "Times 14": "font:14px 'Times New Roman'",
              "koyu zemin 14": "font:14px 'Segoe UI';background:#1a1e2a;color:#f4f6f9", "soluk gri 14": "font:14px 'Segoe UI';color:#9aa3b2", "renkli zemin 14": "font:14px 'Segoe UI';background:#2357c5;color:#fff"}
@@ -107,7 +107,7 @@ def reading(browser):
         reader = ScreenText()
         if read:
             reader.local = partial(read, reader)
-        for look, style in looks.items():
+        for look, style in list(looks.items())[turn::turns]:
             picture, _ = shoot(browser, f"<!doctype html><meta charset='utf-8'><style>body{{margin:0;background:#fff;color:#1a1e2a;{style}}}div{{padding:9px 16px}}</style>" + "".join(f"<div>{line}</div>" for line in LINES))
             began = time.perf_counter()
             try:
@@ -136,12 +136,12 @@ def tone(level, start=0.0, length=2.0, seconds=2.0, rate=22050):
     return "data:audio/wav;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
-def hearing(browser):
+def hearing(browser, turn=0, turns=1):
     from automation.audio import web_signal
     trials = {"sessizlik": (tone(0), False), "%0,3 ses": (tone(.003), False), "%0,8 ses": (tone(.008), False), "%1,5 ses": (tone(.015), True), "%5 ses": (tone(.05), True), "%50 ses": (tone(.5), True),
               "1 sn sonra başlayan": (tone(.3, 1), True), "0,05 sn bip": (tone(.3, .8, .05), True), "0,2 sn bip": (tone(.3, .8, .2), True)}
     rows = {}
-    for name, (source, wanted) in trials.items():
+    for name, (source, wanted) in list(trials.items())[turn::turns]:
         right, peaks = 0, []
         for _ in range(5):
             page = browser.new_page()
@@ -158,6 +158,8 @@ if __name__ == "__main__":
     parts = {"gorsel": finding, "yazi": reading, "ses": hearing}
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel="chromium", args=["--autoplay-policy=no-user-gesture-required"])
-        for part in sys.argv[1:] or parts:
-            print(json.dumps({part: parts[part](browser)}, ensure_ascii=False, indent=1), flush=True)
+        for wish in sys.argv[1:] or parts:
+            part, _, share = wish.partition(":")
+            for name, row in parts[part](browser, *map(int, share.split("/") if share else ())).items():
+                print(name, json.dumps(row, ensure_ascii=False), flush=True)
         browser.close()

@@ -12,6 +12,7 @@ from app.language import tr
 from app.browser.object_info import seconds
 from app.projects.project import new_step, read_json
 from app.projects.uses import used_steps, without_steps
+from automation.errors import Cancelled
 from automation.messages import explain
 from automation.vision import SAME_SIZE, SCALES
 from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT
@@ -130,7 +131,7 @@ class RegionSketch(QWidget):
 
 
 class ImagesPage(QWidget):
-    found = Signal(object, object)
+    found = Signal(object, object, object)
 
     def __init__(self, studio):
         super().__init__()
@@ -402,7 +403,8 @@ class ImagesPage(QWidget):
         self.timeout.setValue(IMAGE_TIMEOUT)
         self.timeout.setSuffix(tr(" sn bekle"))
         self.timeout.setAccessibleName(tr("En çok bekleme (sn)"))
-        self.search_btn = button(tr("Ekranda ara"), self.search, outline=True, glyph="scan")
+        self.search_text = tr("Ekranda ara")
+        self.search_btn = button(self.search_text, self.search, outline=True, glyph="scan")
         flow.addWidget(self.timeout)
         flow.addWidget(self.search_btn)
         self.answer = QLabel(tr("Arama sürerken Xtudio ekrandan çekilir, bitince geri gelir."))
@@ -731,9 +733,11 @@ class ImagesPage(QWidget):
             page.insert_steps([self.step()], len(page.steps))
             self.studio.message(tr("Taslağa eklendi. Kayıt ekranında görebilirsin."))
 
-    def in_background(self, work):
-        self.searching = True
-        self.search_btn.setEnabled(False)
+    def in_background(self, work, searching=False):
+        self.searching, asked = True, self.relative
+        self.halted = threading.Event()
+        self.search_btn.setText(tr("Aramayı durdur") if searching else self.search_text)
+        self.search_btn.setEnabled(searching)
         self.show_btn.setEnabled(False)
         self.maximized = self.studio.isMaximized()
         rest = 0 if exclude_from_capture(True) else AWAY
@@ -745,29 +749,45 @@ class ImagesPage(QWidget):
             except Exception as exc:
                 result = None, exc
             time.sleep(rest / 1000)
-            self.found.emit(*result)
+            self.found.emit(*result, asked)
         QTimer.singleShot(rest, lambda: threading.Thread(target=run, daemon=True).start())
 
     def search(self):
-        if self.record and not self.searching:
+        if self.searching:
+            self.halted.set()
+            self.search_btn.setEnabled(False)
+        elif self.record:
             project, record, timeout = self.project, {**self.record, **self.edits}, self.timeout.value()
             set_flag(self.answer, "error", False)
             self.answer.setText(tr("Aranıyor…"))
-            self.in_background(lambda: search_screen(project, record, timeout))
+            self.in_background(lambda: search_screen(project, record, timeout, self.go_on), True)
+
+    def go_on(self):
+        if self.halted.is_set():
+            raise Cancelled("Execution stopped.")
 
     def highlight(self):
         if self.record and not self.searching:
             project, relative = self.project, self.relative
             self.in_background(lambda: show_region(project, relative))
 
-    def search_finished(self, result, error):
+    def search_finished(self, result, error, asked):
         self.searching = False
+        self.search_btn.setText(self.search_text)
         exclude_from_capture(False)
         self.studio.showMaximized() if self.maximized else self.studio.showNormal()
         self.studio.raise_()
         self.studio.activateWindow()
         self.search_btn.setEnabled(True)
         self.show_btn.setEnabled(True)
+        if isinstance(error, Cancelled):
+            self.studio.footer.message(tr("Arama durduruldu."))
+            if asked == self.relative:
+                self.answer.setText("")
+            return
+        if asked != self.relative:
+            self.studio.footer.message(tr("Arama bitti ama başka bir kayıt açık. Sonucu görmek için o kayda dönüp yeniden ara."), 8000)
+            return
         if error is not None:
             self.studio.footer.message(explain(error), 8000, True)
             if self.folder == IMAGES:

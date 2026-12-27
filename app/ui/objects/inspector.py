@@ -542,6 +542,10 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.status.setText(tr("Tarama durduruldu."))
         self.update_buttons()
 
+    def drop_request(self):
+        if self.pending and self.worker.state() != QProcess.ProcessState.NotRunning:
+            self.write_request("cancel", None)
+
     def busy(self):
         return self.pending and self.pending_command not in QUIET
 

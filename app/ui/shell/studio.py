@@ -28,6 +28,7 @@ from app.projects.uses import used_steps, without_steps
 
 from automation.steps import SHARED
 from automation.messages import explain
+from automation.reporting import recover_all
 from app.language import tr
 from app.browser.web_catalog import display_name
 from app.ui.pages.browser_preferences import StudioPreferences
@@ -125,6 +126,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.autosave = QTimer(self, interval=1300, singleShot=True)
         self.autosave.timeout.connect(self.autosave_editors)
         self.scheduler = Scheduler(self)
+        self.told_broken = set()
         self.worker = QProcess(self)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONUNBUFFERED", "1")
@@ -783,6 +785,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if self.project is not None and not self.close_project():
             return
         self.project = candidate
+        self.call(lambda: recover_all(candidate.path("reports")))
         recent = self.settings.value("recent", [], type=list)
         self.settings.setValue("recent", [str(candidate.root), *(path for path in recent if path != str(candidate.root))][:12])
         self.caption.set_project(candidate.name)
@@ -949,6 +952,14 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.environment.addItems(environments)
         self.environment.setCurrentText(previous if previous in environments else "local")
         self.show_environment()
+        self.warn_broken()
+
+    def warn_broken(self):
+        broken, told = set(self.project.broken), self.told_broken
+        self.told_broken = broken
+        if broken - told:
+            names = ", ".join(sorted(Path(relative).name for relative in broken))
+            self.footer.message(tr("{} dosya okunamadı, kalanlar açık: {}. Ayrıntısı için tıkla.", len(broken), names), 0, place=self.validate_project, level="warning")
 
     def show_environment(self):
         for control in (self.environment, self.environment_label):

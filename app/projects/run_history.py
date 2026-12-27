@@ -67,7 +67,7 @@ def delete_run(project, record):
 
 
 def prune(project, limit):
-    extra = runs(project)[limit:] if limit else []
+    extra = [record for record in runs(project)[limit:] if not record["waiting"]] if limit else []
     for record in extra:
         delete_run(project, record)
     return len(extra)

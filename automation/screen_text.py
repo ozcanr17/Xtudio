@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from app.bootstrap import ROOT
@@ -13,7 +14,7 @@ from .geometry import Region
 
 READER = Path(__file__).with_name("screen_text.ps1")
 LANGUAGES = {"tur": "tr", "eng": "en", "deu": "de", "fra": "fr", "spa": "es"}
-LARGEST, ENLARGED = 10000, 2
+LARGEST, ENLARGED, ANSWER_LIMIT = 10000, 2, 20
 BUNDLED = ROOT / "runtime/tesseract/tesseract.exe"
 
 
@@ -57,7 +58,10 @@ class ScreenText:
 
     def close(self):
         if self.process:
-            self.process.stdin.close()
+            try:
+                self.process.stdin.close()
+            except OSError:
+                pass
             try:
                 self.process.wait(2)
             except subprocess.TimeoutExpired:
@@ -66,7 +70,11 @@ class ScreenText:
             self.process.stdout.close()
             self.process = None
 
-    def lines(self, image, lang=None):
+    @property
+    def readers(self):
+        return 1 if os.environ.get("RPA_TESSERACT") or not BUNDLED.is_file() else 2
+
+    def lines(self, image, lang=None, second=False):
         import cv2
         from .vision import write_image
         factor = ENLARGED if max(image.shape[:2]) * ENLARGED <= LARGEST and image.shape[0] * image.shape[1] < 2_500_000 else 1
@@ -76,7 +84,7 @@ class ScreenText:
         with tempfile.TemporaryDirectory(prefix="xtudio-text-") as folder:
             path = Path(folder) / "screen.png"
             write_image(path, image)
-            found = self.tesseract(executable, path, lang) if executable else self.local(path, lang)
+            found = self.tesseract(executable, path, lang) if executable else self.tesseract(BUNDLED, path, lang) if second and BUNDLED.is_file() else self.local(path, lang)
         return [[(text, (x / factor, y / factor, width / factor, height / factor)) for text, x, y, width, height in row] for row in found]
 
     def local(self, path, lang):
@@ -85,8 +93,9 @@ class ScreenText:
         if not self.lacking & {lang, None}:
             try:
                 return self.windows(path, lang)
-            except AutomationError:
-                self.lacking.add(lang)
+            except AutomationError as exc:
+                if "language is not installed" in str(exc):
+                    self.lacking.add(lang)
         return self.tesseract(BUNDLED, path, lang)
 
     def windows(self, path, lang):
@@ -99,12 +108,23 @@ class ScreenText:
         try:
             self.process.stdin.write(json.dumps({"path": str(path.resolve()), "lang": LANGUAGES.get(lang, lang) or ""}) + "\n")
             self.process.stdin.flush()
-            answer = json.loads(self.process.stdout.readline())
+            answer = json.loads(self.answer())
         except (OSError, ValueError) as exc:
             raise AutomationError("Windows text reader did not answer.") from exc
         if "error" in answer:
             raise AutomationError(f"Windows text reader: {answer['error']}")
         return answer["lines"]
+
+    def answer(self):
+        process, said = self.process, []
+        listener = threading.Thread(target=lambda: said.append(process.stdout.readline()), daemon=True)
+        listener.start()
+        listener.join(ANSWER_LIMIT)
+        if not said:
+            process.kill()
+            process.wait(2)
+            self.process = None
+        return said[0] if said else ""
 
     @staticmethod
     def tesseract(executable, path, lang):
@@ -112,8 +132,11 @@ class ScreenText:
         if own:
             home = BUNDLED.parent / "tessdata"
             lang = "+".join(name for name in dict.fromkeys((lang, "tur", "eng")) if name and (home / f"{name}.traineddata").is_file())
-        done = subprocess.run([str(executable), "stdin", "stdout", *(["--tessdata-dir", home.name] if own else []), "-l", lang or "eng", "tsv"], input=path.read_bytes(),
-                              capture_output=True, timeout=30, cwd=BUNDLED.parent if own else None, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            done = subprocess.run([str(executable), "stdin", "stdout", *(["--tessdata-dir", home.name] if own else []), "-l", lang or "eng", "tsv"], input=path.read_bytes(),
+                                  capture_output=True, timeout=30, cwd=BUNDLED.parent if own else None, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise AutomationError("Text reader did not answer.") from exc
         if done.returncode:
             raise AutomationError(done.stderr.decode("utf-8", "replace").strip())
         rows = {}

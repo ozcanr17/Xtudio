@@ -3,7 +3,12 @@ import base64
 import csv
 import html
 import io
+import json
+import math
 import os
+import re
+import sys
+import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime
@@ -19,6 +24,8 @@ from .labels import status_label
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}
 STEP_ORDER = ("PASS", "FAIL", "ERROR", "BLOCKED", "CANCELLED", "SKIP", "NOT_RUN")
 FORMATS = (".html", ".csv", ".xml")
+DRAFT, MOST_STEPS, LAST_STEPS, ABANDONED = ".unfinished", 5000, 1000, 86400
+FORBIDDEN = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 STYLE = """
 :root{color-scheme:light dark;--bg:#f5f6fa;--card:#fff;--line:#e2e5ee;--text:#232734;--muted:#646c80;--good:#1f7a55;--good-bg:#dcf3e8;--bad:#b13f28;--bad-bg:#fbe4de;--rest-bg:#e9ecf3}
 @media(prefers-color-scheme:dark){:root{--bg:#20232d;--card:#282c38;--line:#373c4b;--text:#e8ebf2;--muted:#b4bccc;--good:#96d9b6;--good-bg:#28443b;--bad:#f4a592;--bad-bg:#4a3136;--rest-bg:#333846}}
@@ -33,41 +40,113 @@ th{color:var(--muted);font-weight:500;font-size:13px}td:first-child{color:var(--
 """
 
 
+def clean(value):
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {clean(str(key)): clean(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [clean(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value) or value is not None and not isinstance(value, (bool, int, float)):
+        return str(value)
+    return value
+
+
+def printable(text):
+    return FORBIDDEN.sub("\ufffd", str(text))
+
+
+def thinned(steps):
+    if len(steps) <= MOST_STEPS:
+        return list(steps)
+    head, tail = MOST_STEPS - LAST_STEPS, len(steps) - LAST_STEPS
+    kept = [step for index, step in enumerate(steps) if index < head or index >= tail or step["status"] not in {"PASS", "SKIP"}]
+    gone = len(steps) - len(kept)
+    place = next((index for index, step in enumerate(kept) if index >= head), len(kept))
+    return [*kept[:place], {"id": None, "index": None, "description": tr("Başarılı {} adım kısaltıldı.", gone), "action": "comment", "status": "SKIP", "duration": 0, "retries": []}, *kept[place:]]
+
+
+def draft_path(directory, identifier):
+    return Path(directory) / f"{identifier}{DRAFT}"
+
+
+def save_draft(directory, report):
+    write_text(draft_path(directory, report["id"]), json.dumps({"process": os.getpid(), "report": clean(report)}, ensure_ascii=False))
+
+
+def recover(directory, identifier):
+    place = draft_path(directory, identifier)
+    try:
+        report = json.loads(place.read_text(encoding="utf-8"))["report"]
+        return save_report(directory, {**report, "id": identifier, "cut": True})
+    except OSError:
+        return None
+    except (ValueError, KeyError, TypeError):
+        place.unlink(missing_ok=True)
+        return None
+
+
+def left_over(directory):
+    from .browser_host import alive
+
+    for place in Path(directory).glob(f"*{DRAFT}"):
+        try:
+            process = json.loads(place.read_text(encoding="utf-8")).get("process")
+        except (OSError, ValueError, AttributeError):
+            process = None
+        if not isinstance(process, int) or time.time() - place.stat().st_mtime > ABANDONED or not alive(process):
+            yield place.stem
+
+
+def recover_all(directory):
+    return [location for identifier in list(left_over(directory)) if (location := recover(directory, identifier))]
+
+
 def save_report(directory, report):
-    directory = Path(directory)
+    directory, report = Path(directory), clean(report)
     prefix = directory / report["id"]
     write_json(prefix.with_suffix(".json"), report)
-    csv_output = io.StringIO(newline="")
-    writer = csv.writer(csv_output)
+    for suffix, write in ((".csv", as_csv), (".xml", as_xml), (".html", lambda content: page(content, directory))):
+        try:
+            write_text(prefix.with_suffix(suffix), write(report))
+        except Exception as exc:
+            print(f"{prefix.name}{suffix}: {exc}", file=sys.stderr)
+    draft_path(directory, report["id"]).unlink(missing_ok=True)
+    return prefix.with_suffix(".json")
+
+
+def as_csv(report):
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, delimiter=";")
     writer.writerow(["case_id", "case", "status", "seconds", "environment", "message"])
-    xml = ET.Element("testsuite", name=report.get("suite") or report["project"])
+    writer.writerows([case["case_id"], case["name"], case["status"], case["duration"], report["environment"], case.get("message", "")] for case in report["cases"])
+    return "\ufeff" + output.getvalue()
+
+
+def as_xml(report):
+    xml = ET.Element("testsuite", name=printable(report.get("suite") or report["project"]))
     counts = {"failures": 0, "errors": 0, "skipped": 0}
     for case in report["cases"]:
         status = case["status"]
-        writer.writerow([case["case_id"], case["name"], status, case["duration"], report["environment"],
-                         case.get("message", "")])
-        node = ET.SubElement(xml, "testcase", name=case["name"], classname=case["case_id"],
+        node = ET.SubElement(xml, "testcase", name=printable(case["name"]), classname=printable(case["case_id"]),
                              time=str(case["duration"]))
         if status == "FAIL":
             counts["failures"] += 1
-            ET.SubElement(node, "failure", message=case.get("message", "Assertion failed"))
+            ET.SubElement(node, "failure", message=printable(case.get("message", "Assertion failed")))
         elif status in {"ERROR", "BLOCKED"}:
             counts["errors"] += 1
-            ET.SubElement(node, "error", message=case.get("message", status))
+            ET.SubElement(node, "error", message=printable(case.get("message", status)))
         elif status in {"SKIP", "CANCELLED"}:
             counts["skipped"] += 1
             ET.SubElement(node, "skipped", message=status)
         if case.get("steps"):
             ET.SubElement(node, "system-out").text = "\n".join(
-                f"{step['status']} {step['description']}" for step in all_steps(case))
+                printable(f"{step['status']} {step['description']}") for step in all_steps(case))
     xml.set("tests", str(len(report["cases"])))
     xml.set("time", str(report["duration"]))
     for key, count in counts.items():
         xml.set(key, str(count))
-    write_text(prefix.with_suffix(".xml"), ET.tostring(xml, encoding="unicode", xml_declaration=True))
-    write_text(prefix.with_suffix(".csv"), csv_output.getvalue())
-    write_text(prefix.with_suffix(".html"), page(report, directory))
-    return prefix.with_suffix(".json")
+    return ET.tostring(xml, encoding="unicode", xml_declaration=True)
 
 
 def all_steps(case):
