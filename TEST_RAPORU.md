@@ -6,8 +6,8 @@ Dal: `audit/release-ready`. Başlangıç: `eb62128`, sürüm 0.5.0. Bu rapor her
 |---|---|
 | 1. Keşif ve envanter | Tamamlandı, 27 Aralık 2026 |
 | 2. Kod incelemesi | Tamamlandı, 27 Aralık 2026 |
-| 3. İşlem testleri | Onay bekliyor |
-| 4. Uygulama testleri | Başlamadı |
+| 3. İşlem testleri | Tamamlandı, 27 Aralık 2026 |
+| 4. Uygulama testleri | Onay bekliyor |
 | 5. Arayüz ve eksik yetenekler | Başlamadı |
 | 6. Düzeltmeler | Başlamadı |
 | 7. Temizlik | Başlamadı |
@@ -310,3 +310,135 @@ Her adım ve her sekme için bütün katalog diskten yeniden okunuyor. Dosya de�
 5. **Dil ve küçük sorunlar:** kök neden 11, 12.
 
 Hangilerinin düzeltileceğine 6. aşamada karar verilir.
+
+# Aşama 3: İşlem testleri
+
+## Özet
+
+- 144 eylemin hepsi olumlu, olumsuz ve sınır durumuyla denendi: **605 deneme, 5 turda 3.025 çalıştırma**. Tek istisna `web.dialog_text`: yalnız okuduğu için olumsuz durumu yok.
+- **Tutarsız çıkan deneme yok.** 542 deneme beşte beş geçti. 63 deneme beş turda da bilinen bir hatayı yakaladı.
+- **13 yeni bulgu** var: 4 Yüksek, 5 Orta, 4 Düşük. En önemlileri testin yanlış sonuç vermesine yol açıyor (A3-1, A3-2, A3-3).
+- Aşama 1'de hiç çalışmayan 22 eylemin hepsi artık deneniyor. Fare, klavye, pano, ekran görüntüsü ve ses aygıtı taklitle; tarayıcı, Windows pencereleri ve yazı okuma gerçeğiyle.
+- Kaynak kod değişmedi. Bütün takım yeniden çalıştı: 370 test, 0 hata, 3 atlanan; yeni denemeler de ayrıca sıradan komutla geçti.
+
+## İşlem test tablosu
+
+| Alan | Eylem | Deneme | Beşte beş geçen | Bilinen hataya takılan | Takılan eylem |
+|---|---|---|---|---|---|
+| Tarayıcı ve sayfa | 22 | 74 | 63 | 11 | 8 |
+| Nesne | 50 | 224 | 202 | 22 | 14 |
+| Kontrol | 37 | 144 | 131 | 13 | 11 |
+| Akış | 9 | 43 | 42 | 1 | 1 |
+| Veri | 4 | 25 | 22 | 3 | 3 |
+| Çalışma | 3 | 12 | 10 | 2 | 2 |
+| Kütüphane | 1 | 6 | 6 | 0 | 0 |
+| Görsel ve ekran yazısı | 10 | 38 | 36 | 2 | 1 |
+| Windows | 6 | 30 | 22 | 8 | 5 |
+| Ses | 2 | 9 | 8 | 1 | 1 |
+| **Toplam** | **144** | **605** | **542** | **63** | **46** |
+
+Eylem eylem döküm: [işlem testleri](docs/denetim/ISLEM_TESTLERI.md).
+
+**Bilinen hataya takılan denemeler nasıl çalışıyor:** Her biri doğru davranışı yazıyor ve bulgu numarasını taşıyor. Hata düzeltilince deneme "beklenmedik başarı" diye uyarıyor, işaret o zaman kaldırılıyor. 6. aşamadaki düzeltmelerin ilk testi hazır. A3-6, A3-12 ve A3-13 için böyle bir deneme yok, onlar ayrı ölçümle bulundu.
+
+## Yeni bulgular, kök nedene göre
+
+Doğrulama: aşağıdakilerin hepsi çalıştırılarak üretildi. Ayrı bir incelemeci yinelemedi.
+
+### 13. Beklerken tarayıcının haberleri okunmuyor
+
+| No | Önem | Sorun ve tetikleme | Yer | Öneri |
+|---|---|---|---|---|
+| A3-1 | Yüksek | Sayfa tıklamadan biraz sonra (denemede 0,8 saniye) kendi kendine değişirse adres kontrolü bunu görmüyor. Süre dolana kadar eski adresi okuyor ve **doğru çalışan site "Başarısız" çıkıyor**. Tek sayfa uygulamalarında da aynı. Geç çıkan uyarı kutusu, geç açılan sekme ve "Bekle" adımından sonra okunan adres de etkileniyor. | `automation/runtime.py:381, 392, 461, 567` | Bekleme tarayıcının olaylarını işleterek yapılsın. |
+
+### 14. Yapılan işin sonucu denetlenmiyor
+
+| No | Önem | Sorun ve tetikleme | Yer | Öneri |
+|---|---|---|---|---|
+| A3-2 | Yüksek | Yazma adımı, değer alana girmese de geçiyor. Tarih alanına "27.12.2026" yazınca **alan boş kalıyor, adım "Geçti"**. Saat, ay, renk, uzunluk sınırı olan alan ve değeri silen alan da aynı. | `automation/web.py:1574` | Yazdıktan sonra alan okunsun, farklıysa adım hata versin. Türkçe tarih ve saat biçimi alanın istediği biçime çevrilsin. |
+| A3-3 | Yüksek | Uyarı kutusu kontrolü önceki adımların kutusunu da kabul ediyor. İkinci kayıtta "Kaydedildi" kutusu hiç çıkmadığı hâlde **kontrol geçti**. | `automation/web.py:998` | Kontrol yalnız son işlemden sonra çıkan kutuya baksın. |
+| A3-4 | Orta | Qt ile yazılmış Windows uygulamasında pasif düğmeye tıklama "Geçti" oluyor, hiçbir şey olmuyor. Diğer uygulama türlerinde ham hata çıkıyor. | `automation/windows.py:463` | Tıklamadan önce etkin olması beklensin, web tarafındaki gibi. |
+| A3-6 | Orta | Windows onay kutusunun durumu geç okunursa kutuya yeniden basılıyor. Bir denemede kutu işaretlendiği hâlde adım hata verdi. | `automation/windows.py:474` | Bastıktan sonra durumun değişmesi beklensin. |
+
+### 15. Windows listeleri hiç denenmemiş
+
+| No | Önem | Sorun ve tetikleme | Yer | Öneri |
+|---|---|---|---|---|
+| A3-5 | Yüksek | Win32, WinForms, WPF ve Qt pencerelerinin dördünde de "Seçenekleri oku" hata veriyor. "Seç" liste kutusunda hiç çalışmıyor, açılır listede WinForms ve Qt'de hata veriyor. "Değeri oku" seçili değer yerine **alanın adını** döndürüyor. | `automation/windows.py:468, 487, 489` | Seçim ve okuma Windows'un liste arayüzüyle yazılsın. |
+| A3-7 | Düşük | Windows nesnesine uymayan işlem ham hata veriyor: salt okunur alana yazma, düğmeye yazma, düğmenin işaretini okuma. | `automation/windows.py:442, 474, 480` | Web tarafındaki iletiler kullanılsın. |
+
+### 16. Ekranda arama koşullar değişince zayıflıyor
+
+| No | Önem | Sorun ve tetikleme | Yer | Öneri |
+|---|---|---|---|---|
+| A3-9 | Orta | Ekran ölçeği %110 veya %125 olunca yalnız yazıdan oluşan görseller hiç, yazılı düğmelerin bir bölümü de bulunamıyor. Uzak masaüstü sıkıştırması da bozuyor. Rakamlar aşağıda. | `automation/vision.py:231` | Eşik düşürülmesin, yanlış eşleşme %95'e çıkabiliyor. Gri karşılaştırma sıkıştırmayı çözüyor. Ölçek için ikinci görsel eklenebilsin, yazılı öğede "yazıyla bul" önerilsin. |
+| A3-13 | Orta | Ekran yazısında önce Windows okuyucusu kullanılıyor. Paketteki Tesseract denememizde daha doğru: satırların %93'ü eksiksiz, Windows'ta %80'i. | `automation/screen_text.py:89` | Yazı bulunamazsa diğer okuyucuyla bir kez daha bakılsın. |
+
+### 17. Girdiler ve iletiler
+
+| No | Önem | Sorun ve tetikleme | Yer | Öneri |
+|---|---|---|---|---|
+| A3-8 | Orta | Web'de "Tuşa bas" adımı ş, ğ, İ, ç gibi harflerde hata veriyor. "Yaz" adımında sorun yok. | `automation/web.py:1168` | Tek harf yazı olarak gönderilsin. |
+| A3-10 | Düşük | Windows kısayolunda tanınmayan tuş adı hata vermiyor, "Control+Uçan" etkin pencereye yazı olarak yazılıyor. | `automation/keys.py:23` | Tanınmayan kısayol reddedilsin. |
+| A3-11 | Düşük | Görünüm boyutu 0 x 0 kabul ediliyor, hata sonraki adımda çıkıyor. | `automation/web.py:1127` | Alt sınır konsun. |
+| A3-12 | Düşük | Bazı iletiler neyin yanlış olduğunu söylemiyor. Dosya kontrolü "Beklenen: Evet. Bulunan: Hayır." diyor, dosyanın adı yok. Hesaplamada "büyük veya küçük diye karşılaştırılamaz", videoda "ekranda bulunamadı", birden çok görselde "seçici kullan" yazıyor. | `automation/runtime.py:395`, `flow.py:144`, `messages.py` | Her işlem kendi iletisini versin. |
+
+**Eski bulgulara eklenen kanıt:** A2-8 yeniden ölçüldü, soluk (kapalı görünümlü) 40 öğenin **39'u** normal hâliyle eşleşti. A2-24 ve A2-54 türünden hatalar toplam 25 denemede çıktı.
+
+## Doğruluk ölçümleri
+
+### Görsel bulma
+
+40 öğe: 16 yazılı düğme, 12 simge, 12 kutu ve yazı. Uygulamanın varsayılan ayarıyla arandı (%95 benzerlik, farklı boyutlarda da ara).
+
+| Durum | Bulunan | Yazılı düğme | Simge | Kutu ve yazı |
+|---|---|---|---|---|
+| Aynı ekran | **40/40** | 16/16 | 12/12 | 12/12 |
+| Hafif gürültü | **40/40** | 16/16 | 12/12 | 12/12 |
+| Ölçek %110 | 24/40 | 12/16 | 12/12 | 0/12 |
+| Ölçek %125 | 27/40 | 15/16 | 12/12 | 0/12 |
+| Ölçek %150 | **40/40** | 16/16 | 12/12 | 12/12 |
+| Ölçek %200 | 0/40 | 0/16 | 0/12 | 0/12 |
+| Ekran biraz karanlık | 24/40 | 12/16 | 12/12 | 0/12 |
+| Renkler kaymış | 29/40 | 9/16 | 8/12 | 12/12 |
+| Uzak masaüstü sıkıştırması | 22/40 | 12/16 | 10/12 | 0/12 |
+| Benzer öğeli başka sayfa | 0 yanlış eşleşme | – | – | – |
+
+Yanlış yere tıklatacak tek bir eşleşme çıkmadı. %200 ölçek arama sınırının dışında.
+
+### Ekran yazısı
+
+10 Türkçe satır, 11 yazı tipi ve boyutu, 110 satır.
+
+| Okuyucu | Doğru harf | Doğru Türkçe harf | Eksiksiz satır | Süre |
+|---|---|---|---|---|
+| Windows (uygulamanın seçtiği) | %98,5 | %94,4 | 88/110 | 0,06 sn |
+| Paketteki Tesseract | %99,7 | %98,5 | 102/110 | 0,33 sn |
+
+En zayıf durum 10 piksel yazı. Koyu zemin ve soluk gri yazı sorun çıkarmadı.
+
+### Ses
+
+Web sayfasındaki ses 9 durumda 5'er kez ölçüldü: **45/45 doğru**. Eşiğin altındaki ses "yok", üstündeki "var" sayıldı. 0,05 saniyelik bip ve 1 saniye geç başlayan ses de yakalandı.
+
+## Açık test siteleri
+
+the-internet.herokuapp.com ve uitestingplayground.com üzerinde 23 girişsiz akış denendi: tablo, dosya seçme, sürükle-bırak, uyarı, çerçeve, gölge DOM, yeni sekme, geç yüklenen içerik.
+
+Son turda **22 akış geçti, 1 akış kaldı**. Kalan akış A3-2'nin canlı örneği: sayfa, üstü örtülü alana yazılan değeri siliyor, yazma adımı yine de "Geçti" diyor.
+
+Hareketli düğme akışında bir kez tarayıcı sekmesi çöktü. O sırada bilgisayarda dört test daha çalışıyordu. Sonraki üç denemede ve yereldeki 20 denemede yinelenmedi, nedeni bulunamadı.
+
+## Doğrulanamayanlar
+
+- **Gerçek fare ve klavye** denenmedi. Yalnız sen bilgisayarı kullanmazken çalıştıracaktım, uygun bir an olmadı. Aynı işlemlerin Windows'a doğru komutu gönderdiği taklitle doğrulandı.
+- **Bilgisayarın hoparlöründen gerçek ses** çalınmadı, ölçüm taklit aygıtla denendi. Kamera da denenmedi.
+- **Gerçek uzak masaüstü ve farklı ölçekli ekran** yok. Ölçek, sayfa o ölçekte yeniden çizilerek; sıkıştırma, resim sıkıştırılarak taklit edildi.
+- **Win32 açılır listede seçim** gizli masaüstünde sonuçlanamadı, çünkü fare istiyor. Okuma hatası orada da kesin.
+- **Denenmeyenler:** dosya indirme (yalnız yerel sitede), girişli akışlar (yalnız yerel sitede), Edge.
+- Bulgular ayrı bir incelemeci tarafından yinelenmedi.
+
+## Testleri çalıştırma
+
+- `py -3.13 -m unittest discover -s tests` yeni denemeleri de çalıştırır. Windows denemeleri görünmez, ayrı bir masaüstünde açılır; ekrana ve klavye odağına dokunmaz.
+- `py -3.13 tests/measure_accuracy.py` doğruluk ölçümünü, `py -3.13 tests/live_sites.py` açık site akışlarını yineler. İkisi de sıradan takıma dahil değil.
