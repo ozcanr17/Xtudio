@@ -2,13 +2,32 @@ import json
 import re
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from app.language import tr
 from .errors import StepError, TargetError
 
 METHODS, LARGEST, SHOWN, PLAIN = ("GET", "POST", "PUT", "PATCH", "DELETE"), 20_000_000, 200, "%/:=&?~#+!$,;'@()*[]"
+
+
+def trusted(former, later):
+    former, later = urlsplit(former), urlsplit(later)
+    safer = (former.scheme, former.port, later.scheme, later.port) == ("http", None, "https", None)
+    return former.hostname == later.hostname and (safer or (former.scheme, former.port) == (later.scheme, later.port))
+
+
+class SamePlace(HTTPRedirectHandler):
+    def redirect_request(self, request, *found):
+        following = super().redirect_request(request, *found)
+        if following and not trusted(request.full_url, following.full_url):
+            following.headers = {"Accept": "*/*"}
+        return following
+
+
+def reachable(url):
+    parts = urlsplit(url)
+    return quote(parts._replace(netloc=parts.netloc.encode("idna").decode()).geturl(), safe=PLAIN)
 
 
 def headed(text):
@@ -46,8 +65,8 @@ def ask(url, timeout, method="GET", headers="", body=None):
     headers = headed(headers)
     data = prepared(body, headers)
     try:
-        request = Request(quote(url, safe=PLAIN), data=data, headers={"Accept": "*/*", **headers}, method=method)
-        with urlopen(request, timeout=timeout) as response:
+        request = Request(reachable(url), data=data, headers={"Accept": "*/*", **headers}, method=method)
+        with build_opener(SamePlace).open(request, timeout=timeout) as response:
             return response.status, read(response)
     except HTTPError as exc:
         with exc:
@@ -58,7 +77,10 @@ def ask(url, timeout, method="GET", headers="", body=None):
 
 def read(response):
     raw = response.read(LARGEST)
-    return raw.decode(response.headers.get_content_charset() or "utf-8", "replace")
+    try:
+        return raw.decode(response.headers.get_content_charset() or "utf-8", "replace")
+    except LookupError:
+        return raw.decode("utf-8", "replace")
 
 
 def understood(text):

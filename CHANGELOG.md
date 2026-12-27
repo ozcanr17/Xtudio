@@ -4,7 +4,7 @@
 
 - **Excel**: `.xlsx` dosyası olduğu gibi veri dosyası olur. İlk görünen sayfa okunur, ilk satır sütun adlarıdır.
 - **PDF**: **PDF yazısını oku** ve **PDF’te yazı var mı** adımları indirilen faturayı veya raporu kontrol eder.
-- **API**: **API isteği gönder** ve **API yanıtını kontrol et** adımları bir servisi tarayıcı açmadan dener. Başlıktaki anahtarlar raporda ve günlükte görünmez.
+- **API**: **API isteği gönder** ve **API yanıtını kontrol et** adımları bir servisi tarayıcı açmadan dener. Başlıktaki anahtarlar raporda ve günlükte görünmez, servis başka bir siteye yönlendirirse oraya gönderilmez.
 - **Koşu videosu** bütün test için tek MP4 dosyasıdır ve adıyla anlaşılır: `2026-12-28 00.48.16 Deneme.mp4`. Görüntünün altında o anki adım yazar. İzlerken yukarı ve aşağı ok bir önceki ve sonraki adıma geçer.
 - **Ekran videoları klasörü** sol üstteki menüden açılır, yanında kapladığı yer yazar. Dosyalar silinebilir veya taşınabilir; sonuçlar bozulmaz.
 - Test silinirken sonuçlarının ve videolarının da silinip silinmeyeceği sorulur. Video, sonucu silmeden tek başına da silinir.

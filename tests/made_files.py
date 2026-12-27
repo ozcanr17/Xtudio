@@ -68,6 +68,15 @@ class Service(BaseHTTPRequestHandler):
         if self.path == "/gizli":
             told = self.headers.get("Authorization")
             return self.reply(200, {"kim": "Ayşe"}) if told == "Bearer anahtar-99" else self.reply(401, {"hata": "Giriş gerekli"})
+        if self.path == "/basliklar":
+            return self.reply(200, dict(self.headers))
+        if self.path == "/kodlama":
+            return self.reply(200, "Çay", "text/plain; charset=bilinmeyen-42")
+        if self.path.startswith("/tasindi?"):
+            self.send_response(302)
+            self.send_header("Location", self.path.partition("?")[2])
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if self.path == "/duz":
             return self.reply(200, "Merhaba dünya", "text/plain; charset=utf-8")
         self.reply(404, {"hata": "Kayıt yok"})

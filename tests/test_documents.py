@@ -14,6 +14,7 @@ from app.ui.steps.step_view import value_text
 from automation.documents import pdf_text, sheet_rows
 from automation.operations import KEYWORDS, registry
 from automation.runtime import Runtime
+from automation.service import reachable, trusted
 from made_files import pdf, service, workbook
 
 
@@ -64,6 +65,19 @@ class RequestTests(unittest.TestCase):
         self.addCleanup(os.environ.pop, "XTUDIO_DENEME_KEY")
         self.assertEqual(self.runtime.action("data.request", "", {"url": self.address + "/gizli", "headers": "Authorization: Bearer ${env:XTUDIO_DENEME_KEY}", "field": "kim"}), "Ayşe")
         self.assertNotIn("anahtar-99", self.runtime.redact("Bearer anahtar-99"))
+
+    def test_a_key_does_not_follow_a_move_to_another_site(self):
+        elsewhere, address = service()
+        self.addCleanup(lambda: (elsewhere.shutdown(), elsewhere.server_close()))
+        for target, wanted in ((self.address, "Bearer anahtar-99"), (address, None)):
+            sent = self.runtime.action("data.request", "", {"url": f"{self.address}/tasindi?{target}/basliklar", "headers": "Authorization: Bearer anahtar-99"})
+            self.assertEqual(sent.get("Authorization"), wanted)
+        self.assertTrue(trusted("http://a.test/x", "https://a.test/y"))
+        self.assertFalse(trusted("https://a.test/x", "http://a.test/x"))
+
+    def test_an_unknown_charset_and_a_turkish_address_are_met(self):
+        self.assertEqual(self.runtime.action("data.request", "", {"url": self.address + "/kodlama"}), "Çay")
+        self.assertEqual(reachable("https://örnek.com:8080/çay?a=ş"), "https://xn--rnek-4qa.com:8080/%C3%A7ay?a=%C5%9F")
 
     def test_a_saved_password_is_not_sent_to_a_service(self):
         with self.assertRaises(Exception) as caught:
