@@ -1,4 +1,7 @@
+from PySide6.QtWidgets import QApplication
+
 from app.browser.object_info import BOOLEAN
+from app.browser.site_notes import newest, site_report, site_rows
 from app.projects.project import new_step, read_json
 from app.browser.web_catalog import display_name, plain_spec
 from app.projects.references import affected_tests
@@ -228,7 +231,17 @@ class ObjectActions:
         address = next((key[5:] for key in reversed(node.get("source") or ()) if key.startswith("page:")), node.get("url", ""))
         return [(label, value) for label, value in (
             (tr("Adres"), self.replay_url(address)), (tr("Sayfa"), tr("{} sayfa tarandı", pages) if whole.get("kind") == "site" else ""),
-            (tr("İçerik"), tr("{} nesne", len(objects))), (tr("Türler"), ", ".join(f"{count} {name.lower()}" for name, count in kinds.items()))) if value]
+            (tr("İçerik"), tr("{} nesne", len(objects))), (tr("Türler"), ", ".join(f"{count} {name.lower()}" for name, count in kinds.items())),
+            *site_rows((newest(self.described(node)) or {}).get("facts"))) if value]
+
+    def described(self, node):
+        whole = self.catalog.carrier(node) if node else None
+        nodes = [node, *(self.catalog.descendants(whole) if whole.get("kind") == "site" else ())] if whole else []
+        return [item for index, item in enumerate(nodes) if item.get("facts") and item not in nodes[:index]]
+
+    def copy_facts(self):
+        QApplication.clipboard().setText(site_report(self.described(self.panel.node)))
+        self.status.setText(tr("Site bilgileri kopyalandı. Bir mesaja yapıştırıp gönderebilirsin."))
 
     def group_address(self, node):
         return next((value for label, value in self.group_rows(node) if label == tr("Adres")), "")

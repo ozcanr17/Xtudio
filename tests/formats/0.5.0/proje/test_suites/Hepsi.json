@@ -1,0 +1,12 @@
+{
+  "id": "543b1d9989c644d58c90e4fb472d3381",
+  "name": "Hepsi",
+  "cases": [
+    "62f269182d774327a0e530ba7d3cfdd4",
+    "b8d7cf2af32947048bb49c6b606f42a6"
+  ],
+  "repeat": 2,
+  "stop_on_failure": true,
+  "setup": "6ab9dc6ce58146b38daf00e22e6d0066",
+  "environment": "test"
+}

@@ -1,3 +1,5 @@
 *.ttf binary
 *.woff2 binary
 *.png binary
+Kur.bat text eol=crlf
+tests/formats/** -text

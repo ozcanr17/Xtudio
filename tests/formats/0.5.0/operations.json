@@ -1,0 +1,525 @@
+{
+ "acik_pencereye_yaz": {
+  "metin": "text"
+ },
+ "adresi_oku": {},
+ "basili_tut": {
+  "saniye": "seconds"
+ },
+ "bekle": {
+  "sure": "seconds",
+  "sonraki_nesneyi_bekle": "until_next",
+  "nesne": "until"
+ },
+ "cerezleri_temizle": {},
+ "css_ozelligini_dogrula": {
+  "css_ozelligi": "value",
+  "beklenen_deger": "expected"
+ },
+ "css_ozelligini_oku": {
+  "css_ozelligi": "value"
+ },
+ "deger_uret": {
+  "tur": "kind",
+  "uzunluk": "length",
+  "gun": "days",
+  "bicim": "form"
+ },
+ "deger_uyuyorsa": {
+  "deger": "left",
+  "karsilastirma": "compare",
+  "beklenen": "right"
+ },
+ "degeri_kontrol_et": {
+  "beklenen": "expected",
+  "karsilastirma": null
+ },
+ "degeri_oku": {},
+ "degerlerin_esitligini_dogrula": {
+  "beklenen_deger": "expected",
+  "karsilastirilan_deger": "actual"
+ },
+ "degilse": {},
+ "degisken_ata": {
+  "degisken_adi": "name",
+  "deger": "value"
+ },
+ "degisken_varsa": {
+  "degisken": "variable",
+  "beklenen": "present"
+ },
+ "diger_sekmeleri_kapat": {},
+ "dosya_indir": {
+  "dosya": "value"
+ },
+ "dosya_yukle": {
+  "dosya": "value"
+ },
+ "dosyadaki_her_satir_icin": {
+  "dosya": "file",
+  "hata_olursa": "on_error",
+  "ad": "name"
+ },
+ "dosyaya_yaz": {
+  "yazi": "text",
+  "dosya": "path",
+  "nasil": "how"
+ },
+ "dosyayi_kontrol_et": {
+  "dosya": "path",
+  "beklenen": "expected"
+ },
+ "duraklat": {},
+ "durumu_kontrol_et": {
+  "beklenen": null
+ },
+ "ekran_goruntusu_al": {
+  "ekran_bolgesi": "region",
+  "soru": "note",
+  "dosya_yolu": "path"
+ },
+ "ekran_goruntusunu_karsilastir": {
+  "beklenen_deger": "expected",
+  "referans_dosyasi": "reference",
+  "karsilastirilan_deger": "actual",
+  "ekran_bolgesi": "region"
+ },
+ "ekran_rengini_dogrula": {
+  "beklenen_deger": "expected",
+  "ekran_bolgesi": "region",
+  "en_az_benzerlik": "minimum",
+  "tolerans": "tolerance"
+ },
+ "ekran_rengini_oku": {
+  "ekran_bolgesi": "region"
+ },
+ "ekranda_gorsel_bul": {
+  "en_az_benzerlik": "similarity",
+  "ekran_bolgesi": "region",
+  "ardisik_kare": "frames",
+  "kare_basina_hareket": "movement"
+ },
+ "ekranda_yazi_bul": {
+  "deger": "value",
+  "ekran_bolgesi": "region",
+  "dil": "lang"
+ },
+ "ekranda_yazi_gorunmesini_bekle": {
+  "deger": "value",
+  "ekran_bolgesi": "region",
+  "dil": "lang"
+ },
+ "ekrandaki_yaziya_tikla": {
+  "yazi": "value",
+  "tur": "operation",
+  "bolge": "region",
+  "dil": "lang"
+ },
+ "ekrandaki_yaziyi_dogrula": {
+  "beklenen_deger": "expected",
+  "ekran_bolgesi": "region",
+  "dil": "lang"
+ },
+ "ekrandaki_yaziyi_oku": {
+  "ekran_bolgesi": "region",
+  "dil": "lang"
+ },
+ "etkinligini_kontrol_et": {},
+ "fare_islemi_yap": {
+  "islem": "operation",
+  "yatay": "x",
+  "dikey": "y",
+  "birakilacak_yatay": "to_x",
+  "birakilacak_dikey": "to_y",
+  "miktar": "amount"
+ },
+ "fare_tekerlegini_cevir": {
+  "yon": "direction",
+  "miktar": "amount"
+ },
+ "gizlenmesini_bekle": {},
+ "gorsel_benzerligini_dogrula": {
+  "beklenen_deger": "expected",
+  "ekran_bolgesi": "region"
+ },
+ "gorsel_gorunurse_tikla": {
+  "saniye": "seconds",
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorsel_gorunuyorsa": {
+  "beklenen": "visible",
+  "saniye": "seconds",
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorsele_tikla": {
+  "tur": null,
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size",
+  "basili_tus": "held"
+ },
+ "gorsele_yaz": {
+  "deger": "value",
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorseli_bekle": {
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorseli_karsilastir": {
+  "referans": "reference",
+  "en_az_benzerlik": "minimum"
+ },
+ "gorseli_kaydet": {
+  "soru": "note",
+  "dosya": "value"
+ },
+ "gorseli_kontrol_et": {
+  "beklenen": null,
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorseli_surukle": {
+  "hedef_gorsel": "destination",
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorselin_bulundugunu_dogrula": {
+  "en_az_benzerlik": "similarity",
+  "ekran_bolgesi": "region"
+ },
+ "gorselin_kaybolmasini_bekle": {
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorselin_uzerine_gel": {
+  "eslesme": "similarity",
+  "bolge": "region",
+  "farkli_boyutlar": "any_size"
+ },
+ "gorselleri_karsilastir": {
+  "referans_dosyasi": "reference",
+  "karsilastirilan_deger": "actual",
+  "ekran_bolgesi": "region"
+ },
+ "gorunmesini_bekle": {},
+ "gorunur_alana_kaydir": {},
+ "gorunurlugu_kontrol_et": {},
+ "gorunurse_tikla": {
+  "saniye": "seconds"
+ },
+ "gorunuyorsa": {
+  "beklenen": "visible",
+  "saniye": "seconds"
+ },
+ "hesapla": {
+  "sol": "left",
+  "isaret": "sign",
+  "sag": "right"
+ },
+ "hucre_metnini_dogrula": {
+  "satir": "row",
+  "sutun": "column",
+  "beklenen_deger": "expected"
+ },
+ "hucreyi_oku": {
+  "satir": "row",
+  "sutun": "column"
+ },
+ "isareti_kaldir": {},
+ "isareti_kontrol_et": {
+  "beklenen": "expected"
+ },
+ "isaretle": {},
+ "isaretli_mi_kontrol_et": {},
+ "islem_gunlugune_yaz": {
+  "mesaj": "message"
+ },
+ "kaldirilmasini_bekle": {},
+ "kaydir": {
+  "piksel": "value"
+ },
+ "klavye_kisayolu_gonder": {
+  "tuslar": "keys"
+ },
+ "klavyeden_yaz": {
+  "metin": "text"
+ },
+ "konumu_ve_boyutu_oku": {},
+ "kutuphane_islevini_calistir": {
+  "sirali_argumanlar": "args",
+  "adli_argumanlar": "kwargs"
+ },
+ "listedeki_her_deger_icin": {
+  "degerler": "values",
+  "hata_olursa": "on_error",
+  "ad": "name"
+ },
+ "metni_kontrol_et": {
+  "beklenen": "expected",
+  "karsilastirma": null
+ },
+ "metni_oku": {},
+ "nesneyi_kaydir": {
+  "konum": "point"
+ },
+ "odaklan": {},
+ "ogenin_bulunmasini_bekle": {},
+ "ogeyi_goster": {},
+ "onceki_sayfaya_don": {},
+ "ortak_adimlar": {
+  "ad": "shared"
+ },
+ "oynat": {},
+ "oynatma_durumunu_oku": {},
+ "ozniteligi_dogrula": {
+  "oznitelik": "value",
+  "beklenen_deger": "expected"
+ },
+ "oznitelik_oku": {
+  "oznitelik": "value"
+ },
+ "panoyu_oku_veya_duzenle": {
+  "metin": "text",
+  "islem": "operation"
+ },
+ "pencerenin_acik_oldugunu_dogrula": {
+  "pencere_adi_eslesmesi": "exact"
+ },
+ "pencereyi_yonet": {
+  "islem": "operation",
+  "yatay": "x",
+  "dikey": "y",
+  "genislik": "width",
+  "yukseklik": "height",
+  "pencere_adi_eslesmesi": "exact"
+ },
+ "piksel_kadar_tasi": {
+  "yatay": "x",
+  "dikey": "y",
+  "nesnenin_neresine": "at"
+ },
+ "rengi_kontrol_et": {
+  "beklenen": "expected",
+  "kontrol": "value",
+  "en_az_benzerlik": "minimum",
+  "tolerans": "tolerance"
+ },
+ "rengi_oku": {
+  "renk_alani": "value"
+ },
+ "satir_sayisini_dogrula": {
+  "beklenen_deger": "expected"
+ },
+ "satir_sayisini_oku": {},
+ "satirda_tikla": {
+  "satir": "row",
+  "neye": "part"
+ },
+ "sayfa_adresini_dogrula": {
+  "beklenen_deger": "expected",
+  "karsilastirma": null
+ },
+ "sayfa_adresini_oku": {},
+ "sayfa_basligini_dogrula": {
+  "beklenen_deger": "expected",
+  "karsilastirma": null
+ },
+ "sayfa_basligini_oku": {},
+ "sayfa_gecmisinde_gezin": {
+  "yon": "direction"
+ },
+ "sayfada_yazi_bekle": {
+  "yazi": "expected",
+  "beklenen": "present"
+ },
+ "sayfada_yazi_varsa": {
+  "yazi": "expected",
+  "beklenen": "present",
+  "saniye": "seconds"
+ },
+ "sayfada_yaziyi_kontrol_et": {
+  "beklenen": "expected",
+  "sonuc": null
+ },
+ "sayfanin_acilmasini_bekle": {
+  "adres": "url",
+  "acilmazsa": "must_open",
+  "sekme": "index",
+  "izle": "follow"
+ },
+ "sayfanin_goruntusunu_al": {
+  "tum_sayfa": "full_page",
+  "soru": "note",
+  "dosya_yolu": "path"
+ },
+ "sayfanin_yuklenmesini_bekle": {
+  "ne_zaman": "calm"
+ },
+ "sayfaya_git": {
+  "sayfa_adresi": "url",
+  "sayfa_zaten_aciksa": "keep"
+ },
+ "sayfayi_kaydir": {
+  "konum": "point"
+ },
+ "sayfayi_pdf_olarak_kaydet": {
+  "dosya": "path"
+ },
+ "sayfayi_yakinlastir": {
+  "yuzde": "percent"
+ },
+ "sayfayi_yenile": {},
+ "sayi_araligini_dogrula": {
+  "en_az": "minimum",
+  "en_cok": "maximum",
+  "karsilastirilan_deger": "actual"
+ },
+ "sec": {
+  "secenek": "value",
+  "olcut": "by"
+ },
+ "secenekleri_oku": {},
+ "secili_degeri_oku": {},
+ "secili_mi_kontrol_et": {},
+ "secimi_kontrol_et": {
+  "beklenen": "expected"
+ },
+ "sekmeleri_yonet": {
+  "islem": "operation",
+  "sekme_sirasi": "index",
+  "sayfa_adresi": "url",
+  "sekme_adi_veya_adresi": "match"
+ },
+ "sekmeye_gec": {
+  "sekme": "match"
+ },
+ "sekmeyi_kapat": {},
+ "ses_duzeyini_ayarla": {
+  "yuzde": "percent"
+ },
+ "ses_sinyalini_olc": {
+  "sure": "seconds",
+  "sinyal_esigi": "threshold"
+ },
+ "sesi_kontrol_et": {
+  "beklenen": "expected",
+  "dinleme_suresi": "seconds",
+  "esik": "threshold"
+ },
+ "sonraki_sayfaya_git": {},
+ "sunucu_yanitini_dogrula": {
+  "sayfa_adresi": "url",
+  "beklenen_deger": "expected"
+ },
+ "sureye_git": {
+  "saniye": "seconds"
+ },
+ "surukle_ve_birak": {
+  "birakma_hedefi": "destination"
+ },
+ "tarayici_ac": {
+  "tarayici": "browser",
+  "cdp_adresi": "endpoint",
+  "tarayici_profili": "profile",
+  "cevrimdisi": "offline"
+ },
+ "tarayici_depolamasini_yonet": {
+  "depolama_alani": "area",
+  "islem": "operation",
+  "anahtar": "key",
+  "deger": "value"
+ },
+ "tarayici_gorunumunu_boyutlandir": {
+  "genislik": "width",
+  "yukseklik": "height"
+ },
+ "tarayici_iletisim_kutusunu_yonet": {
+  "uyari_davranisi": "policy",
+  "metin": "text"
+ },
+ "tarayici_penceresini_ayarla": {
+  "durum": "state"
+ },
+ "tarayiciyi_kapat": {},
+ "tekrarla": {
+  "kac_kez": "count",
+  "hata_olursa": "on_error",
+  "ad": "name"
+ },
+ "temizle": {},
+ "tikla": {
+  "tur": null,
+  "sayfa_degismeli": "must_change",
+  "nokta": "at",
+  "basili_tus": "held"
+ },
+ "tum_gorsel_eslesmelerini_bul": {
+  "en_az_benzerlik": "similarity",
+  "ekran_bolgesi": "region"
+ },
+ "tus_gonder": {
+  "tus": "value"
+ },
+ "tusa_bas": {
+  "tus": "keys"
+ },
+ "uyari_kutusunu_kontrol_et": {
+  "beklenen": "expected"
+ },
+ "uyari_kutusunun_yazisini_oku": {},
+ "uzerine_gel": {},
+ "varligini_kontrol_et": {},
+ "videoda_gorsel_bul": {
+  "video_dosyasi_veya_kamera": "source",
+  "en_az_benzerlik": "similarity",
+  "ekran_bolgesi": "region",
+  "ardisik_kare": "frames",
+  "kare_basina_hareket": "movement",
+  "kare_adimi": "stride"
+ },
+ "web_medyasinin_sesini_olc": {
+  "sure": "seconds",
+  "sinyal_esigi": "threshold"
+ },
+ "windows_sesini_dogrula": {
+  "surec_adi_veya_pid": "process",
+  "sure": "seconds",
+  "sinyal_esigi": "threshold",
+  "beklenen_deger": "expected"
+ },
+ "windows_sesini_olc": {
+  "surec_adi_veya_pid": "process",
+  "sure": "seconds",
+  "sinyal_esigi": "threshold"
+ },
+ "windows_uygulamasini_ac": {
+  "uygulama_dosyasi": "executable",
+  "sirali_argumanlar": "args"
+ },
+ "yaz": {
+  "deger": "value",
+  "once_temizle": null
+ },
+ "yazinin_bir_bolumunu_al": {
+  "yazi": "text",
+  "alinacak": "how",
+  "isaret": "mark",
+  "bitis": "end",
+  "sira": "index"
+ },
+ "yeni_sekme_ac": {
+  "sayfa_adresi": "url"
+ },
+ "yeni_sekmede_ac": {}
+}

@@ -85,7 +85,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Execution stopped", "Çalıştırma durduruldu."),
     (r"Invalid filename: (.*)", r"Bu ad kullanılamaz: \1. Harf veya rakam içeren başka bir ad yaz."),
     (r"Invalid project\.json", "Proje dosyası bozuk. Yedekten geri yükle."),
-    (r"Unsupported project format: (.*)", r"Proje biçimi desteklenmiyor (\1). Uygulamayı güncelle."),
+    (r"Unsupported project format: (.*)", r"Bu proje daha yeni bir Xtudio ile kaydedilmiş (biçim \1). Hiçbir şeyi değişmedi. Açmak için Xtudio'yu güncelle."),
     (r"The project needs a name", "Projeye bir ad ver."),
     (r"A project already exists in (.*)", r"Bu klasörde zaten bir proje var: \1"),
     (r"Path escapes project: (.*)|Expected a project-relative path: (.*)", "Dosya proje klasörünün içinde olmalı."),

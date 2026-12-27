@@ -1,0 +1,9 @@
+{
+  "id": "ad040533b63f4c5489e0d97ac49eda65",
+  "name": "smoke",
+  "cases": [
+    "f532063e7f5349ecbb3ba8defece62a5"
+  ],
+  "repeat": 1,
+  "stop_on_failure": false
+}

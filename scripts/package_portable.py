@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import re
 import shutil
@@ -12,6 +13,8 @@ from urllib.request import urlretrieve
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from app.identity import ICON, LAUNCHER, NAME, VERSION
+from app.projects.project import read_json, write_json
+from app.update import MANIFEST, describe, tops
 
 PARTS, PACKAGES = ROOT / "runtime", ROOT / ".dev"
 PYTHON_VERSION = "3.13.14"
@@ -111,7 +114,7 @@ def copy_sources(staged):
     for folder in ("app", "automation", "examples", "docs"):
         shutil.copytree(ROOT / folder, staged / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tasarim"))
     (staged / "scripts").mkdir()
-    for name in ("start.bat", "main.py", "README.md", "CHANGELOG.md", "requirements.txt", "scripts/doctor.bat",
+    for name in ("Kur.bat", "start.bat", "main.py", "README.md", "CHANGELOG.md", "requirements.txt", "scripts/doctor.bat",
                  "scripts/start_debug.bat", "scripts/desktop_shortcut.py"):
         shutil.copyfile(ROOT / name, staged / name)
 
@@ -121,11 +124,19 @@ def build_launcher(target):
                     f"/out:{target}", str(ROOT / "scripts/launcher.cs")], check=True)
 
 
-def pack(folder, archive):
+def pack(folder, archive, only=None):
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as bundle:
         for path in sorted(folder.rglob("*")):
-            if path.is_file():
-                bundle.write(path, Path(folder.name) / path.relative_to(folder))
+            relative = path.relative_to(folder)
+            if path.is_file() and (only is None or any(relative.is_relative_to(item) for item in only)):
+                bundle.write(path, Path(archive.stem) / relative)
+
+
+def pack_update(folder, archive):
+    manifest = {**read_json(folder / MANIFEST), "parts": ["runtime/python"]}
+    pack(folder, archive, {*tops(manifest), *manifest["parts"]} - {MANIFEST})
+    with zipfile.ZipFile(archive, "a", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr(f"{archive.stem}/{MANIFEST}", json.dumps(manifest, ensure_ascii=False))
 
 
 def build(output, archive=False):
@@ -148,10 +159,12 @@ def build(output, archive=False):
     subprocess.run([python, "-m", "compileall", "-q", "-j", "4", "--invalidation-mode", "unchecked-hash", "app", "automation", "examples", "dependencies"],
                    cwd=staged, stdout=subprocess.DEVNULL)
     subprocess.run([python, "-m", "automation", "doctor"], cwd=staged, check=True)
+    write_json(staged / MANIFEST, describe(staged))
     staged.rename(output)
     print(output)
     if archive:
         pack(output, output.with_name(output.name + ".zip"))
+        pack_update(output, output.with_name(output.name + " guncelleme.zip"))
 
 
 if __name__ == "__main__":

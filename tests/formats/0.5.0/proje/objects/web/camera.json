@@ -1,0 +1,12 @@
+{
+  "id": "22e981e48002424c9c16763aa11f319f",
+  "key": "camera",
+  "name": "camera",
+  "engine": "web",
+  "locator": {
+    "kind": "testid",
+    "value": "camera"
+  },
+  "alternatives": [],
+  "metadata": {}
+}

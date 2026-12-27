@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "transferred": false,
+  "steps": [
+    {
+      "id": "d38e6ab73dbd40a49ac678c7f24bf2b7",
+      "action": "runtime.log",
+      "target": "",
+      "params": {
+        "message": "taslak"
+      },
+      "enabled": true
+    }
+  ]
+}

@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from .errors import AutomationError, MissingTarget
 from app.language import tr
+from .site_facts import SiteFacts, brief as outlined
 from .web import Web, beside
 
 CROWD = 250
@@ -108,6 +109,7 @@ class WebInspector:
         self.auto_scripts = False
         self.shape = self.shape_session = None
         self.zooms, self.percents = {}, {}
+        self.site, self.sites = SiteFacts(), []
         self.scan_total = 0
         self.scan_limit = 4500
         self.scan_details = True
@@ -154,6 +156,7 @@ class WebInspector:
         self.percents.clear()
         self.shape = self.shape_session = None
         self.site_roots.clear()
+        self.site.clear()
         self.activity.clear()
         self.auto_scripts = False
 
@@ -362,6 +365,7 @@ class WebInspector:
             self._note("tab_closed", page)
 
     def _observe_page(self, page):
+        self.site.watch(page)
         page.on("close", lambda _: self._page_closed(page))
         page.on("framenavigated", lambda frame: self._on_navigation(page, frame))
         if self.active_mode == "record":
@@ -503,22 +507,24 @@ class WebInspector:
         limit = self.scan_limit if limit is None else limit
         include_hidden = self.scan_hidden if include_hidden is None else include_hidden
         details_mode = self.scan_details if details is None else details
-        captures, seen_total = [], 0
+        captures, seen_total, self.sites, began = [], 0, [], time.monotonic()
         current = self.web.page
         pages = self._pages() if only_new else [self.foreground_page()]
         active_frames = set()
         try:
             for page in pages:
                 self.web.page = page
-                details = self._page_details(page)
+                details, tally = self._page_details(page), {}
                 for frame, scope in self._frames(page):
                     if only_new and self.stopped():
                         return []
                     if scope and not self.scan_frames:
+                        tally[frame] = {"state": "off"}
                         continue
                     active_frames.add(frame)
                     try:
                         if scope and self.scan_view and not self._frame_shown(page, frame):
+                            tally[frame] = {"state": "aside"}
                             continue
                         self._prepare(frame)
                         since = self.frame_revisions.get(frame) if only_new else None
@@ -528,8 +534,14 @@ class WebInspector:
                     except PlaywrightError as exc:
                         if frame.is_detached() or page.is_closed() or "Execution context was destroyed" in str(exc):
                             continue
+                        tally[frame] = {"state": "failed", "problem": outlined(str(exc).splitlines()[0])}
+                        if scope:
+                            continue
+                        if not only_new:
+                            self._report(page, details, tally, limit, include_hidden, details_mode, began, only_new)
                         raise
                     self.frame_revisions[frame] = snapshot.get("revision")
+                    tally[frame] = {"state": "ok", "objects": snapshot["total"], "hidden": snapshot.get("hidden", 0)}
                     seen_total += snapshot["total"]
                     if snapshot.get("unchanged"):
                         continue
@@ -563,6 +575,7 @@ class WebInspector:
                         self.seen[key] = signature
                         entry.update(details, present=True)
                         captures.append(self._resolve(entry, scope, crowded=len(snapshot["entries"]) > CROWD))
+                self._report(page, details, tally, limit, include_hidden, details_mode, began, only_new)
             for frame in list(self.frame_objects):
                 if frame not in active_frames and (only_new or frame.page in pages):
                     for key, entry in self.frame_objects.pop(frame).items():
@@ -575,6 +588,15 @@ class WebInspector:
             self.web.page = current
         self.scan_total = seen_total
         return captures
+
+    def _report(self, page, details, tally, limit, include_hidden, details_mode, began, live):
+        if page.url.startswith("about:") or live and (not tally or not self.site.due(page, details["page_url"])):
+            return
+        totals = {key: sum(row.get(key, 0) for row in tally.values()) for key in ("objects", "hidden")}
+        scan = {"found": min(totals["objects"], limit), "total": totals["objects"], "hidden": totals["hidden"], "limit": limit, "include_hidden": include_hidden,
+                "frames": self.scan_frames, "dialogs": self.scan_dialogs, "view": self.scan_view, "details": details_mode, "live": live,
+                "seconds": round(time.monotonic() - began, 2), "error": tally.get(page.main_frame, {}).get("problem", "")}
+        self.sites.append({"page": details, "facts": self.site.collect(page, tally, scan, self.web)})
 
     def poll(self, *, stopping=False):
         from playwright.sync_api import Error as PlaywrightError
@@ -611,6 +633,7 @@ class WebInspector:
             self.pause()
         if self.active_mode == "live":
             activity.extend({"type": "live", **item} for item in self.scan(only_new=True))
+            activity.extend({"type": "site", **item} for item in self.sites)
         if self.active_mode == "record":
             self._watch_window()
             self._name_pages()

@@ -289,8 +289,13 @@ class InspectorWorker:
                 if not self.web:
                     raise ValueError("Open a browser session first.")
                 self.configure_scan(payload)
-                entries = self.web.scan()
-                return {"entries":entries, "total":self.web.scan_total}
+                try:
+                    entries, problem = self.web.scan(), ""
+                except Exception as exc:
+                    if not self.web.sites:
+                        raise
+                    entries, problem = [], str(exc)
+                return {"entries":entries, "total":self.web.scan_total, "sites":self.web.sites, "problem":problem}
             self.window = payload["window"]
             return self._windows().inspect(self.window)
         if command == "mode":

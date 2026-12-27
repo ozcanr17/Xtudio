@@ -537,3 +537,45 @@ Kalıcı testler `tests/test_app_life.py`, `tests/test_film.py` ve `tests/test_p
 - Hoparlörden gerçek ses ve kamera.
 - CSV dosyasının Excel'de görünüşü.
 - Yazı okuyucu, alandaki yanıp sönen imleci bazen rakam sanıyor: "ğüş 1" yazısı bir denemede "ğüş 11" okundu.
+
+# 0.6.0: Kayıpsız güncelleme ve site bilgileri
+
+## Güncelleme
+
+`Kur.bat` gerçek 0.5.0 paketinin kopyasında denendi. Klasör yolunda boşluk, parantez ve Türkçe harf vardı; ayar ve yedek yerleri geçiciydi.
+
+| Deneme | Sonuç |
+|---|---|
+| 0.5.0 → 0.6.0, küçük paket (19 MB) | 2 saniye. Projeler bayt bayt aynı. |
+| Tam paket (546 MB), kitaplıklar da değişmişken | 18 saniye. Yalnız değişen büyük parça geldi. |
+| 0.6.0 → 0.5.0 geri dönüş, sonra yeniden 0.6.0 | Çalıştı. Projeler aynı. |
+| Güncellemeden sonra eski projedeki test | Geçti. |
+| Dosya taşımanın **her** adımında hata | Her seferinde eski sürüm eksiksiz kaldı. |
+| Dosya taşımanın **her** adımında güç kesintisi, toparlanırken ikinci kesinti | Bir sonraki açılışta düzeldi, güncelleme tamamlandı. |
+| Açılmayan yeni sürüm, dolu disk, yazma izni olmayan klasör, eksik paket | Eski sürüme dokunulmadı, nedeni söylendi. |
+| Program klasörünün içine kaydedilmiş proje | Yerinde kaldı. |
+
+## Proje biçimi
+
+- `tests/formats/0.5.0` klasöründeki proje **0.5.0 paketinin kendisiyle** üretildi. Her kayıt türünü içerir: test, set, ortak adım, web ve Windows nesnesi, görsel, bölge, katalog, taslak, zamanlama, ortam.
+- Bu proje yeni sürümde açılıyor ve çalışıyor. Bütün ekranlar gezildiğinde hiçbir dosyası değişmiyor.
+- 0.5.0'daki 144 eylem ve 149 işlem, bütün alanlarıyla yeni sürümde de var.
+- `Xtudio Örnekler` (399 dosya), `deneme` ve `Studio Demo` projelerinin **kopyalarında** da hiçbir dosya değişmedi.
+
+## Testler
+
+528 test bölünerek koşuldu, hata yok. 5'i atlandı: 3'ü elle açılan Windows örneğini ister, 2'si ikinci ekranı ister (ekran bu sırada kapalıydı, aynı gün açıkken geçmişlerdi).
+
+## Site bilgileri
+
+Yerel sayfalarda ve 11 açık adreste denendi. React, Next.js, Vue, Angular, WordPress, jQuery, Bootstrap, OpenLayers ve AG Grid doğru tanındı. PDF, canvas, gömülü sayfa ve 404 doğru anlatıldı. Kapalı shadow DOM, giriş ekranı, önü kapalı sayfa, açılmayan gömülü sayfa ve yüklenen sayfa yerel örneklerle denendi.
+
+- **Taramaya etkisi:** 700 satırlık tabloda 0,78 yerine 0,83 saniye.
+- **Gizlilik:** form değeri, çerez değeri, sayfa metni ve adresin sorgusu saklanmaz; testle korunur.
+- **Bu sırada bulunan ve düzeltilen eksik:** kendi adıyla yazılmış tıklanabilir parçalar (`<urun-karti>` gibi) nesne sayılmıyordu.
+
+## Doğrulanamayanlar
+
+- Şirket güvenlik yazılımının `Kur.bat` ve imzasız `Xtudio.exe` karşısındaki davranışı.
+- 0.5.0'dan eski Xtudio paketleriyle gerçek güncelleme. Yöntem sürüme bağlı değil, ama elde yalnız 0.5.0 paketi vardı.
+- Gerçek SAP, Oracle, Salesforce, ServiceNow, Citrix ve benzeri kurumsal siteler. Tanıma kuralları yazıldı, denenecek açık site yoktu.

@@ -7,7 +7,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from app.bootstrap import prepare, work_folder
+from app.bootstrap import ROOT, prepare, work_folder
 
 
 def main(argv=None):
@@ -20,7 +20,7 @@ def main(argv=None):
     from PySide6.QtCore import QLibraryInfo, QSettings, QStandardPaths, QTimer, QTranslator
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
-    from app.identity import FORMER_NAME, ICON, NAME, adopt_former, own_taskbar_button
+    from app.identity import FORMER_NAME, ICON, NAME, adopt_former, own_taskbar_button, tell_place
     from app.language import VARIABLE, language
     from app.ui.components.theme import PLATFORM
 
@@ -31,6 +31,7 @@ def main(argv=None):
     application.setOrganizationName(NAME)
     adopt_former(QSettings(), QSettings(FORMER_NAME, FORMER_NAME),
                  QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
+    tell_place(QSettings(), ROOT)
     application.setStyle("Fusion")
     os.environ["RPA_STUDIO_OWNER"] = str(os.getpid())
     os.environ[VARIABLE] = str(QSettings().value("language", "tr"))

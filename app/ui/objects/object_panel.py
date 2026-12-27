@@ -250,6 +250,9 @@ class ObjectPanel(QFrame):
         layout.setSpacing(6)
         top = GlideRow()
         top.addWidget(heading(tr("Bilgiler")), 1)
+        self.facts_btn = button(tr("Bilgileri kopyala"), self.inspector.copy_facts, quiet=True, glyph="copy")
+        self.facts_btn.setToolTip(tr("Sitenin neyle yazıldığını ve taramanın ayrıntılarını kopyalar. Parola, form değeri ve sayfa metni içermez."))
+        top.addWidget(self.facts_btn)
         self.refresh_btn = button(tr("Yeniden oku"), self.refresh_requested.emit, quiet=True)
         top.addWidget(self.refresh_btn)
         layout.addLayout(top)
@@ -505,6 +508,7 @@ class ObjectPanel(QFrame):
             widget = self.facts.takeAt(0).widget()
             widget.hide()
             widget.deleteLater()
+        self.facts_btn.setVisible(not self.entry and bool(self.inspector.described(self.node)))
         facts = rows(self.entry, self.info) if self.entry else self.inspector.group_rows(self.node)
         for label, value in facts:
             self.facts.addWidget(line())

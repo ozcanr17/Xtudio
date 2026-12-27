@@ -1,0 +1,12 @@
+{
+  "id": "24a61b509a8849c89b8a686de1c6abdf",
+  "key": "username",
+  "name": "username",
+  "engine": "web",
+  "locator": {
+    "kind": "testid",
+    "value": "username"
+  },
+  "alternatives": [],
+  "metadata": {}
+}

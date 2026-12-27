@@ -1,0 +1,12 @@
+{
+  "id": "db8148bc06134284b664572dbdb6232a",
+  "key": "dashboard",
+  "name": "dashboard",
+  "engine": "web",
+  "locator": {
+    "kind": "testid",
+    "value": "dashboard"
+  },
+  "alternatives": [],
+  "metadata": {}
+}

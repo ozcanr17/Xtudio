@@ -8,6 +8,14 @@
 4. Ağaçta bir siteyi, sayfayı veya grubu yeniden adlandırınca alttaki değişken adlarının öneki ve kodlar da değişir. Site düğümüne isterseniz bir değişken adı verebilirsiniz; boşsa önek eklenmez.
 5. **Seçici ve teknik özellikler** bölümünde seçiciyi doğrulayın. Birden çok nesne eşleşirse işlem durur.
 
+### Site taranamıyorsa
+
+Her taramada sayfanın teknik bilgileri de toplanır. Ağaçta sayfayı veya siteyi seçip **Bilgiler** sekmesini açın:
+
+- **Engeller**: nesnelerin neden görünmediği. Örneğin kapalı shadow DOM, tek parça çizim (canvas), açılmayan gömülü sayfa, giriş ekranı, sunucu hatası, insan doğrulaması veya alınamayan tıklanabilir parçalar.
+- **Neyle yazılmış** ve **Sunucu**: React, Angular, SAP, ASP.NET, Java gibi araçlar ve sürümleri.
+- **Bilgileri kopyala** hepsini panoya alır. Geliştiriciye gönderdiğinizde sorunun yeri anlaşılır. Parola, form değeri, çerez değeri, sayfa metni ve adresin `?` sonrası bulunmaz; sayfanın adresi bulunur.
+
 ## Kayıt
 
 - **Kayda devam et** yeni adımları taslağın sonuna ekler. Araya kaydetmek için adıma sağ tıklayıp **Buradan sonrasına kaydet** seçin.

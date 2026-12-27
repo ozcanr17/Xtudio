@@ -1,0 +1,16 @@
+{
+  "id": "fe17af0f7b064f47b45932efd5c6c5c1",
+  "key": "Uygula_dugmesi",
+  "name": "Uygula dugmesi",
+  "file": "images/Uygula_dugmesi.png",
+  "similarity": 0.95,
+  "scales": [
+    1.0,
+    0.9,
+    1.1,
+    0.8,
+    1.25,
+    1.5
+  ],
+  "region": "c738e5cb52154d1c8a5e91850dd3d6c5"
+}

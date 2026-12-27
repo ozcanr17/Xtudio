@@ -1,0 +1,205 @@
+{
+  "version": 2,
+  "name": "Web Katalogu",
+  "groups": [
+    {
+      "id": "e47b31f328ec474b9dea08e969524b79",
+      "kind": "site",
+      "name": "magaza.test",
+      "parent": null,
+      "order": 0,
+      "source": [
+        "site:magaza.test"
+      ],
+      "url": "https://magaza.test/"
+    },
+    {
+      "id": "58c2d15f28a64e299e4305b51974a9a9",
+      "kind": "page",
+      "name": "Ana sayfa",
+      "parent": "e47b31f328ec474b9dea08e969524b79",
+      "order": 0,
+      "source": [
+        "page:https://magaza.test/"
+      ],
+      "url": "https://magaza.test/",
+      "variable": "ana_sayfa"
+    },
+    {
+      "id": "7b12db283ede4dcdaeb4590886734e49",
+      "kind": "page",
+      "name": "Kupa",
+      "parent": "e47b31f328ec474b9dea08e969524b79",
+      "order": 1,
+      "source": [
+        "page:https://magaza.test/urun/1"
+      ],
+      "url": "https://magaza.test/urun/1",
+      "variable": "kupa"
+    },
+    {
+      "id": "dee7126803f8423da7d233ca5658e017",
+      "kind": "dialog",
+      "name": "Cerez tercihleri",
+      "parent": "58c2d15f28a64e299e4305b51974a9a9",
+      "order": 2,
+      "source": [
+        "page:https://magaza.test/",
+        "scope:c"
+      ],
+      "variable": "ana_sayfa.cerez_tercihleri"
+    },
+    {
+      "id": "f38aac81f3ea4a39b8448b44dfac2c3b",
+      "kind": "group",
+      "name": "Kendi grubum",
+      "parent": null,
+      "order": 1
+    }
+  ],
+  "entries": [
+    {
+      "name": "Arama",
+      "page_title": "Ana sayfa",
+      "page_url": "https://magaza.test/",
+      "site_key": "magaza.test",
+      "site_url": "https://magaza.test/",
+      "site_title": "Ana sayfa",
+      "role": "textbox",
+      "scopes": [],
+      "visible": true,
+      "enabled": true,
+      "locators": [
+        {
+          "kind": "testid",
+          "value": "q"
+        }
+      ],
+      "candidates": [
+        {
+          "kind": "testid",
+          "value": "q",
+          "health": {
+            "count": 1,
+            "unique": true
+          }
+        }
+      ],
+      "id": "8599a6e179014db3aad81a439489c20d",
+      "parent": "58c2d15f28a64e299e4305b51974a9a9",
+      "order": 0,
+      "variable": "ana_sayfa.arama",
+      "custom_name": "Arama kutusu"
+    },
+    {
+      "name": "Ara",
+      "page_title": "Ana sayfa",
+      "page_url": "https://magaza.test/",
+      "site_key": "magaza.test",
+      "site_url": "https://magaza.test/",
+      "site_title": "Ana sayfa",
+      "role": "button",
+      "scopes": [],
+      "visible": true,
+      "enabled": true,
+      "locators": [
+        {
+          "kind": "testid",
+          "value": "go"
+        }
+      ],
+      "candidates": [
+        {
+          "kind": "testid",
+          "value": "go",
+          "health": {
+            "count": 1,
+            "unique": true
+          }
+        }
+      ],
+      "id": "3094bcd724204e22b6fa528f424d5826",
+      "parent": "58c2d15f28a64e299e4305b51974a9a9",
+      "order": 1,
+      "variable": "ana_sayfa.ara"
+    },
+    {
+      "name": "Sepete ekle",
+      "page_title": "Kupa",
+      "page_url": "https://magaza.test/urun/1",
+      "site_key": "magaza.test",
+      "site_url": "https://magaza.test/",
+      "site_title": "Ana sayfa",
+      "role": "button",
+      "scopes": [],
+      "visible": true,
+      "enabled": true,
+      "locators": [
+        {
+          "kind": "testid",
+          "value": "add"
+        }
+      ],
+      "candidates": [
+        {
+          "kind": "testid",
+          "value": "add",
+          "health": {
+            "count": 1,
+            "unique": true
+          }
+        }
+      ],
+      "id": "3e48a104ed9942d4a0d3cccc87f600d7",
+      "parent": "f38aac81f3ea4a39b8448b44dfac2c3b",
+      "order": 0,
+      "variable": "kupa.sepete_ekle"
+    },
+    {
+      "name": "Kabul et",
+      "page_title": "Ana sayfa",
+      "page_url": "https://magaza.test/",
+      "site_key": "magaza.test",
+      "site_url": "https://magaza.test/",
+      "site_title": "Ana sayfa",
+      "role": "button",
+      "scopes": [
+        {
+          "key": "c",
+          "name": "Cerez tercihleri"
+        }
+      ],
+      "visible": true,
+      "enabled": true,
+      "locators": [
+        {
+          "kind": "testid",
+          "value": "ok"
+        }
+      ],
+      "candidates": [
+        {
+          "kind": "testid",
+          "value": "ok",
+          "health": {
+            "count": 1,
+            "unique": true
+          }
+        }
+      ],
+      "id": "3e03a05e2551492da238e35cf0197f02",
+      "parent": "dee7126803f8423da7d233ca5658e017",
+      "order": 0,
+      "variable": "ana_sayfa.cerez_tercihleri.kabul_et"
+    }
+  ],
+  "deleted": [
+    [
+      "https://magaza.test/",
+      "{\"kind\": \"testid\", \"value\": \"old\"}",
+      "[]",
+      [],
+      ""
+    ]
+  ]
+}

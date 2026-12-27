@@ -1,0 +1,22 @@
+[
+  {
+    "id": "096d45f6136b4add85f027148d5d3d48",
+    "target": "62f269182d774327a0e530ba7d3cfdd4",
+    "name": "Gece",
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "date": "",
+    "time": "02:00",
+    "enabled": false,
+    "hidden": true,
+    "windows": false,
+    "wake": false
+  }
+]

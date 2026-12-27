@@ -1,0 +1,12 @@
+{
+  "id": "87a2c43d8eaa4ee79add2993e58df24c",
+  "key": "sign_in",
+  "name": "sign_in",
+  "engine": "web",
+  "locator": {
+    "kind": "testid",
+    "value": "sign-in"
+  },
+  "alternatives": [],
+  "metadata": {}
+}

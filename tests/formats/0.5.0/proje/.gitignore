@@ -1,0 +1,5 @@
+reports/
+logs/
+screenshots/
+.studio/
+__pycache__/

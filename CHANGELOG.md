@@ -1,13 +1,20 @@
 # Changelog
 
-## 0.5.0
+## 0.6.0
 
+- **Güncelleme**: yeni paketteki `Kur.bat` kurulu Xtudio'yu bulur, önce yedek alır, yalnız programı değiştirir ve dener. Bir şey ters giderse eski sürüm geri gelir; istenirse bir önceki sürüme dönülür.
+- **Proje yapısı sabitlendi**: hangi bilginin nerede durduğu `docs/PROJE_YAPISI.md` içinde yazılıdır. Eski projeyi açmak hiçbir dosyayı değiştirmez, bilinmeyen alanlar korunur. Daha yeni sürümün projesine dokunulmaz.
+- **Site bilgileri**: tarama, sayfanın neyle yazıldığını ve nesnelerin neden görünmediğini site ve sayfa nesnesine yazar. **Bilgileri kopyala** ile gönderilir.
+- Kendi adıyla yazılmış tıklanabilir parçalar (`<urun-karti>` gibi) da nesne olarak görünür. Okunamayan bir gömülü sayfa taramayı durdurmaz.
 - **Koşu videosu**: test çalışırken ekran çekilir, test geçmezse saklanır. Ayarlardan her testte saklanması veya hiç alınmaması seçilir. Uygulamanın içinde oynatılır, sarılır, adımlar çubukta görünür. Dakikası yaklaşık 1 MB yer tutar.
 - **Kayıtlı parolalar**: parola Windows hesabınla şifrelenir, yalnız kaydedildiği yerdeki gizli parola alanına yazılır; raporda ve günlükte görünmez.
 - Kontroller yanlışlıkla "Geçti" demez: yazılan değer geri okunur, liste ve onay kutusu işlemleri doğrulanır, geç değişen sayfa beklenir.
 - Yarıda kesilen koşunun biten testleri kaybolmaz. Donan sayfada da Durdur ve süre sınırı çalışır.
 - Dışarıda değişen dosya sorulmadan ezilmez. Bozuk dosya kenara alınır ve söylenir. Aynı proje iki pencerede açılırsa uyarılır.
 - Uzun testler, çok koşumlu projeler ve ayarları kaydetme belirgin biçimde hızlandı.
+
+## 0.5.0
+
 - **Koşum** listesi kalabalıklaşınca günlere, eski sonuçlar aylara ayrılır. Son gün açık gelir, bir günün sonuçları birlikte silinebilir.
 - **Nesneler** ağacında site ile ana sayfası tek satırdır; diğer sayfalar altında durur.
 - Görüntü alınırken sayfa artık titremez. Bir iki piksellik boyut farkı görsel karşılaştırmayı bozmaz.

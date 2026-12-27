@@ -1,0 +1,12 @@
+{
+  "id": "24138a5e992542ad929450a3467022eb",
+  "key": "mode",
+  "name": "mode",
+  "engine": "web",
+  "locator": {
+    "kind": "testid",
+    "value": "mode"
+  },
+  "alternatives": [],
+  "metadata": {}
+}

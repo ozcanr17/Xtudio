@@ -1,7 +1,7 @@
 import copy
 
 from app.language import tr
-from app.projects.project import new_id, new_step, read_json, write_json
+from app.projects.project import holds, new_id, new_step, read_json, write_json
 from automation.steps import inserted, level_after, moved, replaced, settled, shifted, tidied, without
 
 LIMIT = 100
@@ -137,8 +137,9 @@ class Draft(StepList):
 
     def save(self, path):
         if self.steps:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            write_json(path, {"version": 1, "transferred": self.transferred, "steps": self.steps})
+            document = {"version": 1, "transferred": self.transferred, "steps": self.steps}
+            if not holds(path, document):
+                write_json(path, document)
         elif path.is_file():
             path.unlink()
 

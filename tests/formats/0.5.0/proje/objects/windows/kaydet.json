@@ -1,0 +1,15 @@
+{
+  "id": "0d5b60a5c0284e2c9fe8ba8c38db2917",
+  "key": "kaydet",
+  "name": "kaydet",
+  "engine": "windows",
+  "locator": {
+    "automation_id": "saveBtn",
+    "control_type": "Button",
+    "window": "Not"
+  },
+  "alternatives": [],
+  "metadata": {
+    "window": "Not"
+  }
+}

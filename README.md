@@ -5,6 +5,7 @@ Windows masaüstü, web ve görüntü testleri için yerel otomasyon IDE’si.
 ## Başlatma
 
 - Hazır klasörde `Xtudio.exe` dosyasına çift tıklayın. Kurulum gerekmez; bilgisayarda Chrome veya Edge yoksa paketteki Chromium kullanılır.
+- Kurulu Xtudio'yu güncellemek için yeni ZIP'i boş bir klasöre çıkarıp içindeki `Kur.bat` dosyasını açın. Projeler, ayarlar ve parolalar yerinde kalır. Ayrıntısı [dağıtım belgesinde](docs/DEPLOYMENT.md), projelerin düzeni [proje yapısı](docs/PROJE_YAPISI.md) belgesindedir.
 - Kaynak geliştirme ortamında Python 3.13 x64 ile bir kez `scripts\setup_dev.bat` çalıştırın. Ardından `start.bat` ile IDE’yi açın.
 - `scripts\doctor.bat --interactive` yerel tarayıcıyı, çalışma ortamını ve ekran yakalamayı kontrol eder.
 

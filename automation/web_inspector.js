@@ -75,7 +75,7 @@
     }
     function pressable(el) {
         return remembered(el, 'press', () => {
-            if (!el.matches(pressed) || el.closest('defs,clipPath,mask,symbol')) return false;
+            if (!el.matches(pressed) && !el.localName.includes('-') || el.closest('defs,clipPath,mask,symbol')) return false;
             const above = parentOf(el), pointed = hand(el) && !(above && above !== document.body && hand(above));
             const direct = wired(el);
             if (!pointed && !direct || !pointed && el.childElementCount && !accessibleName(el)) return false;
@@ -88,6 +88,20 @@
         });
     }
     const usable = node => node.matches(queryable) && meaningful(node) || pressable(node);
+    function missed(limit = 200) {
+        const found = [], started = performance.now();
+        for (const root of roots()) for (const node of root.querySelectorAll('*')) {
+            if (found.length >= limit || performance.now() - started > 250) return found;
+            const above = parentOf(node), pointed = hand(node) && !(above && hand(above));
+            if (!pointed && !wired(node) || node === document.body || node === document.documentElement || usable(node)) continue;
+            if (!rendered(node, node.getBoundingClientRect()) || node.closest('label,defs,clipPath,mask,symbol')) continue;
+            if (node.getAttribute('tabindex') === '-1' && node.closest('[aria-hidden=true]')) continue;
+            let outer = above;
+            while (outer && !usable(outer)) outer = parentOf(outer);
+            if (!outer && !Array.from(node.querySelectorAll('*')).some(usable)) found.push(node);
+        }
+        return found;
+    }
     function turnName(el) {
         const alike = Array.from(el.parentNode?.children || []).filter(node => node.localName === el.localName && pressable(node));
         return 'İşaret ' + (alike.indexOf(el) + 1);
@@ -194,12 +208,16 @@
         if (style.clip !== 'auto' && /rect\(\s*0px,\s*0px,\s*0px,\s*0px\)/.test(style.clip)) return false;
         return el.getClientRects().length > 0 && style.visibility === 'visible';
     }
+    const custom = new WeakMap();
     function roots() {
         const found = [document];
         for (const root of found) {
+            const named = [];
             for (const node of root.querySelectorAll('*')) {
                 if (node.shadowRoot) found.push(node.shadowRoot);
+                if (node.localName.includes('-') && !node.matches(queryable)) named.push(node);
             }
+            custom.set(root, named);
         }
         return found;
     }
@@ -704,7 +722,7 @@
             expanded:el.getAttribute('aria-expanded'), candidates:target
         };
     }
-    let revision = 0, count = 0;
+    let revision = 0, count = 0, unseen = 0;
     let wander = [], stood = null;
     const changed = new WeakMap();
     const observer = new MutationObserver(records => {
@@ -725,10 +743,10 @@
     const shadowObserved = new WeakSet();
     function scan(limit, since, includeHidden, details, foregroundOnly, viewOnly) {
         if (foregroundOnly && document.visibilityState === 'hidden')
-            return {entries:[],total:count,revision:since,unchanged:true};
+            return {entries:[],total:count,hidden:unseen,revision:since,unchanged:true};
         const stamp = [documentId, revision, limit, includeHidden, details,
             viewOnly ? [scrollX, scrollY, innerWidth, innerHeight].join() : ''].join(':');
-        if (since === stamp) return {entries:[],total:count,revision:stamp,unchanged:true};
+        if (since === stamp) return {entries:[],total:count,hidden:unseen,revision:stamp,unchanged:true};
         const found = roots(), result = [];
         bearings = new WeakMap();
         for (const root of found.slice(1)) {
@@ -738,8 +756,8 @@
         }
         const cache = new Map();
         const seenLinks = new Set();
-        count = 0;
-        for (const root of found) for (const node of root.querySelectorAll(queryable + ',' + pressed)) {
+        count = unseen = 0;
+        for (const root of found) for (const node of [...root.querySelectorAll(queryable + ',' + pressed), ...custom.get(root)]) {
             const role = roleOf(node), listed = node.matches(queryable);
             if (!listed && !pressable(node)) continue;
             if (!details && !pressable(node) && (['heading','img','status','alert','progressbar','meter'].includes(role) ||
@@ -747,6 +765,7 @@
             if (listed && !meaningful(node) && !pressable(node)) continue;
             const bounds = node.getBoundingClientRect();
             const visible = rendered(node, bounds);
+            if (!visible) unseen++;
             if (!visible && !includeHidden) continue;
             if (viewOnly && visible && (bounds.bottom <= 0 || bounds.right <= 0 || bounds.top >= innerHeight || bounds.left >= innerWidth)) continue;
             if (!details && role === 'link' && node.href && !technicalName(node) && !node.closest(containerSelector)) {
@@ -756,7 +775,7 @@
             }
             if (count++ < limit) result.push(describe(node, found, false, cache, {bounds,visible}));
         }
-        return {entries:result, total:count,revision:stamp};
+        return {entries:result, total:count,hidden:unseen,revision:stamp};
     }
     const queue = [];
     const lastInputs = new WeakMap();
@@ -955,7 +974,7 @@
             activeMode = value;
             if (!picking.includes(value)) hover(null);
         },
-        scan, objectId, flushScroll, drain:() => queue.splice(0),
+        scan, missed, objectId, flushScroll, drain:() => queue.splice(0),
         dispose:() => {
             clearTimeout(scrollTimer);
             hover(null);

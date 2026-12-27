@@ -1,0 +1,965 @@
+{
+ "assert.attribute": {
+  "target": "object",
+  "params": [
+   "value",
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.audio": {
+  "target": "",
+  "params": [
+   "process",
+   "seconds",
+   "threshold",
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.checked": {
+  "target": "object",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.color": {
+  "target": "",
+  "params": [
+   "expected",
+   "region",
+   "tolerance",
+   "minimum",
+   "soft"
+  ]
+ },
+ "assert.css": {
+  "target": "object",
+  "params": [
+   "value",
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.dialog": {
+  "target": "",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.disabled": {
+  "target": "object",
+  "params": [
+   "soft"
+  ]
+ },
+ "assert.enabled": {
+  "target": "object",
+  "params": [
+   "soft"
+  ]
+ },
+ "assert.equal": {
+  "target": "",
+  "params": [
+   "expected",
+   "actual",
+   "soft"
+  ]
+ },
+ "assert.exists": {
+  "target": "object",
+  "params": [
+   "soft"
+  ]
+ },
+ "assert.file": {
+  "target": "",
+  "params": [
+   "path",
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.hidden": {
+  "target": "object",
+  "params": [
+   "soft"
+  ]
+ },
+ "assert.image": {
+  "target": "pattern",
+  "params": [
+   "similarity",
+   "region",
+   "soft"
+  ]
+ },
+ "assert.not_exists": {
+  "target": "object",
+  "params": [
+   "soft"
+  ]
+ },
+ "assert.object_color": {
+  "target": "object",
+  "params": [
+   "expected",
+   "value",
+   "tolerance",
+   "minimum",
+   "soft"
+  ]
+ },
+ "assert.object_image": {
+  "target": "object",
+  "params": [
+   "reference",
+   "minimum",
+   "soft"
+  ]
+ },
+ "assert.ocr": {
+  "target": "",
+  "params": [
+   "expected",
+   "region",
+   "lang",
+   "soft"
+  ]
+ },
+ "assert.page_text": {
+  "target": "",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.page_text_absent": {
+  "target": "",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.range": {
+  "target": "",
+  "params": [
+   "minimum",
+   "maximum",
+   "actual",
+   "soft"
+  ]
+ },
+ "assert.response": {
+  "target": "",
+  "params": [
+   "url",
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.screenshot": {
+  "target": "",
+  "params": [
+   "expected",
+   "reference",
+   "actual",
+   "region",
+   "soft"
+  ]
+ },
+ "assert.selected": {
+  "target": "object",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.similarity": {
+  "target": "pattern",
+  "params": [
+   "expected",
+   "region",
+   "soft"
+  ]
+ },
+ "assert.table_cell": {
+  "target": "object",
+  "params": [
+   "row",
+   "column",
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.table_rows": {
+  "target": "object",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.text": {
+  "target": "object",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.text_contains": {
+  "target": "object",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.title": {
+  "target": "",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.title_contains": {
+  "target": "",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.url": {
+  "target": "",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.url_contains": {
+  "target": "",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.value": {
+  "target": "object",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.value_contains": {
+  "target": "object",
+  "params": [
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.visible": {
+  "target": "object",
+  "params": [
+   "soft"
+  ]
+ },
+ "assert.web_audio": {
+  "target": "object",
+  "params": [
+   "seconds",
+   "threshold",
+   "expected",
+   "soft"
+  ]
+ },
+ "assert.window_exists": {
+  "target": "window",
+  "params": [
+   "exact",
+   "soft"
+  ]
+ },
+ "audio.signal": {
+  "target": "",
+  "params": [
+   "process",
+   "seconds",
+   "threshold"
+  ]
+ },
+ "audio.web_signal": {
+  "target": "object",
+  "params": [
+   "seconds",
+   "threshold"
+  ]
+ },
+ "data.calculate": {
+  "target": "",
+  "params": [
+   "left",
+   "sign",
+   "right"
+  ]
+ },
+ "data.line": {
+  "target": "",
+  "params": [
+   "path",
+   "text",
+   "how"
+  ]
+ },
+ "data.make": {
+  "target": "",
+  "params": [
+   "kind",
+   "length",
+   "days",
+   "form"
+  ]
+ },
+ "data.part": {
+  "target": "",
+  "params": [
+   "text",
+   "how",
+   "mark",
+   "end",
+   "index"
+  ]
+ },
+ "flow.each_row": {
+  "target": "",
+  "params": [
+   "file",
+   "name",
+   "on_error"
+  ]
+ },
+ "flow.each_value": {
+  "target": "",
+  "params": [
+   "values",
+   "name",
+   "on_error"
+  ]
+ },
+ "flow.else": {
+  "target": "",
+  "params": []
+ },
+ "flow.if_text": {
+  "target": "",
+  "params": [
+   "expected",
+   "present",
+   "seconds"
+  ]
+ },
+ "flow.if_value": {
+  "target": "",
+  "params": [
+   "left",
+   "compare",
+   "right"
+  ]
+ },
+ "flow.if_variable": {
+  "target": "",
+  "params": [
+   "variable",
+   "present"
+  ]
+ },
+ "flow.if_visible": {
+  "target": "object",
+  "params": [
+   "visible",
+   "seconds",
+   "region",
+   "similarity",
+   "any_size"
+  ]
+ },
+ "flow.repeat": {
+  "target": "",
+  "params": [
+   "count",
+   "name",
+   "on_error"
+  ]
+ },
+ "flow.shared": {
+  "target": "",
+  "params": [
+   "shared"
+  ]
+ },
+ "library.call": {
+  "target": "function",
+  "params": [
+   "args",
+   "kwargs"
+  ]
+ },
+ "object.append": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.bounds": {
+  "target": "object",
+  "params": []
+ },
+ "object.cell": {
+  "target": "object",
+  "params": [
+   "row",
+   "column"
+  ]
+ },
+ "object.check": {
+  "target": "object",
+  "params": []
+ },
+ "object.checked": {
+  "target": "object",
+  "params": []
+ },
+ "object.clear": {
+  "target": "object",
+  "params": []
+ },
+ "object.click": {
+  "target": "object",
+  "params": [
+   "must_change",
+   "held",
+   "at"
+  ]
+ },
+ "object.click_if_visible": {
+  "target": "object",
+  "params": [
+   "seconds"
+  ]
+ },
+ "object.click_row": {
+  "target": "object",
+  "params": [
+   "row",
+   "part"
+  ]
+ },
+ "object.double_click": {
+  "target": "object",
+  "params": [
+   "must_change",
+   "held",
+   "at"
+  ]
+ },
+ "object.download": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.drag": {
+  "target": "object",
+  "params": [
+   "destination"
+  ]
+ },
+ "object.drag_by": {
+  "target": "object",
+  "params": [
+   "x",
+   "y",
+   "at"
+  ]
+ },
+ "object.enabled": {
+  "target": "object",
+  "params": []
+ },
+ "object.exists": {
+  "target": "object",
+  "params": []
+ },
+ "object.focus": {
+  "target": "object",
+  "params": []
+ },
+ "object.highlight": {
+  "target": "object",
+  "params": []
+ },
+ "object.hold": {
+  "target": "object",
+  "params": [
+   "seconds"
+  ]
+ },
+ "object.hover": {
+  "target": "object",
+  "params": []
+ },
+ "object.media_pause": {
+  "target": "object",
+  "params": []
+ },
+ "object.media_play": {
+  "target": "object",
+  "params": []
+ },
+ "object.media_seek": {
+  "target": "object",
+  "params": [
+   "seconds"
+  ]
+ },
+ "object.media_signal": {
+  "target": "object",
+  "params": [
+   "seconds",
+   "threshold"
+  ]
+ },
+ "object.media_state": {
+  "target": "object",
+  "params": []
+ },
+ "object.media_volume": {
+  "target": "object",
+  "params": [
+   "percent"
+  ]
+ },
+ "object.middle_click": {
+  "target": "object",
+  "params": [
+   "must_change",
+   "held",
+   "at"
+  ]
+ },
+ "object.open_tab": {
+  "target": "object",
+  "params": []
+ },
+ "object.options": {
+  "target": "object",
+  "params": []
+ },
+ "object.press": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.read_attribute": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.read_color": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.read_css": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.read_text": {
+  "target": "object",
+  "params": []
+ },
+ "object.read_value": {
+  "target": "object",
+  "params": []
+ },
+ "object.right_click": {
+  "target": "object",
+  "params": [
+   "must_change",
+   "held",
+   "at"
+  ]
+ },
+ "object.row_count": {
+  "target": "object",
+  "params": []
+ },
+ "object.screenshot": {
+  "target": "object",
+  "params": [
+   "value",
+   "note"
+  ]
+ },
+ "object.scroll": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.scroll_element_to": {
+  "target": "object",
+  "params": [
+   "point"
+  ]
+ },
+ "object.scroll_into_view": {
+  "target": "object",
+  "params": []
+ },
+ "object.select": {
+  "target": "object",
+  "params": [
+   "value",
+   "by"
+  ]
+ },
+ "object.selected": {
+  "target": "object",
+  "params": []
+ },
+ "object.uncheck": {
+  "target": "object",
+  "params": []
+ },
+ "object.upload": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "object.visible": {
+  "target": "object",
+  "params": []
+ },
+ "object.wait_detached": {
+  "target": "object",
+  "params": []
+ },
+ "object.wait_exists": {
+  "target": "object",
+  "params": []
+ },
+ "object.wait_hidden": {
+  "target": "object",
+  "params": []
+ },
+ "object.wait_visible": {
+  "target": "object",
+  "params": []
+ },
+ "object.write": {
+  "target": "object",
+  "params": [
+   "value"
+  ]
+ },
+ "runtime.log": {
+  "target": "",
+  "params": [
+   "message"
+  ]
+ },
+ "runtime.set": {
+  "target": "",
+  "params": [
+   "name",
+   "value"
+  ]
+ },
+ "runtime.wait": {
+  "target": "",
+  "params": [
+   "seconds",
+   "until_next",
+   "until"
+  ]
+ },
+ "vision.click_text": {
+  "target": "",
+  "params": [
+   "value",
+   "operation",
+   "region",
+   "lang"
+  ]
+ },
+ "vision.color": {
+  "target": "",
+  "params": [
+   "region"
+  ]
+ },
+ "vision.compare": {
+  "target": "",
+  "params": [
+   "reference",
+   "actual",
+   "region"
+  ]
+ },
+ "vision.find": {
+  "target": "pattern",
+  "params": [
+   "similarity",
+   "region",
+   "frames",
+   "movement"
+  ]
+ },
+ "vision.find_all": {
+  "target": "pattern",
+  "params": [
+   "similarity",
+   "region"
+  ]
+ },
+ "vision.find_text": {
+  "target": "",
+  "params": [
+   "value",
+   "region",
+   "lang"
+  ]
+ },
+ "vision.ocr": {
+  "target": "",
+  "params": [
+   "region",
+   "lang"
+  ]
+ },
+ "vision.screenshot": {
+  "target": "",
+  "params": [
+   "path",
+   "region",
+   "note"
+  ]
+ },
+ "vision.video_find": {
+  "target": "pattern",
+  "params": [
+   "source",
+   "similarity",
+   "region",
+   "frames",
+   "movement",
+   "stride"
+  ]
+ },
+ "vision.wait_text": {
+  "target": "",
+  "params": [
+   "value",
+   "region",
+   "lang"
+  ]
+ },
+ "web.close": {
+  "target": "",
+  "params": []
+ },
+ "web.dialog": {
+  "target": "",
+  "params": [
+   "policy",
+   "text"
+  ]
+ },
+ "web.dialog_text": {
+  "target": "",
+  "params": []
+ },
+ "web.history": {
+  "target": "",
+  "params": [
+   "direction"
+  ]
+ },
+ "web.navigate": {
+  "target": "",
+  "params": [
+   "url",
+   "keep"
+  ]
+ },
+ "web.open": {
+  "target": "",
+  "params": [
+   "browser",
+   "endpoint",
+   "profile",
+   "offline"
+  ]
+ },
+ "web.pdf": {
+  "target": "",
+  "params": [
+   "path"
+  ]
+ },
+ "web.press": {
+  "target": "",
+  "params": [
+   "keys"
+  ]
+ },
+ "web.recorded_page": {
+  "target": "",
+  "params": [
+   "index",
+   "url",
+   "follow",
+   "must_open"
+  ]
+ },
+ "web.screenshot": {
+  "target": "",
+  "params": [
+   "path",
+   "full_page",
+   "note"
+  ]
+ },
+ "web.scroll_to": {
+  "target": "",
+  "params": [
+   "point"
+  ]
+ },
+ "web.storage": {
+  "target": "",
+  "params": [
+   "area",
+   "operation",
+   "key",
+   "value"
+  ]
+ },
+ "web.tab": {
+  "target": "",
+  "params": [
+   "operation",
+   "index",
+   "url",
+   "match"
+  ]
+ },
+ "web.title": {
+  "target": "",
+  "params": []
+ },
+ "web.type": {
+  "target": "",
+  "params": [
+   "text"
+  ]
+ },
+ "web.url": {
+  "target": "",
+  "params": []
+ },
+ "web.viewport": {
+  "target": "",
+  "params": [
+   "width",
+   "height"
+  ]
+ },
+ "web.wait_load": {
+  "target": "",
+  "params": [
+   "calm"
+  ]
+ },
+ "web.wait_text": {
+  "target": "",
+  "params": [
+   "expected",
+   "present"
+  ]
+ },
+ "web.wheel": {
+  "target": "",
+  "params": [
+   "direction",
+   "amount"
+  ]
+ },
+ "web.window": {
+  "target": "",
+  "params": [
+   "state"
+  ]
+ },
+ "web.zoom": {
+  "target": "",
+  "params": [
+   "percent"
+  ]
+ },
+ "windows.clipboard": {
+  "target": "",
+  "params": [
+   "text",
+   "operation"
+  ]
+ },
+ "windows.keyboard": {
+  "target": "",
+  "params": [
+   "keys"
+  ]
+ },
+ "windows.launch": {
+  "target": "",
+  "params": [
+   "executable",
+   "args"
+  ]
+ },
+ "windows.mouse": {
+  "target": "",
+  "params": [
+   "operation",
+   "x",
+   "y",
+   "to_x",
+   "to_y",
+   "amount"
+  ]
+ },
+ "windows.type_text": {
+  "target": "",
+  "params": [
+   "text"
+  ]
+ },
+ "windows.window": {
+  "target": "window",
+  "params": [
+   "operation",
+   "x",
+   "y",
+   "width",
+   "height",
+   "exact"
+  ]
+ }
+}

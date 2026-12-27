@@ -6,13 +6,13 @@ import sys
 from pathlib import Path
 
 NAME = "Xtudio"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 APP_ID = "Xtudio.Desktop"
 LAUNCHER = f"{NAME}.exe"
 ICON = Path(__file__).with_name("assets") / "icons" / "xtudio.ico"
 MAIN = Path(__file__).resolve().parents[1] / "main.py"
 FORMER_NAME = "RPA Studio " + "X"
-ADOPTED = "adopted_former_settings"
+ADOPTED, PLACES = "adopted_former_settings", "programs"
 
 
 def adopt_former(settings, former, folder):
@@ -30,6 +30,13 @@ def adopt_former(settings, former, folder):
     if source.is_file() and not (folder / source.name).exists():
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, folder / source.name)
+
+
+def tell_place(settings, root):
+    if (root / LAUNCHER).is_file():
+        former = settings.value(PLACES, [], type=list)
+        if former[:1] != [str(root)]:
+            settings.setValue(PLACES, [str(root), *(place for place in former if place != str(root))][:8])
 
 
 def start_command():

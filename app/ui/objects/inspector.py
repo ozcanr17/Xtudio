@@ -715,6 +715,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             position = (cursor.x(), cursor.y())
         self.send("poll", {"engine": self.engine, "mode": self.mode, "position": position, **self.scan_options()})
 
+    def receive_sites(self, sites):
+        found = [self.catalog.describe(site["page"], site["facts"], not site["facts"]["scan"]["live"] or not site["facts"]["scan"]["found"]) for site in sites]
+        if any(found):
+            self.catalog_updated()
+        return [group for group in found if group]
+
     def receive_entries(self, entries, select=False):
         chosen, found = self.entry(), None
         for raw in entries:
@@ -810,12 +816,18 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.status.setText(tr("{} pencere bulundu. Hedef pencereyi seç.", len(value)))
         elif command == "scan":
             rows = value["entries"] if isinstance(value, dict) else value
+            sites = self.receive_sites(value.get("sites", ()) if isinstance(value, dict) else ())
             self.receive_entries(rows)
             found = [entry for entry in rows if entry.get("present") is not False]
             visible = sum(bool(entry.get("visible")) for entry in found)
             verified = sum(bool(entry.get("locators")) for entry in found if entry.get("visible"))
             self.status.setText(tr("{} görünür nesne · {} benzersiz seçici", visible, verified) if found else
+                                tr("Nesne bulunamadı. Nedeni sağda, Bilgiler’de yazıyor.") if sites else
                                 tr("Anlamlı nesne bulunamadı. Sayfa yüklenince Canlı Tarama’yı dene."))
+            if isinstance(value, dict) and value.get("problem"):
+                self.status.setText(explain(value["problem"]), True)
+            if sites and not found and self.reveal(sites[-1]["id"]):
+                self.panel.show_view(1)
         elif command == "mode":
             self.mode = value["mode"]
             if self.mode == "collect":
@@ -862,7 +874,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 if self.engine == "windows" and not self.window_choice.count():
                     self.send("windows")
         elif command == "poll":
-            live_entries = []
+            live_entries, live_sites = [], []
             recorded_events = []
             closed = False
             if self.mode == "collect":
@@ -896,11 +908,14 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 elif kind == "live":
                     if self.mode == "live":
                         live_entries.append(entry)
+                elif kind == "site":
+                    live_sites.append(entry)
                 elif kind == "connection_closed":
                     closed = True
                 else:
                     recorded_events.append(entry)
-            if live_entries:
+            if live_entries or live_sites:
+                self.receive_sites(live_sites)
                 self.receive_entries(live_entries)
                 self.status.setText(tr("Canlı tarama açık."))
             if closed:

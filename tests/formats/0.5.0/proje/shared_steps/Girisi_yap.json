@@ -1,0 +1,18 @@
+{
+  "id": "6ab9dc6ce58146b38daf00e22e6d0066",
+  "case_id": "Girisi_yap",
+  "name": "Girisi yap",
+  "mode": "steps",
+  "steps": [
+    {
+      "id": "221a43d8d46d4eccad42a7945c934ec8",
+      "action": "object.write",
+      "target": "24a61b509a8849c89b8a686de1c6abdf",
+      "params": {
+        "value": "${kim}"
+      },
+      "enabled": true,
+      "name": "Adi yaz"
+    }
+  ]
+}

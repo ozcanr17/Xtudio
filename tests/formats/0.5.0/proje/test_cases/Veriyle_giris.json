@@ -1,0 +1,117 @@
+{
+  "id": "62f269182d774327a0e530ba7d3cfdd4",
+  "case_id": "Veriyle_giris",
+  "name": "Veriyle giris",
+  "mode": "steps",
+  "steps": [
+    {
+      "id": "e04881d36cc24cbebdf9e2efe1312218",
+      "action": "web.open",
+      "target": "",
+      "params": {
+        "browser": "chrome"
+      },
+      "enabled": true
+    },
+    {
+      "id": "a5d5d2490f514053b232c1eaa61d861c",
+      "action": "web.navigate",
+      "target": "",
+      "params": {
+        "url": "project:resources/demo/index.html"
+      },
+      "enabled": true
+    },
+    {
+      "id": "533371c73d404d7faeb4a865eb680203",
+      "action": "flow.shared",
+      "target": "",
+      "params": {
+        "shared": "6ab9dc6ce58146b38daf00e22e6d0066"
+      },
+      "enabled": true
+    },
+    {
+      "id": "40c98ae39d294d9187715405d6f2a674",
+      "action": "flow.if_variable",
+      "target": "",
+      "params": {
+        "variable": "pin",
+        "present": true
+      },
+      "enabled": true
+    },
+    {
+      "id": "8a13a9649d23442e8ef4a3ee4cd532f4",
+      "action": "object.write",
+      "target": "097d838e59b4441399009e520543225c",
+      "params": {
+        "value": "${pin}"
+      },
+      "enabled": true,
+      "level": 1
+    },
+    {
+      "id": "7b2ab61a8a574081acc4fe28cc60ea34",
+      "action": "flow.else",
+      "target": "",
+      "params": {},
+      "enabled": true
+    },
+    {
+      "id": "ed40927189764b869170a79f4f536e35",
+      "action": "runtime.log",
+      "target": "",
+      "params": {
+        "message": "pin yok"
+      },
+      "enabled": true,
+      "level": 1
+    },
+    {
+      "id": "77841256a8be4e9d873ced14025d010e",
+      "action": "comment",
+      "target": "",
+      "params": {
+        "text": "Not"
+      },
+      "enabled": true
+    },
+    {
+      "id": "a5476cdde1df4c7fb35c8f086338a6e0",
+      "action": "runtime.wait",
+      "target": "",
+      "params": {
+        "seconds": 0.1
+      },
+      "enabled": false
+    },
+    {
+      "id": "9b6326aa077d46129d87857a9aace2bf",
+      "action": "object.click",
+      "target": "87a2c43d8eaa4ee79add2993e58df24c",
+      "params": {},
+      "enabled": true
+    },
+    {
+      "id": "79eedd5fade146beb50b192c972c799b",
+      "action": "assert.title",
+      "target": "",
+      "params": {
+        "expected": "Operations Console"
+      },
+      "enabled": true,
+      "store": "baslik",
+      "retries": 1,
+      "timeout": 5,
+      "breakpoint": false
+    }
+  ],
+  "description": "Butun alanlar",
+  "tags": [
+    "web"
+  ],
+  "timeout": 60,
+  "data": "resources/test_data/kisiler.csv",
+  "failure_policy": "continue"
+}

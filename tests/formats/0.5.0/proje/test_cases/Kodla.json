@@ -1,0 +1,8 @@
+{
+  "id": "b8d7cf2af32947048bb49c6b606f42a6",
+  "case_id": "Kodla",
+  "name": "Kodla",
+  "mode": "python",
+  "steps": [],
+  "script": "test_cases/Kodla.py"
+}

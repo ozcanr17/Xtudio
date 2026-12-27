@@ -2,6 +2,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
+from app.identity import VERSION
 from app.language import folded, tr
 from app.ui.components.keys import key_text
 from app.ui.objects.object_panel import line, scroll_area
@@ -24,6 +25,7 @@ TOPICS = (
         ("text", tr("Adını değiştir"), tr("Görünen ad listede ve adımlarda, değişken adı kodda kullanılır. Anlaşılır adlar testi okumayı kolaylaştırır.")),
         ("group", tr("Ağacı düzenle"), tr("Ctrl veya Shift ile birkaç nesne seç, birlikte taşı, grupla veya sil. Sağ tık menüsünde sıralama, grubu dağıtma ve nesneyi kullanan testler de var.")),
         ("target", tr("Yeniden seç"), tr("Site değişince nesneye sağ tıkla ve Sayfada yeniden seç de. Adı ve testlerdeki adımları aynı kalır.")),
+        ("site", tr("Site taranamıyorsa"), tr("Ağaçta sayfayı veya siteyi seç, Bilgiler sekmesine bak. Neyle yazıldığı ve nesnelerin neden görünmediği orada yazar. Bilgileri kopyala düğmesiyle geliştiriciye gönderebilirsin.")),
         ("link", tr("Seçici sekmesi"), tr("Nesnenin sayfadaki adresini gösterir. Bir adım nesneyi bulamıyorsa buradan başka bir seçici deneyebilir veya kendi seçicini yazabilirsin."))),
      tr("Windows uygulamaları için hedef türünü Windows penceresi yap.")),
     ("image", tr("Görseller"), tr("Seçici ile bulunamayan yerlerde Xtudio ekrana bakar ve verdiğin görüntüyü arar."), "images", (
@@ -102,6 +104,12 @@ TOPICS = (
         ("save", "variables, configuration", tr("Ortamlara göre değişen değerler ve çalışma ayarları.")),
         ("page", "reports", tr("Çalıştırma sonuçları ve ekran görüntüleri."))),
      tr("Menüdeki ZIP olarak dışa aktar, projeyi tek dosyada toplar.")),
+    ("refresh", tr("Güncelleme"), tr("Kurulu sürüm: Xtudio {}. Güncelleme yalnız programı değiştirir; projelerin, ayarların ve kayıtlı parolaların yerinde kalır.", VERSION), "", (
+        ("download", tr("Yeni paketi çıkar"), tr("Yeni sürümün ZIP dosyasını boş bir klasöre çıkar. Kurulu klasörün üzerine çıkarma.")),
+        ("run", tr("Kur.bat dosyasını aç"), tr("Xtudio’yu kapat, çıkardığın klasördeki Kur.bat dosyasına çift tıkla. Kurulu Xtudio’yu kendisi bulur, önce yedek alır, sonra günceller.")),
+        ("check", tr("Kendini dener"), tr("Yeni sürüm bu bilgisayarda açılmazsa eski sürüm kendiliğinden geri gelir.")),
+        ("undo", tr("Eski sürüme dön"), tr("Kurulu klasördeki Kur.bat dosyasını aç. Bir önceki sürüme dönmeyi sorar, projelerin yine değişmez."))),
+     tr("Yedekler %LOCALAPPDATA%\\Xtudio\\yedek klasöründe durur. İstediğin zaman silebilirsin.")),
 )
 KEYS = ((tr("Testi çalıştır"), "F5"), (tr("Adım adım çalıştır"), "F6"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
         (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak Seç"), "Ctrl+1"), (tr("Çoklu Seç"), "Ctrl+3"),

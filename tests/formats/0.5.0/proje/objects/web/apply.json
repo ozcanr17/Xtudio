@@ -1,0 +1,12 @@
+{
+  "id": "b1abefb756f14781818e24b84565343c",
+  "key": "apply",
+  "name": "apply",
+  "engine": "web",
+  "locator": {
+    "kind": "testid",
+    "value": "apply"
+  },
+  "alternatives": [],
+  "metadata": {}
+}

@@ -1,0 +1,89 @@
+{
+  "id": "f532063e7f5349ecbb3ba8defece62a5",
+  "case_id": "TC_001_Login",
+  "name": "Oturum aç ve ayarı uygula",
+  "mode": "steps",
+  "steps": [
+    {
+      "id": "06be20614f334e8ea95a739f7e29a24e",
+      "action": "web.open",
+      "target": "",
+      "params": {
+        "browser": "chrome",
+        "offline": true
+      },
+      "enabled": true
+    },
+    {
+      "id": "4d980daadb2a4527a2db1337ad9dfb77",
+      "action": "web.navigate",
+      "target": "",
+      "params": {
+        "url": "project:resources/demo/index.html"
+      },
+      "enabled": true
+    },
+    {
+      "id": "1d807f2884bf4999aebdac0191fd0f7c",
+      "action": "library.call",
+      "target": "operations.sign_in",
+      "params": {
+        "args": [
+          "${operator}",
+          "${fixture_pin}"
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "id": "211b87bfac184db69f7f944b9525f3a5",
+      "action": "object.wait_visible",
+      "target": "db8148bc06134284b664572dbdb6232a",
+      "params": {},
+      "enabled": true
+    },
+    {
+      "id": "7575491bd2794a6db2f8be119143eff0",
+      "action": "object.select",
+      "target": "24138a5e992542ad929450a3467022eb",
+      "params": {
+        "value": "Automatic"
+      },
+      "enabled": true
+    },
+    {
+      "id": "0cbc60a6da4a4f3c8443196046aa0dfc",
+      "action": "object.click",
+      "target": "b1abefb756f14781818e24b84565343c",
+      "params": {},
+      "enabled": true
+    },
+    {
+      "id": "93922ffcf03547039cddd2f51de4a85d",
+      "action": "object.wait_visible",
+      "target": {
+        "engine": "web",
+        "locator": {
+          "kind": "text",
+          "value": "Active"
+        }
+      },
+      "params": {},
+      "enabled": true
+    },
+    {
+      "id": "022e94d9629e4291808a500a58a1a362",
+      "action": "assert.text",
+      "target": "b9e12f764b4248889abca54102a390a5",
+      "params": {
+        "expected": "Active"
+      },
+      "enabled": true
+    }
+  ],
+  "description": "Yerel web örneğinde oturum açın ve uygulama ayarını doğrulayın.",
+  "tags": [
+    "web",
+    "smoke"
+  ]
+}

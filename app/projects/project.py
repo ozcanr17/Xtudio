@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from app.language import folded, tr
 
-VERSION = 1
+VERSION, UPGRADES = 1, {}
 FOLDERS = {
     "Test Cases": "test_cases", "Test Suites": "test_suites", "Shared Steps": "shared_steps",
     "Web Objects": "objects/web", "Windows Objects": "objects/windows",
@@ -24,7 +24,9 @@ FOLDERS = {
 }
 AUTHORING_FOLDERS = ("test_cases", "shared_steps", "test_suites", "objects", "images", "regions",
                      "libraries", "variables", "configuration", "resources")
-INTERNAL_FOLDERS = {".studio", "downloads", "logs", "reports", "screenshots", "__pycache__", ".git", ".svn"}
+OUTPUT_FOLDERS = {"downloads", "logs", "reports", "screenshots", "__pycache__", ".git", ".svn"}
+INTERNAL_FOLDERS = {".studio", *OUTPUT_FOLDERS}
+BACKUPS = ".studio/yedek"
 LOCAL_VALUES = "variables/environments/local.json"
 DEFAULTS = {
     "variables/global.json": {}, "configuration/browser.json": {"browser": "chrome"},
@@ -52,6 +54,13 @@ def read_json(path: Path):
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise ProjectError(f"{path.name}: {exc}") from exc
+
+
+def holds(path, data):
+    try:
+        return path.is_file() and read_json(path) == data
+    except ProjectError:
+        return False
 
 
 def signature(path):
@@ -118,6 +127,25 @@ def json_files(folder):
             yield entry
 
 
+def archive(root, target, excluded=OUTPUT_FOLDERS, skipped=lambda relative: relative.startswith(f"{BACKUPS}/")):
+    root, target = Path(root).resolve(), Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".zip", delete=False) as temporary:
+        staging = Path(temporary.name)
+    try:
+        with zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as packed:
+            for folder, folders, names in os.walk(root):
+                folders[:] = sorted(name for name in folders if name not in excluded and not os.path.isjunction(os.path.join(folder, name)))
+                for path in (Path(folder, name) for name in sorted(names)):
+                    relative = path.relative_to(root).as_posix()
+                    if path != staging and not skipped(relative) and path.resolve().is_relative_to(root):
+                        packed.write(path, relative)
+        staging.replace(target)
+    finally:
+        staging.unlink(missing_ok=True)
+    return target
+
+
 def slug(name: str) -> str:
     value = re.sub(r"[^\w.-]+", "_", name.strip(), flags=re.UNICODE).strip("._-")[:LONGEST_NAME].rstrip("._-")
     if not value or value.split(".")[0].upper() in {
@@ -157,6 +185,15 @@ class Project:
         if type(version) is not int or not 1 <= version <= VERSION:
             raise ProjectError(f"Unsupported project format: {version}")
         self.broken = {}
+        if version < VERSION:
+            self._upgrade(version)
+
+    def _upgrade(self, version):
+        archive(self.root, self.path(f"{BACKUPS}/surum-{version}-{time.strftime('%Y%m%d-%H%M%S')}.zip"))
+        for step in range(version, VERSION):
+            UPGRADES[step](self)
+            self.metadata = {**self.metadata, "version": step + 1}
+            self.save("project.json", self.metadata)
 
     @property
     def name(self):
@@ -520,21 +557,8 @@ class Project:
         target = Path(target).expanduser().resolve()
         if target.is_relative_to(self.root):
             raise ProjectError("Save the archive outside the project folder.")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".zip", delete=False) as temporary:
-            staging = Path(temporary.name)
-        try:
-            with zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED) as archive:
-                excluded = {".git", ".svn", ".studio", "__pycache__"} if include_outputs else INTERNAL_FOLDERS
-                for path in sorted(self.root.rglob("*")):
-                    parts = path.relative_to(self.root).parts
-                    if "/".join(parts) == LOCAL_VALUES and not include_local:
-                        continue
-                    if path.is_file() and not excluded.intersection(parts) and path.resolve().is_relative_to(self.root):
-                        archive.write(path, Path(*parts).as_posix())
-            staging.replace(target)
-        finally:
-            staging.unlink(missing_ok=True)
+        archive(self.root, target, {".git", ".svn", ".studio", "__pycache__"} if include_outputs else INTERNAL_FOLDERS,
+                lambda relative: relative == LOCAL_VALUES and not include_local)
 
     @classmethod
     def import_zip(cls, source, destination):
@@ -545,9 +569,9 @@ class Project:
         with tempfile.TemporaryDirectory(dir=root.parent) as work:
             staged = Path(work) / "project"
             staged.mkdir()
-            with zipfile.ZipFile(source) as archive:
+            with zipfile.ZipFile(source) as packed:
                 names = set()
-                for member in archive.infolist():
+                for member in packed.infolist():
                     raw = member.filename.replace("\\", "/")
                     segments = raw.rstrip("/").split("/")
                     if (any(part in {"", ".", ".."} or ":" in part or part.endswith((".", " "))
@@ -560,7 +584,7 @@ class Project:
                         target.mkdir(parents=True, exist_ok=True)
                     else:
                         target.parent.mkdir(parents=True, exist_ok=True)
-                        with archive.open(member) as src, target.open("xb") as out:
+                        with packed.open(member) as src, target.open("xb") as out:
                             shutil.copyfileobj(src, out)
             result = cls(staged)
             for folder in FOLDERS.values():

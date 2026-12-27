@@ -272,6 +272,15 @@ class WebCatalog:
             parent = group["id"]
         return parent
 
+    def describe(self, page, facts, create=True):
+        source = list(sources(group_path(page)))[-1][1]
+        group = next((group for group in self.groups.values() if group.get("source") == source), None)
+        if group is None and create:
+            group = self.groups[self._place(page, group_path(page))]
+        if group:
+            group["facts"] = facts
+        return group
+
     def _page_label(self, parent, name, url):
         above = [display_name(self.groups[parent])] if parent in self.groups else []
         used = [display_name(group) for group in self.groups.values() if group.get("parent") == parent] + above

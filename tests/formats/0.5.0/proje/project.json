@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "de79a3a071064aae9aae750ad3c20daa",
+  "name": "Bicim ornegi 0.5.0",
+  "order": {
+    "test_cases": [
+      "test_cases/Veriyle_giris.json"
+    ]
+  }
+}
