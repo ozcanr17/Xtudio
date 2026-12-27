@@ -1,7 +1,7 @@
 import re
 
 from app.language import tr
-from .errors import AutomationError
+from .errors import StepError
 
 NAMED = {"Enter": "ENTER", "Tab": "TAB", "Escape": "ESC", "Space": "SPACE", "Backspace": "BACKSPACE", "Delete": "DELETE", "Insert": "INSERT",
          "Home": "HOME", "End": "END", "PageUp": "PGUP", "PageDown": "PGDN", "ArrowUp": "UP", "ArrowDown": "DOWN", "ArrowLeft": "LEFT",
@@ -41,7 +41,7 @@ def windows_keys(keys):
 
 
 def unknown_keys(keys):
-    return AutomationError(tr("“{}” diye bir tuş yok. Tuşu listeden seç veya klavyede bas.", keys))
+    return StepError(tr("“{}” diye bir tuş yok. Tuşu listeden seç veya klavyede bas.", keys))
 
 
 def lone_letter(keys):

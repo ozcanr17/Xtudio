@@ -12,7 +12,7 @@ from app.language import tr
 IMAGE_MATCH, IMAGE_TIMEOUT = 95, 2
 USE, CHECK = tr("Kullan ve oku"), tr("Kontrol et")
 REQUIRED = {
-    "web.navigate": ("url",), "web.pdf": ("path",), "web.type": ("text",), "windows.type_text": ("text",), "assert.file": ("path",), "web.window": ("state",), "web.press": ("keys",), "web.history": ("direction",), "web.viewport": ("width", "height"),
+    "web.navigate": ("url",), "web.pdf": ("path",), "web.type": ("text",), "windows.type_text": ("text",), "assert.file": ("path",), "assert.pdf_text": ("path", "expected"), "data.pdf_text": ("path",), "data.request": ("url",), "assert.request": ("url",), "web.window": ("state",), "web.press": ("keys",), "web.history": ("direction",), "web.viewport": ("width", "height"),
     "web.storage": ("area",), "web.scroll_to": ("point",),
     "object.write": ("value",), "object.append": ("value",), "object.select": ("value",),
     "object.press": ("value",), "object.read_attribute": ("value",), "object.read_css": ("value",),
@@ -59,7 +59,7 @@ READS = {**dict.fromkeys(("web.url", "web.title", "web.dialog_text", "vision.col
                           "vision.video_find", "audio.signal", "audio.web_signal", "library.call", "object.read_attribute", "object.read_css",
                           "object.bounds", "object.media_state", "object.media_signal", "object.exists", "object.visible", "object.enabled",
                           "object.checked", "object.selected", "object.row_count")),
-         **dict.fromkeys(("data.part", "data.calculate", "data.make")), "windows.window": ("islem", ("bounds", "exists")), "windows.clipboard": ("islem", ("read",)),
+         **dict.fromkeys(("data.part", "data.calculate", "data.make", "data.pdf_text", "data.request")), "windows.window": ("islem", ("bounds", "exists")), "windows.clipboard": ("islem", ("read",)),
          "web.tab": ("islem", ("list",)), "web.storage": ("islem", ("read",))}
 SHORTCUTS = tuple((name, shown_keys(name)) for name in (
     "Enter", "Tab", "Escape", "Space", "Control+A", "Control+C", "Control+V", "Control+X", "Control+Z", "Control+S", "Alt+Tab", "Alt+F4",
@@ -142,7 +142,7 @@ LOUDNESS = (("kisik", tr("Çok kısık ses yeter"), .001), ("normal", tr("Normal
 LOUDNESS_LABEL = tr("Ne kadar ses yeterli?")
 LOUDNESS_HINT = tr("Ses bu düzeye ulaşırsa “ses var” sayılır. Emin değilsen Normal kalsın. İstersen 0 ile 1 arasında bir sayı da yazabilirsin; 1 en yüksek sestir.")
 NUMBERS = {"seconds", "threshold", "index", "width", "height", "percent", "minimum", "maximum", "tolerance", "row",
-           "column", "x", "y", "frames", "movement", "stride", "similarity"}
+           "column", "x", "y", "frames", "movement", "stride", "similarity", "status"}
 FLAGS = {"offline", "full_page"}
 PATHS = {"path": "save", "source": "file", "reference": "reference", "executable": "program", "profile": "folder"}
 TEXTS = {"url", "text", "message", "path", "executable", "keys", "destination", "lang", "reference", "endpoint",
@@ -215,7 +215,7 @@ class Operation:
                     params[field.param] = value
         for field in fields:
             if field.required and field.param not in params:
-                raise ValueError(tr("{} alanını doldurun.", field.label))
+                raise ValueError(tr("{} alanını doldur.", field.label))
         return self.actions[variant], params
 
     def read(self, action, params):
@@ -257,6 +257,14 @@ LOOK = Field("soru", tr("Sonuçta neye bakacaksın?"), "note", hint=tr("İsteğe
 LOOK_HINT = tr("Neye bakacağını yazarsan adım, sen bakana kadar Koşum’da “Bakılacak” görünür. Resme bakıp Uygun veya Sorunlu der, yorumunu yazarsın.")
 KEPT = tr("Ayrıca dosyaya kaydet")
 KEPT_HINT = tr("Boşsa görüntü yalnız sonuçlarda durur")
+PDF_FILE = Field("dosya", tr("PDF dosyası"), "path", "pdf", required=True, hint=tr("Örnek: downloads/*.pdf"))
+ASKED = (Field("adres", tr("Adres"), "url", required=True, hint="https://"),
+         Field("yontem", tr("Ne yapılsın?"), "method", "choice", "GET", choices=(
+             ("GET", tr("Bilgi al (GET)")), ("POST", tr("Yeni kayıt gönder (POST)")), ("PUT", tr("Kaydı değiştir (PUT)")),
+             ("PATCH", tr("Kaydın bir bölümünü değiştir (PATCH)")), ("DELETE", tr("Kaydı sil (DELETE)")))),
+         Field("veri", tr("Gönderilecek veri"), "body", "lines", hint='{"ad": "${ad}"}', when={"yontem": ("POST", "PUT", "PATCH", "DELETE")}))
+ASKED_MORE = (Field("basliklar", tr("Başlıklar (her satıra bir tane)"), "headers", "lines", hint="Authorization: Bearer ${env:API_KEY}"),
+              Field("kod", tr("Beklenen yanıt kodu"), "status", "number", hint=tr("Boş bırakırsan 200 ile 299 arası")))
 SPECIFIC = (
     Operation("gorunuyorsa", tr("Nesne veya görsel görünüyorsa"), USE, "flow.if_visible", (
         SEEN, Field("saniye", APPEAR_LABEL, "seconds", "number", 2)), topic=tr("Koşul"), description=IF_VISIBLE),
@@ -297,8 +305,20 @@ SPECIFIC = (
         Field("gun", tr("Kaç gün sonra? (0 bugün, -1 dün)"), "days", "number", 0, when={"tur": ("tarih",)}),
         Field("bicim", tr("Yazılışı"), "form", "choice", "nokta", choices=(("nokta", "31.12.2026"), ("cizgi", "2026-12-31"), ("egik", "31/12/2026")), when={"tur": ("tarih",)})),
         topic=READING, description=tr("Her çalıştırmada yeni bir değer verir. Aynı kullanıcı adıyla ikinci kez kayıt olamama gibi sorunları önler.")),
+    Operation("api_istegi_gonder", tr("API isteği gönder"), USE, "data.request", (
+        *ASKED, Field("alan", tr("Yanıttan ne alınsın?"), "field", hint=tr("Boşsa yanıtın hepsi")), *ASKED_MORE), topic=READING,
+        description=tr("Bir servise tarayıcı açmadan istek gönderir ve yanıtını verir. Yanıtı saklarsan ${yanit.alan} yazarak kullanabilirsin.")),
+    Operation("api_yanitini_kontrol_et", tr("API yanıtını kontrol et"), CHECK, "assert.request", (
+        *ASKED, Field("alan", tr("Yanıttaki alan"), "field", hint=tr("Örnek: siparis.durum")),
+        Field("beklenen", tr("Beklenen değer"), "expected", hint=tr("Boş bırakırsan yalnız isteğin başarılı olduğuna bakılır")), *ASKED_MORE), topic=tr("Sunucu"),
+        description=tr("Servise istek gönderir ve yanıtında beklenen değerin olup olmadığını doğrular.")),
+    Operation("pdf_yazisini_oku", tr("PDF yazısını oku"), USE, "data.pdf_text", (PDF_FILE,), topic=tr("Dosya"),
+        description=tr("PDF dosyasındaki bütün yazıyı verir. İçinden bir bölümünü almak için sonra Yazının bir bölümünü al adımını kullan.")),
+    Operation("pdfte_yazi_var_mi", tr("PDF’te yazı var mı"), CHECK, "assert.pdf_text", (
+        PDF_FILE, Field("beklenen", tr("Aranan yazı"), "expected", required=True)), topic=tr("Dosya"),
+        description=tr("İndirilen faturanın veya raporun içinde beklenen yazının geçtiğini doğrular. Harf büyüklüğü ve boşluklar önemli değildir.")),
     Operation("dosyadaki_her_satir_icin", tr("Dosyadaki her satır için"), USE, "flow.each_row", (
-        Field("dosya", tr("Veri dosyası (CSV, JSON, TXT)"), "file", "file", required=True), ROUND_ERROR,
+        Field("dosya", tr("Veri dosyası (Excel, CSV, JSON, TXT)"), "file", "table", required=True, hint=tr("Excel’de ilk sayfanın ilk satırı sütun adlarıdır")), ROUND_ERROR,
         Field("ad", tr("Satırın adı"), "name", "advanced", "satir")), topic=tr("Tekrar"),
         description=tr("İçindeki adımları dosyadaki her satır için bir kez çalıştırır.")),
     Operation("listedeki_her_deger_icin", tr("Listedeki her değer için"), USE, "flow.each_value", (
@@ -556,31 +576,33 @@ SECTIONS = {
 FAMILIES = {
     "wait": ("web.wait_", "object.wait_", "vision.wait_", "runtime.wait"), "check": ("assert.",),
     "write": ("object.write", "object.append", "object.clear", "object.press", "web.press", "web.type"),
-    "media": ("assert.file", "data.line", "web.pdf", "object.upload", "object.download", "object.media_", "audio."), "screen": ("object.screenshot", "object.highlight", "web.screenshot", "vision."),
+    "media": ("assert.file", "assert.pdf_text", "data.pdf_text", "data.line", "web.pdf", "object.upload", "object.download", "object.media_", "audio."), "screen": ("object.screenshot", "object.highlight", "web.screenshot", "vision."),
     "value": ("object.exists", "object.visible", "object.enabled", "object.checked", "object.selected", "web.dialog_text", "object.read", "object.options", "object.cell", "object.bounds", "object.row_count", "vision.ocr", "vision.color", "web.url", "web.title", "runtime.", "data."),
     "click": ("object.", "vision.click_text"), "shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "windows": ("windows.",), "library": ("library.",),
 }
 KEYWORDS = {
-    "tikla": "bas dokun dugme buton klik click", "gorsele_tikla": "bas dokun resim ikon click", "gorunurse_tikla": "varsa tikla cerez reklam", "yaz": "doldur gir form metin type input",
+    "tikla": "bas dokun dugme buton klik click", "gorsele_tikla": "bas dokun resim ikon click", "gorunurse_tikla": "varsa tikla cerez reklam", "yaz": "doldur gir form metin parola sifre type input",
     "gorsele_yaz": "doldur gir type input", "tus_gonder": "bas enter tab klavye kisayol key", "tusa_bas": "enter tab esc klavye kisayol key", "sec": "liste acilir menu dropdown select",
     "isaretle": "kutu onay tik checkbox", "isareti_kaldir": "kutu onay tik checkbox", "uzerine_gel": "fare mouse hover", "surukle_ve_birak": "tasi drag drop", "gorseli_surukle": "tasi drag drop",
     "sayfaya_git": "url link adres site ac navigate", "yeni_sekme_ac": "tab url site", "sayfayi_yenile": "refresh reload f5", "onceki_sayfaya_don": "geri back", "sayfayi_kaydir": "scroll asagi yukari",
     "kaydir": "scroll asagi yukari", "bekle": "sure saniye dur sleep wait", "gorunmesini_bekle": "yuklenmesini cikmasini wait", "sayfanin_acilmasini_bekle": "sayfanin acilmasini yuklenmesini gecis dogru sayfa mi web adresi url kontrol degisti yonlendi wait", "sayfa_adresini_dogrula": "url dogru sayfa mi link gecis", "sayfanin_yuklenmesini_bekle": "acilmasini wait load network",
     "sayfada_yazi_bekle": "gorunmesini kaybolmasini yukleniyor wait text", "sonraki_sayfaya_git": "ileri forward", "klavyeden_yaz": "type yazi gir", "fare_tekerlegini_cevir": "mouse scroll kaydir wheel", "basili_tut": "uzun bas long press hold",
-    "sayfayi_pdf_olarak_kaydet": "yazdir print cikti", "uyari_kutusunu_kontrol_et": "alert confirm popup mesaj", "dosyayi_kontrol_et": "indi mi download indirilen",
+    "sayfayi_pdf_olarak_kaydet": "yazdir print cikti", "uyari_kutusunu_kontrol_et": "alert confirm popup mesaj", "dosyayi_kontrol_et": "indi mi download indirilen", "pdf_yazisini_oku": "fatura belge dokuman metin al sakla", "pdfte_yazi_var_mi": "fatura belge dokuman metin dogrula",
+    "api_istegi_gonder": "rest json servis http get post istek at web servisi", "api_yanitini_kontrol_et": "rest json servis http get post istek dogrula web servisi",
     "sayfada_yaziyi_kontrol_et": "dogrula metin assert text", "durumu_kontrol_et": "dogrula gorunur var yok etkin assert", "metni_kontrol_et": "dogrula yazi esit assert", "degeri_kontrol_et": "dogrula esit assert",
     "gorunuyorsa": "eger varsa yoksa if", "gorsel_gorunuyorsa": "eger varsa yoksa if", "sayfada_yazi_varsa": "eger yoksa if", "degisken_varsa": "eger varsa yoksa tanimli bos dolu if", "deger_uyuyorsa": "eger esitse buyukse kucukse degisken if",
-    "degilse": "yoksa olmazsa else", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop", "listedeki_her_deger_icin": "dongu loop",
+    "degilse": "yoksa olmazsa else", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop data", "listedeki_her_deger_icin": "dongu loop",
     "metni_oku": "yazi al kopyala cek sakla degisken get", "degeri_oku": "al kopyala cek sakla degisken get", "secili_degeri_oku": "liste sakla get", "hucreyi_oku": "tablo sakla get", "sayfa_adresini_oku": "url sakla", "degisken_ata": "sakla kaydet tanimla variable set",
-    "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih random", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
+    "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih saat random eposta e-posta mail isim", "kutuphane_islevini_calistir": "python kod fonksiyon script javascript sql veritabani", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
     "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",
+    "gizlenmesini_bekle": "kaybolmasini yukleniyor bitmesini hidden wait", "hucre_metnini_dogrula": "tablo satir sutun assert", "tarayici_gorunumunu_boyutlandir": "mobil telefon tablet responsive ekran",
     "tarayici_ac": "chrome edge baslat", "tarayiciyi_kapat": "bitir cik", "windows_uygulamasini_ac": "program exe baslat", "klavye_kisayolu_gonder": "ctrl alt tus",
 }
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",
            "tarayici_iletisim_kutusunu_yonet", "tarayici_depolamasini_yonet", "cerezleri_temizle")
 REPLACED = {"sayfa_gecmisinde_gezin"}
 ALSO = {"page": ("sayfanin_acilmasini_bekle", "sayfanin_yuklenmesini_bekle", "sayfada_yazi_bekle", "sayfa_adresini_dogrula", "sayfa_basligini_dogrula", "sayfada_yaziyi_kontrol_et"),
-        "check": ("sayfanin_acilmasini_bekle", "dosyayi_kontrol_et")}
+        "check": ("sayfanin_acilmasini_bekle", "dosyayi_kontrol_et", "pdfte_yazi_var_mi")}
 PAGE_ORDER = ("sayfaya_git", "sayfanin_acilmasini_bekle", "sayfa_adresini_dogrula", "sayfa_basligini_dogrula", "sayfada_yaziyi_kontrol_et", "sayfanin_yuklenmesini_bekle", "sayfada_yazi_bekle",
               "sayfayi_yenile", "onceki_sayfaya_don", "sonraki_sayfaya_git", "sayfayi_kaydir", "fare_tekerlegini_cevir", "yeni_sekme_ac", "sekmeye_gec", "sekmeyi_kapat", "diger_sekmeleri_kapat")
 WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_yazi_gorunmesini_bekle", "gorseli_bekle", "gorselin_kaybolmasini_bekle"}
@@ -616,7 +638,7 @@ FREQUENT = {
     "video": MEDIA, "ses": MEDIA, "metin": (("metni_oku",), COMMON_CHECKS),
     "onay": (("isaretle", "isareti_kaldir", "tikla"), ("isareti_kontrol_et", STATE, IMAGE)),
     "secenek": (("isaretle", "tikla"), ("isareti_kontrol_et", STATE, IMAGE)),
-    "tablo": (("satirda_tikla", "hucreyi_oku", "satir_sayisini_oku", "metni_oku"), (STATE, "satir_sayisini_dogrula", IMAGE)),
+    "tablo": (("satirda_tikla", "hucreyi_oku", "satir_sayisini_oku", "metni_oku"), ("hucre_metnini_dogrula", "satir_sayisini_dogrula", STATE, IMAGE)),
     "dosya": (("dosya_yukle",), (STATE, IMAGE)), "sekme": (CLICKABLE, ("secimi_kontrol_et", STATE, IMAGE)),
     "kaydirici": (("yaz", "degeri_oku", "tus_gonder"), (STATE, VALUE, IMAGE)),
 }
@@ -700,7 +722,7 @@ class LibraryOperation(Operation):
     def build(self, values):
         given = {field.name: values[field.name] for field in self.fields if values.get(field.name) is not None and (field.required or values[field.name] != "")}
         if missing := next((field for field in self.fields if field.required and field.name not in given), None):
-            raise ValueError(tr("{} alanını doldurun.", missing.label))
+            raise ValueError(tr("{} alanını doldur.", missing.label))
         args = []
         for field in self.fields[:self.places]:
             if field.name not in given:

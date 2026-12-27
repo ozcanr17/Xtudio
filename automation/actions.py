@@ -1,4 +1,3 @@
-"""Shared action definitions for the step editor, Python and execution engine."""
 from dataclasses import dataclass
 
 
@@ -68,6 +67,8 @@ ACTIONS = {
     "data.part": Action("Take part of text", params=("text", "how", "mark", "end", "index")),
     "data.calculate": Action("Calculate", params=("left", "sign", "right")),
     "data.line": Action("Write line to file", params=("path", "text", "how"), retryable=False),
+    "data.pdf_text": Action("Read PDF text", params=("path",)),
+    "data.request": Action("Send HTTP request", params=("url", "method", "body", "field", "headers", "status"), retryable=False),
     "data.make": Action("Make a value", params=("kind", "length", "days", "form")),
     "runtime.log": Action("Write log message", params=("message",)),
     "runtime.wait": Action("Wait", params=("seconds", "until_next", "until")),
@@ -81,12 +82,14 @@ ACTIONS = {
     "assert.title": Action("Assert page title", params=("expected", "soft")),
     "assert.dialog": Action("Assert dialog text", params=("expected", "soft")),
     "assert.file": Action("Assert file exists", params=("path", "expected", "soft")),
+    "assert.pdf_text": Action("Assert PDF shows text", params=("path", "expected", "soft")),
     "assert.window_exists": Action("Assert window exists", "window", ("exact", "soft")),
     "assert.image": Action("Assert image exists", "pattern", ("similarity", "region", "soft")),
     "assert.similarity": Action("Assert image similarity", "pattern", ("expected", "region", "soft")),
     "assert.ocr": Action("Assert OCR text", params=("expected", "region", "lang", "soft")),
     "assert.screenshot": Action("Assert screenshot", params=("expected", "reference", "actual", "region", "soft")),
     "assert.response": Action("Assert HTTP response status", params=("url", "expected", "soft")),
+    "assert.request": Action("Assert HTTP response content", params=("url", "method", "body", "field", "expected", "headers", "status", "soft"), retryable=False),
 }
 for name, label, parameters, retryable in (
     ("click", "Click", ("must_change", "held", "at"), False), ("click_if_visible", "Click if visible", ("seconds",), False), ("double_click", "Double click", ("must_change", "held", "at"), False),

@@ -5,11 +5,12 @@ from datetime import datetime, timedelta
 
 from app.language import tr
 from app.projects.project import ProjectError
-from .errors import AutomationError
+from .errors import Mismatch
 from .flow import number, tidy
 
 DATES = {"nokta": "%d.%m.%Y", "cizgi": "%Y-%m-%d", "egik": "%d/%m/%Y"}
 LONGEST = 200
+SEALED = {".xlsx", ".xlsm", ".xls", ".pdf", ".docx"}
 
 
 def place(text, mark):
@@ -21,7 +22,7 @@ def place(text, mark):
         return exact, exact + len(mark)
     found = re.search(r"\s+".join(map(re.escape, mark.split())), text, re.IGNORECASE)
     if not found:
-        raise AutomationError(tr("“{}” okunan yazıda yok. Yazı: “{}”", mark, text[:80]))
+        raise Mismatch(tr("“{}” okunan yazıda yok. Yazı: “{}”", mark, text[:80]))
     return found.span()
 
 
@@ -31,7 +32,7 @@ def part(text, how="number", mark="", end="", index=1):
         try:
             return tidy(number(text))
         except ProjectError:
-            raise AutomationError(tr("Okunan yazıda sayı yok. Yazı: “{}”", text[:80])) from None
+            raise Mismatch(tr("Okunan yazıda sayı yok. Yazı: “{}”", text[:80])) from None
     if how == "after":
         return text[place(text, mark)[1]:].strip()
     if how == "before":
@@ -42,7 +43,7 @@ def part(text, how="number", mark="", end="", index=1):
     pieces = text.split() if how == "word" else [line.strip() for line in text.splitlines() if line.strip()]
     index = int(number(index))
     if not 1 <= abs(index) <= len(pieces):
-        raise AutomationError(tr("Yazıda {} parça var, {}. parça yok.", len(pieces), index))
+        raise Mismatch(tr("Yazıda {} parça var, {}. parça yok.", len(pieces), index))
     return pieces[index - 1 if index > 0 else index]
 
 
@@ -69,6 +70,8 @@ def make(kind="number", length=6, days=0, form="nokta"):
 
 def line(path, text, how="add"):
     path, fresh = path if path.suffix else path.with_suffix(".csv"), how == "new"
+    if path.suffix.lower() in SEALED:
+        raise ProjectError(tr("{} dosyasına satır eklenemez. Adını .csv ile bitir, o dosya da Excel’de açılır.", path.name))
     path.parent.mkdir(parents=True, exist_ok=True)
     start = fresh or not path.exists() or not path.stat().st_size
     coding, before = ("utf-8", b"\xef\xbb\xbf" if path.suffix.lower() == ".csv" else b"") if start else ending(path)

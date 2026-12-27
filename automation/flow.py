@@ -38,7 +38,12 @@ def load_rows(project, path):
         return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=mark, restval=""))
     if kind == ".txt":
         return read_text(file).splitlines()
-    raise ProjectError(tr("Veri dosyası CSV, JSON veya TXT olmalı."))
+    if kind in {".xlsx", ".xlsm"}:
+        from .documents import sheet_rows
+        return sheet_rows(file)
+    if kind in {".xls", ".xlsb"}:
+        raise ProjectError(tr("{} eski bir Excel biçiminde. Excel’de açıp .xlsx olarak kaydet.", file.name))
+    raise ProjectError(tr("Veri dosyası Excel, CSV, JSON veya TXT olmalı."))
 
 
 def column_key(name):

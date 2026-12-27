@@ -276,6 +276,20 @@ class FlowPageTests(StudioCase):
         StepTable.remember("bozuk")
         self.assertEqual(json.dumps(StepTable.chosen), json.dumps({key: {str(c): float(v) for c, v in sizes.items()} for key, sizes in json.loads(saved).items()}))
 
+    def test_a_typed_file_is_brought_into_the_project(self):
+        operation = next(item for item in registry().values() if item.actions.get(None) == "flow.each_row")
+        editor = FieldEditor(next(field for field in operation.fields if field.param == "file"), operation, project=self.project)
+        self.addCleanup(editor.deleteLater)
+        with tempfile.TemporaryDirectory() as folder:
+            outside = Path(folder) / "liste.csv"
+            editor.editor.setText(f'"{outside}"')
+            self.assertRaisesRegex(ValueError, "bulunamadı", editor.value)
+            outside.write_text("Ad\nAyşe\n", encoding="utf-8")
+            editor.settle()
+        self.assertEqual((editor.value(), load_rows(self.project, editor.value())), ("resources/documents/liste.csv", [{"Ad": "Ayşe"}]))
+        editor.settle()
+        self.assertEqual(editor.value(), "resources/documents/liste.csv")
+
     def test_cameras_are_listed_by_name(self):
         from app.ui.steps import operation_form
         editor = FieldEditor(next(field for field in VIDEO.fields if field.param == "source"), VIDEO, project=self.project)

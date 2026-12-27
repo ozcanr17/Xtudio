@@ -6,7 +6,6 @@ prepare()
 from test_condition import ConditionRunTests, css, when
 from test_feedback import StudioCase
 from test_flow import FlowPageTests, note, step
-from app.language import tr
 from app.projects.project import new_step, read_json
 from automation.errors import AutomationError
 from automation.flow import offered, strangers

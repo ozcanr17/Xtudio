@@ -2,7 +2,7 @@ import re
 
 from app.language import tr
 from app.projects.project import ProjectError
-from .errors import AutomationError
+from .errors import StepError, TargetError
 from .flow import number
 
 DATE = re.compile(r"(\d{1,2})[./ -](\d{1,2})[./ -](\d{4})")
@@ -71,9 +71,9 @@ def kept(kind, wanted, actual):
 
 def refused(kind, wanted, actual, secret=False):
     if kind in SAMPLES:
-        return AutomationError(tr("“{}” bu alana yazılamadı. Örnek: {}", wanted, SAMPLES[kind]))
+        return StepError(tr("“{}” bu alana yazılamadı. Örnek: {}", wanted, SAMPLES[kind]))
     if secret:
-        return AutomationError(tr("Yazılan değer alanda kalmadı. Alan daha kısa bir değer kabul ediyor veya sayfa değeri siliyor."))
+        return TargetError(tr("Yazılan değer alanda kalmadı. Alan daha kısa bir değer kabul ediyor veya sayfa değeri siliyor."))
     if not str(actual).strip():
-        return AutomationError(tr("“{}” yazıldı ama alan boş kaldı. Sayfa yazılanı siliyor olabilir.", wanted))
-    return AutomationError(tr("“{}” yazıldı ama alanda “{}” kaldı.", wanted, actual))
+        return TargetError(tr("“{}” yazıldı ama alan boş kaldı. Sayfa yazılanı siliyor olabilir.", wanted))
+    return TargetError(tr("“{}” yazıldı ama alanda “{}” kaldı.", wanted, actual))

@@ -1,4 +1,4 @@
-from .errors import AutomationError
+from .errors import StepError
 from app.language import tr
 from .names import CodeNames
 from .operations import free_operations, registry
@@ -41,7 +41,7 @@ def build(operation, args, kwargs):
     try:
         return finish(*bind(operation, args, kwargs))
     except ScriptError as exc:
-        raise AutomationError(str(exc)) from exc
+        raise StepError(str(exc)) from exc
 
 
 class Nesne:
@@ -66,9 +66,9 @@ class Nesne:
             return execute(f"{PAGE_OPEN.label}: {owner}", build(PAGE_OPEN, args, kwargs), "")
         operation, found = registry().get(name), known.find(owner)
         if found is None:
-            raise AutomationError(tr("“{}” projede kayıtlı bir nesne değil.", owner))
+            raise StepError(tr("“{}” projede kayıtlı bir nesne değil.", owner))
         if operation is None or operation.target_kind != "object":
-            raise AutomationError(tr("“{}” işlemi bu nesnede yok.", name))
+            raise StepError(tr("“{}” işlemi bu nesnede yok.", name))
         return execute(f"{operation.label}: {found.label}", build(operation, args, kwargs), found.target)
 
 
@@ -85,7 +85,7 @@ def free_call(operation):
 
 
 def empty_step(**_):
-    raise AutomationError(tr("Bu adım boş. İşlemini seç veya adımı sil."))
+    raise StepError(tr("Bu adım boş. İşlemini seç veya adımı sil."))
 
 
 def script_globals(runtime):
