@@ -1,11 +1,8 @@
-"""Open Xtudio from source or the portable folder."""
-from __future__ import annotations
-
 import argparse
 import os
 import sys
+import threading
 import traceback
-from pathlib import Path
 
 from app.bootstrap import ROOT, prepare, work_folder
 
@@ -36,13 +33,17 @@ def main(argv=None):
     os.environ["RPA_STUDIO_OWNER"] = str(os.getpid())
     os.environ[VARIABLE] = str(QSettings().value("language", "tr"))
     from app.ui.components.keys import KeyNames
+    from app import journal
     from app.ui.shell.studio import Studio
+    from automation.leftovers import sweep
 
     translator = QTranslator(application)
     if translator.load(f"qtbase_{language()}", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         application.installTranslator(translator)
     names = KeyNames(application)
     application.installTranslator(names)
+    journal.start(work_folder("logs"))
+    threading.Thread(target=sweep, daemon=True).start()
     studio = Studio()
     sys.excepthook = studio.unexpected
     if options.project:

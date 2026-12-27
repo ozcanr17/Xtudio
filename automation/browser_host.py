@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from app.bootstrap import ROOT, application_python
 from app.browser.browser_targets import browsers, executable, user_folder
 from app.language import tr
-from .errors import AutomationError
+from .errors import ComputerError
 
 PORT_FILE, STATE_FILE = "DevToolsActivePort", "state.json"
 START_LIMIT, WAKE_LIMIT, ALLOW_LIMIT = 25, 15, 90
@@ -135,7 +135,7 @@ def user_endpoint(channel, open_folder, checkpoint=lambda: None):
         start([str(executable(channel))])
         address = wait_for(lambda: open_address(channel), WAKE_LIMIT, checkpoint)
     if not address:
-        raise AutomationError(not_allowed(channel))
+        raise ComputerError(not_allowed(channel))
     folder = link_folder(open_folder, channel)
     if endpoint := linked(folder, address):
         return endpoint
@@ -144,7 +144,7 @@ def user_endpoint(channel, open_folder, checkpoint=lambda: None):
     if endpoint := wait_for(lambda: linked(folder, address) or read_file(folder).get("refused"), ALLOW_LIMIT, checkpoint):
         if endpoint.startswith("ws:"):
             return endpoint
-    raise AutomationError(tr("Tarayıcın bağlantıya izin vermedi. Tarayıcıda çıkan soruda izin ver’e basıp yeniden dene."))
+    raise ComputerError(tr("Tarayıcın bağlantıya izin vermedi. Tarayıcıda çıkan soruda izin ver’e basıp yeniden dene."))
 
 
 def wait_for(probe, limit, checkpoint=lambda: None):
@@ -211,7 +211,7 @@ def fresh_profile(folder):
 def launch(channel, profile, arguments=()):
     program = executable(channel)
     if program is None:
-        raise AutomationError("Chromium distribution is not found at the usual place.")
+        raise ComputerError("Chromium distribution is not found at the usual place.")
     profile = Path(profile)
     profile.mkdir(parents=True, exist_ok=True)
     if endpoint := address(profile):
@@ -221,7 +221,7 @@ def launch(channel, profile, arguments=()):
     start(command)
     if endpoint := wait_for(lambda: address(profile), START_LIMIT):
         return endpoint
-    raise AutomationError(tr("Tarayıcı açıldı ama ona bağlanılamadı. Açık tarayıcı pencerelerini kapatıp yeniden dene."))
+    raise ComputerError(tr("Tarayıcı açıldı ama ona bağlanılamadı. Açık tarayıcı pencerelerini kapatıp yeniden dene."))
 
 
 def start(command, **options):

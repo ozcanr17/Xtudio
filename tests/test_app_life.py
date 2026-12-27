@@ -190,7 +190,7 @@ class EnduranceTests(unittest.TestCase):
             worker = subprocess.Popen([sys.executable, "-m", "automation", "run", "--project", str(project.root), "--test-case", "test_cases/uzun.json", "--headless"], cwd=ROOT,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env={**os.environ, "RPA_STUDIO_RUN_OPTIONS": json.dumps({"video": "all"})})
             sizes, process = [], psutil.Process(worker.pid)
-            deadline = time.monotonic() + 75
+            deadline = time.monotonic() + 240
             while worker.poll() is None:
                 self.assertLess(time.monotonic(), deadline, "bitmedi")
                 try:

@@ -26,7 +26,6 @@ from app.projects.references import replace_in_code
 from app.projects.run_history import prune, runs
 from app.ui.components.sheet import Sheet
 from app.ui.components.waiting import waited
-from app.ui.shell.claim import Claim
 from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_table import CELL, NOTE
 from automation.diagnosis import diagnose
