@@ -74,6 +74,15 @@ def all_steps(case):
     return [*flattened(case.get("steps", [])), *case.get("remaining", [])]
 
 
+def waits_look(step):
+    return step.get("status") == "PASS" and bool(step.get("ask")) and (step.get("opinion") or {}).get("fine") is None
+
+
+def looks(report):
+    steps = [step for case in report["cases"] for step in all_steps(case)]
+    return sum(map(waits_look, steps)), sum((step.get("opinion") or {}).get("fine") is False for step in steps)
+
+
 def tally(steps):
     counts = Counter(step["status"] for step in steps if not step.get("inner"))
     return ", ".join(f"{counts[status]} {status_label(status).lower()}" for status in STEP_ORDER if counts[status])
@@ -124,6 +133,9 @@ def step_row(report, directory, step, embed):
     shot = picture(report, directory, step["screenshot"], embed) if step.get("screenshot") else ""
     verdict = step.get("diagnosis")
     note = f'<p class="note">{note}</p>' if note else ""
+    said, fine = (step.get("opinion") or {}).get("text"), (step.get("opinion") or {}).get("fine")
+    note += f'<p class="muted">{escape(tr("Soru: {}", step["ask"]))}</p>' if step.get("ask") else ""
+    note += f'<p class="{"note" if fine is False else "muted"}"><b>{escape(tr("Yorum") if fine is None else tr("Uygun") if fine else tr("Sorunlu"))}</b> {escape(said)}</p>' if said or fine is not None else ""
     note += f'<p class="muted"><b>{escape(heading(verdict))}</b>. {escape(verdict["text"])}</p>' if verdict else ""
     return (f'<tr><td>{escape(step.get("index"))}</td><td>{escape(step["description"])}{note}</td><td>{badge(step["status"])}</td>'
             f'<td>{escape(step.get("duration"))}</td><td>{shot}</td></tr>')

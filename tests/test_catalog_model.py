@@ -6,7 +6,7 @@ from app.bootstrap import prepare
 prepare()
 
 from app.projects.project import ProjectError
-from app.browser.web_catalog import WebCatalog, display_name, legacy_path
+from app.browser.web_catalog import WebCatalog, is_front, display_name, legacy_path
 
 HOME = "https://magaza.test/"
 
@@ -182,4 +182,19 @@ class CatalogModelTests(unittest.TestCase):
         pages = [group for group in catalog.groups.values() if group["kind"] == "page"]
         for group in pages:
             group["name"] = "Amazon"
-        self.assertEqual([catalog.shown_name(group) for group in pages], ["Ana sayfa", "B01", "B02", "s k=kupa"])
+        self.assertEqual([catalog.shown_name(group) for group in pages], ["www.amazon.test", "B01", "B02", "s k=kupa"])
+
+    def test_a_site_and_its_front_page_are_one_row(self):
+        site = "https://www.film.test/"
+        catalog = WebCatalog()
+        for name, path in (("Giriş", "tr/tr"), ("Ara", "tr/tr/filmler")):
+            catalog.ingest(raw(name, name, site + path, name) | {"site_key": "www.film.test", "site_url": site})
+        whole = next(group for group in catalog.groups.values() if group["kind"] == "site")
+        front, inner = catalog.children(whole["id"])
+        branches = catalog.shown_tree()
+        self.assertEqual((branches[None], branches[front["id"]]), ([front], [catalog.items[0], inner]))
+        self.assertEqual((catalog.shown_name(front), catalog.carrier(front), catalog.carrier(inner)), ("www.film.test", whole, inner))
+        self.assertEqual(catalog.shown_path(catalog.items[1]), [front, inner])
+        catalog.remove(catalog.carrier(front))
+        self.assertEqual((catalog.items, catalog.shown_tree()), ([], {}))
+        self.assertEqual([is_front(site + path) for path in ("", "tr", "en-us", "tr/tr", "urunler", "tr/urun", "tr?q=1")], [True, True, True, True, False, False, False])

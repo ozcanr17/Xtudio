@@ -20,10 +20,11 @@ from app.ui.editors.editors import Editor, make_target_entries
 from app.ui.editors.run_fields import RunSheet
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line
+from app.ui.steps.step_trace import StepTrace
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.test_steps import StepsView
 from app.ui.components.theme import colors, scaled
-from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, format_json, glyph_button, least_width, set_flag
+from app.ui.components.widgets import CodeEdit, GlideRow, Menu, Splitter, button, format_json, glyph_button, least_width, set_flag
 
 NEVER, STALE = tr("Henüz çalışmadı"), tr("Son değişiklikten sonra çalışmadı")
 BROKEN = (tr("Kod görünümünde düzeltilmesi gereken bir satır var. Adımlar son geçerli hâlinde duruyor. "
@@ -50,20 +51,20 @@ class StatusBadge(QLabel):
 class CaseHeader(QWidget):
     def __init__(self, title, menu, panel, settings=None):
         super().__init__()
-        row = QHBoxLayout(self)
+        row = GlideRow(self)
         row.setContentsMargins(16, 12, 12, 12)
         row.setSpacing(10)
         self.title = ElidedLabel(title)
         self.title.setObjectName("caseTitle")
         row.addWidget(self.title, 1)
+        self.panel_btn = button(tr("Adımı düzenle"), panel)
+        self.panel_btn.hide()
+        row.addWidget(self.panel_btn)
         self.badge = StatusBadge()
         row.addWidget(self.badge)
         self.views = QHBoxLayout()
         self.views.setSpacing(0)
         row.addLayout(self.views)
-        self.panel_btn = button(tr("Adımı düzenle"), panel)
-        self.panel_btn.hide()
-        row.addWidget(self.panel_btn)
         self.settings_label = tr("Test ayarları")
         self.settings_btn = button(self.settings_label, settings or menu, glyph="settings")
         self.settings_btn.setAccessibleName(self.settings_label)
@@ -129,7 +130,7 @@ class CaseEditor(Editor):
         content.addWidget(self.pages, 1)
         self.split.addWidget(middle)
         self.group = QButtonGroup(self)
-        self.script = self.code = self.names = None
+        self.script = self.code = self.names = self.trace = None
         self.inspector = inspector
         self.locked = self.syncing = self.broken = self.outdated = False
         self.removed = {}
@@ -140,7 +141,7 @@ class CaseEditor(Editor):
         details = {key: value for key, value in self.data.items() if key not in PROTECTED}
         self.details = CodeEdit(format_json(details), "json")
         self.details.setProperty("flat", True)
-        self.details.textChanged.connect(self.edit)
+        self.details.content_changed.connect(self.edit)
         self.pages.addWidget(self.details)
         self.panel.closed.connect(self.toggle_panel)
         self.split.addWidget(self.panel)
@@ -155,12 +156,15 @@ class CaseEditor(Editor):
         self.script = ScriptEdit(script.read_text(encoding="utf-8-sig"))
         self.build_names()
         self.script.completion_changed.connect(self.changed.emit)
-        self.script.textChanged.connect(self.changed_content)
+        self.script.content_changed.connect(self.changed_content)
         self.pages.addWidget(self.script)
         self.panel = StepPanel(self.project, inspector, add_label=tr("Koda ekle"), only_new=True)
         self.panel.created.connect(self.insert_action)
         self.panel.choice_changed.connect(self.changed.emit)
+        self.trace = StepTrace(self.project, lambda: self.data["name"])
+        self.pages.addWidget(self.trace)
         self.add_view(tr("Kod"), 0)
+        self.add_view(tr("Sonuç"), 1)
 
     def build_steps(self, inspector):
         self.steps = StepsView(self.project, self.data.setdefault("steps", []), inspector,
@@ -208,7 +212,7 @@ class CaseEditor(Editor):
     def add_view(self, label, page):
         control = button(label, lambda: self.show_view(page))
         control.setCheckable(True)
-        control.setProperty("segment", "first" if page == 0 and self.steps else "last" if self.steps else "only")
+        control.setProperty("segment", "first" if page == 0 else "last")
         self.group.addButton(control, page)
         self.header.views.addWidget(control)
         control.setChecked(page == 0)
@@ -429,12 +433,21 @@ class CaseEditor(Editor):
     def begin(self):
         self.running, self.outcome, self.stale = True, None, False
         self.note.hide()
+        self.forget()
         if self.steps:
-            self.steps.results.clear()
             self.steps.refresh()
+        if self.trace:
+            self.show_view(1)
         self.show_summary()
 
+    def forget(self):
+        for shown in filter(None, (self.steps and self.steps.results, self.trace)):
+            shown.clear()
+
     def mark(self, event):
+        if self.trace:
+            self.trace.mark(event)
+            self.show_summary()
         if self.steps:
             self.steps.mark(event)
             self.show_summary()
@@ -445,7 +458,11 @@ class CaseEditor(Editor):
             for key in [key for key, item in self.steps.results.items() if item["status"] == "RUNNING"]:
                 del self.steps.results[key]
             self.steps.refresh()
-        shown = self.steps and self.steps.counts()[2]
+        if self.trace:
+            for key in [key for key, item in self.trace.steps.items() if item["status"] == "RUNNING"]:
+                del self.trace.steps[key]
+            self.trace.load(self.trace.steps)
+        shown = (self.steps or self.trace).counts()[2]
         message = event.get("message") if event["status"] in {"FAIL", "ERROR"} and not shown else ""
         self.note.setText(explain(message) if message else "")
         self.note.setVisible(bool(message))
@@ -455,13 +472,15 @@ class CaseEditor(Editor):
         if outcome:
             if self.steps:
                 self.steps.results.update(results)
+            else:
+                self.trace.load(results)
             self.finish(outcome)
 
     def show_summary(self):
-        total, passed, failed = self.steps.counts() if self.steps else (0, 0, 0)
+        total, passed, failed = (self.steps or self.trace).counts() if self.steps or self.trace else (0, 0, 0)
         status = (self.outcome or {}).get("status")
         if self.running:
-            text, kind = tr("Çalışıyor, {} / {}", min(total, passed + failed + 1), total) if total else tr("Çalışıyor"), "running"
+            text, kind = tr("Çalışıyor, {} / {}", min(total, passed + failed + 1), total) if total and self.steps else tr("Çalışıyor"), "running"
         elif not status:
             text, kind = STALE if self.stale else NEVER, "muted"
         elif failed:

@@ -5,6 +5,9 @@ from app.language import tr
 ACTION_NAMES = {
     "web.open": "Tarayıcı aç", "web.close": "Tarayıcıyı kapat", "web.navigate": "Sayfaya git",
     "web.recorded_page": "Kayıtlı sayfaya geç", "web.scroll_to": "Sayfayı kaydır",
+    "web.wait_load": "Sayfanın yüklenmesini bekle", "web.wait_text": "Sayfada yazı bekle", "web.type": "Klavyeden yaz", "web.wheel": "Fare tekerleğini çevir",
+    "web.dialog_text": "Uyarı kutusunun yazısını oku", "web.pdf": "Sayfayı PDF olarak kaydet", "windows.type_text": "Açık pencereye yaz",
+    "assert.dialog": "Uyarı kutusunun yazısını doğrula", "assert.file": "Dosyanın bulunduğunu doğrula",
     "web.tab": "Sekmeleri yönet", "web.history": "Sayfa geçmişinde gezin",
     "web.viewport": "Tarayıcı görünümünü boyutlandır", "web.zoom": "Sayfayı yakınlaştır",
     "web.dialog": "Tarayıcı iletişim kutusunu yönet", "web.storage": "Tarayıcı depolamasını yönet",
@@ -18,12 +21,12 @@ ACTION_NAMES = {
     "audio.signal": "Windows sesini ölç", "audio.web_signal": "Web medyasının sesini ölç",
     "vision.color": "Ekran rengini oku", "vision.video_find": "Videoda görsel bul",
     "vision.find": "Ekranda görsel bul", "vision.find_all": "Tüm görsel eşleşmelerini bul",
-    "vision.screenshot": "Ekran görüntüsü al", "vision.ocr": "Ekrandaki yazıyı oku",
+    "vision.screenshot": "Ekranın veya bir bölgenin görüntüsünü al", "vision.ocr": "Ekrandaki yazıyı oku",
     "vision.find_text": "Ekranda yazı bul", "vision.wait_text": "Ekranda yazı görünmesini bekle", "vision.click_text": "Ekrandaki yazıya tıkla",
     "vision.compare": "Görselleri karşılaştır", "library.call": "Kütüphane işlevini çalıştır",
     "flow.if_visible": "Nesne görünüyorsa", "flow.if_text": "Sayfada yazı varsa", "flow.if_value": "Değer uyuyorsa", "flow.if_variable": "Değişken varsa", "flow.else": "Eğer değilse",
     "flow.shared": "Ortak adımları çalıştır", "flow.each_row": "Dosyadaki her satır için", "flow.each_value": "Listedeki her değer için", "flow.repeat": "Tekrarla",
-    "runtime.set": "Değişken ata", "data.part": "Yazının bir bölümünü al", "data.calculate": "Hesapla", "data.make": "Değer üret", "runtime.log": "İşlem günlüğüne yaz",
+    "runtime.set": "Değişken ata", "data.part": "Yazının bir bölümünü al", "data.calculate": "Hesapla", "data.make": "Değer üret", "runtime.log": "İşlem günlüğüne yaz", "data.line": "Dosyaya satır ekle",
     "runtime.wait": "Bekle", "comment": "Not ekle",
     "assert.equal": "Değerlerin eşitliğini doğrula", "assert.text": "Öğe metnini doğrula",
     "assert.text_contains": "Metnin bir bölümünü doğrula", "assert.visible": "Öğenin göründüğünü doğrula",
@@ -44,7 +47,7 @@ ACTION_NAMES = {
 }
 
 OBJECT_OPERATIONS = {
-    "click": "Tıkla", "click_if_visible": "Görünürse tıkla", "double_click": "Çift tıkla", "right_click": "Sağ tıkla", "open_tab": "Yeni sekmede aç",
+    "click": "Tıkla", "click_if_visible": "Görünürse tıkla", "double_click": "Çift tıkla", "right_click": "Sağ tıkla", "middle_click": "Orta tuşla tıkla", "hold": "Basılı tut", "open_tab": "Yeni sekmede aç",
     "hover": "Üzerine gel", "focus": "Odakla", "write": "Metin yaz", "append": "Metin ekle",
     "clear": "Alanı temizle", "press": "Tuşa bas", "read_text": "Metni oku",
     "read_value": "Değeri oku", "read_attribute": "Öznitelik oku", "read_css": "CSS özelliğini oku",
@@ -58,23 +61,38 @@ OBJECT_OPERATIONS = {
     "checked": "İşaretli mi kontrol et", "selected": "Seçili mi kontrol et",
     "wait_exists": "Öğenin bulunmasını bekle", "wait_visible": "Görünmesini bekle",
     "wait_hidden": "Gizlenmesini bekle", "wait_detached": "Kaldırılmasını bekle",
-    "highlight": "Öğeyi göster", "row_count": "Satır sayısını oku", "cell": "Hücreyi oku",
+    "highlight": "Öğeyi göster", "row_count": "Satır sayısını oku", "cell": "Hücreyi oku", "click_row": "Tablo satırında tıkla",
     "media_play": "Oynat", "media_pause": "Duraklat", "media_state": "Oynatma durumunu oku",
     "media_signal": "Ses sinyalini ölç", "media_seek": "Süreye git", "media_volume": "Ses düzeyini ayarla",
     "read_color": "Rengi oku",
 }
 
+SHOWN = {
+    "assert.color": "Ekran rengini kontrol et", "assert.audio": "Windows sesini kontrol et", "assert.equal": "İki değer eşit mi",
+    "assert.range": "Sayı aralıkta mı", "assert.window_exists": "Pencere açık mı", "assert.image": "Ekranda görsel var mı",
+    "assert.similarity": "Görselin benzerliğini kontrol et", "assert.ocr": "Ekrandaki yazıyı kontrol et", "assert.screenshot": "Ekran görüntüsünü karşılaştır",
+    "assert.response": "Sunucu yanıtını kontrol et", "assert.attribute": "HTML özelliğini kontrol et", "assert.css": "CSS özelliğini kontrol et",
+    "assert.table_rows": "Satır sayısını kontrol et", "assert.table_cell": "Hücredeki yazıyı kontrol et", "object.read_attribute": "HTML özelliğini oku",
+    "object.exists": "Var mı, sonucu oku", "object.visible": "Görünür mü, sonucu oku", "object.enabled": "Etkin mi, sonucu oku",
+    "object.checked": "İşaretli mi, sonucu oku", "object.selected": "Seçili mi, sonucu oku",
+    "object.wait_exists": "Sayfaya eklenmesini bekle", "object.wait_hidden": "Kaybolmasını bekle", "object.wait_detached": "Sayfadan kaldırılmasını bekle",
+    "object.highlight": "Çerçeveyle göster", "object.screenshot": "Nesnenin görüntüsünü al", "object.scroll": "Nesnenin içini kaydır", "object.scroll_into_view": "Görünene kadar kaydır",
+    "object.scroll_element_to": "Nesnenin içinde bir yere kaydır", "object.drag_by": "Tutup taşı (piksel)",
+    "web.dialog": "Uyarı kutusuna ne yanıt verilsin", "web.storage": "Site verilerini yönet", "web.viewport": "Sayfa boyutunu ayarla",
+    "windows.window": "Pencereyi yönet", "windows.mouse": "Fareyle tıkla, sürükle", "windows.clipboard": "Panoyu oku veya yaz",
+}
+
 FIELD_NAMES = {
     "how": "Ne alınsın?", "mark": "Hangi yazı?", "end": "Nereye kadar?", "sign": "İşlem", "kind": "Ne üretilsin?", "length": "Kaç karakter?", "days": "Kaç gün sonra? (0 bugün, -1 dün)", "form": "Yazılışı",
     "exact": "Pencere adı eşleşmesi", "to_x": "Bırakılacak yatay", "to_y": "Bırakılacak dikey", "amount": "Miktar",
-    "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "must_change": "Tıkladıktan sonra sayfa değişmeli", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
+    "similarity": "En az benzerlik (%)", "any_size": "Farklı boyutlarda ara", "must_change": "Tıkladıktan sonra sayfa değişmeli", "held": "Basılı tutulacak tuş", "at": "Nesnenin neresine?", "keep": "Sayfa zaten açıksa", "must_open": "Bu sürede açılmazsa", "calm": "Ne zaman tamam sayılsın?", "visible": "Görünür olsun", "present": "Yazı olsun", "left": "Karşılaştırılacak değer", "compare": "Karşılaştırma", "right": "Beklenen",
     "shared": "Ortak adımlar", "file": "Veri dosyası", "values": "Değerler", "count": "Kaç kez", "on_error": "Bir turda hata olursa",
     "variable": "Değişken", "url": "Sayfa adresi", "value": "Değer", "expected": "Beklenen değer",
     "actual": "Karşılaştırılan değer", "browser": "Tarayıcı", "endpoint": "CDP adresi",
     "profile": "Tarayıcı profili", "offline": "Çevrimdışı", "operation": "İşlem",
     "text": "Metin", "by": "Seçim ölçütü", "destination": "Bırakma hedefi",
     "until_next": "Sonraki nesne görünürse beklemeyi bitir", "until": "Görünmesi beklenen nesne",
-    "row": "Satır", "column": "Sütun", "seconds": "Süre (sn)", "threshold": "Sinyal eşiği",
+    "row": "Satır", "column": "Sütun", "part": "Satırda neye?", "note": "Sonuçta neye bakacaksın?", "seconds": "Süre (sn)", "threshold": "Sinyal eşiği",
     "process": "Süreç adı veya PID", "minimum": "En az", "maximum": "En çok",
     "region": "Ekran bölgesi", "source": "Video dosyası veya kamera",
     "frames": "Ardışık kare", "movement": "Kare başına hareket (piksel)",
@@ -102,7 +120,7 @@ def action_name(key):
 
 
 def action_label(key):
-    return tr(action_name(key))
+    return tr(SHOWN.get(key) or action_name(key))
 
 
 def status_label(key):

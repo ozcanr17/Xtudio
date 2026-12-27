@@ -1,9 +1,9 @@
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
 from app.language import tr
 from app.ui.components.sheet import text_label
 from app.ui.components.theme import colors, icon_pixmap, scaled
-from app.ui.components.widgets import button, glyph_button, muted
+from app.ui.components.widgets import GlideRow, button, glyph_button, muted
 
 
 class ResultStrip(QWidget):
@@ -15,7 +15,7 @@ class ResultStrip(QWidget):
         layout.setContentsMargins(8, 4, 8, 8)
         layout.addWidget(card)
         card.setProperty("strip", True)
-        row = QHBoxLayout(card)
+        row = GlideRow(card)
         row.setContentsMargins(12, 4, 6, 4)
         row.setSpacing(8)
         self.sign = QLabel()

@@ -9,12 +9,13 @@ from PySide6.QtCore import QSettings, QStandardPaths, QTimer, Qt
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from app.browser.browser_session import choice, run_options
+from app.browser.browser_session import FAILURES, choice, run_options
 from app.projects.draft import Draft
 from app.projects.image_links import stamp
 from app.projects.project import write_text
 from app.browser.web_recording import python_script
 from automation.messages import explain
+from automation.survival import pointless, worth_going_on
 from automation.steps import Walk, bounded_wait, following_target, idle, is_condition, merged_status, orphans, running, settled
 from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
@@ -26,7 +27,7 @@ from app.ui.components.live_strip import LiveStrip
 from app.ui.steps.step_list import StepCommands, step_cells
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.step_view import StepNames, default_timeout, read_value
-from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, muted, set_flag
+from app.ui.components.widgets import GlideRow, Menu, Splitter, blank_page, button, combo, glyph_button, muted, set_flag
 
 SHOTS = "draft_shots"
 STATUS = {"running": "RUNNING", "passed": "PASS", "met": "MET", "unmet": "UNMET", "error": "ERROR", "skipped": "SKIP"}
@@ -98,7 +99,7 @@ class RecordingPage(StepCommands, QWidget):
         self.timer.timeout.connect(self.tick)
         self.save_timer = QTimer(self, singleShot=True, interval=400)
         self.save_timer.timeout.connect(self.save)
-        self.go_on = False
+        self.go_on = self.gone = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -160,7 +161,7 @@ class RecordingPage(StepCommands, QWidget):
         self.strip = QWidget()
         self.strip.setProperty("bar", True)
         self.strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        row = QHBoxLayout(self.strip)
+        row = GlideRow(self.strip)
         row.setContentsMargins(16, 13, 16, 13)
         row.setSpacing(8)
         self.record_btn = self.studio.inspector.record_btn
@@ -205,16 +206,7 @@ class RecordingPage(StepCommands, QWidget):
         layout.addWidget(self.build_bar(tr("Kaydedilen adımlar")))
         layout.addWidget(line())
         self.pages = QStackedWidget()
-        empty = QWidget()
-        box = QVBoxLayout(empty)
-        box.setContentsMargins(24, 24, 24, 24)
-        box.addStretch()
-        title = QLabel(tr("Henüz adım yok"))
-        title.setProperty("title", True)
-        note = muted(tr("Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar ve sayfa geçişleri buraya düşer."))
-        note.setWordWrap(True)
-        box.addWidget(title)
-        box.addWidget(note)
+        empty, box, _, _ = blank_page(tr("Henüz adım yok"), tr("Kaydı başlat, sonra tarayıcıda senaryonu yap. Tıklamalar, yazılanlar ve sayfa geçişleri buraya düşer."))
         self.loose_btn = button("", self.adopt, outline=True, glyph="open")
         self.loose_btn.setToolTip(tr("Proje açık değilken kaydedilen taslak. Taşıyınca bu projenin taslağı olur."))
         box.addSpacing(8)
@@ -549,11 +541,11 @@ class RecordingPage(StepCommands, QWidget):
         self.queued = False
         if not self.studio.images_ready(self):
             return
-        self.go_on = choice(self.studio.settings, "run_failure") == "continue"
+        self.go_on = choice(self.studio.settings, "draft_failure") == "continue"
         self.snapshot = settled(copy.deepcopy(self.steps))
         self.walk = Walk(self.snapshot, running(self.snapshot))
         self.visits, self.reply, self.upcoming, self.bound = self.walk.visits(), None, None, {}
-        self.broken = self.ended = False
+        self.broken = self.ended = self.gone = False
         self.running = True
         self.index = 0
         self.wait_end = None
@@ -591,8 +583,11 @@ class RecordingPage(StepCommands, QWidget):
             return
         self.index = row + 1
         action = step["action"]
-        if not live or action in {"web.open", "comment"} or not step.get("enabled", True):
-            self.settle_result(step, "passed" if live and action == "web.open" else "skipped")
+        lost = live and self.gone and pointless(self.studio.project, step, self.snapshot)
+        if not live or lost or action in {"web.open", "comment"} or not step.get("enabled", True):
+            self.settle_result(step, "passed" if live and not lost and action == "web.open" else "skipped")
+            if lost:
+                self.raw[step["id"]] = tr("Tarayıcı kapandığı için atlandı.")
             self.reply = (is_condition(step), "") if live else None
             self.ended = live and bool(step.get("finish"))
             self.timer.start(0)
@@ -666,12 +661,17 @@ class RecordingPage(StepCommands, QWidget):
         if not self.running:
             return
         reason = explain(message)
+        gone = str(message).startswith("BrowserGone")
+        if gone:
+            self.studio.inspector.lost_browser()
         if self.index and not self.paused:
             step = self.snapshot[self.index - 1]
             self.results[step["id"]], self.notes[step["id"]] = "error", reason
             self.raw[step["id"]], self.times[step["id"]] = str(message), time.monotonic() - self.step_started
             self.collect_shot(step)
-            if step.get("on_failure", "continue" if self.go_on else "stop") == "continue":
+            self.gone = self.gone or gone
+            lasting = not self.gone or worth_going_on(self.studio.project, self.snapshot, self.snapshot[self.index:], False)
+            if lasting and step.get("on_failure", "continue" if self.go_on else "stop") == "continue":
                 self.reply, self.ended = (None, "continue"), bool(step.get("finish"))
             else:
                 self.reply, self.broken = (None, "stop"), True
@@ -702,6 +702,11 @@ class RecordingPage(StepCommands, QWidget):
         menu = Menu(parent=self)
         for label, callback, glyph in ((tr("Python dosyası olarak kaydet…"), self.export, "save"), (tr("Python kodunu kopyala"), self.copy_code, "copy")):
             menu.addAction(self.action_icon(glyph), label, callback)
+        menu.addSeparator()
+        for key, label in FAILURES:
+            action = menu.addAction(label, lambda key=key: self.studio.settings.setValue("draft_failure", key))
+            action.setCheckable(True)
+            action.setChecked(choice(self.studio.settings, "draft_failure") == key)
         menu.addSeparator()
         if self.afresh:
             menu.addAction(self.action_icon("record"), tr("Bu taslağa kaydetmeyi sürdür"), self.record_on).setEnabled(self.editable)

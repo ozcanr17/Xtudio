@@ -143,7 +143,7 @@ class CodeTests(unittest.TestCase):
         stage, items, found = texts("    ana_sayfa.ara_dugmesi.metni_kontrol_et(")
         self.assertEqual((stage, items, found.done), (2, ['beklenen=""', 'karsilastirma="icerir"', "zaman_asimi=10", ")"], "Nesne, işlem"))
         self.assertEqual(texts('    ana_sayfa.ara_dugmesi.metni_kontrol_et("Ara", ')[1], [")", 'karsilastirma="icerir"', "zaman_asimi=10"])
-        self.assertEqual(texts("    ana_sayfa.ara_dugmesi.tikla(tur=")[1], ['tur="tek"', 'tur="cift"', 'tur="sag"'])
+        self.assertEqual(texts("    ana_sayfa.ara_dugmesi.tikla(tur=")[1], ['tur="tek"', 'tur="cift"', 'tur="sag"', 'tur="orta"'])
         self.assertEqual(texts('    ana_sayfa.ac(')[1][0], 'url="https://magaza.example.com/"')
         self.assertTrue(texts("    ana_sayfa.ara_dugmesi.tikla()")[2].closed)
         self.assertEqual(texts('    ana_sayfa.arama_alani.yaz("ana')[1], [])

@@ -17,8 +17,8 @@ WEB_TYPES = {
     "button": ("press",),
     "link": ("open_tab", "press", "read_attribute"),
     "tab": ("selected", "press"),
-    "table": ("row_count", "cell", "scroll"),
-    "grid": ("row_count", "cell", "scroll"),
+    "table": ("row_count", "cell", "click_row", "scroll"),
+    "grid": ("row_count", "cell", "click_row", "scroll"),
     "list": ("scroll",),
     "tree": ("scroll", "press"),
     "menu": ("press",),
@@ -42,7 +42,7 @@ WINDOWS_TYPES = {
 }
 
 
-VISION_ACTIONS = ("flow.if_visible", "object.click", "object.click_if_visible", "object.double_click", "object.right_click", "object.hover", "object.exists", "object.visible",
+VISION_ACTIONS = ("flow.if_visible", "object.click", "object.click_if_visible", "object.double_click", "object.right_click", "object.middle_click", "object.hover", "object.exists", "object.visible",
                   "object.wait_visible", "object.wait_hidden", "object.write", "object.drag", "assert.exists", "assert.not_exists", "assert.visible", "assert.hidden")
 
 
@@ -68,13 +68,13 @@ def operations(engine, entry):
         if tag in {"audio", "video"}:
             specific = ("media_play", "media_pause", "media_seek", "media_volume", "media_state", "media_signal")
         extra = ("download",) if "download" in entry.get("attributes", {}) else ()
-        return tuple(dict.fromkeys((*specific, *extra, "click", "click_if_visible", "double_click", "right_click", "hover",
+        return tuple(dict.fromkeys((*specific, *extra, "click", "click_if_visible", "double_click", "right_click", "middle_click", "hold", "hover",
                 "focus", "read_text", "read_attribute", "read_css", "read_color", "scroll_into_view", "drag", "drag_by",
                 "screenshot", "wait_detached", *COMMON)))
     specific = WINDOWS_TYPES.get(role or tag, ())
     if entry.get("sensitive"):
         specific = tuple(operation for operation in specific if operation != "read_value")
-    return tuple(dict.fromkeys((*specific, "click", "click_if_visible", "double_click", "right_click", "hover", "focus",
+    return tuple(dict.fromkeys((*specific, "click", "click_if_visible", "double_click", "right_click", "middle_click", "hover", "focus",
                                "read_text", "screenshot", *COMMON)))
 
 

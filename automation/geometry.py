@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.language import tr
+from .errors import AutomationError
+
 SCALES = (1.0, .9, 1.1, .8, 1.25, 1.5)
 
 
@@ -65,3 +68,11 @@ def to_physical(rect, *, origin=(0, 0), factor=1.0):
     left, top = round(x * factor), round(y * factor)
     right, bottom = round((x + width) * factor), round((y + height) * factor)
     return Region(origin[0] + left, origin[1] + top, right - left, bottom - top)
+
+
+def offset(at):
+    try:
+        across, down = (float(part) for part in (at.split(",") if isinstance(at, str) else at))
+    except (TypeError, ValueError) as exc:
+        raise AutomationError(tr("Tıklanacak noktayı iki sayıyla yaz. Örnek: 40, -25")) from exc
+    return across, down

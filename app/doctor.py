@@ -1,16 +1,30 @@
 """Validate the prepared runtime and local automation capabilities."""
 import ctypes
 import importlib
-import os
 import platform
 import struct
 import sys
 import tempfile
-from pathlib import Path
 
-from app.bootstrap import ROOT
+from app.bootstrap import work_folder
+from app.browser.browser_targets import browsers
 from app.identity import VERSION
 from app.projects.project import Project
+
+
+def read_sample():
+    from automation.screen_text import ScreenText
+    reader = ScreenText()
+    try:
+        import cv2
+        import numpy
+        picture = numpy.full((90, 420, 3), 255, numpy.uint8)
+        cv2.putText(picture, "Order 42", (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 0), 3, cv2.LINE_AA)
+        return " ".join(word[0] for line in reader.lines(picture) for word in line)
+    except Exception as exc:
+        return str(exc)
+    finally:
+        reader.close()
 
 
 def diagnose(project=None, interactive=False):
@@ -28,14 +42,13 @@ def diagnose(project=None, interactive=False):
         except (ImportError, OSError) as exc:
             info["dependencies"][name] = str(exc)
             errors.append(f"Cannot load {name}.")
-    candidates = [
-        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Google/Chrome/Application/chrome.exe",
-        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Microsoft/Edge/Application/msedge.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe",
-    ]
-    info["browser"]["installed"] = [str(path) for path in candidates if path.is_file()]
+    info["browser"]["installed"] = [key for key, _ in browsers()]
+    if not browsers():
+        errors.append("No Chrome, Edge or Chromium browser was found.")
     info["browser"]["compatibility"] = "Run scripts\\doctor.bat --interactive to test a local browser launch."
-    info["checks"]["ocr"] = os.name == "nt" or bool(os.environ.get("RPA_TESSERACT"))
+    info["checks"]["ocr"] = read_sample()
+    if "42" not in info["checks"]["ocr"]:
+        errors.append("Screen text self-test failed.")
     if sys.platform == "win32":
         user = ctypes.windll.user32
         info["display"] = {"width": user.GetSystemMetrics(78), "height": user.GetSystemMetrics(79),
@@ -55,7 +68,7 @@ def diagnose(project=None, interactive=False):
             from automation.web import Web
             web = Web(headless=True)
             try:
-                channel = "chrome" if any("chrome.exe" in p for p in info["browser"]["installed"]) else "msedge"
+                channel = info["browser"]["installed"][0]
                 info["browser"]["compatibility"] = f"{web.open(channel)}: {web.navigate('about:blank')}"
             except Exception as exc:
                 info["browser"]["compatibility"] = str(exc)
@@ -74,7 +87,7 @@ def diagnose(project=None, interactive=False):
                 info["checks"]["screen_capture"] = str(exc)
                 errors.append("Screen capture self-test failed.")
     try:
-        root = Project(project).root if project else ROOT
+        root = Project(project).root if project else work_folder("projects")
         with tempfile.NamedTemporaryFile(dir=root, prefix=".rpa-doctor-"):
             info["checks"]["project_write"] = str(root)
     except (OSError, ValueError) as exc:

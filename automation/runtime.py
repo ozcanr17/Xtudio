@@ -15,7 +15,7 @@ from urllib.request import urlopen
 
 from app.projects.project import ProjectError, browser_url, read_json
 from . import values as made
-from .actions import ACTIONS
+from .actions import ACTIONS, PICTURES
 from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
 from .errors import AutomationError, AssertionFailure, Cancelled, MissingTarget, NoPage
@@ -28,6 +28,7 @@ from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
 _REFERENCE = re.compile(r"\$\{([\w.:-]+)}")
+SAME_PAGE_WAIT = 2
 MISTAKES = (Cancelled, ProjectError, NoPage, AttributeError, NameError, TypeError, ImportError)
 _SECRET_WORDS = re.compile(r"secret|password|(?:^|[_.-])pwd(?:$|[_.-])|token|credential|api[_-]?key|parola|[sş]ifre", re.I)
 
@@ -70,9 +71,11 @@ class Runtime:
         if web_session is not None:
             self._engines["web"] = web_session
         self._libraries = {}
+        self.more = self.telling = False
         self.soft_failures = []
         self.python_step = None
-        self.names = self.healing = self.include = None
+        self.names = self.healing = self.include = self.picture_place = None
+        self.asked = ""
         self.staying = False
         self.usual_timeout = self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
@@ -222,10 +225,11 @@ class Runtime:
         url = definition.get("metadata", {}).get("page_url")
         if not url:
             return timeout
-        started = time.monotonic()
+        started, route = time.monotonic(), browser_url(self.project, url)
         if self.web.context is None and not self.web.resume():
             self.web.open()
-        self.web.open_target_page(browser_url(self.project, url), timeout=max(0.001, timeout - (time.monotonic() - started)))
+        if not self.web.stands(route, [definition["locator"], *definition.get("alternatives", [])], min(SAME_PAGE_WAIT, timeout / 2)):
+            self.web.open_target_page(route, timeout=max(0.001, timeout - (time.monotonic() - started)))
         remaining = timeout - (time.monotonic() - started)
         if remaining <= 0:
             raise MissingTarget(tr("Nesnenin sayfasını açarken işlem süresi doldu."))
@@ -329,7 +333,7 @@ class Runtime:
             if destination["engine"] != "web":
                 raise AutomationError("Both drag targets must use the same engine.")
             route = destination.get("metadata", {}).get("page_url")
-            if route and browser_url(self.project, route) != self.web.active().url:
+            if route and not self.web.stands(browser_url(self.project, route), [destination["locator"], *destination.get("alternatives", [])], SAME_PAGE_WAIT):
                 raise AutomationError(tr("Sürükleme hedefleri aynı web sayfasında olmalıdır."))
             params["destination"] = [destination["locator"], *destination.get("alternatives", [])]
         try:
@@ -385,6 +389,13 @@ class Runtime:
             wanted = str(expected)
             found = wanted in self._until(timeout, lambda _: self.web.page_text(), lambda text: wanted not in text)
             expected, actual = tr("“{}” görünmüyor", wanted), tr("“{}” görünüyor", wanted) if found else tr("“{}” görünmüyor", wanted)
+        elif name == "dialog":
+            wanted, comparison = str(expected), "contains"
+            actual = self._until(timeout, lambda _: self.web.dialog_text(), lambda text: wanted in text) or tr("Kutu çıkmadı")
+        elif name == "file":
+            wanted, expected = self.project.path(params["path"]), bool(expected)
+            present = lambda _: next((True for found in wanted.parent.glob(wanted.name) if found.is_file()), False)
+            actual = self._until(timeout, present, lambda found: found == expected)
         elif name == "window_exists":
             actual = self.windows.window(target, **params).wait(timeout, self.checkpoint)
         elif name == "image":
@@ -469,7 +480,7 @@ class Runtime:
 
     def _object_image(self, target, timeout, soft, reference, minimum=95):
         import tempfile
-        from .vision import _bgr, image_agreement, read_image
+        from .vision import _bgr, closest_agreement, read_image
         minimum = float(minimum)
         if not 0 < minimum <= 100:
             raise ValueError(tr("En az benzerlik 0 ile 100 arasında olmalıdır."))
@@ -485,7 +496,7 @@ class Runtime:
             def observe(remaining):
                 self.operate("screenshot", target, timeout=max(remaining, 1), value=capture, **options)
                 image = _bgr(read_image(capture))
-                return size(image), image_agreement(origin, image) if image.shape == origin.shape else None
+                return size(image), closest_agreement(origin, image)
 
             dimensions, score = self._until(timeout, observe, lambda found: found[1] is not None and found[1] >= minimum)
         if score is None:
@@ -581,12 +592,14 @@ class Runtime:
         timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(timeout)
         if timeout <= 0:
             raise ProjectError("Action timeout must be positive.")
+        if action in PICTURES:
+            return self.picture(action, target, timeout, params)
         if domain == "assert":
             return self._assert_action(name, target, timeout, params)
         if domain == "audio":
             return self._audio(name, target, timeout, params)
         if domain == "object":
-            if name in {"download", "upload", "screenshot"}:
+            if name in {"download", "upload"}:
                 supplied = params["value"]
                 values = supplied if isinstance(supplied, list) else [supplied]
                 resolved = [str(self.project.path(value)) for value in values]
@@ -606,13 +619,15 @@ class Runtime:
                 return self.web.active().url
             if name == "title":
                 return self.web.active().title()
-            if name == "screenshot":
+            if name == "pdf":
                 params["path"] = self.project.path(params["path"])
             if name in {"navigate", "recorded_page", "tab"} and params.get("url"):
                 params["url"] = browser_url(self.project, params["url"])
             if self.web.context is not None:
+                if name == "close" and self.more and self.web.kept:
+                    return self.web.retire()
                 self.web.context.set_default_timeout(timeout * 1000)
-                if name == "recorded_page":
+                if name in {"recorded_page", "wait_load", "wait_text"}:
                     params["timeout"] = timeout
                 try:
                     return getattr(self.web, name)(**params)
@@ -621,12 +636,12 @@ class Runtime:
                         self.web.context.set_default_timeout(self.timeout * 1000)
             return getattr(self.web, name)(**params)
         if domain == "vision":
-            if name in {"ocr", "screenshot", "color"}:
+            if name in {"ocr", "color"}:
                 return getattr(self.vision, name)(**params)
             if name == "video_find":
                 return self.vision.video_find(target, timeout=timeout, **params)
             if name == "compare":
-                return self.compare_images(**params)
+                return round(self.compare_images(**params) * 100, 1)
             if name == "click_text":
                 params["how"] = params.pop("operation", "click")
             return self.vision.perform(name, target, timeout=timeout, **params)
@@ -651,6 +666,8 @@ class Runtime:
             return self.include(params["shared"])
         if domain == "flow":
             return self.decide(name, target, params)
+        if name == "line":
+            return made.line(self.project.path(params.pop("path")), **params)
         if domain == "data":
             return getattr(made, name)(**params)
         if domain == "library":
@@ -661,6 +678,24 @@ class Runtime:
             return self.wait(**params)
         self.variables[params["name"]] = params["value"]
         return params["value"]
+
+    def picture(self, action, target, timeout, params):
+        kept, self.asked = (str(params.pop(key, None) or "").strip() for key in (PICTURES[action], "note"))
+        kept = kept if not kept or Path(kept).suffix else f"{kept}.png"
+        final = self.project.path(kept) if kept else None
+        usual = f"screenshots/{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10 ** 9}.png"
+        place = self.picture_place or (final if final and final.suffix.lower() == ".png" else self.project.path(usual))
+        place.parent.mkdir(parents=True, exist_ok=True)
+        if action == "object.screenshot":
+            self.operate("screenshot", target, timeout=timeout, value=str(place), **params)
+        else:
+            (self.web if action == "web.screenshot" else self.vision).screenshot(place, **params)
+        if final and final != place:
+            from .vision import read_image, write_image
+            write_image(final, read_image(place))
+            if not self.picture_place:
+                place.unlink()
+        return kept or (self.project.relative(place) if place.is_relative_to(self.project.root) else "")
 
     def screenshot_failure(self, relative, screen=False):
         return relative if self.shoot(relative, screen) else None

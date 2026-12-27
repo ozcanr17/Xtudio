@@ -3,13 +3,13 @@ from collections import deque
 
 from PySide6.QtCore import QPoint, QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 from app.language import tr
 from app.ui.components.placement import Tipped
 from app.ui.components.sheet import notify
 from app.ui.components.theme import colors, icon, icon_pixmap, scaled
-from app.ui.components.widgets import Menu, button, glyph_button, muted, set_flag, set_glyph
+from app.ui.components.widgets import GlideRow, Menu, button, glyph_button, muted, set_flag, set_glyph
 
 SIGNS = {"muted": ("check", "faint"), "hint": ("right", "faint"), "success": ("check", "success"), "running": ("live", "focus"), "info": ("check", "focus"),
          "warning": ("warning", "next"), "error": ("warning", "error")}
@@ -75,7 +75,7 @@ class FooterBar(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.guide, self.past, self.level = None, deque(maxlen=12), "muted"
         self.shown, self.locate, self.held = None, lambda: None, False
-        row = QHBoxLayout(self)
+        row = GlideRow(self)
         row.setContentsMargins(16, 10, 16, 10)
         row.setSpacing(8)
         self.sign = QLabel()

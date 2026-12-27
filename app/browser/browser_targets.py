@@ -7,6 +7,8 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
+from app.bootstrap import BROWSERS_PATH
+
 
 CHANNELS = (
     ("chrome", "Google Chrome", "Google/Chrome"), ("msedge", "Microsoft Edge", "Microsoft/Edge"),
@@ -17,12 +19,16 @@ CHANNELS = (
 
 def executable(channel):
     if channel == "chromium":
-        cache = Path(os.environ.get("LOCALAPPDATA", ".")) / "ms-playwright"
+        cache = Path(os.environ.get(BROWSERS_PATH) or Path(os.environ.get("LOCALAPPDATA", ".")) / "ms-playwright")
         return max(cache.glob("chromium-*/chrome-win*/chrome.exe"), default=None)
     folder = next((folder for key, _, folder in CHANNELS if key == channel), None)
     roots = [Path(value) for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if (value := os.environ.get(name))]
     program = "msedge.exe" if channel.startswith("msedge") else "chrome.exe"
     return next((path for root in roots if folder and (path := root / folder / "Application" / program).is_file()), None)
+
+
+def available(channel):
+    return channel if executable(channel) else next((key for key, _ in browsers()), channel)
 
 
 def user_folder(channel):

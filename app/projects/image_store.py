@@ -2,6 +2,7 @@ from pathlib import Path
 
 from app.language import tr
 from app.projects.project import ProjectError, new_id
+from automation.geometry import Region
 from automation.highlight import show_matches
 from automation.vision import monitor_number, screens
 
@@ -48,7 +49,12 @@ def save_region(project, name, rect=None, **source):
 
 
 def region_source(rect=None, **source):
-    return {"type": "screen", **source, **({"rect": list(rect)} if rect else {})}
+    record = {"type": "screen", **source, **({"rect": list(rect)} if rect else {})}
+    if rect and record["type"] == "screen":
+        middle = Region(rect[0] + rect[2] // 2, rect[1] + rect[3] // 2, 1, 1)
+        if area := next((item for item in screens() if middle.intersect(item)), None):
+            record["monitor_area"] = [area.x, area.y, area.width, area.height]
+    return record
 
 
 def is_dynamic(record):
@@ -73,7 +79,7 @@ def region_choices(project, chosen=None):
         result += [(f"monitor:{number}", screen_label(number, areas)) for number in range(1, len(areas) + 1)]
     result += [(relative, item.get("name") or relative) for relative, item in records(project, "regions")]
     if monitor_number(chosen) and chosen not in dict(result):
-        result.append((chosen, screen_label(monitor_number(chosen))))
+        result.append((chosen, tr("{} (bağlı değil, tüm ekranda aranır)", screen_label(monitor_number(chosen)))))
     return result
 
 

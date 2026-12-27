@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDrag
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QHeaderView, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from app.projects import schedules
 from app.projects.project import ProjectError, placed, read_json
@@ -11,7 +11,7 @@ from app.ui.components.delegates import DropTree, TreeDelegate
 from app.ui.editors.schedule_editor import SCHEDULES, remove_plan, switch_plan, targets
 from app.ui.steps.operation_form import FlowLayout
 from app.ui.components.theme import colors, icon, scaled
-from app.ui.components.widgets import Menu, Splitter, button, glyph_button, muted, show_fold
+from app.ui.components.widgets import Menu, Splitter, blank_page, button, glyph_button, muted, show_fold
 
 ROLE = Qt.ItemDataRole.UserRole
 IDENTITY = ROLE + 1
@@ -587,18 +587,7 @@ class Workspace(QFrame):
         self.studio = studio
         self.setObjectName("testWorkspace")
         self.setProperty("panel", True)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 28, 28, 28)
-        layout.setSpacing(10)
-        layout.addStretch()
-        self.project_name = QLabel()
-        self.project_name.setProperty("title", True)
-        self.project_name.setTextFormat(Qt.TextFormat.PlainText)
-        self.project_name.setWordWrap(True)
-        layout.addWidget(self.project_name)
-        self.case_hint = muted("")
-        self.case_hint.setWordWrap(True)
-        layout.addWidget(self.case_hint)
+        _, layout, self.project_name, self.case_hint = blank_page(page=self)
         holder, flow = QWidget(), FlowLayout()
         holder.setLayout(flow)
         self.new_case = button(tr("Yeni test"), studio.new_case, glyph="add")

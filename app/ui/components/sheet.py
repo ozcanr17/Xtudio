@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
-from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QSpinBox, QToolTip, QVBoxLayout
+from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QSpinBox, QVBoxLayout
 
 from app.language import tr
 from app.ui.components.focus import FocusRelease
@@ -14,10 +14,12 @@ SPACE, SMALLEST = 16, 240
 def field_values(sheet):
     kinds = ((QLineEdit, QLineEdit.text), (QPlainTextEdit, QPlainTextEdit.toPlainText), (QComboBox, QComboBox.currentText),
              (QAbstractSpinBox, QAbstractSpinBox.text), (QAbstractButton, QAbstractButton.isChecked))
-    return [read(field) for kind, read in kinds for field in sheet.findChildren(kind)]
+    return [read(field) for kind, read in kinds for field in sheet.findChildren(kind) if field.window() is sheet]
 
 
 class Sheet(QDialog):
+    editable, careful = True, False
+
     def __init__(self, parent, title, width=480, height=0):
         super().__init__(parent.window() if parent else None)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
@@ -37,7 +39,7 @@ class Sheet(QDialog):
         self.top.setSpacing(10)
         self.title = heading(title)
         self.top.addWidget(self.title, 1)
-        self.close_btn = glyph_button("close", tr("Kapat"), self.reject)
+        self.close_btn = glyph_button("close", tr("Kapat"), self.leave)
         self.close_btn.setAutoDefault(False)
         self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.top.addWidget(self.close_btn)
@@ -92,10 +94,16 @@ class Sheet(QDialog):
     def mousePressEvent(self, event):
         if self.card.geometry().contains(event.position().toPoint()):
             return
-        if field_values(self) == self.values:
+        self.leave(True)
+
+    def keyPressEvent(self, event):
+        self.leave() if event.key() == Qt.Key.Key_Escape else super().keyPressEvent(event)
+
+    def leave(self, strict=False):
+        if not self.editable or not (strict or self.careful) or field_values(self) == self.values:
             self.reject()
-        else:
-            QToolTip.showText(event.globalPosition().toPoint(), tr("Değişikliklerin var. Kaydet veya Vazgeç’e bas."), self)
+        elif answer := unsaved(self, tr("Bu pencerede değiştirdiklerin kaydedilmedi.")):
+            self.accept() if answer == "save" else self.reject()
 
 
 def text_label(text):
@@ -137,6 +145,10 @@ def choose(parent, title, text, options, *, detail="", glyph="help", role="focus
     controls[safe].setFocus()
     sheet.exec()
     return answer[0] if answer else None
+
+
+def unsaved(parent, text):
+    return choose(parent, tr("Kaydedilmemiş değişiklikler var"), text, (("save", tr("Kaydet")), ("drop", tr("Kaydetmeden çık")), ("", tr("Vazgeç"))))
 
 
 def ask(parent, title, text, accept, refuse, *, detail="", danger=False):

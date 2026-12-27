@@ -18,7 +18,7 @@ from app.ui.objects.object_panel import line, scroll_area
 from app.ui.steps.result_sheet import found_values, page_info, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
-from app.ui.steps.step_view import RESULTS, TestNames, kind
+from app.ui.steps.step_view import RESULTS, TestNames, kind, shown_status
 from automation.messages import explain
 
 FAILED = {"FAIL", "ERROR", "BLOCKED"}
@@ -202,7 +202,7 @@ class SuiteEditor(Editor):
         self.environment.currentIndexChanged.connect(self.edit)
         self.halt.toggled.connect(self.edit)
         self.run_fields.changed.connect(self.edit)
-        self.details.textChanged.connect(self.edit)
+        self.details.content_changed.connect(self.edit)
         return scroll_area(page)
 
     def edit(self, *_):
@@ -258,7 +258,7 @@ class SuiteEditor(Editor):
             for step in state["steps"]:
                 note = explain(step["message"]) if step.get("message") else ""
                 yield (Cell(step.get("index") or "", level=1), Cell(step["description"], level=1), Cell(note, color="error" if step["status"] in FAILED else "muted"),
-                       self.badge(step["status"]), Cell(span(step["duration"]) if step.get("duration") else ""), Cell("", picture=self.shot(step))), step
+                       self.badge(shown_status(step)), Cell(span(step["duration"]) if step.get("duration") else ""), Cell("", picture=self.shot(step))), step
         elif identifier in self.known:
             for index, step in enumerate(self.known[identifier][1].get("steps", [])):
                 label, glyph = kind(step)
@@ -397,8 +397,9 @@ class SuiteEditor(Editor):
         state = self.progress.get(identifier) or {}
         step = step or next((item for item in state.get("steps", []) if item["status"] in FAILED), None) or {
             "description": self.title_of(identifier), "status": state.get("status", ""), "message": state.get("message", ""), "duration": state.get("duration")}
-        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), **told(step),
-                    test=self.title_of(identifier), seconds=step.get("duration"), info=page_info(step), shot=self.shot(step))
+        if show_result(self, step["description"], shown_status(step), number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), **told(step, self.project),
+                    test=self.title_of(identifier), seconds=step.get("duration"), info=page_info(step), shot=self.shot(step)):
+            self.refresh(row)
 
     def changed_cases(self, number):
         self.refresh()

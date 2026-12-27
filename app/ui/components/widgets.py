@@ -4,11 +4,14 @@ from __future__ import annotations
 import json
 import re
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QStringListModel
+from PySide6.QtCore import QEasingCurve, QEvent, QRect, QRectF, QSize, QVariantAnimation, Signal, Qt, QStringListModel
 from PySide6.QtGui import QAction, QColor, QKeyEvent, QPainter, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QCompleter, QLabel, QMenu, QPlainTextEdit, QSizePolicy, QSplitter, QSplitterHandle, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton,
+    QApplication, QComboBox, QCompleter, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QSizePolicy, QSplitter,
+    QSplitterHandle, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
+
+from shiboken6 import isValid
 
 from automation.actions import ACTIONS
 from app.language import tr
@@ -17,6 +20,8 @@ from app.ui.components.delegates import SelectionDelegate
 from app.ui.components.placement import Tipped, keep_inside, offer_tip
 from app.ui.components.keys import key_text
 from app.ui.components.theme import FONT_SIZE, MONO_FAMILIES, colors, icon, scaled, smooth_font
+
+GLIDE = 170
 
 
 def clearable(field):
@@ -114,6 +119,41 @@ class Splitter(QSplitter):
         return SplitHandle(self.orientation(), self)
 
 
+class GlideRow(QHBoxLayout):
+    def __init__(self, *parent):
+        super().__init__(*parent)
+        self.placed, self.area, self.route = {}, None, []
+        self.glide = QVariantAnimation(self, duration=GLIDE, startValue=0.0, endValue=1.0, easingCurve=QEasingCurve.Type.OutCubic)
+        self.glide.valueChanged.connect(self.advance)
+
+    def controls(self, layout=None):
+        layout = layout or self
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            if item.layout():
+                yield from self.controls(item.layout())
+            elif item.widget() and not item.widget().isHidden():
+                yield item.widget()
+
+    def setGeometry(self, area):
+        holder, controls = self.parentWidget(), list(self.controls())
+        former = {control: control.geometry() for control in controls if control in self.placed}
+        steady, self.area = area == self.area and holder is not None and holder.isVisible(), QRect(area)
+        self.glide.stop()
+        super().setGeometry(area)
+        self.placed = {control: control.pos() for control in controls}
+        self.route = [(control, former[control].topLeft(), control.pos()) for control in controls
+                      if steady and control in former and former[control].left() != control.x() and former[control].size() == control.size()]
+        if self.route:
+            self.advance(0.0)
+            self.glide.start()
+
+    def advance(self, share):
+        for control, start, end in self.route:
+            if isValid(control):
+                control.move(start + (end - start) * share)
+
+
 def set_flag(widget, name, value):
     if widget.property(name) != value:
         widget.setProperty(name, value)
@@ -196,6 +236,21 @@ def muted(text):
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setProperty("muted", True)
     return label
+
+
+def blank_page(title="", note="", page=None):
+    page = page or QWidget()
+    layout = QVBoxLayout(page)
+    layout.setContentsMargins(28, 26, 28, 28)
+    layout.setSpacing(8)
+    name, text = QLabel(title), muted(note)
+    name.setTextFormat(Qt.TextFormat.PlainText)
+    name.setProperty("title", True)
+    text.setMaximumWidth(scaled(640))
+    for label in (name, text):
+        label.setWordWrap(True)
+        layout.addWidget(label)
+    return page, layout, name, text
 
 
 def format_json(data):
@@ -317,6 +372,8 @@ class CodeHighlighter(QSyntaxHighlighter):
 
 
 class CodeEdit(QPlainTextEdit):
+    content_changed = Signal()
+
     def __init__(self, text="", language="python", completions=()):
         super().__init__()
         self.setPlainText(text)
@@ -329,6 +386,14 @@ class CodeEdit(QPlainTextEdit):
         self.completion.setWidget(self)
         self.completion.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.completion.activated.connect(self.insert_completion)
+        self.known = self.toPlainText()
+        self.textChanged.connect(self.compare)
+
+    def compare(self):
+        text = self.toPlainText()
+        if text != self.known:
+            self.known = text
+            self.content_changed.emit()
 
     def set_completions(self, completions):
         self.completions = sorted(set(completions))

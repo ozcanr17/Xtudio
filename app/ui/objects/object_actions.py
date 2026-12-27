@@ -1,6 +1,7 @@
 from app.browser.object_info import BOOLEAN
 from app.projects.project import new_step, read_json
-from app.browser.web_catalog import display_name
+from app.browser.web_catalog import display_name, plain_spec
+from app.projects.references import affected_tests
 from automation.inspection import suggest_key
 from automation.operations import registry, type_label
 from automation.steps import reach_of
@@ -10,7 +11,7 @@ from app.ui.components.widgets import text_value
 
 SECRET = "${env:RPA_TEST_PASSWORD}"
 TRANSIENT = {"candidates", "locators", "token", "page_id", "value", "type", "pressed", "selected", "checked",
-             "parent", "order", "custom_name", "variable", "project_id", "seen_visible"}
+             "parent", "order", "custom_name", "variable", "own", "draft", "project_id", "seen_visible"}
 
 
 def result_text(operation, value):
@@ -25,6 +26,19 @@ def result_text(operation, value):
     if isinstance(value, list) and value and isinstance(value[0], dict) and "label" in value[0]:
         return ", ".join(option["label"] for option in value)
     return text_value(value)
+
+
+class Replacement:
+    __slots__ = ("inspector", "identifier")
+
+    def __init__(self, inspector, identifier):
+        self.inspector, self.identifier = inspector, identifier
+
+    def place(self):
+        return None
+
+    def receive_pick(self, entry):
+        self.inspector.replace_object(self.identifier, entry)
 
 
 class ObjectActions:
@@ -46,7 +60,86 @@ class ObjectActions:
         self.act("highlight")
 
     def validate_locator(self):
+        entry = self.entry()
+        self.proving = (entry["id"], self.selection()) if entry else None
         self.act("validate")
+
+    def add_locator(self, kind, value):
+        entry, value = self.entry(), value.strip()
+        if entry is None or not value:
+            return
+        if not self.connected:
+            self.panel.show_match(tr("Denemek için önce sayfayı aç."))
+            return
+        frames = next((item["frames"] for item in entry.get("candidates") or () if item.get("frames")), None)
+        spec = {"kind": kind, "value": value, **({"frames": frames} if frames else {})}
+        places = [plain_spec(item) for item in entry.get("candidates") or ()]
+        if spec not in places:
+            entry["candidates"] = [{**spec, "health": {}}, *(entry.get("candidates") or ())]
+            places.insert(0, spec)
+            entry["draft"] = spec
+        self.panel.show_technical(entry, True)
+        self.panel.locators.setCurrentRow(places.index(spec))
+        self.validate_locator()
+
+    def proved(self, value):
+        identifier, spec = self.proving or (None, None)
+        self.proving = None
+        entry = self.catalog.node(identifier) if identifier else None
+        candidate = next((item for item in (entry or {}).get("candidates") or () if plain_spec(item) == spec), None)
+        if candidate is None:
+            return
+        candidate["health"] = {key: value[key] for key in ("count", "unique") if key in value}
+        own = entry.pop("draft", None) == spec
+        if value.get("unique") and (own or spec not in entry.get("locators", ())):
+            entry["locators"] = [spec, *(entry.get("locators") or ())] if own else [*(entry.get("locators") or ()), spec]
+            if own:
+                entry["own"] = [spec, *(item for item in entry.get("own") or () if item != spec)]
+                self.renew_stored([entry])
+            self.catalog_updated()
+        if entry is self.entry():
+            row = self.panel.locators.currentRow()
+            self.panel.show_technical(entry, True)
+            self.panel.locators.setCurrentRow(row)
+
+    def pick_again(self):
+        if entry := self.entry():
+            self.pick_for(Replacement(self, entry["id"]))
+            self.status.setText(tr("“{}” için sayfada yeni nesneye tıkla. Adı, değişkeni ve testlerdeki adımları değişmez.", display_name(entry)))
+
+    def replace_object(self, identifier, found):
+        entry = self.catalog.node(identifier)
+        if entry is None or entry is found:
+            self.status.setText(tr("Aynı nesneyi seçtin. Bilgileri tazelendi."))
+            if entry:
+                self.renew_stored([entry])
+            return
+        if not found.get("locators"):
+            self.status.setText(tr("Bu öğe için benzersiz bir seçici bulunamadı. Yakınındaki başka bir öğeyi dene."), True)
+            return
+        used = self.project and affected_tests(self.project, [found])
+        fresh = self.catalog.replace(entry, found, not used)
+        self.renew_stored([fresh])
+        self.catalog_edited(identifier)
+        self.status.setText(tr("{} yeni nesneye bağlandı · Ctrl+Z ile geri al", display_name(fresh)))
+
+    def renew_stored(self, entries):
+        for entry in entries:
+            link = self.project and self.project_links.get((self.project.root, entry["id"]))
+            if link and entry.get("locators"):
+                try:
+                    relative, stored = self.project.lookup("objects", link)
+                    self.project.save(relative, {**stored, "locator": entry["locators"][0], "alternatives": entry["locators"][1:], "metadata": self.details(entry)})
+                except (KeyError, OSError, ValueError) as exc:
+                    self.status.setText(str(exc), True)
+                else:
+                    self.resources_changed.emit()
+
+    def details(self, entry):
+        metadata = {key: value for key, value in entry.items() if key not in TRANSIENT}
+        if metadata.get("page_url"):
+            metadata["page_url"] = self.replay_url(metadata["page_url"])
+        return {**metadata, "name": display_name(entry)}
 
     def act(self, operation, params=None):
         if payload := self.target_payload():
@@ -126,14 +219,15 @@ class ObjectActions:
         return [registry()["sayfaya_git"], registry()["yeni_sekme_ac"]] + ([registry()["sayfa_basligini_oku"]] if node["kind"] == "page" else [])
 
     def group_rows(self, node):
-        objects = self.catalog.objects_under(node)
+        whole = self.catalog.carrier(node)
+        objects = self.catalog.objects_under(whole)
         kinds = {}
         for item in objects:
             kinds[type_label(item)] = kinds.get(type_label(item), 0) + 1
-        pages = sum(group.get("kind") == "page" for group in self.catalog.descendants(node))
+        pages = sum(group.get("kind") == "page" for group in self.catalog.descendants(whole))
         address = next((key[5:] for key in reversed(node.get("source") or ()) if key.startswith("page:")), node.get("url", ""))
         return [(label, value) for label, value in (
-            (tr("Adres"), self.replay_url(address)), (tr("Sayfa"), tr("{} sayfa tarandı", pages) if node.get("kind") == "site" else ""),
+            (tr("Adres"), self.replay_url(address)), (tr("Sayfa"), tr("{} sayfa tarandı", pages) if whole.get("kind") == "site" else ""),
             (tr("İçerik"), tr("{} nesne", len(objects))), (tr("Türler"), ", ".join(f"{count} {name.lower()}" for name, count in kinds.items()))) if value]
 
     def group_address(self, node):
@@ -159,10 +253,7 @@ class ObjectActions:
         locator = locator or (choices[0] if choices else None)
         if locator not in choices:
             raise ValueError(tr("Tek nesneyle eşleşen bir seçici seç."))
-        metadata = {key: value for key, value in entry.items() if key not in TRANSIENT}
-        if metadata.get("page_url"):
-            metadata["page_url"] = self.replay_url(metadata["page_url"])
-        metadata["name"] = display_name(entry)
+        metadata = self.details(entry)
         existing = {item["key"].casefold(): (item["locator"], item.get("metadata", {}).get("page_url"))
                     for _, item in self.project.catalog(f"objects/{engine}")}
         key = base = entry.get("variable") or suggest_key(entry)

@@ -16,15 +16,20 @@ from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.editors.case_editor import CaseEditor
 from app.ui.editors.schedule_editor import ScheduleEditor
 from app.ui.editors.suite_editor import SuiteEditor
+from app.ui.shell.guidance import guide
 from app.ui.components.labels import status_label
 from app.ui.components.sheet import prompt_number
 from app.ui.steps.result_sheet import show_stability
 from automation.messages import explain
+from automation.reporting import waits_look
 
 
 class RunControl:
     def run(self, *, debug=False, headless=False, partial=None, repeat=1, report=None, cases=()):
         if not self.project or self.is_running() or not self.save_all():
+            return
+        if self.browser_taken():
+            self.message(tr("Önce süren kaydı veya taslağı durdur."), True)
             return
         editor = self.current_editor() or self.active_case
         if isinstance(editor, ScheduleEditor) and not partial and not report and not cases:
@@ -86,6 +91,20 @@ class RunControl:
         self.trial = repeat > 1
         if repeat > 1:
             arguments.extend(["--repeat", str(repeat)])
+        target = None if report or cases or partial == "cases" else editor
+        session = browser_session_options(self, "test")
+        self.launch(arguments, target, {**session, **({"keep_open": session["open_folder"]} if halted else {})})
+
+    def run_plan(self, plan, asked):
+        self.trial = False
+        hidden = ["--headless"] if os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1" else []
+        self.launch(["-m", "app.scheduled", str(self.project.root), plan["id"], "--events", *(["--asked"] if asked else []), *hidden], None,
+                    browser_session_options(self, "test"), settled=self.pages.currentWidget())
+
+    def browser_taken(self):
+        return self.inspector.mode == "record" or self.recording_page.running
+
+    def launch(self, arguments, target, session, settled=None):
         self.buffer = b""
         self.execution_log.clear()
         self.console.clear()
@@ -93,27 +112,65 @@ class RunControl:
         self.last_report, self.run_problem, self.run_empty = None, "", ""
         self.footer.release()
         self.run_cases, self.run_failures, self.run_case = {}, {}, ""
+        self.run_place = {"order": 1, "total": 1, "size": 0, "step": 0, "name": ""}
         self.inspector.leave_test()
         for other in self.editors():
             if isinstance(other, CaseEditor) and other.steps:
                 other.steps.last = ""
-        self.run_target = None if report or cases or partial == "cases" else editor
+        self.run_target = target
         if self.run_target:
             self.run_target.begin()
         self.output.setCurrentWidget(self.execution_log)
-        self.pages.setCurrentWidget(self.tests_page)
+        self.pages.setCurrentWidget(settled or self.tests_page)
         self.run_state = "Starting"
         self.state_label.setText(tr("Başlatılıyor"))
         self.task_started = time.monotonic()
         environment = self.worker.processEnvironment()
-        session = browser_session_options(self, "test")
-        environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps({**session, **({"keep_open": session["open_folder"]} if halted else {})}))
+        environment.insert("RPA_STUDIO_WEB_SESSION", json.dumps(session))
         for name, value in apply_highlight(self.settings).items():
             environment.insert(name, value)
         environment.insert("RPA_STUDIO_RUN_OPTIONS", json.dumps(run_options(self.settings)))
         self.worker.setProcessEnvironment(environment)
         self.worker.start(application_python(), arguments)
         self.update_actions()
+
+    def progress_text(self):
+        place = self.run_place
+        if not self.is_running() or not place["name"]:
+            return ""
+        test = tr("Test {} / {}", place["order"], place["total"]) if place["total"] > 1 else ""
+        step = (tr("Adım {} / {}", place["step"], place["size"]) if place["size"] else tr("Adım {}", place["step"])) if place["step"] else ""
+        return "  ·  ".join(filter(None, (test, step, place["name"])))
+
+    def show_place(self, kind, event):
+        if kind == "case_start":
+            self.run_place = {"order": event.get("order", 1), "total": event.get("total", 1), "size": event.get("size", 0), "step": 0, "name": event["name"]}
+        elif isinstance(event.get("index"), int):
+            self.run_place["step"] = event["index"]
+        self.footer.show_guide(guide(self.work_state()))
+
+    def show_failed_step(self):
+        failed = [key for key in self.run_cases if (self.run_outcomes.get(key) or {}).get("status") in {"FAIL", "ERROR"}]
+        if len(failed) != 1:
+            return False
+        return self.show_in_test(failed[0], self.run_results.get(failed[0], {}), self.run_outcomes[failed[0]])
+
+    def show_in_test(self, identifier, results, outcome, step=""):
+        folder = next((folder for folder in ("test_cases", "shared_steps") if any(data["id"] == identifier for _, data in self.project.catalog(folder))), "")
+        if not folder:
+            self.footer.message(tr("Bu test artık projede yok."))
+            return True
+        self.run_results[identifier], self.run_outcomes[identifier] = dict(results), dict(outcome)
+        editor = self.open_editor(self.project.lookup(folder, identifier)[0])
+        if editor is None:
+            return True
+        editor.forget()
+        editor.restore(self.run_results[identifier], self.run_outcomes[identifier])
+        if editor.steps:
+            editor.show_view(0)
+            step and editor.steps.reveal(step) or editor.steps.show_failure()
+        self.test_list.show_states()
+        return True
 
     def debug(self):
         self.run(debug=True)
@@ -194,6 +251,8 @@ class RunControl:
                 pass
         if kind in {"case_start", "case_end", "step_start", "step_end"}:
             self.show_result(kind, event)
+        if kind in {"case_start", "step_start"}:
+            self.show_place(kind, event)
         if kind in {"case_start", "case_end", "state"}:
             self.test_list.show_states()
         if kind == "step_start":
@@ -271,7 +330,10 @@ class RunControl:
         editor, page = self.current_editor(), self.pages.currentWidget()
         shown = page is self.results_page or page is self.tests_page and (editor is self.run_target or isinstance(editor, CaseEditor) and failed == [editor.data["id"]])
         if failed and not shown:
-            self.footer.message(tr("Çalıştırma bitti, {} test başarısız. Sonuçları açmak için tıkla.", len(failed)), 8000, place=self.open_report)
+            text = tr("Çalıştırma bitti, {} test başarısız. Hataya gitmek için tıkla.", 1) if len(failed) == 1 else tr("Çalıştırma bitti, {} test başarısız. Sonuçları açmak için tıkla.", len(failed))
+            self.footer.message(text, 8000, place=lambda: self.show_failed_step() or self.open_report())
+        elif not failed and page is not self.results_page and (waiting := sum(waits_look(event) for results in self.run_results.values() for event in results.values())):
+            self.footer.message(tr("Çalıştırma bitti, {} görüntü bakmanı bekliyor. Açmak için tıkla.", waiting), 8000, place=self.open_report)
 
     def report_stability(self):
         report = read_json(self.last_report)
@@ -315,6 +377,7 @@ class RunControl:
             self.state_label.setText(tr("Başlatma hatası"))
             self.finish_results(-1)
             self.update_actions()
+            self.scheduler.ended(False)
 
     def process_finished(self, code, status):
         self.read_events()
@@ -323,11 +386,12 @@ class RunControl:
         if self.last_report is None:
             self.state_label.setText(tr("Durduruldu") if self.run_state == "Stopping" else tr("Çıkış kodu {}", code))
         self.finish_results(code)
-        self.run_state = "Idle"
+        stopped, self.run_state = self.run_state == "Stopping", "Idle"
         self.browser_label.clear()
         self.update_actions()
         if hasattr(self, "run_log_path"):
             del self.run_log_path
+        self.scheduler.ended(stopped)
         if self.closing:
             self.close()
 

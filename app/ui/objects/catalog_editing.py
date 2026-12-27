@@ -20,19 +20,35 @@ SHIFTS = {"up": ("shift", -1), "down": ("shift", 1), "indent": ("indent",), "out
 
 class CatalogEditing:
     def bind_tree(self):
-        self.navigation.can_drop = lambda source, target, where: self.catalog.can_move(
-            self.catalog.node(source), self.catalog.node(target), where)
+        self.navigation.can_drop = lambda source, target, where: self.catalog.can_move(self.catalog.carrier(self.catalog.node(source)), self.drop_place(target, where), where)
         self.navigation.moved.connect(self.move_object)
         self.navigation.renamed.connect(self.rename_node)
-        self.navigation.removal.connect(lambda identifier: self.remove_object(self.catalog.node(identifier)))
+        self.navigation.removal.connect(self.remove_object)
         self.navigation.shifted.connect(self.shift_object)
+
+    def drop_place(self, target, where):
+        found = self.catalog.node(target)
+        return found if where == "into" else self.catalog.carrier(found)
 
     def node(self):
         item = self.navigation.currentItem()
         return self.catalog.node(item.data(0, NODE)) if item and item.isSelected() else self.entry()
 
+    def nodes(self):
+        found = [self.catalog.node(item.data(0, NODE)) for item in self.navigation.chosen()]
+        return [node for node in found if node] or [node for node in (self.node(),) if node]
+
+    def select_nodes(self, identifiers):
+        items = [self.navigation.nodes[identifier] for identifier in identifiers if identifier in self.navigation.nodes]
+        if len(items) > 1:
+            with QSignalBlocker(self.navigation):
+                for item in items:
+                    item.setSelected(True)
+            self.update_buttons()
+
     def reveal(self, identifier):
-        item = self.navigation.nodes.get(identifier)
+        node = self.catalog.node(identifier)
+        item = self.navigation.nodes.get(identifier) or node and self.navigation.nodes.get((self.catalog.front(node) or node)["id"])
         if item is None:
             return False
         self.filter.clear()
@@ -64,7 +80,8 @@ class CatalogEditing:
         self.catalog_updated()
 
     def catalog_menu(self, point):
-        if item := self.navigation.itemAt(point):
+        item = self.navigation.itemAt(point)
+        if item and not item.isSelected():
             self.navigation.setCurrentItem(item)
         self.build_catalog_menu().exec(self.navigation.viewport().mapToGlobal(point))
 
@@ -72,21 +89,42 @@ class CatalogEditing:
         self.build_catalog_menu().exec(self.extra_controls.mapToGlobal(self.extra_controls.rect().bottomLeft()))
 
     def build_catalog_menu(self):
-        menu, node = Menu(parent=self), self.node()
+        menu, node, nodes = Menu(parent=self), self.node(), self.nodes()
+        single = node if len(nodes) < 2 else None
+        entry = self.entry() if single else None
 
-        def add(label, callback, enabled=True, shortcut=None):
-            action = menu.addAction(label, callback)
+        def add(label, callback, enabled=True, shortcut=None, place=menu):
+            action = place.addAction(label, callback)
             action.setEnabled(bool(enabled))
             if shortcut:
                 action.setShortcut(QKeySequence(shortcut))
 
         add(tr("Yeni grup"), self.create_group)
-        add(tr("Yeniden adlandır"), self.navigation.rename_current, node, "F2")
-        add(tr("Yukarı taşı"), lambda: self.shift_object(node["id"], "up"), node, "Alt+Up")
-        add(tr("Aşağı taşı"), lambda: self.shift_object(node["id"], "down"), node, "Alt+Down")
-        add(tr("Üstündeki gruba al"), lambda: self.shift_object(node["id"], "indent"), node, "Alt+Right")
-        add(tr("Gruptan çıkar"), lambda: self.shift_object(node["id"], "outdent"), node, "Alt+Left")
-        add(tr("Sil"), lambda: self.remove_object(node), node, "Delete")
+        if len(nodes) > 1:
+            add(tr("Seçilenleri grupla"), self.group_chosen)
+        add(tr("Yeniden adlandır"), self.navigation.rename_current, single, "F2")
+        moving = menu.addMenu(tr("Taşı"))
+        moving.setEnabled(bool(nodes))
+        for label, direction, shortcut in ((tr("Yukarı"), "up", "Alt+Up"), (tr("Aşağı"), "down", "Alt+Down"),
+                                           (tr("Üstündeki gruba"), "indent", "Alt+Right"), (tr("Grubun dışına"), "outdent", "Alt+Left")):
+            add(label, lambda way=direction: self.shift_object(node["id"], way), single, shortcut, moving)
+        moving.addSeparator()
+        moving.aboutToShow.connect(lambda: self.fill_groups(moving, nodes))
+        parent = node["id"] if node and self.catalog.is_group(node) else node.get("parent") if node else None
+        add(tr("Ada göre sırala"), lambda: self.sort_nodes(parent), len(nodes) < 2 and self.catalog.children(parent))
+        if single and self.catalog.is_group(node):
+            add(tr("Grubu dağıt, içindekiler kalsın"), lambda: self.dissolve_group(node))
+        add(tr("{} nesneyi sil", len(nodes)) if len(nodes) > 1 else tr("Sil"), self.remove_object, nodes, "Delete")
+        menu.addSeparator()
+        if entry:
+            add(tr("Sayfada yeniden seç") if self.engine == "web" else tr("Pencerede yeniden seç"), self.pick_again, not self.busy())
+        if single and self.project:
+            used = menu.addMenu(tr("Kullanan testler"))
+            used.aboutToShow.connect(lambda: self.fill_tests(used, node))
+        add(tr("Nesneyi projeye kaydet"), self.save_selected, entry and self.selection() is not None)
+        menu.addSeparator()
+        add(tr("Geri al"), self.undo_catalog, self.catalog.can_undo, "Ctrl+Z")
+        add(tr("Yinele"), self.redo_catalog, self.catalog.can_redo, "Ctrl+Y")
         menu.addSeparator()
 
         menu.addAction(self.hidden_items)
@@ -96,19 +134,66 @@ class CatalogEditing:
         add(tr("Dalları genişlet"), lambda: self.spread(True))
         add(tr("Dalları daralt"), lambda: self.spread(False))
         menu.addSeparator()
-        add(tr("Nesneyi projeye kaydet"), self.save_selected, self.selection() is not None)
-        add(tr("Katalog adını değiştir…"), self.rename_catalog)
-        add(tr("Katalog aç…"), self.load_catalog)
-        add(tr("Kataloğu dışa aktar…"), self.export_catalog)
+        whole = menu.addMenu(tr("Katalog"))
+        add(tr("Adını değiştir…"), self.rename_catalog, place=whole)
+        add(tr("Dosyadan aç…"), self.load_catalog, place=whole)
+        add(tr("Dışa aktar…"), self.export_catalog, place=whole)
         return menu
 
-    def undo_catalog(self):
-        if self.catalog.undo():
+    def fill_groups(self, menu, nodes):
+        if menu.property("filled"):
+            return
+        menu.setProperty("filled", True)
+
+        def offer(label, target):
+            if any(node.get("parent") != (target and target["id"]) for node in nodes) and all(self.catalog.can_move(node, target, "into") for node in nodes):
+                menu.addAction(label, lambda: self.move_object([node["id"] for node in nodes], target["id"] if target else "", "into"))
+
+        nodes, branches = [self.catalog.carrier(node) for node in nodes], self.catalog.shown_tree()
+
+        def walk(parent, depth):
+            for group in branches.get(parent, ()):
+                if self.catalog.is_group(group):
+                    offer("    " * depth + self.catalog.shown_name(group).replace("&", "&&"), group)
+                    walk(group["id"], depth + 1)
+        offer(tr("Hiçbir gruba"), None)
+        walk(None, 0)
+
+    def fill_tests(self, menu, node):
+        menu.clear()
+        self.studio.save_all()
+        tests = affected_tests(self.project, [node, *self.catalog.descendants(node)])
+        for relative, name in tests:
+            menu.addAction(name.replace("&", "&&"), lambda path=relative: self.studio.show_resource(path))
+        if not tests:
+            menu.addAction(tr("Hiçbir testte kullanılmıyor")).setEnabled(False)
+
+    def group_chosen(self):
+        nodes = self.catalog.tops(self.nodes())
+        group = self.catalog.gather([self.catalog.carrier(node) for node in nodes])
+        self.catalog_edited(group["id"])
+        self.navigation.rename_current()
+
+    def dissolve_group(self, group):
+        self.catalog.dissolve(group)
+        self.catalog_edited()
+        self.status.setText(tr("{} dağıtıldı, içindekiler yerinde · Ctrl+Z ile geri al", display_name(group)))
+
+    def sort_nodes(self, parent):
+        if self.catalog.sort(parent):
             self.catalog_edited()
 
-    def redo_catalog(self):
-        if self.catalog.redo():
+    def travel_catalog(self, move):
+        before = {id(entry) for entry in self.catalog.items}
+        if move():
+            self.renew_stored([entry for entry in self.catalog.items if id(entry) not in before])
             self.catalog_edited()
+
+    def undo_catalog(self):
+        self.travel_catalog(self.catalog.undo)
+
+    def redo_catalog(self):
+        self.travel_catalog(self.catalog.redo)
 
     def rename_catalog(self):
         name, accepted = prompt_text(self, tr("Katalog adı"), tr("Yeni ad"), self.catalog.name)
@@ -172,31 +257,38 @@ class CatalogEditing:
         if node and node.get("variable"):
             QApplication.clipboard().setText(node["variable"])
 
-    def remove_object(self, node=None):
-        node = node or self.node()
-        if not node or not self.confirm_removal(node):
+    def remove_object(self, *nodes):
+        nodes = nodes or self.nodes()
+        carried = [self.catalog.carrier(node) for node in nodes]
+        if not nodes or not self.confirm_removal(*carried):
             return
-        self.catalog.remove(node)
+        self.catalog.remove(*carried)
         self.catalog_edited()
-        self.status.setText(tr("{} silindi · Ctrl+Z ile geri al", display_name(node)))
+        self.status.setText(tr("{} silindi · Ctrl+Z ile geri al", self.called(nodes)))
 
-    def confirm_removal(self, node):
-        records = [node, *self.catalog.descendants(node)]
+    @staticmethod
+    def called(nodes):
+        return display_name(nodes[0]) if len(nodes) == 1 else tr("{} nesne", len(nodes))
+
+    def confirm_removal(self, *nodes):
+        records = [record for node in nodes for record in (node, *self.catalog.descendants(node))]
         if self.project:
             self.studio.save_all()
         tests = affected_tests(self.project, records) if self.project else []
         if not tests:
             return True
-        return ask(self, tr("Nesneyi sil"), tr("{} {} testte kullanılıyor.", display_name(node), len(tests)), tr("Yine de sil"), tr("Vazgeç"), danger=True,
+        return ask(self, tr("Nesneyi sil"), tr("{} {} testte kullanılıyor.", self.called(nodes), len(tests)), tr("Yine de sil"), tr("Vazgeç"), danger=True,
                    detail="\n".join(name for _, name in tests[:8]) + ("\n…" if len(tests) > 8 else "") + tr("\n\nTestlerin kayıtlı adımları değişmez."))
 
-    def move_object(self, source, target, where):
-        if self.catalog.move(self.catalog.node(source), self.catalog.node(target), where):
-            self.catalog_edited(source)
+    def move_object(self, sources, target, where):
+        nodes = [self.catalog.carrier(node) for node in map(self.catalog.node, sources) if node]
+        if self.catalog.move_all(nodes, self.drop_place(target, where), where):
+            self.catalog_edited(sources[0])
+            self.select_nodes(sources)
 
     def shift_object(self, identifier, direction):
         method, *arguments = SHIFTS[direction]
-        if getattr(self.catalog, method)(self.catalog.node(identifier), *arguments):
+        if getattr(self.catalog, method)(self.catalog.carrier(self.catalog.node(identifier)), *arguments):
             self.catalog_edited(identifier)
 
     def refresh_recording_aliases(self):
@@ -221,7 +313,7 @@ class CatalogEditing:
 
     def describe(self, node):
         if self.catalog.is_group(node):
-            kind = node["kind"]
+            kind = self.catalog.carrier(node)["kind"]
             return self.catalog.shown_name(node), KINDS.get(kind, tr("Grup")), node.get("variable") or "", GLYPHS.get(kind, "group"), True
         return display_name(node), self.item_type(node), node["variable"], TYPES[element_type(node)][1], False
 
@@ -252,7 +344,7 @@ class CatalogEditing:
         self.aliases = self.catalog.aliases()
         chosen = None
         with QSignalBlocker(self.navigation), QSignalBlocker(self.results):
-            self.navigation.sync(self.catalog.tree(), self.describe)
+            self.navigation.sync(self.catalog.shown_tree(), self.describe)
             self.items_by_id = {entry["id"]: self.navigation.nodes[entry["id"]] for entry in self.entries}
             self.results.clearSelection()
             self.results.setCurrentCell(-1, -1)
@@ -260,7 +352,7 @@ class CatalogEditing:
             names = {key: self.catalog.shown_name(group) for key, group in self.catalog.groups.items()}
             for row, entry in enumerate(self.entries):
                 self.items_by_id[entry["id"]].setData(0, NODE + 2, row)
-                path = " › ".join(names[group["id"]] for group in self.catalog.path_of(entry))
+                path = " › ".join(names[group["id"]] for group in self.catalog.shown_path(entry))
                 for column, value in enumerate((display_name(entry), self.item_type(entry), self.item_state(entry), path)):
                     cell = self.results.item(row, column)
                     if cell is None:

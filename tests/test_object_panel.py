@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app.bootstrap import ROOT, prepare
@@ -21,6 +22,9 @@ class ObjectPanelTests(unittest.TestCase):
         self.app = QApplication.instance() or QApplication([])
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
+        asking = patch("app.ui.shell.studio.unsaved", return_value="save")
+        asking.start()
+        self.addCleanup(asking.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.resize(1280, 720)

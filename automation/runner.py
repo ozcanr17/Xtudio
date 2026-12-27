@@ -16,9 +16,9 @@ from pathlib import Path
 from app.browser.web_catalog import page_label, short_text, step_page
 from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json, write_text
-from .actions import ACTIONS
+from .actions import ACTIONS, PICTURES
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
-from .errors import AssertionFailure, AutomationError, Cancelled, Finished, difference
+from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, Finished, difference, unmet
 from .flow import load_rows
 from .inspection import safe_url
 from .labels import action_label
@@ -30,13 +30,14 @@ from .reporting import save_report
 from .run_profile import merged
 from .objects import script_globals
 from .runtime import Runtime, _SECRET_WORDS, string_values
+from .survival import engine_of, needs_browser, pointless, worth_going_on
 from .trail import object_state, plain, wanted_texts
 from .steps import LOOPS, SHARED, Walk, bounded_wait, is_condition, is_header, orphans, running, settled
 
 REPAIRABLE = {"site", "test", "unknown", "slow"}
 GRACE, CLOSE = 4, 85
 CARRIED = ("status", "message", "screenshot", "diagnosis", "evidence")
-CLICK_ACTIONS = {"object.click", "object.double_click", "object.right_click"}
+CLICK_ACTIONS = {"object.click", "object.double_click", "object.right_click", "object.middle_click"}
 
 
 def timestamp():
@@ -163,16 +164,16 @@ class Runner:
         self.lease = DesktopLease(emit)
         self.run_id = new_id()
         self.options = self.usual_options = json.loads(os.environ.get("RPA_STUDIO_RUN_OPTIONS") or "{}")
-        self.runtime = None
+        self.runtime, self.order, self.total = None, 1, 1
         self.catalog_names = catalog_names(project)
-        self.case_steps = None
+        self.case_steps, self.open_steps = None, []
         self.rounds, self.step_output = [], None
         self.nest, self.prefix, self.number, self.inner = [], "", "", None
         self.history, self.case_id, self.last_click = History(self.output), "", None
         self.case_started = None
         self.case_timeout = None
         self.pause_at_case_start = 0.0
-        self.until_empty, self.unfilled = False, ""
+        self.until_empty, self.unfilled, self.gone, self.walked = False, "", False, ()
 
     def checkpoint(self):
         self.control.checkpoint()
@@ -239,21 +240,16 @@ class Runner:
         return " · ".join(str(part) for part in (label, short_text(name) or page) if part)
 
     def _on_screen(self, definition):
-        target = definition.get("target")
-        if is_image(target) or definition.get("action", "").startswith(("vision.", "windows.")):
-            return True
-        try:
-            item = self.project.lookup("objects", target)[1] if isinstance(target, str) and target else target
-        except (OSError, ValueError):
-            return False
-        return isinstance(item, dict) and item.get("engine") == "windows"
+        return engine_of(self.project, definition) in {"vision", "windows"}
 
     def _screenshot(self, ordinal, passed=False):
         wanted = self.options.get("screenshots", "failure")
         if wanted == "never" or passed and wanted != "all" or not self.runtime.config("execution").get("screenshot_on_failure", True):
             return None
-        relative = f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{'_'.join(map(str, (ordinal, *self.rounds)))}.png"
-        return self.runtime.screenshot_failure(relative, screen=self.on_screen or self.options.get("shot_area") == "screen")
+        return self.runtime.screenshot_failure(self._shot_place(ordinal), screen=self.on_screen or self.options.get("shot_area") == "screen")
+
+    def _shot_place(self, ordinal):
+        return f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{'_'.join(map(str, (ordinal, *self.rounds)))}.png"
 
     def _shared(self, key):
         try:
@@ -269,6 +265,7 @@ class Runner:
         if data["id"] in self.nest or data["id"] == self.case_id:
             raise ProjectError(tr("“{}” ortak adımları kendini çağırıyor. İçindeki bu adımı sil.", name))
         steps, before = settled(data.get("steps", [])), (self.case_steps, self.rounds, self.debug, self.prefix, self.number)
+        walked = self.walked
         self.nest.append(data["id"])
         self.case_steps, self.debug, self.prefix, inner = [], False, f"{self.prefix}{self.step_id}/", []
         try:
@@ -276,6 +273,7 @@ class Runner:
             self._walk(data, steps, set(range(len(steps))), False, [], f"{self.number}.")
         finally:
             self.nest.pop()
+            self.walked = walked
             self.case_steps, self.rounds, self.debug, self.prefix, self.number = before
             self.inner, self.runtime.healing, self.on_screen = inner, None, False
         if any(step["status"] == "CANCELLED" for step in inner):
@@ -306,6 +304,12 @@ class Runner:
             result["status"] = "SKIP"
             self._step_result(result, start)
             return "SKIP"
+        if action == "web.open":
+            self.gone = False
+        elif self.gone and pointless(self.project, definition, self.walked):
+            result.update(status="SKIP", message=tr("Tarayıcı kapandığı için atlandı."))
+            self._step_result(result, start)
+            return "SKIP"
         self._event({"type": "step_start", **result})
         try:
             self.control.checkpoint(boundary=debug and not halted)
@@ -322,6 +326,7 @@ class Runner:
             runtime.variables.update(_dict(definition.get("variables", {}), "Step variables"))
             capture = definition.get("store")
             output, conditional = None, is_condition(definition)
+            runtime.picture_place = self.project.path(self._shot_place(ordinal)) if action in PICTURES else None
             try:
                 for attempt in range(retries + 1):
                     try:
@@ -344,6 +349,7 @@ class Runner:
                     before[variable] = runtime.variables[variable]
             finally:
                 runtime.variables = dict(runtime.variables) if action == SHARED else before
+                runtime.picture_place = None
             if capture and result.get("met") is not False:
                 runtime.keep(capture, output)
             if conditional:
@@ -357,7 +363,9 @@ class Runner:
             else:
                 self.step_output = output
                 result.update(status="PASS", actual=self._decision(action, output) if is_header(definition) or action == SHARED else output)
-            if result["status"] == "PASS" and (shot := self._screenshot(ordinal, passed=True)):
+            if action in PICTURES:
+                result.update(ask=runtime.redact(runtime.asked), screenshot=self._shot_place(ordinal))
+            elif result["status"] == "PASS" and (shot := self._screenshot(ordinal, passed=True)):
                 result["screenshot"] = shot
             if pause := self.options.get("pause"):
                 runtime.wait(pause)
@@ -374,6 +382,10 @@ class Runner:
         except Exception as exc:
             result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}",
                           screenshot=self._screenshot(ordinal))
+        if result["status"] == "FAIL" and (told := unmet(action, result.get("expected"), result.get("actual"), result["target"])):
+            result["message"] = told
+        if result["status"] in {"FAIL", "ERROR"} and self._closed(definition):
+            result.update(status="ERROR", message=f"BrowserGone: {BrowserGone()}")
         if result["status"] in {"FAIL", "ERROR"} and "inside" not in result:
             self._investigate(definition, result)
         elif runtime.healing and result["status"] == "PASS":
@@ -382,6 +394,14 @@ class Runner:
             self.last_click = ordinal
         self._step_result(result, start)
         return result["status"]
+
+    def _closed(self, definition):
+        web = self.runtime._engines.get("web")
+        if not web or not needs_browser(self.project, definition, self.walked) or not web.vanished():
+            return False
+        web.disconnect()
+        self.gone = True
+        return True
 
     def _setting(self, definition):
         runtime, found = self.runtime, {"stamp": stamp(definition)}
@@ -441,12 +461,13 @@ class Runner:
 
     @contextmanager
     def _python_step(self, description):
-        ordinal, self.on_screen = len(self.case_steps) + 1, False
+        ordinal, self.on_screen = len(self.case_steps) + len(self.open_steps) + 1, False
         result = {"id": new_id(), "index": ordinal, "description": description, "started": timestamp(),
-                  "action": "python", "status": "PASS"}
+                  "action": "python", "status": "PASS", **({"level": len(self.open_steps)} if self.open_steps else {})}
+        self.open_steps.append(ordinal)
         start = time.monotonic()
         self._event({"type": "step_start", **result})
-        before = len(self.runtime.soft_failures)
+        before, telling, self.runtime.telling = len(self.runtime.soft_failures), self.runtime.telling, True
         try:
             self.control.checkpoint(boundary=self.debug)
             self.checkpoint()
@@ -467,7 +488,29 @@ class Runner:
             result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}", screenshot=self._screenshot(ordinal))
             raise
         finally:
+            self.runtime.telling = telling
+            self.open_steps.pop()
             self._step_result(result, start)
+
+    def _script(self, script):
+        first = len(self.case_steps)
+        try:
+            self._script_steps(script)
+        finally:
+            self.case_steps[first:] = sorted(self.case_steps[first:], key=lambda step: step["index"])
+
+    def _script_steps(self, script):
+        broken = None
+        try:
+            runpy.run_path(str(script), script_globals(self.runtime), "__main__")
+        except (Exception, SystemExit) as exc:
+            if isinstance(exc, Finished) or self.case_steps and self.case_steps[-1]["status"] in {"FAIL", "ERROR", "CANCELLED"}:
+                raise
+            broken = exc
+        if broken or not self.case_steps or self.runtime.soft_failures and all(step["status"] == "PASS" for step in self.case_steps):
+            with self._python_step(script.name):
+                if broken:
+                    raise broken
 
     def _hook(self, reference):
         if not reference:
@@ -505,6 +548,7 @@ class Runner:
         if lost := sorted(index for index in orphans(steps) & active if steps[index].get("enabled", True)):
             raise ProjectError(tr("{}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
         walk, reply, bound = Walk(steps, active), None, {}
+        self.walked = steps
         visits, self.rounds = walk.visits(), walk.rounds
         while True:
             try:
@@ -530,6 +574,8 @@ class Runner:
             if status in {"FAIL", "ERROR"}:
                 policy = definition.get("on_failure", case.get("failure_policy", self.options.get("on_failure", "stop")))
                 failure = "continue" if policy == "continue" or (definition.get("params") or {}).get("soft", False) else "stop"
+                if self.gone and not worth_going_on(self.project, steps, [steps[place] for place in sorted(active) if place > index]):
+                    failure = "stop"
             if definition.get("finish") and not partial and failure != "stop":
                 return
             reply = self.step_output, failure
@@ -551,12 +597,13 @@ class Runner:
         started = time.monotonic()
         self.case_started, self.case_timeout = started, float(case.get("timeout") or 0)
         self.pause_at_case_start = self.control.pause_duration
-        self.case_steps, self.rounds, self.case_id, self.last_click = [], [], case["id"], None
+        self.case_steps, self.rounds, self.case_id, self.last_click, self.gone = [], [], case["id"], None, False
         result = {"id": case["id"], "case_id": case.get("case_id") or case["id"], "name": case["name"],
                   "data_index": row_index if row is not None else None, "started": timestamp(),
                   "status": "SKIP", "steps": self.case_steps}
         waiting = []
-        self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": attempt})
+        size = len(case.get("steps") or ()) if case.get("mode", "steps") == "steps" else 0
+        self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": attempt, "order": self.order, "total": self.total, "size": size})
         try:
             self.checkpoint()
             self._hook(case.get("setup"))
@@ -568,8 +615,7 @@ class Runner:
                 root = str(self.project.path("libraries"))
                 sys.path.insert(0, root)
                 try:
-                    with self._python_step(script.name):
-                        runpy.run_path(str(script), script_globals(runtime), "__main__")
+                    self._script(script)
                 finally:
                     sys.path.remove(root)
             elif mode == "steps":
@@ -631,6 +677,7 @@ class Runner:
                        "suite": suite.get("name"), "environment": environment, "started": timestamp(), "cases": [],
                        **({"trial": int(repeat)} if int(repeat) > 1 else {}),
                        **({"partial": True} if selection or from_step is not None else {}),
+                       **({"plan": plan} if (plan := os.environ.get("RPA_STUDIO_RUN_PLAN")) else {}),
                        **({"source": source} if (source := os.environ.get("RPA_STUDIO_RUN_SOURCE")) else {})}
         runtime = Runtime(self.project, headless=self.headless, checkpoint=self.checkpoint, emit=self._event)
         # Desktop engines acquire the same lease even during headless web runs.
@@ -649,24 +696,18 @@ class Runner:
                 self.case_steps = []
                 runtime.variables = variables.copy()
                 self._hook(suite.get("setup"))
-                halted = False
-                for _ in range(repetitions):
-                    for _, case in selected:
-                        if self.control.stopped:
-                            halted = True
-                            break
-                        dataset = load_rows(self.project, case["data"]) if case.get("data") else [None]
-                        for row_index, row in enumerate(dataset):
-                            result = self._attempts(suite, case, variables, row, row_index, selection, from_step)
-                            self.report["cases"].append(result)
-                            self._event({"type": "case_end", **result})
-                            if self.control.finished or result["status"] == "CANCELLED" or (
-                                    suite.get("stop_on_failure") and result["status"] in {"FAIL", "ERROR"}):
-                                halted = True
-                                break
-                        if halted:
-                            break
-                    if halted:
+                queue = [(case, index, row) for _, case in selected
+                         for index, row in enumerate(load_rows(self.project, case["data"]) if case.get("data") else [None])] * repetitions
+                self.total = len(queue)
+                for self.order, (case, row_index, row) in enumerate(queue, 1):
+                    if self.control.stopped:
+                        break
+                    runtime.more = self.order < self.total
+                    result = self._attempts(suite, case, variables, row, row_index, selection, from_step)
+                    self.report["cases"].append(result)
+                    self._event({"type": "case_end", **result})
+                    if self.control.finished or result["status"] == "CANCELLED" or (
+                            suite.get("stop_on_failure") and result["status"] in {"FAIL", "ERROR"}):
                         break
                 if suite.get("teardown") and not self.control.stopped:
                     self.case_steps = []

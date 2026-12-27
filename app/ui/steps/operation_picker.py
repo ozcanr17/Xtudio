@@ -16,8 +16,9 @@ PLAIN, HEIGHTS = 33, {CAPTION: 28, BACK: 40}
 GLYPHS = {
     "tikla": "pick", "gorsele_tikla": "pick", "yaz": "textbox", "gorsele_yaz": "textbox", "temizle": "close", "sec": "combobox",
     "sayfaya_git": "arrow", "yeni_sekme_ac": "tabs", "sekmeye_gec": "tabs", "sekmeyi_kapat": "tabs", "yeni_sekmede_ac": "tabs",
-    "tusa_bas": "keyboard", "tus_gonder": "keyboard", "sayfayi_yenile": "refresh", "onceki_sayfaya_don": "undo",
-    "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text", "secili_degeri_oku": "text", "hucreyi_oku": "table", "ekrandaki_yaziyi_oku": "image", "islem_gunlugune_yaz": "text",
+    "tusa_bas": "keyboard", "tus_gonder": "keyboard", "sayfayi_yenile": "refresh", "onceki_sayfaya_don": "undo", "sonraki_sayfaya_git": "redo", "diger_sekmeleri_kapat": "tabs", "fare_tekerlegini_cevir": "down", "sayfayi_kaydir": "down",
+    "klavyeden_yaz": "textbox", "dosyayi_kontrol_et": "check", "sayfayi_pdf_olarak_kaydet": "download", "basili_tut": "pick",
+    "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text", "secili_degeri_oku": "text", "hucreyi_oku": "table", "satirda_tikla": "pick", "dosyaya_yaz": "download", "ekrandaki_yaziyi_oku": "image", "islem_gunlugune_yaz": "text",
     "adresi_oku": "link", "dosya_yukle": "upload", "dosya_indir": "download", "isaretle": "check", "oynat": "run", "duraklat": "pause",
 }
 

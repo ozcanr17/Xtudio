@@ -306,6 +306,7 @@ class StepsView(StepCommands, QWidget):
         if rows and not self.locked and self.drop_edits(rows):
             self.model.remove(*rows)
             self.mutated(min(rows[0], len(self.steps) - 1))
+            self.grid.setFocus()
 
     def drag(self, source, target):
         if not self.locked and self.settle() and 0 <= source < len(self.steps):

@@ -32,13 +32,15 @@ from app.ui.components.placement import explain_with, keep_inside
 from app.ui.components.preview import ImagePreview
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
 from app.ui.components.theme import colors, icon_pixmap, scaled
-from app.ui.components.widgets import button, combo, glyph_button, heading, muted, set_flag, way_button
+from app.ui.components.widgets import GlideRow, button, combo, glyph_button, heading, muted, set_flag, way_button
 
 ROLE = Qt.ItemDataRole.UserRole
-FREE = ("tikla", "yaz", "sayfaya_git", "bekle", "sayfada_yaziyi_kontrol_et", "durumu_kontrol_et", "metni_oku", "tarayici_ac")
+FREE = ("tikla", "yaz", "sayfaya_git", "sayfanin_acilmasini_bekle", "bekle", "sayfada_yaziyi_kontrol_et", "durumu_kontrol_et", "metni_oku", "tarayici_ac")
 IMAGE_TWINS = {"gorunuyorsa": "gorsel_gorunuyorsa", "gorunurse_tikla": "gorsel_gorunurse_tikla", "tikla": "gorsele_tikla", "yaz": "gorsele_yaz", "uzerine_gel": "gorselin_uzerine_gel", "durumu_kontrol_et": "gorseli_kontrol_et",
                "gorunmesini_bekle": "gorseli_bekle"}
 OBJECT_TWINS = {image: plain for plain, image in IMAGE_TWINS.items()}
+PAGE_USES = {"sayfaya_git": "sayfa_adresi", "yeni_sekme_ac": "sayfa_adresi", "sayfanin_acilmasini_bekle": "adres", "sayfa_adresini_dogrula": "beklenen_deger"}
+WAITED, WAITED_FOR = {"izle": True, "acilmazsa": "hata"}, {"sayfanin_acilmasini_bekle"}
 ASKED = ("gorunuyorsa", "gorsel_gorunuyorsa", "sayfada_yazi_varsa", "degisken_varsa", "deger_uyuyorsa", "tikla", "durumu_kontrol_et", "metni_kontrol_et")
 TARGETS = {"pattern": tr("Görsel"), "function": tr("Kütüphane işlevi"), "window": tr("Pencere")}
 NAMED = {"web.url": "adres", "web.title": "baslik", "vision.ocr": "ekran_yazisi", "data.part": "parca", "data.calculate": "sonuc", "data.make": "uretilen"}
@@ -66,7 +68,7 @@ def section(title):
     layout = QVBoxLayout(box)
     layout.setContentsMargins(16, 15, 16, 17)
     layout.setSpacing(11)
-    top = QHBoxLayout()
+    top = GlideRow()
     top.addWidget(heading(title), 1)
     layout.addLayout(top)
     return box, layout, top
@@ -108,7 +110,7 @@ class StepPanel(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(1, 1, 1, 1)
         outer.setSpacing(0)
-        top = QHBoxLayout()
+        top = GlideRow()
         top.setContentsMargins(16, 9, 14, 9)
         self.title = heading("")
         self.title.setMinimumHeight(30)
@@ -308,7 +310,7 @@ class StepPanel(QFrame):
         box, content, top = section(tr("Ne yapılacak?"))
         self.asking = top.itemAt(0).widget()
         self.current_box = QWidget()
-        row = QHBoxLayout(self.current_box)
+        row = GlideRow(self.current_box)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(9)
         self.current_icon = QLabel()
@@ -776,7 +778,7 @@ class StepPanel(QFrame):
         choice = self.choice
         if choice.entry is None:
             names = registry()
-            uses = [names[name] for name in (("sayfaya_git", "yeni_sekme_ac") if choice.url else FREE) if name in names]
+            uses = [names[name] for name in (PAGE_USES if choice.url else FREE) if name in names]
             plain = [item for item in names.values() if item.target_kind == "object" and item.topic != tr("Diğer") and item.name not in IMAGE_NAMES]
             return uses, [item for item in (*free_operations(), *plain) if item not in uses]
         uses, checks, others = object_operations(choice.engine, choice.entry)
@@ -831,14 +833,16 @@ class StepPanel(QFrame):
         if operation:
             if values is None and (operation.topic == READING or operation.name in READERS) and not self.store.text().strip():
                 self.store.setText(self.suggested())
-            if values is None and operation.name in {"sayfaya_git", "yeni_sekme_ac"} and self.choice.url:
-                values = {"sayfa_adresi": self.choice.url}
+            if values is None and operation.name in PAGE_USES and self.choice.url:
+                values = {PAGE_USES[operation.name]: self.choice.url, **(WAITED if operation.name in WAITED_FOR else {})}
             elif values is None and operation.name == "bekle":
                 values = operation.read("runtime.wait", wait_params())
             elif values is None and operation.name == "sayfanin_acilmasini_bekle":
-                values = {"izle": True}
+                values = WAITED
             elif values is None and operation.name in IMAGE_NAMES:
                 values = {"eslesme": self.image_match()}
+            elif values is None and entry.get("at") and operation.name == "tikla":
+                values = {"nokta": ", ".join(map(str, entry["at"]))}
             elif values is None and entry.get("sensitive") and operation.name == "yaz":
                 values = {"deger": SECRET}
         self.form.show_operation(operation, values, options=entry.get("options") or (), secret=bool(entry.get("sensitive")), project=self.project)

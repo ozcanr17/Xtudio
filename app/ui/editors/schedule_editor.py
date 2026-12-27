@@ -29,7 +29,7 @@ def targets(project):
 
 def store_plan(studio, plans, plan, former=None):
     project = studio.project
-    plan = {**plan, "session": {**browser_session_options(studio, "test"), "keep_open": "", "connect": "own"}, "options": run_options(studio.settings)}
+    plan = {**plan, "session": browser_session_options(studio, "test"), "options": run_options(studio.settings)}
 
     def write():
         if former and former["windows"] and (not plan["windows"] or not plan["enabled"] or windows_tasks.task_name(former) != windows_tasks.task_name(plan)):

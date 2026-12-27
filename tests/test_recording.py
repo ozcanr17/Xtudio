@@ -15,6 +15,7 @@ from app.projects.draft import Draft
 from app.projects.project import Project, new_step, read_json
 from app.browser.web_catalog import WebCatalog
 from app.browser.web_recording import BrowserRecording, python_script
+from app.ui.steps.step_view import value_text
 from automation.runner import Runner
 from automation.runtime import Runtime
 from automation.steps import bounded_wait
@@ -218,6 +219,19 @@ class RecordingPageTests(unittest.TestCase):
         self.assertEqual((step["id"], step["action"], step["target"]["locator"]["value"]), (note["id"], "object.right_click", "sepet"))
         self.assertNotIn("missing", step)
 
+    def test_a_point_picked_on_a_drawing_is_kept_in_the_step(self):
+        page = self.page
+        page.add_step()
+        self.studio.pages.setCurrentWidget(page)
+        page.editor.receive_pick({"id": "harita1", "tag": "canvas", "role": "", "name": "Çizim alanı", "page_url": "https://a.test/", "at": [150, -50],
+                                  "locators": [{"kind": "css", "value": "canvas"}]})
+        page.editor.choose("tikla")
+        self.assertEqual(page.editor.form.fields["nokta"].value(), "150, -50")
+        page.editor.save()
+        step = next(step for step in page.steps if step["action"] == "object.click")
+        self.assertEqual(step["params"], {"at": "150, -50"})
+        self.assertEqual(value_text(step), "Tek tıklama, seçilen noktaya")
+
     def test_play_waits_for_running_work_and_empty_steps_are_refused(self):
         page, inspector, sent = self.page, self.studio.inspector, []
         page.append_step(new_step("object.click", target("q")), "chrome", "https://a.test/")
@@ -243,7 +257,7 @@ class RecordingPageTests(unittest.TestCase):
         self.studio.inspector.send = lambda command, payload=None: None
         first, second = page.steps[-2]["id"], page.steps[-1]["id"]
         for choice, reached in (("continue", True), ("stop", False)):
-            self.studio.settings.setValue("run_failure", choice)
+            self.studio.settings.setValue("draft_failure", choice)
             page.play()
             page.received("replay_begin")
             self.wait_for(lambda: page.index and page.snapshot[page.index - 1]["id"] == first or page.received("replay_step"))
@@ -256,7 +270,7 @@ class RecordingPageTests(unittest.TestCase):
             self.assertFalse(page.running)
             self.assertEqual((page.results[first], page.results.get(second)), ("error", "passed" if reached else None))
             self.assertEqual(page.steps[page.grid.currentRow()]["id"], first)
-        self.studio.settings.remove("run_failure")
+        self.studio.settings.remove("draft_failure")
 
     def test_inline_editor_order_undo_and_restore(self):
         page = self.page

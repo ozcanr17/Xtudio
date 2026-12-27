@@ -1,11 +1,13 @@
+import os
 import shutil
 import zipfile
 from functools import lru_cache
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.language import tr
 from app.projects.project import read_json, write_text
-from automation.reporting import FORMATS, all_steps, moment, page
+from automation.reporting import FORMATS, all_steps, looks, moment, page, save_report
 
 FAILED = {"FAIL", "ERROR", "BLOCKED"}
 
@@ -15,9 +17,11 @@ def summary(path, modified):
     try:
         report = read_json(Path(path))
         cases = report["cases"]
-        return {"path": path, "id": report["id"], "status": report["status"], "started": report["started"], "duration": report["duration"],
+        waiting, flawed = looks(report)
+        return {"waiting": waiting, "flawed": flawed, "path": path, "id": report["id"], "status": report["status"], "started": report["started"], "duration": report["duration"],
                 "name": title(report), "cases": len(cases), "failed": sum(case["status"] in FAILED for case in cases),
-                "suite": report.get("suite") or "", "source": report.get("source", ""), "trial": trial(report)}
+                "suite": report.get("suite") or "", "source": report.get("source", ""), "trial": trial(report),
+                "plan": report.get("plan", ""), "names": [(case["name"], case["status"], case.get("duration") or 0) for case in cases]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -69,8 +73,24 @@ def prune(project, limit):
     return len(extra)
 
 
+def report_of(project, step):
+    return project.path(f"reports/{Path(step['screenshot']).parent.name}.json")
+
+
+def judge(project, step, fine, text):
+    place = report_of(project, step)
+    report, opinion, seen = read_json(place), {"fine": fine, "text": text, "when": datetime.now(timezone.utc).isoformat(timespec="seconds")}, place.stat()
+    for case in report["cases"]:
+        for item in all_steps(case):
+            if item.get("screenshot") == step["screenshot"]:
+                item["opinion"] = opinion
+    save_report(place.parent, {**report, "root": str(project.root)})
+    os.utime(place, ns=(seen.st_atime_ns, seen.st_mtime_ns + 1000))
+    step["opinion"] = opinion
+
+
 def screenshots(project, report):
-    found = (step.get("screenshot") for case in report["cases"] for step in case.get("steps", []))
+    found = dict.fromkeys(step.get("screenshot") for case in report["cases"] for step in all_steps(case))
     return [path for relative in found if relative and (path := project.path(relative)).is_file()]
 
 

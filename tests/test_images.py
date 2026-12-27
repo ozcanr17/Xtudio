@@ -170,12 +170,24 @@ class ImagesPageTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder, self.project = Path(folder.name), Project.create(Path(folder.name) / "proje", "Görsel")
+        asking = patch("app.ui.shell.studio.unsaved", return_value="save")
+        asking.start()
+        self.addCleanup(asking.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.show()
         self.studio.open_project(self.project.root)
         self.page = self.studio.images_page
         self.studio.pages.setCurrentWidget(self.page)
+
+    def test_images_are_listed_as_soon_as_a_project_is_opened(self):
+        other = Project.create(self.folder / "eski", "Eski")
+        drawing(self.folder / "b.png").save(str(self.folder / "b.png"))
+        other.import_image(self.folder / "b.png", "Sepet")
+        self.studio.open_project(other.root)
+        self.assertEqual(self.page.list.count(), 1)
+        self.studio.open_project(self.project.root)
+        self.assertEqual(self.page.list.count(), 0)
 
     def test_capture_edit_and_use_an_image(self):
         page, picture = self.page, drawing(self.folder / "a.png")

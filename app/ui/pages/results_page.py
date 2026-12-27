@@ -1,10 +1,10 @@
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
-from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
-from automation.errors import difference
 from app.language import tr
 from app.projects.project import read_json, slug
 from app.projects.run_history import FAILED, delete_run, export_run, grouped, runs
@@ -13,27 +13,35 @@ from automation.reporting import all_steps, moment, stability, stability_text, t
 from app.ui.shell.footer import ElidedLabel
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import ask
-from app.ui.steps.result_sheet import found_values, page_info, show_result, told
 from app.ui.steps.result_strip import ResultStrip
-from app.ui.steps.step_table import Cell, StepTable, badge_width
-from app.ui.steps.step_view import RESULTS, decimal
+from app.ui.steps.step_table import Cell, StepTable
+from app.ui.steps.step_trace import duration, result_badge, show_step, step_row, step_shot, trace_table
+from app.ui.steps.step_view import RESULTS
 from app.ui.components.theme import colors, scaled
-from app.ui.components.widgets import Menu, Splitter, button, clearable, combo, glyph_button, heading, muted
+from app.ui.components.widgets import Menu, Splitter, blank_page, button, clearable, combo, glyph_button, heading, muted
 
-FILTERS = ((tr("Hepsi"), "all"), (tr("Başarılı"), "passed"), (tr("Başarısız"), "failed"), (tr("Denemeler hariç"), "full"))
+FILTERS = ((tr("Hepsi"), "all"), (tr("Başarılı"), "passed"), (tr("Başarısız"), "failed"), (tr("Bakılacak"), "review"), (tr("Denemeler hariç"), "full"))
 FILES = ((tr("Tek dosya rapor (HTML)"), ".html"), (tr("Rapor ve görüntüler (ZIP)"), ".zip"), (tr("Tablo (CSV)"), ".csv"),
          (tr("JUnit (XML)"), ".xml"), (tr("Ham veri (JSON)"), ".json"))
-RECENT = 20
+RECENT, CROWDED = 20, 12
+MONTHS = (tr("Ocak"), tr("Şubat"), tr("Mart"), tr("Nisan"), tr("Mayıs"), tr("Haziran"), tr("Temmuz"), tr("Ağustos"), tr("Eylül"), tr("Ekim"), tr("Kasım"), tr("Aralık"))
+WEEKDAYS = (tr("Pazartesi"), tr("Salı"), tr("Çarşamba"), tr("Perşembe"), tr("Cuma"), tr("Cumartesi"), tr("Pazar"))
 
 
-def duration(value):
-    whole = round(float(value))
-    return tr("{} dk {} sn", *divmod(whole, 60)) if whole >= 60 else tr("{} sn", decimal(round(float(value), 1)))
+def period(started):
+    then, today = datetime.fromisoformat(started).astimezone().date(), datetime.now().astimezone().date()
+    age = (today - then).days
+    if age < 7:
+        name = tr("Bugün") if age < 1 else tr("Dün") if age == 1 else tr("{} {}, {}", then.day, MONTHS[then.month - 1], WEEKDAYS[then.weekday()])
+        return f"day:{then.isoformat()}", name
+    return f"day:{then:%Y-%m}", f"{MONTHS[then.month - 1]} {then.year}"
 
 
-def result_badge(status):
-    label, glyph, color, _, _, background = RESULTS.get(status, RESULTS[""])
-    return Cell(label, glyph, color, badge=background)
+def when(started):
+    then, now = datetime.fromisoformat(started).astimezone(), datetime.now().astimezone()
+    if then.date() == now.date():
+        return then.strftime("%H:%M")
+    return then.strftime("%d.%m %H:%M" if then.year == now.year else "%d.%m.%Y")
 
 
 class Trend(QWidget):
@@ -66,8 +74,8 @@ class Trend(QWidget):
 class ResultsPage(QWidget):
     def __init__(self, studio):
         super().__init__()
-        self.studio, self.records, self.shown, self.record, self.report = studio, [], [], None, None
-        self.expanded, self.opened, self.lines = set(), set(), []
+        self.studio, self.records, self.shown, self.record, self.report, self.case = studio, [], [], None, None, None
+        self.expanded, self.opened, self.lines, self.spans = set(), set(), [], {}
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 9, 16, 8)
         split = Splitter()
@@ -117,13 +125,15 @@ class ResultsPage(QWidget):
         self.list = StepTable([tr("Çalıştırma")], (0,), lines=2)
         self.list.locked = True
         self.list.setDragEnabled(False)
-        self.list.gutter = 14
+        self.list.gutter = 10
+        self.list.soften()
         self.list.horizontalHeader().hide()
         self.list.setAccessibleName(tr("Geçmiş çalıştırmalar"))
         self.list.itemSelectionChanged.connect(self.selected)
         self.list.removal.connect(self.remove)
         self.list.setSelectionMode(self.list.SelectionMode.ExtendedSelection)
         self.list.cellClicked.connect(self.clicked)
+        self.list.folded.connect(self.clicked)
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.list_menu)
         layout.addWidget(self.list, 1)
@@ -136,15 +146,7 @@ class ResultsPage(QWidget):
         holder.setContentsMargins(1, 1, 1, 1)
         self.pages = QStackedWidget()
         holder.addWidget(self.pages)
-        blank = QWidget()
-        center = QVBoxLayout(blank)
-        center.setContentsMargins(36, 28, 36, 28)
-        center.setSpacing(10)
-        self.blank_title, self.blank_text = QLabel(), QLabel()
-        for label, look in ((self.blank_title, "hero"), (self.blank_text, "lead")):
-            label.setProperty(look, True)
-            label.setWordWrap(True)
-            center.addWidget(label)
+        blank, center, self.blank_title, self.blank_text = blank_page()
         center.addStretch()
         self.pages.addWidget(blank)
         detail = QWidget()
@@ -173,12 +175,9 @@ class ResultsPage(QWidget):
         facts.addWidget(self.facts, 1)
         facts.addWidget(self.trend)
         layout.addLayout(facts)
-        self.steps = StepTable([tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre"), tr("Görüntü")], (78, 0, badge_width({look[0] for look in RESULTS.values()}), 86, 110))
-        self.steps.locked = self.steps.inspectable = True
+        self.steps = trace_table()
         self.steps.inspected.connect(self.inspect)
         self.steps.cellClicked.connect(self.toggle_case)
-        self.steps.setDragEnabled(False)
-        self.steps.setAccessibleName(tr("Çalışan adımlar"))
         layout.addWidget(self.steps, 1)
         self.failure = ResultStrip(self.steps, self.failure_title)
         self.steps.opened.connect(self.open_shot)
@@ -202,40 +201,103 @@ class ResultsPage(QWidget):
         self.refresh(identifier)
 
     def fill(self, select=""):
+        forced = bool(select)
         query, kind = self.search.text().casefold(), self.kind.currentData()
         select = select or (self.record or {}).get("id", "")
         self.shown = [record for record in self.records if query in record["name"].casefold()
-                      and (kind == "all" or (not record["trial"] if kind == "full" else (record["status"] == "PASS") == (kind == "passed")))]
-        self.lines = []
-        for key, members in grouped(self.shown):
+                      and (kind == "all" or (not record["trial"] if kind == "full" else record["waiting"] if kind == "review" else (record["status"] == "PASS") == (kind == "passed")))]
+        self.lines, spans = [], {}
+        for block in grouped(self.shown):
+            spans.setdefault(period(block[1][0]["started"]), []).append(block)
+        self.divided = len(self.shown) > CROWDED and len(spans) > 1
+        searching = bool(query) or kind != "all"
+        for index, ((span, _), blocks) in enumerate(spans.items()):
+            if self.divided:
+                records = [record for _, members in blocks for record in members]
+                self.lines.append((records[0], records, span, 0, None))
+                if select and any(record["id"] == select for record in records) and forced:
+                    self.spans[span] = True
+                if not (searching or self.spans.get(span, not index)):
+                    continue
+            self.add_blocks(blocks, select)
+        self.place_lines(select)
+
+    def add_blocks(self, blocks, select):
+        for key, members in blocks:
             if len(members) > 1 and any(record["id"] == select for record in members[1:]):
                 self.expanded.add(key)
-            self.lines.append((members[0], members, key if len(members) > 1 else None, 0))
+            first = members[0]
+            if len(members) == 1 and len(first["names"]) > 1:
+                key = f"set:{first['id']}"
+                self.lines.append((first, members, key, 0, None))
+                if key in self.expanded:
+                    self.lines.extend((first, [], None, 1, number) for number in range(len(first["names"])))
+                continue
+            self.lines.append((first, members, key if len(members) > 1 else None, 0, None))
             if len(members) > 1 and key in self.expanded:
-                self.lines.extend((record, [record], None, 1) for record in members)
-        current = next((index for index, (record, _, key, _) in enumerate(self.lines) if record["id"] == select and (key is None or key not in self.expanded)),
-                       0 if self.lines else -1)
+                self.lines.extend((record, [record], None, 1, None) for record in members)
+
+    def place_lines(self, select):
+        wanted = self.case if select == (self.record or {}).get("id") else None
+        found = [index for index, line in enumerate(self.lines) if line[0]["id"] == select and not self.is_span(line)]
+        current = next((index for index in found if wanted is not None and self.lines[index][4] == wanted),
+                       next((index for index in found if self.lines[index][2] is None or self.lines[index][2] not in self.expanded or str(self.lines[index][2]).startswith("set:")), next((index for index, line in enumerate(self.lines) if not self.is_span(line)), 0 if self.lines else -1)))
+        heads = [index for index, line in enumerate(self.lines) if line[2] is not None and not self.is_span(line)]
+        self.list.cards = [(head, next((index for index in range(head + 1, len(self.lines)) if not self.lines[index][3]), len(self.lines)) - 1) for head in heads]
         with QSignalBlocker(self.list):
             self.list.set_rows([((self.line_cell(*line),), None) for line in self.lines], current)
         self.count.setText(tr("{} kayıt", len(self.shown)) if self.shown else "")
         self.selected()
 
-    def line_cell(self, record, members, key, level):
+    @staticmethod
+    def is_span(line):
+        return str(line[2]).startswith("day:")
+
+    def moment_of(self, record):
+        text = when(record["started"])
+        return text.split()[-1] if self.divided and len(period(record["started"])[0]) > 11 else text
+
+    def line_cell(self, record, members, key, level, number):
+        if str(key).startswith("day:"):
+            failed = sum(item["status"] in FAILED for item in members)
+            parts = [tr("{} çalıştırma", len(members)), *([tr("{} başarısız", failed)] if failed else []), *self.look_parts(*members)]
+            following = next((line for line in self.lines[next(index for index, line in enumerate(self.lines) if line[2] == key) + 1:]), None)
+            return Cell(period(record["started"])[1], strong=True, sub=" · ".join(parts), fold="open" if following and not self.is_span(following) else "closed")
+        if number is not None:
+            name, status, took = record["names"][number]
+            _, glyph, color, _, _, _ = RESULTS.get(status, RESULTS[""])
+            return Cell(name, glyph, tone=color, aside=duration(took), level=1)
+        _, glyph, color, _, _, _ = RESULTS.get(record["status"], RESULTS[""])
+        plan = tr("Zamanlama: {}", record["plan"]) if record["plan"] else tr("zamanlanmış") if record["source"] == "schedule" else ""
+        if str(key).startswith("set:"):
+            sub = tr("{} test, {} başarısız", len(record["names"]), record["failed"]) if record["failed"] else tr("{} test", len(record["names"]))
+            sub = " · ".join((sub, *self.look_parts(record)))
+            return Cell(record["name"], glyph, strong=True, tone=color, sub=sub, fold="open" if key in self.expanded else "closed", mark="clock" if plan else "",
+                        aside=self.moment_of(record))
         if key is not None:
             failed = sum(item["status"] in FAILED for item in members)
-            parts = [tr("{} deneme", len(members)), *([tr("{} başarısız", failed)] if failed else []), moment(record["started"])]
-            return Cell(record["name"], "expand" if key in self.expanded else "right", strong=True, tone="muted", sub=" · ".join(parts))
-        _, glyph, color, _, _, _ = RESULTS.get(record["status"], RESULTS[""])
-        parts = [moment(record["started"]), duration(record["duration"]), *([tr("deneme")] if record["trial"] and not level else []),
-                 *([tr("zamanlanmış")] if record["source"] == "schedule" else []), *([tr("set, {} test", record["cases"])] if record["suite"] else [])]
-        return Cell(record["name"], glyph, strong=not level, tone=color, sub=" · ".join(parts), level=level)
+            parts = [tr("{} deneme", len(members)), *([tr("{} başarısız", failed)] if failed else []), *self.look_parts(*members)]
+            return Cell(record["name"], glyph, strong=True, tone=color, sub=" · ".join(parts), fold="open" if key in self.expanded else "closed", aside=self.moment_of(record))
+        if level:
+            return Cell(self.moment_of(record), glyph, tone=color, level=1, mark="clock" if plan else "", aside=duration(record["duration"]))
+        parts = [duration(record["duration"]), *([tr("deneme")] if record["trial"] else []),
+                 *([tr("set, {} test", record["cases"])] if record["suite"] else []), *self.look_parts(record)]
+        return Cell(record["name"], glyph, strong=True, tone=color, sub=" · ".join(parts), mark="clock" if plan else "", aside=self.moment_of(record))
+
+    @staticmethod
+    def look_parts(*records):
+        waiting, flawed = (sum(record[key] for record in records) for key in ("waiting", "flawed"))
+        return [*([tr("{} bakılacak", waiting)] if waiting else []), *([tr("{} sorunlu", flawed)] if flawed else [])]
 
     def clicked(self, row, _=0):
         if QGuiApplication.keyboardModifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
             return
         key = self.lines[row][2] if row < len(self.lines) else None
         if key is not None:
-            self.expanded ^= {key}
+            if str(key).startswith("day:"):
+                self.spans[key] = row + 1 >= len(self.lines) or self.is_span(self.lines[row + 1])
+            else:
+                self.expanded ^= {key}
             place = self.list.verticalScrollBar().value()
             self.fill()
             with QSignalBlocker(self.list):
@@ -248,21 +310,28 @@ class ResultsPage(QWidget):
 
     def list_menu(self, position):
         chosen = self.chosen()
-        if not chosen:
+        if not self.list.rows():
             return
         menu = Menu("", self)
-        if len(self.list.rows()) == 1:
+        if len(self.list.rows()) == 1 and self.record:
             menu.addAction(tr("Yeniden çalıştır"), self.rerun).setEnabled(self.again_btn.isEnabled())
             menu.addAction(tr("Sonuç klasörünü aç"), lambda: self.studio.open_external(Path(self.record["path"]).parent))
             menu.addSeparator()
         menu.addAction(tr("Tümünü seç"), self.list.selectAll)
+        if not chosen:
+            menu.exec(self.list.viewport().mapToGlobal(position))
+            return
         menu.addAction(tr("Seçilen {} sonucu sil", len(chosen)) if len(chosen) > 1 else tr("Sonucu sil"), self.remove)
         menu.exec(self.list.viewport().mapToGlobal(position))
 
     def selected(self):
         rows = self.list.rows()
-        self.record = self.lines[rows[0]][0] if len(rows) == 1 and rows[0] < len(self.lines) else None
-        self.delete_btn.setEnabled(bool(rows))
+        line = self.lines[rows[0]] if len(rows) == 1 and rows[0] < len(self.lines) else (None,) * 5
+        span = line if self.is_span(line) else None
+        if span:
+            line = (None,) * 5
+        self.record, self.case = line[0], line[4]
+        self.delete_btn.setEnabled(bool(self.chosen()))
         try:
             self.report = read_json(Path(self.record["path"])) if self.record else None
         except (OSError, ValueError):
@@ -271,6 +340,8 @@ class ResultsPage(QWidget):
         self.pages.setCurrentIndex(1 if self.report else 0)
         if self.report:
             self.show_report()
+        elif span:
+            self.show_blank(period(span[0]["started"])[1], tr("{} çalıştırma. Üstteki çöp kutusu düğmesi veya Delete tuşu hepsini siler.", len(span[1])))
         elif len(rows) > 1:
             self.show_blank(tr("{} sonuç seçildi", len(self.chosen())), tr("Üstteki çöp kutusu düğmesi veya Delete tuşu hepsini siler."))
         elif self.records:
@@ -280,28 +351,39 @@ class ResultsPage(QWidget):
         self.studio.update_guide()
 
     def show_blank(self, title, text):
+        for control in (self.search, self.kind):
+            control.setVisible(bool(self.records))
         self.blank_title.setText(title)
         self.blank_text.setText(text)
 
     def show_report(self):
+        for control in (self.search, self.kind):
+            control.show()
         report, record = self.report, self.record
-        self.title.set_text(record["name"])
-        parts = [moment(report["started"]), duration(report["duration"]),
+        cases = self.shown_cases()
+        alone = self.case is not None and bool(cases)
+        self.title.set_text(cases[0][1]["name"] if alone else record["name"])
+        parts = [moment(report["started"]), duration(cases[0][1]["duration"] if alone else report["duration"]), *([tr("Set: {}", record["name"])] if alone else []),
+                 *([tr("Zamanlama: {}", record["plan"])] if record["plan"] else []),
                  *([tr("Ortam: {}", report["environment"])] if report["environment"] not in {None, "", "local"} else [])]
         if report.get("trial"):
             parts.append(stability_text(stability(report)).rstrip("."))
-        elif record["cases"] > 1:
+        elif record["cases"] > 1 and not alone:
             parts.append(tr("{} test, {} başarısız", record["cases"], record["failed"]) if record["failed"] else tr("{} test", record["cases"]))
-        if counts := tally([step for case in report["cases"] for step in all_steps(case)]):
+        if counts := tally([step for _, case in cases for step in all_steps(case)]):
             parts.append(counts)
+        parts.extend(self.look_parts(record))
         self.facts.set_text("  ·  ".join(parts))
         same = [entry for entry in self.records if entry["name"] == record["name"]][:RECENT]
         self.trend.show_records(same[::-1])
         self.show_steps()
 
+    def shown_cases(self):
+        return [(number, case) for number, case in enumerate(self.report["cases"]) if self.case is None or number == self.case]
+
     def show_steps(self, current=None):
-        rows, self.places, cases = [], [], self.report["cases"]
-        for number, case in enumerate(cases):
+        rows, self.places, cases = [], [], self.shown_cases()
+        for number, case in cases:
             steps, many = all_steps(case), len(cases) > 1
             if many or not steps:
                 message = case.get("message") if not steps else ""
@@ -311,7 +393,7 @@ class ResultsPage(QWidget):
                               Cell(duration(case["duration"])), Cell("")), ((explain(message), "error"),) if message else None))
                 self.places.append((number, None))
             if not many or number in self.opened:
-                rows.extend(self.step_row(step, int(many)) for step in steps)
+                rows.extend(step_row(self.project, step, int(many)) for step in steps)
                 self.places.extend((number, step) for step in steps)
         failed = next((index for index, (cells, note) in enumerate(rows) if note), -1)
         self.steps.set_rows(rows, failed if current is None else current)
@@ -332,8 +414,18 @@ class ResultsPage(QWidget):
         if step is None:
             broken = next((item for item in all_steps(case) if item["status"] in FAILED), None)
             step = broken or {"description": case["name"], "status": case["status"], "message": case.get("message"), "duration": case["duration"]}
-        show_result(self, step["description"], step["status"], number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), test=case["name"], seconds=step.get("duration"), info=page_info(step), **told(step),
-                    shot=self.shot(step))
+        if show_step(self, self.project, step, case["name"], actions=((tr("Testte göster"), lambda: self.show_in_test(case, step), "follow"),) if case.get("id") else ()):
+            opened = self.opened
+            self.refresh()
+            self.opened = opened
+            self.show_steps(row)
+
+    def show_in_test(self, case, step=None):
+        results = {}
+        for item in all_steps(case):
+            if item.get("id") and (results.get(item["id"]) or {}).get("status") not in FAILED:
+                results[item["id"]] = item
+        self.studio.show_in_test(case["id"], results, {key: case.get(key) for key in ("status", "message", "tried")}, (step or {}).get("id") or "")
 
     def failure_title(self, problem):
         number, step = self.places[problem.row]
@@ -342,20 +434,8 @@ class ResultsPage(QWidget):
 
     def open_shot(self, row):
         step = self.places[row][1]
-        if step and (path := self.shot(step)):
+        if step and (path := step_shot(self.project, step)):
             show_image(self, path, tr("{}. adımın ekran görüntüsü", step.get("index") or row + 1))
-
-    def shot(self, step):
-        path = self.project.path(step["screenshot"]) if step.get("screenshot") else None
-        return str(path) if path and path.is_file() else ""
-
-    def step_row(self, step, level=0):
-        note = explain(step["message"]) if step.get("message") else ""
-        if not note and step["status"] == "FAIL":
-            note = difference(step.get("expected"), step.get("actual"))
-        cells = (Cell(step.get("index") or "", level=level), Cell(step["description"], strong=bool(note), level=level), result_badge(step["status"]), Cell(duration(step["duration"]) if step.get("duration") is not None else ""),
-                 Cell("", picture=self.shot(step)))
-        return cells, ((note, "error" if step["status"] in FAILED else "text"),) if note else None
 
     def open_exports(self):
         menu = Menu("", self)
@@ -381,7 +461,7 @@ class ResultsPage(QWidget):
             self.studio.message(tr("Sonuç kaydedildi · {}", Path(path).with_suffix(suffix).name))
 
     def rerun(self):
-        self.studio.run(cases=list(dict.fromkeys(case["id"] for case in self.report["cases"] if case.get("id"))))
+        self.studio.run(cases=list(dict.fromkeys(case["id"] for _, case in self.shown_cases() if case.get("id"))))
 
     def remove(self):
         chosen = self.chosen()

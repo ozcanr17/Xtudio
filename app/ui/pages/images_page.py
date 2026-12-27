@@ -24,7 +24,7 @@ from app.ui.components.preview import framed, paint_plus, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
 from app.ui.components.sheet import ask, choose
 from app.ui.components.theme import colors, icon, scaled
-from app.ui.components.widgets import Menu, Splitter, button, combo, glyph_button, heading, muted, set_flag
+from app.ui.components.widgets import GlideRow, Menu, Splitter, blank_page, button, combo, glyph_button, heading, muted, set_flag
 
 ROLE = Qt.ItemDataRole.UserRole
 IMAGES, REGIONS = "images", "regions"
@@ -173,7 +173,7 @@ class ImagesPage(QWidget):
         layout = QVBoxLayout(side)
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
-        top = QHBoxLayout()
+        top = GlideRow()
         top.setContentsMargins(14, 12, 14, 8)
         top.setSpacing(0)
         self.folders = QButtonGroup(self)
@@ -185,7 +185,7 @@ class ImagesPage(QWidget):
             top.addWidget(control, 1)
         self.folders.button(0).setChecked(True)
         layout.addLayout(top)
-        actions = QHBoxLayout()
+        actions = GlideRow()
         actions.setContentsMargins(14, 4, 14, 10)
         actions.setSpacing(8)
         self.take_btn = button(tr("Ekrandan al"), self.take, outline=True, glyph="capture")
@@ -222,19 +222,8 @@ class ImagesPage(QWidget):
         return side
 
     def build_empty(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(36, 28, 36, 28)
-        layout.setSpacing(10)
+        page, layout, self.empty_title, self.empty_lead = blank_page()
         layout.addStretch()
-        self.empty_title = QLabel()
-        self.empty_title.setProperty("hero", True)
-        self.empty_lead = QLabel()
-        self.empty_lead.setProperty("lead", True)
-        for label in (self.empty_title, self.empty_lead):
-            label.setWordWrap(True)
-            layout.addWidget(label)
-        layout.addStretch(2)
         return page
 
     def name_field(self, title):
@@ -483,6 +472,13 @@ class ImagesPage(QWidget):
         self.relative = ""
         self.refresh()
 
+    def start_over(self):
+        self.edits = {}
+        with QSignalBlocker(self.filter):
+            self.filter.clear()
+        self.offer_return()
+        self.open_folder(IMAGES)
+
     def refresh(self, select=None):
         wanted = select or self.relative
         query, entries = self.filter.text().strip().casefold(), records(self.project, self.folder)
@@ -512,8 +508,9 @@ class ImagesPage(QWidget):
             control.setText(f"{label} ({total})" if total else label)
         for control, shown in ((self.take_btn, images), (self.file_btn, images), (self.fixed_btn, not images), (self.moving_btn, not images)):
             control.setVisible(shown)
-        self.empty_title.setText(tr("Henüz görsel yok") if images else tr("Henüz bölge yok"))
-        self.empty_lead.setText(tr("Ekrandan al düğmesine bas ve aranacak yeri çerçevele. Görseller, seçici bulunamayan yerlerde ekrandaki görüntüye bakarak tıklamanı ve kontrol etmeni sağlar.") if images else
+        self.filter.setVisible(bool(entries))
+        self.empty_title.setText(tr("Bu adla kayıt yok") if entries else tr("Henüz görsel yok") if images else tr("Henüz bölge yok"))
+        self.empty_lead.setText(tr("Aramayı değiştir veya temizle.") if entries else tr("Ekrandan al düğmesine bas ve aranacak yeri çerçevele. Görseller, seçici bulunamayan yerlerde ekrandaki görüntüye bakarak tıklamanı ve kontrol etmeni sağlar.") if images else
                                 tr("Bölge, aramanın ekranın hangi kısmında yapılacağını söyler. Aynı görüntü birkaç yerde varsa doğru olanı seçmeni sağlar ve aramayı hızlandırır."))
         self.open_record(chosen.data(ROLE) if chosen else "")
 

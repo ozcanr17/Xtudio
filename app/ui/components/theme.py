@@ -245,6 +245,7 @@ def stylesheet(chosen=""):
     QPushButton[danger="true"] {{ color: {c['error']}; }}
     QWidget#studioFooter QPushButton[danger="true"] {{ background: {c['error_bg']}; }}
     QTableWidget::item {{ padding: 4px 8px; border-bottom: 1px solid {c['line']}; }}
+    QTableWidget[soft="true"]::item {{ padding: 0; border: 0; }}
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: 0;
         border-bottom: 1px solid {c['line']}; padding: 4px 8px; font-size: {small}px; }}
     QTabWidget::pane {{ border: 0; border-top: 1px solid {c['line']}; }}

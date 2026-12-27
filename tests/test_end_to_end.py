@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app.bootstrap import ROOT, application_python, prepare
@@ -28,6 +29,9 @@ class EndToEndTests(unittest.TestCase):
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
         QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, self.config.name)
         self.project = Project.create(Path(self.config.name) / "proje", "Mağaza testleri")
+        asking = patch("app.ui.shell.studio.unsaved", return_value="save")
+        asking.start()
+        self.addCleanup(asking.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.resize(1280, 720)

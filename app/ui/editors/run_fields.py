@@ -3,7 +3,7 @@ import json
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
-from app.browser.browser_session import FAILURES, LOCALES, PACES, SCHEMES, SIZES, ZOOMS, choice, flag, screen, screen_options, size
+from app.browser.browser_session import CONNECTIONS, FAILURES, LOCALES, ONE_TAB, PACES, SCHEMES, SIZES, ZOOMS, choice, flag, screen, screen_options, size
 from app.browser.browser_targets import browsers
 from app.language import tr
 from app.projects.sites import offered_addresses, typed_address
@@ -16,6 +16,7 @@ from app.ui.components.widgets import CodeEdit, button, combo, format_json, head
 CAPTION = scaled(178)
 BACKGROUND = ((False, tr("Tarayıcıyı göster")), (True, tr("Arka planda, göstermeden")))
 SESSION = ((True, tr("Temiz oturumla başla")), (False, tr("Girişleri ve çerezleri koru")))
+TABS = ((True, tr("Evet")), (False, tr("Hayır")))
 KEEP = ((True, tr("Açık kalsın")), (False, tr("Kapansın")))
 WAITS = tuple((seconds, tr("{} saniye", seconds)) for seconds in (5, 10, 20, 30, 60))
 RETRIES = ((0, tr("Yeniden deneme yok")), (1, tr("Bir kez daha dene")), (2, tr("İki kez daha dene")))
@@ -24,6 +25,7 @@ RETRIES = ((0, tr("Yeniden deneme yok")), (1, tr("Bir kez daha dene")), (2, tr("
 def groups(settings):
     return ((tr("Tarayıcı"), (
         ("start", tr("Açılış adresi"), None, "", tr("Tarayıcı bu adreste açılır. Boşsa testin ilk adımındaki adrese gidilir.")),
+        ("connect", tr("Nerede çalışsın"), CONNECTIONS[:2], choice(settings, "web_connect"), tr("Kendi tarayıcında çalışırken girişlerin ve eklentilerin yerinde kalır.")),
         ("browser", tr("Tarayıcı"), browsers(), settings.value("web_browser", "chrome"), ""),
         ("window", tr("Pencere"), SIZES[1:], size(settings), tr("Testin tarayıcı penceresi bu boyutta açılır.")),
         ("screen", tr("Ekran"), (("", tr("Ana ekran")), *screen_options()), screen(settings), tr("Tarayıcı penceresinin açılacağı ekran.")),
@@ -32,6 +34,7 @@ def groups(settings):
         ("locale", tr("Site dili"), LOCALES, choice(settings, "web_locale"), ""))),
         (tr("Çalışma"), (
             ("keep", tr("Test bitince tarayıcı"), KEEP, flag(settings, "web_keep_open"), ""),
+            ("one_tab", tr("Aynı sekmede devam et"), TABS, flag(settings, "web_one_tab"), ONE_TAB),
             ("background", tr("Görünürlük"), BACKGROUND, flag(settings, "run_background"), tr("Görsel arayan ve Windows programı kullanan adımlar için ekran gerekir.")),
             ("clean", tr("Oturum"), SESSION, flag(settings, "web_clean_session"), ""),
             ("pause", tr("Hız"), tuple((float(key), label) for key, label in PACES), float(choice(settings, "run_pace")), ""),
@@ -67,7 +70,7 @@ class RunFields(QWidget):
                     self.place(grid, row, label, field, tip)
                     continue
                 field = self.fields[key] = combo()
-                field.addItem(tr("Genel: {}", {**dict(SIZES[:1]), **dict(options)}.get(usual) or tr("Varsayılan")), None)
+                field.addItem(tr("Genel: {}", {**dict(SIZES[:1]), **dict(CONNECTIONS), **dict(options)}.get(usual) or tr("Varsayılan")), None)
                 for value, text in options:
                     field.addItem(text, value)
                 if key in values:
@@ -107,6 +110,8 @@ class RunFields(QWidget):
 
 
 class RunSheet(Sheet):
+    careful = True
+
     def __init__(self, parent, settings, name, values, details, project, advanced=False):
         super().__init__(parent, tr("Test ayarları"), 1020)
         self.details = details

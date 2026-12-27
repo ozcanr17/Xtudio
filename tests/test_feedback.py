@@ -45,6 +45,9 @@ class StudioCase(unittest.TestCase):
         self.case = self.project.create_case("Arama")
         self.project.save(self.case, {**json.loads(self.project.path(self.case).read_text(encoding="utf-8")),
                                       "steps": [new_step("runtime.log", params={"message": "a"}), new_step("runtime.log", params={"message": "b"})]})
+        asking = patch("app.ui.shell.studio.unsaved", return_value="save")
+        asking.start()
+        self.addCleanup(asking.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.resize(1440, 900)

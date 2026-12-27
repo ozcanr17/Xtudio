@@ -14,6 +14,7 @@ from .errors import AutomationError, MissingTarget
 from app.language import tr
 from .web import Web, beside
 
+CROWD = 250
 INSPECT_JS = Path(__file__).with_name("web_inspector.js")
 SECRET_QUERY = re.compile(r"password|token|session|secret|signature|credential|passcode|auth|otp|api.?key", re.I)
 FRAME_SELECTOR = """el => {
@@ -116,7 +117,7 @@ class WebInspector:
         self.scan_view = False
 
     def open(self, url, browser="chrome", endpoint=None, **options):
-        self.close()
+        self.close(leave=True)
         self.web.open(browser, endpoint=endpoint, **options)
         self._bootstrap()
         if url:
@@ -136,11 +137,12 @@ class WebInspector:
         self._bootstrap()
         return self._page_details(page)["page_url"] or page.url
 
-    def close(self):
+    def close(self, leave=False):
         self.active_mode = ""
-        if self.web.context and self.auto_scripts and (self.web.attached or self.guest):
+        leave = self.web.driver and (self.guest or leave and self.web.kept)
+        if self.web.context and self.auto_scripts and (self.web.attached or leave):
             self.pause()
-        self.web.disconnect() if self.guest and self.web.driver else self.web.close()
+        self.web.disconnect() if leave else self.web.close()
         self.guest = False
         self.seen.clear()
         self.frame_scopes.clear()
@@ -273,11 +275,13 @@ class WebInspector:
         if tab_key is None and not url:
             return self.web.active()
         same_tab = next((page for page in candidates if id(page) == tab_key), None)
-        if same_tab is not None and (not url or safe_url(same_tab.url) == url):
+        if same_tab is not None and (not url or safe_url(same_tab.url) == url or self.web.walked(same_tab, url)):
             return same_tab
         matching = [page for page in candidates if url and safe_url(page.url) == url]
         if len(matching) == 1:
             return matching[0]
+        if not matching and (walked := [page for page in candidates if self.web.walked(page, url)]) and len(walked) == 1:
+            return walked[0]
         if not matching and navigate and url:
             return self.web.open_target_page(url, timeout=timeout)
         if not strict:
@@ -453,12 +457,12 @@ class WebInspector:
                         raise
         return value
 
-    def _resolve(self, entry, scope, immediate=False):
+    def _resolve(self, entry, scope, immediate=False, crowded=False):
         entry["frames"] = scope
         entry["name"] = brief(entry.get("name"))
         locators = []
         for spec in entry.get("candidates", []):
-            local = spec.pop("_local", None)
+            local, seen = spec.pop("_local", None), spec.pop("_seen", None)
             if scope:
                 spec["frames"] = scope
             if local:
@@ -467,14 +471,10 @@ class WebInspector:
             elif not immediate and (not locators or spec["kind"] == "role" and entry.get("role") not in {
                 "link", "img", "heading"
             }):
-                try:
-                    health = self.web.validate(spec)
-                    if health["unique"]:
-                        token = self.web.locator(spec).evaluate(
-                            "el => globalThis.__studioInspector?.objectId(el)", timeout=750)
-                        health["unique"] = token == entry.get("token")
-                except Exception:
-                    health = {"count":0,"unique":False}
+                if crowded and seen:
+                    health = {"count": seen, "unique": seen == 1, "visible": entry.get("visible", False)}
+                else:
+                    health = self._verify(spec, entry)
             else:
                 health = {"count":None, "unique":False, "status":"candidate"}
             health.setdefault("status", "unique" if health["unique"] else
@@ -487,6 +487,16 @@ class WebInspector:
             entry["reach"] = [[{**{key: value for key, value in spec.items() if key != "_local"}, **({"frames": scope} if scope else {})}
                                for spec in specs] for specs in entry["reach"]]
         return entry
+
+    def _verify(self, spec, entry):
+        try:
+            health = self.web.validate(spec)
+            if health["unique"]:
+                token = self.web.locator(spec).evaluate("el => globalThis.__studioInspector?.objectId(el)", timeout=750)
+                health["unique"] = token == entry.get("token")
+        except Exception:
+            health = {"count": 0, "unique": False}
+        return health
 
     def scan(self, limit=None, only_new=False, *, include_hidden=None, details=None):
         from playwright.sync_api import Error as PlaywrightError
@@ -553,7 +563,7 @@ class WebInspector:
                             return []
                         self.seen[key] = signature
                         entry.update(details, present=True)
-                        captures.append(self._resolve(entry, scope))
+                        captures.append(self._resolve(entry, scope, crowded=len(snapshot["entries"]) > CROWD))
             for frame in list(self.frame_objects):
                 if frame not in active_frames and (only_new or frame.page in pages):
                     for key, entry in self.frame_objects.pop(frame).items():

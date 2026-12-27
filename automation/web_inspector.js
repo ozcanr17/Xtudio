@@ -35,6 +35,63 @@
     const containerSelector = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true],[role=tabpanel],'
         + '[role=menu],[role=listbox],[role=region][aria-label],aside[aria-label],nav[aria-label]';
     const silent = 'style,script,noscript,template';
+    const shapes2d = 'circle,ellipse,path,polygon,rect,g,use,image,text';
+    const pressed = 'div,span,li,td,th,tr,i,b,em,strong,p,section,article,a,label,' + shapes2d;
+    const inner = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=switch],[contenteditable=true]';
+    const closing = /^[\u00d7\u2715\u2716\u2a2f\u2573xX]$/;
+    let bearings = new WeakMap();
+    function remembered(el, key, make) {
+        if (!bearings.has(el)) bearings.set(el, {});
+        const known = bearings.get(el);
+        if (!(key in known)) known[key] = make();
+        return known[key];
+    }
+    let notes = new WeakMap();
+    function noted(el, key, make) {
+        if (!notes.has(el)) notes.set(el, new Map());
+        return kept(notes.get(el), key, make);
+    }
+    function orderOf(el) {
+        const parent = el.parentNode;
+        if (!parent?.children) return {turn:1, total:1};
+        const {turns, totals} = noted(parent, 'order', () => {
+            const turns = new Map(), totals = new Map();
+            for (const child of parent.children) {
+                const turn = (totals.get(child.localName) || 0) + 1;
+                totals.set(child.localName, turn);
+                turns.set(child, turn);
+            }
+            return {turns, totals};
+        });
+        return {turn:turns.get(el), total:totals.get(el.localName)};
+    }
+    const parentOf = node => node.parentElement || node.getRootNode().host;
+    const hand = el => remembered(el, 'hand', () => getComputedStyle(el).cursor === 'pointer');
+    function wired(el) {
+        if (typeof el.onclick === 'function') return true;
+        for (const key of Object.keys(el))
+            if (key.startsWith('__reactProps$') && typeof el[key]?.onClick === 'function' || key === '_vei' && el[key]?.onClick) return true;
+        return false;
+    }
+    function pressable(el) {
+        return remembered(el, 'press', () => {
+            if (!el.matches(pressed) || el.closest('defs,clipPath,mask,symbol')) return false;
+            const above = parentOf(el), pointed = hand(el) && !(above && above !== document.body && hand(above));
+            const direct = wired(el);
+            if (!pointed && !direct || !pointed && el.childElementCount && !accessibleName(el)) return false;
+            if (crossesAncestor(el, '[aria-hidden=true],template,[inert]') && !el.closest('svg')) return false;
+            if (el.localName === 'label' && el.control || above && crossesAncestor(above, inner + ',label') || el.querySelector(inner)) return false;
+            const box = el.getBoundingClientRect();
+            if (box.width * box.height > innerWidth * innerHeight * .4) return false;
+            const name = controlLabel(el);
+            return name ? name.length <= 120 : pointed && box.width >= 4 && box.height >= 4;
+        });
+    }
+    const usable = node => node.matches(queryable) && meaningful(node) || pressable(node);
+    function turnName(el) {
+        const alike = Array.from(el.parentNode?.children || []).filter(node => node.localName === el.localName && pressable(node));
+        return 'İşaret ' + (alike.indexOf(el) + 1);
+    }
     function plain(node) {
         if (!node) return '';
         if (node.matches?.(silent)) return '';
@@ -80,7 +137,7 @@
     }
     function controlLabel(el, limit = 160) {
         return accessibleName(el, limit) || textFor(el, limit) || clean(el.querySelector('img[alt]')?.getAttribute('alt') ||
-            el.querySelector('svg title')?.textContent, limit) ||
+            el.querySelector('svg title')?.textContent || el.querySelector(':scope > title')?.textContent, limit) ||
             (el.matches('input[type=button],input[type=submit],input[type=reset]') ? clean(el.value) : '');
     }
     function spokenName(el) {
@@ -151,9 +208,8 @@
         const testid = el.getAttribute('data-testid');
         if (testid) return attr(tag, 'data-testid', testid);
         if (stable(el.id)) return attr(tag, 'id', el.id);
-        const siblings = el.parentNode?.children;
-        const same = siblings ? Array.from(siblings).filter(item => item.localName === tag) : [];
-        return same.length > 1 ? tag + ':nth-of-type(' + (same.indexOf(el) + 1) + ')' : tag;
+        const {turn, total} = orderOf(el);
+        return total > 1 ? tag + ':nth-of-type(' + turn + ')' : tag;
     }
     function structural(el) {
         const parts = [];
@@ -170,8 +226,8 @@
         return parts.join(' > ').replace(/>> > /g, '>> ');
     }
     function position(el) {
-        const same = Array.from(el.parentNode?.children || []).filter(item => item.localName === el.localName);
-        return el.localName + (same.length > 1 ? ':nth-of-type(' + (same.indexOf(el) + 1) + ')' : '');
+        const {turn, total} = orderOf(el);
+        return el.localName + (total > 1 ? ':nth-of-type(' + turn + ')' : '');
     }
     function childPath(el, top) {
         const parts = [];
@@ -192,9 +248,9 @@
         let node = el;
         for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
             if (node.localName === 'body') return '';
-            const simple = node === el ? '' : node.querySelectorAll(el.localName).length === 1 ? ' ' + el.localName
+            const simple = node === el ? '' : noted(node, 'has:' + el.localName, () => node.querySelectorAll(el.localName).length) === 1 ? ' ' + el.localName
                 : ' > ' + childPath(el, node);
-            for (const mark of marks(node)) {
+            for (const mark of noted(node, 'marks', () => marks(node))) {
                 const selector = mark + simple;
                 if (localHealth(selector, el, rootList, cache).correct) return selector;
             }
@@ -318,13 +374,111 @@
         return {box:[bounds.x + (fixed ? 0 : scrollX), bounds.y + (fixed ? 0 : scrollY), bounds.width, bounds.height].map(Math.round),
             view:[innerWidth, innerHeight], fixed};
     }
+    const wordless = text => text.replace(/[\s#:·-]*\d[\d\s.,:/-]*$/, '').trim();
+    function titled(node) {
+        const head = node.querySelector('h1,h2,h3,h4,h5,h6,[role=heading],legend');
+        if (head && clean(plain(head))) return {node:head, text:clean(plain(head), 80)};
+        const top = node.getBoundingClientRect().top, walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let steps = 0, text; steps < 12 && (text = walker.nextNode()); steps++) {
+            const word = clean(text.data), holder = text.parentElement;
+            if (!word || !holder || holder.matches(silent)) continue;
+            if (word.length > 60 || word.length < 3 || holder.closest(inner) || holder.closest('label') || pressable(holder)) return null;
+            return clean(plain(holder)) === word && holder.getBoundingClientRect().top - top < 64 ? {node:holder, text:word} : null;
+        }
+        return null;
+    }
+    function floating(node) {
+        return remembered(node, 'float', () => {
+            if (node === document.body || node === document.documentElement || !node.matches('div,section,article,form,aside,main')) return null;
+            const box = node.getBoundingClientRect();
+            if (box.width < 140 || box.height < 60 || box.width * box.height > innerWidth * innerHeight * .92) return null;
+            const style = getComputedStyle(node), fixed = style.position === 'fixed';
+            let raised = fixed || style.position === 'absolute' && Number(style.zIndex) > 0;
+            for (let above = node.parentElement, depth = 0; !raised && above && depth < 4; above = above.parentElement, depth++) {
+                const cover = above.getBoundingClientRect();
+                raised = getComputedStyle(above).position === 'fixed' && cover.width >= innerWidth * .95 && cover.height >= innerHeight * .95 &&
+                    style.backgroundColor !== 'rgba(0, 0, 0, 0)';
+            }
+            if (raised && box.height < innerHeight * .98) {
+                const title = titled(node);
+                if (title) return {dialog:true, title};
+            }
+            const edge = box.left <= 2 ? 'Sol panel' : box.right >= innerWidth - 20 ? 'Sağ panel' : '';
+            if (!edge || box.height < innerHeight * .6 || box.width > innerWidth * .4) return null;
+            const title = titled(node);
+            return {dialog:false, title, name:title && title.node.matches('h1,h2,h3,h4,h5,h6,[role=heading]') ? title.text : edge};
+        });
+    }
     function* containersOf(el) {
-        for (let node = el.parentElement || el.getRootNode().host; node; node = node.parentElement || node.getRootNode().host)
+        let sided = false;
+        for (let node = parentOf(el); node; node = parentOf(node)) {
             if (node.matches(containerSelector)) yield node;
+            else if (floating(node)) {
+                if (!floating(node).dialog && sided) continue;
+                sided = sided || !floating(node).dialog;
+                yield node;
+            }
+        }
+    }
+    function within(el) {
+        if (el.getRootNode() !== document) return '';
+        const text = spaced(el), label = accessibleName(el), shape = 'local-name()=' + quoted(el.localName);
+        const own = text && text.length <= 80 && !passing.test(text) && quoted(text) ? '[normalize-space()=' + quoted(text) + ']' :
+            ['aria-label','title','placeholder','name'].filter(key => el.getAttribute(key) && el.getAttribute(key) === label && quoted(label))
+                .map(key => '[@' + key + '=' + quoted(label) + ']')[0] || '';
+        const tag = (el.namespaceURI === 'http://www.w3.org/1999/xhtml' ? el.localName : '*[' + shape + ']') + own;
+        for (const node of containersOf(el)) {
+            const title = floating(node)?.title || titled(node);
+            if (!title || title.node.contains(el) || title.node.namespaceURI !== node.namespaceURI) continue;
+            const bare = clean(title.text.replace(/\d/g, '')), counted = bare !== title.text && bare.length > 2;
+            const word = quoted(counted ? bare : title.text);
+            if (!word) continue;
+            let climb = 0;
+            for (let above = title.node.parentElement; above; above = above.parentElement) {
+                if (above.localName === node.localName) climb++;
+                if (above === node) break;
+            }
+            const value = '//' + title.node.localName + '[normalize-space(' + (counted ? 'translate(.,"0123456789","")' : '') + ')=' + word + ']/ancestor::' + node.localName + '[' + climb + ']//' + tag;
+            const found = document.evaluate(value, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE);
+            if (found.snapshotLength === 1 && found.snapshotItem(0) === el) return value;
+        }
+        return '';
+    }
+    function wordCount(cache, el, kind, read, text) {
+        return kept(cache, '\0' + kind + el.localName, () => {
+            const counts = new Map();
+            for (const node of document.querySelectorAll(el.localName)) {
+                const found = read(node);
+                if (found && found.length <= 80) counts.set(found, (counts.get(found) || 0) + 1);
+            }
+            return counts;
+        }).get(text);
+    }
+    const titleOf = node => spaced(node.querySelector(':scope > title') || '');
+    function worded(el, cache) {
+        if (el.getRootNode() !== document) return '';
+        const text = spaced(el), title = clean(el.querySelector(':scope > title')?.textContent);
+        const value = title && quoted(title) ? '//*[local-name()=' + quoted(el.localName) + '][*[local-name()="title"][normalize-space()=' + quoted(title) + ']]'
+            : text && text.length <= 80 && !passing.test(text) && quoted(text) && el.namespaceURI === 'http://www.w3.org/1999/xhtml'
+                ? '//' + el.localName + '[normalize-space()=' + quoted(text) + ']' : '';
+        return value && (title && quoted(title) ? wordCount(cache, el, 'titles:', titleOf, title) : wordCount(cache, el, 'words:', spaced, text)) === 1 ? value : '';
+    }
+    function pointOf(el, event) {
+        const box = el.getBoundingClientRect();
+        if (!el.matches('canvas,video,svg,img') && (usable(el) || box.width < 120 || box.height < 80)) return {};
+        const point = [event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2].map(Math.round);
+        return Math.hypot(...point) < 4 ? {} : {at:point};
     }
     function scopeOf(el) {
         const contexts = [];
         for (const node of containersOf(el)) {
+            const seen = node.matches(containerSelector) ? null : floating(node);
+            if (seen) {
+                const name = seen.name || wordless(seen.title.text) || seen.title.text;
+                contexts.unshift({name, key:(seen.dialog ? 'pencere:' : 'panel:') + name, dialog:seen.dialog, seen:true});
+                if (contexts.length === 5) break;
+                continue;
+            }
             const title = accessibleName(node) || clean(
                 plain(node.querySelector('h1,h2,h3,[role=heading],legend'))
             ) || node.getAttribute('role') || node.localName;
@@ -357,19 +511,63 @@
         const matches = cache.get(key).get(label) || new Set();
         return {count:matches.size, correct:matches.size === 1 && matches.has(el)};
     }
+    const untouched = node => ['::before', '::after'].every(part => ['none', 'normal', '""'].includes(getComputedStyle(node, part).content));
+    function plainlyNamed(el, name) {
+        if (el.getAttribute('aria-labelledby') || el.matches('summary,[list]')) return false;
+        const label = el.getAttribute('aria-label');
+        if (label) return clean(label, 500) === name;
+        const source = el.labels?.length ? el.labels.length === 1 && el.labels[0] : el;
+        if (!source || el.title || source === el && el.matches('input,select,textarea') || clean(plain(source), 500) !== name) return false;
+        const parts = [source, ...source.querySelectorAll('*')].filter(node => node !== el);
+        return parts.length < 9 && !source.querySelector('[aria-label],[aria-labelledby],[aria-hidden=true],[title],title,img,select') && [el, ...parts].every(untouched);
+    }
+    function nameOf(el, role, textual) {
+        return !textual ? accessibleName(el) : closing.test(controlLabel(el)) ? 'Kapat' : controlLabel(el);
+    }
+    const worthy = new Set(['button','link','menuitem','tab','option','treeitem','heading']);
+    function sameNames(role, name, rootList, cache) {
+        const known = kept(cache, '\0roles', () => {
+            const counts = new Map();
+            for (const root of rootList) for (const node of root.querySelectorAll(queryable)) {
+                const role = roleOf(node);
+                if (!interactiveRoles.has(role) && !readableRoles.has(role) || !rendered(node, node.getBoundingClientRect())) continue;
+                const key = role + '\0' + nameOf(node, role, worthy.has(role));
+                counts.set(key, (counts.get(key) || 0) + 1);
+            }
+            return counts;
+        });
+        return Math.min(known.get(role + '\0' + name) || 0, 2);
+    }
+    function sameTexts(text, rootList, cache) {
+        const known = kept(cache, '\0texts', () => {
+            const counts = new Map();
+            for (const root of rootList) {
+                const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                for (let node; (node = walker.nextNode());) {
+                    if (node.parentNode.childNodes.length !== 1 || node.parentNode.matches?.(silent)) continue;
+                    const word = clean(node.data);
+                    if (word) counts.set(word, (counts.get(word) || 0) + 1);
+                }
+            }
+            return counts;
+        });
+        return known.get(text) > 1 ? 2 : undefined;
+    }
     function describe(el, rootList, immediate = false, cache = new Map(), geometry) {
+        notes = kept(cache, '\0notes', () => new WeakMap());
         const tag = el.localName;
         const mediaTitle = tag === 'video' ? 'Video' : tag === 'audio' ? 'Ses' : '';
         const role = mediaTitle ? tag : roleOf(el);
+        const plainPress = !(el.matches(queryable) && meaningful(el)) && pressable(el);
         const label = clean(Array.from(el.labels || [], labelText).join(' '));
-        const textual = ['button','link','menuitem','tab','option','treeitem','heading'].includes(role)
-            || ['label','output'].includes(tag);
-        const humanName = textual ? controlLabel(el) : accessibleName(el);
+        const textual = worthy.has(role)
+            || ['label','output'].includes(tag) || plainPress;
+        const humanName = nameOf(el, role, textual);
         const technical = technicalName(el);
         const destination = role === 'link' ? linkPath(el) : '';
         const linkName = destination === '/' ? 'Ana sayfa' : destination.split('/').filter(Boolean).pop();
         const name = humanName || technical || linkName || mediaTitle ||
-            (el.matches('input,select,textarea') ? '' : clean(textFor(el, 80) || pictured(el)));
+            (el.matches('input,select,textarea') ? '' : clean(textFor(el, 80) || pictured(el))) || (plainPress ? turnName(el) : tag === 'canvas' ? 'Çizim alanı' : '');
         const sensitive = el.type === 'password' || /password|cc-|one-time-code/i.test(el.autocomplete || '') ||
             masked.test([el.name, el.id, name, label, el.getAttribute('placeholder')].join(' '));
         const target = [];
@@ -415,15 +613,19 @@
             }
         }
         if (!immediate && humanName && (interactiveRoles.has(role) || readableRoles.has(role)))
-            add('role', role, null, {name:humanName});
+        {
+            const alike = sameNames(role, humanName, rootList, cache);
+            add('role', role, null, {name:humanName, _seen:alike > 1 ? 2 : alike === 1 && plainlyNamed(el, humanName) ? 1 : undefined});
+        }
         if (label) {
             const local = labelHealth(label, el, rootList, cache);
             if (!immediate || local.correct) target.push({kind:'label',value:label,_local:local});
         }
         add('placeholder', el.getAttribute('placeholder'), attr('', 'placeholder', el.getAttribute('placeholder')));
-        const ariaLabel = el.getAttribute('aria-label');
+        const ariaLabel = el.getAttribute('aria-label'), tip = plainPress && el.getAttribute('title');
+        if (tip) add('css', attr(tag,'title',tip), attr(tag,'title',tip));
         if (ariaLabel) add('css', attr(tag,'aria-label',ariaLabel), attr(tag,'aria-label',ariaLabel));
-        if (!immediate && textual && !sensitive) add('text', textFor(el), null);
+        if (!immediate && textual && !sensitive && !plainPress) add('text', textFor(el), null, {_seen:sameTexts(textFor(el), rootList, cache)});
         // Player libraries often generate an ID that is useful only for this page load.
         if (mediaTitle && el.id && !stable(el.id))
             add('id', el.id, attr('', 'id', el.id), {fragile:true});
@@ -439,6 +641,10 @@
             const named = scopedName(el, role, rootList, cache);
             if (named) target.push(named);
         }
+        if (!sensitive && !target.some(spec => spec._local?.correct)) {
+            const path = closing.test(controlLabel(el)) ? within(el) || worded(el, cache) : plainPress && worded(el, cache) || within(el);
+            if (path) target.push({kind:'xpath', value:path, _local:{count:1, correct:true}});
+        }
         if (!target.some(spec => spec._local?.correct && spec.kind !== 'role')) {
             const steady = anchored(el, rootList, cache);
             if (steady) add('css', steady, steady, steady.includes(':nth-of-type(') ? {fragile:true, steady:true} : {});
@@ -448,7 +654,7 @@
             near = beside(el, cache);
             if (near) target.push({kind:'xpath', value:near.value, ...(near.sure ? {} : {fragile:true}), _local:{count:1, correct:true}});
         }
-        if (fallback && (expectedText || Object.keys(evidence).length || destination || technical || label)) {
+        if (fallback && (plainPress || expectedText || Object.keys(evidence).length || destination || technical || label)) {
             if (fallback.includes('>>')) {
                 if (!immediate) target.push({kind:'css',value:fallback,fragile:true});
             } else {
@@ -524,6 +730,7 @@
             viewOnly ? [scrollX, scrollY, innerWidth, innerHeight].join() : ''].join(':');
         if (since === stamp) return {entries:[],total:count,revision:stamp,unchanged:true};
         const found = roots(), result = [];
+        bearings = new WeakMap();
         for (const root of found.slice(1)) {
             if (shadowObserved.has(root)) continue;
             observer.observe(root, observed);
@@ -532,11 +739,12 @@
         const cache = new Map();
         const seenLinks = new Set();
         count = 0;
-        for (const root of found) for (const node of root.querySelectorAll(queryable)) {
-            const role = roleOf(node);
-            if (!details && (['heading','img','status','alert','progressbar','meter'].includes(role) ||
+        for (const root of found) for (const node of root.querySelectorAll(queryable + ',' + pressed)) {
+            const role = roleOf(node), listed = node.matches(queryable);
+            if (!listed && !pressable(node)) continue;
+            if (!details && !pressable(node) && (['heading','img','status','alert','progressbar','meter'].includes(role) ||
                               ['svg','iframe','output','progress','meter'].includes(node.localName))) continue;
-            if (!meaningful(node)) continue;
+            if (listed && !meaningful(node) && !pressable(node)) continue;
             const bounds = node.getBoundingClientRect();
             const visible = rendered(node, bounds);
             if (!visible && !includeHidden) continue;
@@ -578,7 +786,7 @@
     function follow(nodes) {
         if (nodes[0] === stood) return;
         stood = nodes[0];
-        const el = nodes.find(node => node.matches(queryable) && meaningful(node)) || nodes[0], now = Date.now();
+        const el = nodes.find(usable) || nodes[0], now = Date.now();
         const last = wander[wander.length - 1];
         if (!el || last?.el === el) return;
         if (last) last.left = now;
@@ -591,6 +799,7 @@
         return false;
     }
     function witness(el, whole = true) {
+        bearings = new WeakMap();
         const rootList = roots(), cache = new Map(), found = describe(el, rootList, whole, cache), now = Date.now();
         if (!wander.length || !appeared(el)) return found;
         const reach = wander.filter(step => step.el !== el && step.el.isConnected && !el.contains(step.el) &&
@@ -669,7 +878,7 @@
             setTimeout(() => pressThrough(nodes[0], event));
             return;
         }
-        emit({type:'pick', ...witness(el, false)}, true);
+        emit({type:'pick', ...witness(el, false), ...pointOf(el, event)}, true);
         wander = [];
         if (mode === 'collect') flash(el);
         else globalThis.__studioInspector.mode = '';
@@ -692,7 +901,8 @@
             return;
         }
         const nodes = event.composedPath().filter(node => node.nodeType === 1);
-        const candidate = nodes.find(node => node.matches(queryable) && meaningful(node)) || nodes[0];
+        if (!['pointermove','input'].includes(event.type)) bearings = new WeakMap();
+        const candidate = nodes.find(usable) || nodes[0];
         const activated = ['click','contextmenu','dblclick','pointerdown','pointerup'].includes(event.type) &&
             nodes.find(node => node.matches('a[href],button,[role=link],[role=button]') && meaningful(node));
         const el = candidate && ['heading','img'].includes(roleOf(candidate)) && activated ? activated : candidate;
@@ -716,7 +926,7 @@
                 const x = event.clientX - pointer.x, y = event.clientY - pointer.y;
                 if (Math.hypot(x, y) >= 12) {
                     movedAt = Date.now();
-                    emit({type:'drag_by', ...describe(pointer.el, roots(), true), x, y, time:pointer.at});
+                    emit({type:'drag_by', ...describe(pointer.el, roots(), true), ...pointOf(pointer.el, {clientX:pointer.x, clientY:pointer.y}), x, y, time:pointer.at});
                 }
             }
             pointer = null;
@@ -734,7 +944,7 @@
         wander = [];
         stood = null;
         if (event.type === 'keydown' && event.key === 'Enter') activatedAt = Date.now();
-        emit({type:event.type, ...metadata, pressed:event.type==='keydown' ? event.key : null});
+        emit({type:event.type, ...metadata, ...(['click','contextmenu','dblclick'].includes(event.type) ? pointOf(el, event) : {}), pressed:event.type==='keydown' ? event.key : null});
     }
     const callbacks = ['click','contextmenu','dblclick','input','change','keydown','pointerdown','pointerup',...pointing,'scroll'];
     for (const type of callbacks) addEventListener(type, listen, true);

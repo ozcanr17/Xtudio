@@ -37,6 +37,9 @@ class CatalogTreeTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.project = Project.create(self.folder.name, "Katalog")
+        asking = patch("app.ui.shell.studio.unsaved", return_value="save")
+        asking.start()
+        self.addCleanup(asking.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.show()
@@ -78,16 +81,16 @@ class CatalogTreeTests(unittest.TestCase):
         self.panel.catalog_edited(group["id"])
         self.assertEqual(self.panel.panel.title.text(), "Üst menü")
         self.assertIsNone(self.panel.entry())
-        self.tree.source_id = self.search["id"]
+        self.tree.sources = [self.search["id"]]
         rect = self.tree.visualItemRect(self.tree.nodes[group["id"]])
         middle = self.tree.target_at(QPoint(rect.left() + 5, rect.center().y()))
         above = self.tree.target_at(QPoint(rect.left() + 5, rect.top() + 1))
         self.assertEqual(middle[:2], (group["id"], "into"))
         self.assertEqual(above[:2], (group["id"], "before"))
         self.assertEqual(middle[3] - above[3], self.tree.indentation())
-        self.tree.source_id = group["id"]
+        self.tree.sources = [group["id"]]
         self.assertIsNone(self.tree.target_at(rect.center()))
-        self.panel.move_object(self.search["id"], group["id"], "into")
+        self.panel.move_object([self.search["id"]], group["id"], "into")
         self.assertEqual(self.tree.nodes[self.search["id"]].parent().text(0), "Üst menü")
         kept = dict(self.tree.nodes)
         self.panel.receive_entries([raw("Arama", "q", seen_visible=True, candidates=[])])
@@ -96,6 +99,81 @@ class CatalogTreeTests(unittest.TestCase):
         self.panel.flush_catalog()
         stored = read_json(self.project.path("configuration/web_catalog.json"))
         self.assertIn("Üst menü", [item["name"] for item in stored["groups"]])
+
+    def names(self, group):
+        return [display_name(node) for node in self.panel.catalog.children(group["id"])]
+
+    def test_several_objects_are_grouped_moved_sorted_and_deleted_together(self):
+        page = self.panel.catalog.path_of(self.search)[-1]
+        self.pick(self.search)
+        self.tree.nodes[self.cart["id"]].setSelected(True)
+        self.assertEqual([node["id"] for node in self.panel.nodes()], [self.search["id"], self.cart["id"]])
+        self.assertFalse(self.panel.rename_btn.isEnabled())
+        self.panel.group_chosen()
+        group = self.panel.node()
+        self.assertEqual((self.names(group), self.names(page)), (["Arama", "Sepet"], ["Yeni grup", "Ara"]))
+        self.panel.dissolve_group(group)
+        self.assertEqual(self.names(page), ["Arama", "Sepet", "Ara"])
+        self.panel.sort_nodes(page["id"])
+        self.assertEqual(self.names(page), ["Ara", "Arama", "Sepet"])
+        self.panel.undo_catalog()
+        self.panel.undo_catalog()
+        self.assertEqual(self.names(self.panel.catalog.node(group["id"])), ["Arama", "Sepet"])
+        self.panel.move_object([self.button["id"], self.cart["id"]], "", "into")
+        self.assertEqual([self.panel.catalog.node(node["id"]).get("parent") for node in (self.button, self.cart)], [None, None])
+        self.assertEqual({node["id"] for node in self.panel.nodes()}, {self.button["id"], self.cart["id"]})
+        self.tree.setFocus()
+        QTest.keyClick(self.tree, Qt.Key.Key_Delete)
+        self.assertEqual([item["id"] for item in self.panel.catalog.items], [self.search["id"]])
+        self.panel.undo_catalog()
+        self.assertEqual(len(self.panel.catalog.items), 3)
+
+    def test_tree_menu_offers_groups_and_tests_of_an_object(self):
+        target = self.panel.add_catalog_target(self.search)["id"]
+        case = self.project.create_case("Adımlı")
+        self.project.save(case, {**read_json(self.project.path(case)), "steps": [new_step("object.click", target)]})
+        self.panel.catalog.create_group("Üst menü")
+        self.panel.catalog_edited()
+        self.pick(self.search)
+        menu = self.panel.build_catalog_menu()
+        inner = {action.text(): action.menu() for action in menu.actions() if action.menu()}
+        inner["Taşı"].aboutToShow.emit()
+        inner["Kullanan testler"].aboutToShow.emit()
+        self.assertEqual([action.text() for action in inner["Kullanan testler"].actions()], ["Adımlı"])
+        next(action for action in inner["Taşı"].actions() if action.text() == "Üst menü").trigger()
+        self.assertEqual(display_name(self.panel.catalog.path_of(self.search)[-1]), "Üst menü")
+
+    def test_an_object_is_picked_again_without_losing_its_name_or_steps(self):
+        target = self.panel.add_catalog_target(self.search)["id"]
+        old = self.search["locators"][0]
+        self.panel.catalog.rename_item(self.search, "Arama kutusu")
+        with patch.object(self.panel, "request_capture"), patch.object(self.panel, "check_picking"):
+            self.pick(self.search)
+            self.panel.pick_again()
+        found = self.panel.receive_entries([raw("Yeni arama", "yeni", seen_visible=True, candidates=[])], select=True)
+        self.panel.picking_finished(found)
+        entry = self.panel.catalog.node(self.search["id"])
+        stored = self.project.lookup("objects", target)[1]
+        self.assertEqual((display_name(entry), entry["variable"], len(self.panel.catalog.items)), ("Arama kutusu", self.search["variable"], 3))
+        self.assertEqual(stored["locator"], found["locators"][0])
+        self.assertNotEqual(stored["locator"], old)
+        self.panel.undo_catalog()
+        self.assertEqual(self.project.lookup("objects", target)[1]["locator"], old)
+
+    def test_own_selector_leads_and_survives_a_new_scan(self):
+        target = self.panel.add_catalog_target(self.search)["id"]
+        self.pick(self.search)
+        self.panel.connected = True
+        with patch.object(self.panel, "send") as sent:
+            self.panel.panel.own_value.setText("#benim")
+            self.panel.panel.add_own()
+        self.assertEqual([call.args[1]["operation"] for call in sent.call_args_list if call.args[0] == "act"], ["validate"])
+        self.panel.proved({"count": 1, "unique": True})
+        own = {"kind": "css", "value": "#benim"}
+        self.assertEqual((self.search["locators"][0], self.project.lookup("objects", target)[1]["locator"]), (own, own))
+        self.panel.receive_entries([raw("Arama", "q", seen_visible=True, candidates=[])])
+        self.assertEqual((len(self.panel.catalog.items), self.search["locators"][0]), (3, own))
+        self.panel.connected = False
 
     def test_variable_change_updates_steps_code_and_delete_warns(self):
         target = self.panel.add_catalog_target(self.search)["id"]

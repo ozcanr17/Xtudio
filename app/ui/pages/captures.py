@@ -81,11 +81,11 @@ class Captures:
     def retake(self, relative, record):
         if is_dynamic(record):
             source = self.window_region(record)
-            kept = {key: value for key, value in record.items() if key not in {"type", "window", "exact", "rect"}}
+            kept = {key: value for key, value in record.items() if key not in {"type", "window", "exact", "rect", "monitor_area"}}
             return bool(source) and self.call(lambda: self.project.save(relative, {**kept, **source}) or True)
         if record.get("type"):
             chosen = choose_area(self, REGION)
-            return bool(chosen) and self.call(lambda: self.project.save(relative, {**record, "rect": list(chosen[0])}) or True)
+            return bool(chosen) and self.call(lambda: self.project.save(relative, {**record, **region_source(chosen[0], **{key: value for key, value in record.items() if key != "monitor_area"})}) or True)
         chosen = choose_pattern(self, FRAME)
         if not chosen:
             return False

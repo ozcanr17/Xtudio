@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from app.browser.browser_session import apply_highlight, choice, flag, scan_options
+from app.browser.browser_session import apply_highlight, choice, flag, scan_options, shared
 from app.browser.browser_targets import browsers
 from app.projects.project import browser_url, read_json
 from app.projects.sites import first_address, offered_addresses, remember, typed_address
@@ -32,7 +32,7 @@ from app.ui.objects.object_panel import ObjectPanel
 from app.ui.components.theme import scaled
 from app.ui.components.address_field import AddressField
 from app.ui.components.live_strip import LiveStrip
-from app.ui.components.widgets import Splitter, button, combo, glyph_button, muted, set_flag, set_glyph, table
+from app.ui.components.widgets import GlideRow, Splitter, button, combo, glyph_button, muted, set_flag, set_glyph, table
 
 
 QUIET, WATCH = {"poll", "info", "alive"}, 1200
@@ -78,7 +78,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.mode = ""
         self.capture_after_open = self.wanted_mode = ""
         self.live_after_pick = False
-        self.picking_for = self.picking_page = None
+        self.picking_for = self.picking_page = self.proving = None
         self.restore_maximized = False
         self.restore_after_pick = False
         self.initial_split = True
@@ -119,7 +119,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         address = QWidget()
         address.setProperty("bar", True)
         address.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        controls = QHBoxLayout(address)
+        controls = GlideRow(address)
         controls.setContentsMargins(16, 12, 16, 12)
         controls.setSpacing(8)
         self.engine_choice = combo([tr("Windows penceresi"), tr("Web sayfası")])
@@ -253,14 +253,14 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         tools = self.tree_tools = QWidget()
         tools.setProperty("toolrow", True)
         tools.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        bar = QHBoxLayout(tools)
+        bar = GlideRow(tools)
         bar.setContentsMargins(4, 6, 4, 6)
         bar.setSpacing(2)
         shift = lambda direction: lambda: self.node() and self.shift_object(self.node()["id"], direction)
         self.up_btn = glyph_button("up", tr("Yukarı taşı (Alt+Yukarı)"), shift("up"))
         self.down_btn = glyph_button("down", tr("Aşağı taşı (Alt+Aşağı)"), shift("down"))
         self.rename_btn = button(tr("Yeniden adlandır"), self.navigation.rename_current, quiet=True)
-        self.group_btn = button(tr("Yeni grup"), self.create_group, quiet=True)
+        self.group_btn = button(tr("Yeni grup"), lambda: self.group_chosen() if len(self.navigation.chosen()) > 1 else self.create_group(), quiet=True)
         self.delete_btn = button(tr("Sil"), lambda: self.remove_object(), quiet=True)
         self.extra_controls = glyph_button("more", tr("Ağaç seçenekleri"), self.open_catalog_menu)
         for control in (self.up_btn, self.down_btn, self.rename_btn, self.group_btn):
@@ -403,21 +403,33 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         was, self.connected = self.connected and not self.guest, False
         self.status.setText(tr("Adımın sayfasına gidiliyor: {}", page_label(url)) if url else tr("Testin açık bıraktığı sayfaya geçiliyor…"))
         self.send("web_open", {"url": url, "stay": was, "browser": self.browser.currentData(), "endpoint": self.endpoint.text().strip() or None,
-                               "session": browser_session_options(self.studio, "tarama"), "lead": {"folder": folder, "near": place.near, "stay": stay}})
+                               "session": self.session(), "lead": {"folder": folder, "near": place.near, "stay": stay}})
         self.update_buttons()
         return True
 
+    def session(self):
+        busy = self.studio.is_running() or self.studio.scheduler.active
+        return browser_session_options(self.studio, "ayri" if busy else "tarama")
+
     def leave_test(self):
-        if self.guest:
+        if self.guest or self.connected and shared(self.studio.settings):
             self.guest = self.connected = False
             self.timer.stop()
             self.mode = ""
-            self.send("web_leave")
+            if self.busy():
+                self.deferred_request = ("web_leave", None)
+            else:
+                self.send("web_leave")
 
     def watch(self):
         idle = self.engine == "web" and self.connected and not self.mode and not self.pending and not self.studio.recording_page.running
         if idle and self.worker.state() == QProcess.ProcessState.Running:
             self.send("alive")
+
+    def closed_text(self):
+        if self.studio.pages.currentWidget() is self.studio.recording_page:
+            return tr("Tarayıcı kapandı. Kaydı veya taslağı başlatınca yeniden açılır.")
+        return tr("Tarayıcı kapandı. Yeniden açmak için Aç’a bas.")
 
     def lost_browser(self):
         self.timer.stop()
@@ -648,7 +660,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.status.setText(tr("Tarayıcı açılıyor…"))
         self.send("web_open", {"url": url, "stay": stay,
                                "browser": self.browser.currentData(), "endpoint": endpoint or None,
-                               "session": browser_session_options(self.studio, "tarama")})
+                               "session": self.session()})
         self.update_buttons()
 
     def scan(self, *_):
@@ -728,7 +740,11 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.role_filter.setCurrentIndex(max(0, self.role_filter.findText(current)))
 
     def select_from_list(self):
-        item = self.navigation.currentItem()
+        chosen = self.navigation.chosen()
+        if len(chosen) > 1:
+            self.update_buttons()
+            return
+        item = chosen[0] if chosen else self.navigation.currentItem()
         row = item.data(0, NODE + 2) if item and item.isSelected() else None
         if row is not None:
             self.results.selectRow(row)
@@ -835,7 +851,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.collect(value.get("events", []))
                     self.status.setText(tr("Seçim bitti. {} nesne eklendi.", len(self.collected)))
                 else:
-                    self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden aç.") if value.get("closed") else
+                    self.status.setText(self.closed_text() if value.get("closed") else
                                         tr("Tarama durduruldu."))
                 if self.studio.isMinimized():
                     self.restore_window()
@@ -888,7 +904,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 if self.recording:
                     self.finish_recording(recorded_events, closed=True)
                 else:
-                    self.status.setText(tr("Tarayıcı kapandı. Web hedefini yeniden aç."))
+                    self.status.setText(self.closed_text())
             elif self.mode == "record" and self.recording:
                 self.collect_recording(recorded_events)
                 self.status.setText(tr("Kayıt açık · {} olay", len(self.recording.events)))
@@ -898,7 +914,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             if value:
                 return
             self.lost_browser()
-            self.status.setText(tr("Tarayıcı kapandı. Yeniden açmak için Aç’a bas."))
+            self.status.setText(self.closed_text())
         elif command == "web_close":
             self.lost_browser()
             self.status.setText(tr("Tarayıcı kapatıldı."))
@@ -910,6 +926,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.panel.update_info(value["info"])
         elif command == "act":
             if isinstance(value, dict) and "count" in value:
+                self.proved(value)
                 self.panel.show_result(tr("Seçici sayfada {} nesneyle eşleşiyor.", value['count']), value["count"] != 1)
         elif command in {"replay_begin", "replay_step", "replay_visible"}:
             self.studio.recording_page.received(command, value)
@@ -1113,8 +1130,13 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         panel.draft_btn.setEnabled(unique and not busy)
         panel.validate_btn.setEnabled(bool(locator) and not busy)
         panel.start_page.setVisible(self.start_page_offered() and self.entry() is not None)
-        for control in (self.up_btn, self.down_btn, self.rename_btn, self.delete_btn):
-            control.setEnabled(node is not None)
+        count = len(self.navigation.chosen())
+        several = count > 1
+        self.group_btn.setText(tr("Grupla ({})", count) if several else tr("Yeni grup"))
+        self.delete_btn.setText(tr("Sil ({})", count) if several else tr("Sil"))
+        for control in (self.up_btn, self.down_btn, self.rename_btn):
+            control.setEnabled(node is not None and not several)
+        self.delete_btn.setEnabled(node is not None)
         self.studio.update_guide()
         panel.show_stage((2 if self.entries else 1) if ready else 0, self.engine == "windows")
 

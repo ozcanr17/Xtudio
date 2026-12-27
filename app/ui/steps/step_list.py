@@ -2,7 +2,7 @@ import copy
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QHBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 
 from app.language import tr
 from app.projects.image_links import lack
@@ -18,7 +18,7 @@ from app.ui.components.sheet import choose
 from app.ui.steps.result_sheet import page_info, show_result, told
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, compared, kind, read_value, shown_status, step_label, value_cell
-from app.ui.components.widgets import Menu, button, glyph_button, heading, least_width, muted, set_flag
+from app.ui.components.widgets import GlideRow, Menu, button, glyph_button, heading, least_width, muted, set_flag
 
 HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"), tr("Görüntü"))
 WIDTHS = (70, 142, 0, 0, badge_width({look[0] for look in RESULTS.values()}), 92)
@@ -72,7 +72,7 @@ class StepCommands:
 
     def build_bar(self, title):
         bar = CommandBar()
-        row = QHBoxLayout(bar)
+        row = GlideRow(bar)
         row.setContentsMargins(15, 8, 10, 8)
         row.setSpacing(4)
         self.bar_title = heading(title)
@@ -175,7 +175,7 @@ class StepCommands:
         if not any(map(is_header, self.steps)) and not any(map(self.steps_inside, self.steps)):
             yield from rows
             return
-        guides = rails(self.steps)
+        guides = rails(self.steps, self.hidden_rows())
         for index, (cells, note) in enumerate(rows):
             step, fold = self.steps[index], "plain"
             cells[1].guide = cells[2].guide = guides[index]
@@ -215,8 +215,11 @@ class StepCommands:
         self.grid.inner[index] = lines
         return guide + own
 
+    def hidden_rows(self):
+        return {child for row, step in enumerate(self.steps) if step["id"] in self.closed for child in range(row + 1, block_end(self.steps, row))}
+
     def hide_folded(self):
-        hidden = {child for row, step in enumerate(self.steps) if step["id"] in self.closed for child in range(row + 1, block_end(self.steps, row))}
+        hidden = self.hidden_rows()
         for row in range(self.grid.rowCount()):
             self.grid.setRowHidden(row, row in hidden)
 
@@ -227,8 +230,8 @@ class StepCommands:
     def open_blocks(self, row):
         self.unfold(row)
         self.hide_folded()
-        for row, step in enumerate(self.steps):
-            self.grid.set_fold(row, self.fold_state(step))
+        for row, (step, guide) in enumerate(zip(self.steps, rails(self.steps, self.hidden_rows()))):
+            self.grid.set_fold(row, self.fold_state(step), guide)
 
     def toggle_fold(self, row):
         step = self.steps[row]
@@ -422,8 +425,11 @@ class StepCommands:
         why = ((tr("Neden"), explain(event["why"])),) if event.get("why") else ()
         found = ((tr("Değişken"), read_value(step, event)),) if read_value(step, event) else ()
         info = (*why, *found, *(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
-        show_result(self, name, shown_status(event), number=row + 1, message=event.get("message") or "",
-                    values=compared(step, event), test=self.test_name(), act=act if act != name else "", seconds=event.get("duration"), info=info, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event))
+        changed = show_result(self, name, shown_status(event), number=row + 1, message=event.get("message") or "",
+                    values=compared(step, event), test=self.test_name(), act=act if act != name else "", seconds=event.get("duration"), info=info, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event, self.step_project()))
+        if changed:
+            self.results[step["id"]] = {**self.results[step["id"]], "opinion": event["opinion"]}
+            self.refresh()
 
     def test_name(self):
         return ""

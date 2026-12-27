@@ -10,7 +10,7 @@ from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import glyph_button, muted
 from automation.aim import read_mark
 
-CLOSEST, STEP, WHEEL = 8, 1.25, 1.0015
+CLOSEST, STEP, WHEEL, INSET = 8, 1.25, 1.0015, .1
 CHIP, LABEL, SMALL, RINGS, CALM = 215, .014, 8, 14, 3
 MARKS = {"found": ("logo", ""), "expected": ("end", tr("Burada aranıyordu"))}
 
@@ -282,7 +282,10 @@ class Lightbox(QDialog):
         self.go(change) if change else super().keyPressEvent(event)
 
     def showEvent(self, event):
-        self.setGeometry(client_area(self.parentWidget()))
+        area = client_area(self.parentWidget())
+        self.setGeometry(area)
+        across, down = round(area.width() * INSET), round(area.height() * INSET)
+        self.layout().setContentsMargins(across + 28, down + 10, across + 28, down + 12)
         super().showEvent(event)
 
     def paintEvent(self, event):
@@ -300,4 +303,7 @@ def client_area(window):
 
 
 def show_image(parent, path, title, shots=()):
-    Lightbox(parent, path, title, shots).exec()
+    box = Lightbox(parent, path, title, shots)
+    box.exec()
+    box.setParent(None)
+    box.deleteLater()

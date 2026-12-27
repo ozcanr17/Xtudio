@@ -70,3 +70,12 @@ def make(kind="number", length=6, days=0, form="nokta"):
         return random.choice("123456789") + "".join(random.choices(string.digits, k=size - 1))
     text = "".join(random.choices(string.ascii_lowercase, k=size))
     return f"deneme.{text}@example.com" if kind == "email" else text
+
+
+def line(path, text, how="add"):
+    path, fresh = path if path.suffix else path.with_suffix(".csv"), how == "new"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    start = fresh or not path.exists() or not path.stat().st_size
+    with path.open("wb" if start else "ab") as stream:
+        stream.write((b"\xef\xbb\xbf" if start and path.suffix.lower() == ".csv" else b"") + str(text).encode("utf-8") + b"\r\n")
+    return path.name

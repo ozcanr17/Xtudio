@@ -12,7 +12,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"net::ERR_FILE_NOT_FOUND", "Dosya bulunamadı. Adresi kontrol et."),
     (r"net::ERR_CONNECTION", "Siteye bağlanılamadı. Adresi kontrol edip yeniden dene."),
     (r"net::ERR_\w+|Cannot navigate to invalid URL", "Sayfa açılamadı. Adresi kontrol edip yeniden dene."),
-    (r"Target (?:page, context or browser )?(?:has been )?closed|browser has been closed", "Tarayıcı kapandı. Sayfayı yeniden aç."),
+    (r"Target (?:page, context or browser )?(?:has been )?closed|browser has been closed", "Tarayıcı kapandı, adım bu yüzden çalışamadı."),
     (r"Element is not an <input>|not an <input>, <textarea>", "Bu nesneye metin yazılamıyor. Bir metin alanı seç."),
     (r"option being selected is not enabled", "Bu seçenek sayfada devre dışı. Başka bir seçenek seç."),
     (r"did not find some options", "Seçenek listede bulunamadı. Seçenekleri yeniden okuyup listeden seç."),
@@ -37,8 +37,9 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"OCR language is not installed", "Windows bu dilde yazı okuyamıyor. Windows ayarlarındaki Dil bölümünden dili ekle veya adımdaki dili boş bırak."),
     (r"Windows text reader", "Windows yazı okuyucusu yanıt vermedi. Adımı yeniden dene."),
     (r"Screen text matched (\d+) places: (.*)", r"“\2” yazısı ekranda \1 yerde var. Adımda bir ekran bölgesi seç."),
-    (r"Image is still on the screen", "Görsel hâlâ ekranda görünüyor."),
-    (r"Image did not reach.*Closest match: (\d+)%", r"Görsel ekranda bulunamadı. En yakın benzerlik %\1."),
+    (r"Image is still on the screen", "Görsel hâlâ ekranda görünüyor, görünmemesi bekleniyordu."),
+    (r"Image was not confirmed.*Closest match: (\d+)%", r"Aranan görsel videoda bulunamadı, en yakın benzerlik %\1."),
+    (r"Image did not reach.*Closest match: (\d+)%", r"Aranan görsel ekranda bulunamadı, en yakın benzerlik %\1."),
     (r"Test case exceeded its (\S+) second timeout", r"Test \1 saniyelik süreyi aştı."),
     (r"Window is minimized: (.*)", r"“\1” penceresi simge durumunda. Pencereyi açıp yeniden dene."),
     (r"Window .(.+). ?: found 0 matches", r"“\1” penceresi açık değil."),
@@ -47,11 +48,11 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Another Studio execution owns", "Bu masaüstünde başka bir test çalışıyor. Bitmesini bekle."),
     (r"Windows locator matched (\d+) controls", r"Seçici \1 Windows nesnesiyle eşleşti."),
     (r"Windows control did not reach", "Windows nesnesi bulunamadı veya beklenen duruma geçmedi."),
-    (r"Image was not confirmed|Image did not reach", "Görsel ekranda bulunamadı."),
+    (r"Image was not confirmed|Image did not reach", "Aranan görsel ekranda bulunamadı."),
     (r"OCR text was not found: (.*)", r"Yazı ekranda bulunamadı: \1"),
     (r"Media is (\S+) seconds long", r"Medya \1 saniye. Daha küçük bir süre yaz."),
     (r"Expected HTML media", "Bu nesne ses veya video değil."),
-    (r"Image file is unavailable|Could not read image|Invalid image", "Görsel dosyası okunamadı. Dosyayı kontrol et."),
+    (r"Image file is unavailable|Could not read image|Invalid image", "Görselin dosyası projede yok veya açılamıyor. Görseller ekranında görseli yeniden al."),
     (r"Execution stopped", "Çalıştırma durduruldu."),
     (r"Invalid filename: (.*)", r"Bu ad kullanılamaz: \1. Harf veya rakam içeren başka bir ad yaz."),
     (r"Invalid project\.json", "Proje dosyası bozuk. Yedekten geri yükle."),
@@ -133,7 +134,7 @@ ADVICE = tuple((re.compile(pattern, re.DOTALL), lines) for pattern, lines in (
     (r"Open a browser session first|No active page", (
         "Testi baştan çalıştır veya önce sayfayı açan bir test çalıştır.",
         "Ayarlar, Tarayıcı bölümünde Test bitince tarayıcı açık kalsın seçiliyse tek adımlar açık sayfada çalışır.")),
-    (r"browser has been closed|Target .*closed", ("Test çalışırken tarayıcı penceresini kapatma.",)),
+    (r"browser has been closed|Target .*closed", ("Tarayıcıyı sen kapattıysan sorun yok, yeniden çalıştırman yeterli.",)),
 ))
 CODE_ERROR = re.compile(r"^(?:TypeError|AttributeError|KeyError|IndexError|NameError|RuntimeError|UnboundLocalError|AssertionError)\b")
 
@@ -159,6 +160,6 @@ def explain(error):
 def describe(error):
     text, said = str(error).strip(), explain(error)
     lines = next((lines for pattern, lines in ADVICE if pattern.search(text)), ())
-    cause, _, remedy = said.partition(". ")
+    cause, _, remedy = ("", "", "") if text == said else said.partition(". ")
     advice = [part for part in (remedy, *map(tr, lines)) if part]
     return Story(cause.rstrip(".") + "." if remedy else said, tuple(advice), "" if text == said else text)

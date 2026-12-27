@@ -13,6 +13,7 @@ prepare()
 os.environ.setdefault("RPA_STUDIO_TEST_RIGHT_MONITOR", "1")
 
 from PySide6.QtCore import QSettings
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from app.browser import browser_session
@@ -217,7 +218,7 @@ class PreferenceTests(unittest.TestCase):
         session = dict(sent)["web_open"]["session"]
         self.assertEqual([session[key] for key in ("dialogs", "permissions", "downloads", "size")],
                          ["accept", "allow", "block", "1920x1080"])
-        self.assertTrue(session["kept_profile"].endswith("tarama"))
+        self.assertTrue(session["kept_profile"].endswith("test"))
         self.assertEqual(dict(sent)["web_open"]["url"], "http://127.0.0.1:9/")
 
     def test_wrong_address_is_explained_and_local_session_disables_fields(self):
@@ -225,13 +226,20 @@ class PreferenceTests(unittest.TestCase):
 
         def check():
             dialog = studio.settings_page
-            dialog.show_section("Bağlantı")
-            self.assertFalse(dialog.endpoint.isEnabled())
+            dialog.show_section("Tarayıcı")
+            self.assertFalse(dialog.endpoint.isVisible() or dialog.running_row.isVisible())
+            self.assertTrue(dialog.own_help.isVisible())
             dialog.connection.setCurrentIndex(dialog.connection.findData("running"))
             self.assertTrue(dialog.running_help.isVisible() and dialog.browser.isEnabled())
-            with patch("automation.browser_host.open_address", return_value=""):
-                dialog.check_running()
-            self.assertIn("kabul etmiyor", dialog.running_state.text())
+            for answer, said in ((AutomationError("izin yok"), "izin yok"), (["ws://127.0.0.1:1/x"], "bağlandı")):
+                with patch("automation.browser_host.user_endpoint", side_effect=answer):
+                    dialog.link()
+                    self.assertFalse(dialog.link_btn.isEnabled())
+                    for _ in range(100):
+                        if dialog.link_btn.isEnabled():
+                            break
+                        QTest.qWait(20)
+                self.assertIn(said, dialog.running_state.text())
             dialog.connection.setCurrentIndex(dialog.connection.findData("address"))
             dialog.endpoint.setText("http://example.com:9222")
             self.assertFalse(dialog.screen_choice.isEnabled() or dialog.screen_choice.isEnabled() or dialog.choices["web_downloads"].isEnabled())
@@ -247,7 +255,11 @@ class PreferenceTests(unittest.TestCase):
             dialog.save()
             self.assertIn("adresini yaz", dialog.feedback.text())
             self.assertTrue(dialog.dirty)
-            dialog.leave()
+            with patch("app.ui.shell.studio.unsaved", return_value=None) as asked:
+                dialog.leave()
+            asked.assert_called_once()
+            self.assertIs(studio.settings_page, dialog)
+            dialog.cancel_btn.click()
             self.assertIsNone(studio.settings_page)
 
         studio.open_settings()

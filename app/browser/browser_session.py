@@ -22,17 +22,22 @@ PERMISSIONS = (("deny", tr("Reddet")), ("allow", tr("İzin ver")), ("ask", tr("B
 DOWNLOADS = (("project", tr("Proje klasörüne kaydet")), ("ask", tr("Bana sor")), ("block", tr("Engelle")))
 HIGHLIGHTS = (("yellow", tr("Sarı")), ("orange", tr("Turuncu")), ("red", tr("Kırmızı")), ("green", tr("Yeşil")), ("blue", tr("Mavi")), ("pink", tr("Pembe")))
 LENGTHS = (("0.5", tr("Yarım saniye")), ("1", tr("1 saniye")), ("2", tr("2 saniye")), ("3", tr("3 saniye")), ("5", tr("5 saniye")))
-CONNECTIONS = (("own", tr("Xtudio kendi penceresini açsın")), ("running", tr("Açık olan tarayıcımda çalışsın")),
-               ("address", tr("Adresini yazdığım oturuma bağlansın")))
-FLAGS = {"web_clean_session": True, "web_keep_open": True, "web_open_on_project": False, "web_quiet_prompts": True, "web_decline_cookie_notices": True,
+CONNECTIONS = (("own", tr("Xtudio’nun açtığı pencerede")), ("running", tr("Benim açık tarayıcımda")),
+               ("address", tr("Adresini yazdığım oturumda")))
+ONE_TAB = tr("Gidilecek sayfa açık değilse yeni sekme açılmaz, testin son kullandığı sekmede açılır. Diğer sekmelerine dokunulmaz.")
+FLAGS = {"web_clean_session": True, "web_keep_open": True, "web_one_tab": False, "web_open_on_project": False, "web_quiet_prompts": True, "web_decline_cookie_notices": True,
          "web_ignore_https": False, "run_background": False,
          "web_scan_details": False, "web_scan_dialogs": True, "web_scan_frames": True, "web_scan_hidden": False}
 CHOICES = {"web_dialogs": (DIALOGS, "dismiss"), "web_permissions": (PERMISSIONS, "deny"), "web_downloads": (DOWNLOADS, "project"),
            "web_zoom": (ZOOMS, "100"), "web_locale": (LOCALES, ""), "web_color_scheme": (SCHEMES, ""),
            "run_shots": (SHOTS, "failure"), "run_pace": (PACES, "0"), "run_failure": (FAILURES, "stop"), "run_shot_area": (AREAS, "step"), "run_keep": (KEEPS, "0"),
            "highlight_color": (HIGHLIGHTS, "yellow"), "highlight_seconds": (LENGTHS, "1"),
-           "web_connect": (CONNECTIONS, "own"),
+           "web_connect": (CONNECTIONS, "own"), "draft_failure": (FAILURES, "stop"),
            "web_scan_area": ((("page", tr("Tüm sayfa")), ("view", tr("Yalnızca görünen bölüm"))), "page")}
+
+
+def shared(settings):
+    return choice(settings, "web_connect") == "own" and flag(settings, "web_keep_open")
 
 
 def flag(settings, key):
@@ -71,11 +76,13 @@ def screen_options():
 
 
 def session(settings, kind, data_folder, downloads):
-    clean = flag(settings, "web_clean_session")
+    clean, keep = flag(settings, "web_clean_session"), flag(settings, "web_keep_open") and kind != "ayri"
+    carry_on, kind = kind != "test", "test" if keep else kind
+    kind = "tarama" if kind == "ayri" else kind
     folder = Path(data_folder) / "browser"
     connect = choice(settings, "web_connect")
     return {"connect": connect, "open_folder": str(folder / "open"), "endpoint": settings.value("web_endpoint", "") if connect == "address" else "",
-            "keep_open": str(folder / "open") if kind == "test" and flag(settings, "web_keep_open") else "",
+            "keep_open": str(folder / "open") if keep else "", "carry_on": carry_on, "one_tab": flag(settings, "web_one_tab"),
             "browser": settings.value("web_browser", "chrome"), "screen": screen(settings), "size": size(settings),
             "zoom": int(choice(settings, "web_zoom")), "locale": choice(settings, "web_locale"),
             "color_scheme": choice(settings, "web_color_scheme"), "ignore_https_errors": flag(settings, "web_ignore_https"),

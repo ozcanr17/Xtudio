@@ -7,7 +7,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from app.bootstrap import ROOT, prepare
+from app.bootstrap import prepare, work_folder
 
 
 def main(argv=None):
@@ -32,6 +32,7 @@ def main(argv=None):
     adopt_former(QSettings(), QSettings(FORMER_NAME, FORMER_NAME),
                  QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
     application.setStyle("Fusion")
+    os.environ["RPA_STUDIO_OWNER"] = str(os.getpid())
     os.environ[VARIABLE] = str(QSettings().value("language", "tr"))
     from app.ui.components.keys import KeyNames
     from app.ui.shell.studio import Studio
@@ -57,8 +58,6 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception:
-        log_dir = ROOT / "logs"
-        log_dir.mkdir(exist_ok=True)
-        (log_dir / "startup.log").write_text(traceback.format_exc(), encoding="utf-8")
+        (work_folder("logs") / "startup.log").write_text(traceback.format_exc(), encoding="utf-8")
         traceback.print_exc()
         raise SystemExit(2)

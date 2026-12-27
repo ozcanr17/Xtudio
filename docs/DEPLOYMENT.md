@@ -1,19 +1,27 @@
 # Offline deployment
 
-The portable folder contains embedded CPython 3.13.14 x64 and the exact dependency versions in `requirements.txt`. The Playwright driver is included. The browser engine uses local Chrome or Edge. The `chromium` channel requires a separately provisioned Playwright Chromium.
+The package needs no installation. It holds everything Xtudio uses:
 
-1. Copy or extract the whole folder to a writable Windows x64 location.
-2. Run `scripts\doctor.bat --interactive`. It checks the runtime, local browser launch, screen capture, UI Automation and audio endpoint.
-3. Double-click `start.bat`. Use `scripts\start_debug.bat` for unbuffered console output. Startup failures are written to `logs/startup.log`.
+| Folder | Content |
+| --- | --- |
+| `Xtudio.exe` | Starts the application |
+| `runtime/python` | CPython 3.13.14 x64 with the Visual C++ and MFC libraries |
+| `dependencies` | The exact package versions in `requirements.txt`, with the Playwright driver |
+| `runtime/tesseract` | Text reader for Turkish and English, used when Windows has no reader for the language |
+| `runtime/chromium` | Browser used when neither Chrome nor Edge is installed |
 
-Screen text is read with the OCR engine built into Windows, in the languages installed in Windows. Set `RPA_TESSERACT` to use a local Tesseract executable instead.
+1. Copy the whole folder, or extract the whole ZIP, to a Windows 10 (1809 or newer) or Windows 11 x64 computer.
+2. Double-click `Xtudio.exe`. Windows may warn once about an unknown publisher because the program is not signed.
+3. `scripts\doctor.bat --interactive` checks the runtime, a browser launch, text reading, screen capture, UI Automation and audio.
+
+If the folder is read-only, logs and the sample project are kept in `%LOCALAPPDATA%\Xtudio`. Projects are separate folders and are copied separately. Set `RPA_TESSERACT` to use another Tesseract executable.
 
 ## Rebuild
 
-Run from the source directory using Windows x64 Python 3.13. The folder and the ZIP are written to `dist\Xtudio <version>`; the version comes from `app/identity.py`.
+Run from the source directory using Windows x64 Python 3.13 after `scripts\setup_dev.bat`. The folder and the ZIP are written to `dist\Xtudio <version>`.
 
 ```bat
 py -3.13 scripts\package_portable.py --zip
 ```
 
-For build-time offline use, supply `--embed python-3.13.14-embed-amd64.zip` and `--wheelhouse PATH` with the pinned Windows wheels. To populate the wheelhouse on a connected development machine, run `py -3.13 -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse`.
+The parts are kept in `runtime\` and reused, so later builds need no connection. Missing parts are downloaded from python.org, the Playwright download server and the Tesseract language repository. The Tesseract program is copied from `C:\Program Files\Tesseract-OCR`.

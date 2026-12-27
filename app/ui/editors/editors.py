@@ -78,7 +78,7 @@ class DocumentEditor(Editor):
             completions = [*API, *(name for name, _, _ in functions(project)), *make_target_entries(project, "object")]
             self.text = CodeEdit(self.path.read_text(encoding="utf-8-sig"),
                                  "python" if self.suffix == ".py" else "json", completions)
-            self.text.textChanged.connect(self.edit)
+            self.text.content_changed.connect(self.edit)
             self.layout.addWidget(self.text, 1)
 
     def save(self):

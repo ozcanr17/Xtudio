@@ -47,6 +47,9 @@ class TestPageTests(unittest.TestCase):
                     new_step("object.write", self.search, {"value": "kupa"}),
                     {**new_step("assert.value", self.search, {"expected": "kupa"}), "timeout": 1},
                     new_step("object.click", self.button)])
+        asking = patch("app.ui.shell.studio.unsaved", return_value="save")
+        asking.start()
+        self.addCleanup(asking.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.resize(1440, 900)
@@ -172,7 +175,7 @@ class TestPageTests(unittest.TestCase):
         self.assertEqual(([item for item in self.studio.footer.past if item.error], self.studio.footer.problems), ([], []))
         self.assertNotEqual(self.studio.footer.level, "error")
 
-    def test_failure_away_from_the_test_points_to_the_results(self):
+    def test_failure_away_from_the_test_leads_to_the_failed_step(self):
         self.write([new_step("assert.equal", params={"expected": "1", "actual": "2"})])
         self.studio.close_project()
         self.studio.open_project(self.project.root)
@@ -183,8 +186,8 @@ class TestPageTests(unittest.TestCase):
         notice = self.studio.footer.past[0]
         self.assertFalse(notice.error)
         self.studio.footer.follow(notice)
-        self.assertIs(self.studio.pages.currentWidget(), self.studio.results_page)
-        self.assertTrue(self.studio.results_page.failure.isVisible())
+        self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
+        self.assertEqual((self.studio.current_editor(), self.editor.steps.grid.currentRow()), (self.editor, 0))
 
     def wait_for(self, callback, detail=lambda: ""):
         deadline = time.monotonic() + 30

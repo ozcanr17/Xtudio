@@ -97,6 +97,16 @@ def image_agreement(first, second):
     return 100 * float(np.count_nonzero(difference <= 16)) / difference.size
 
 
+def closest_agreement(first, second, slack=2):
+    height, width = min(first.shape[0], second.shape[0]), min(first.shape[1], second.shape[1])
+    apart = [abs(first.shape[side] - second.shape[side]) for side in (0, 1)]
+    if max(apart) > slack:
+        return None
+    places = [(down, across) for down in range(apart[0] + 1) for across in range(apart[1] + 1)]
+    cut = lambda image, down, across: image[down if image.shape[0] > height else 0:][:height, across if image.shape[1] > width else 0:][:, :width]
+    return max(image_agreement(cut(first, *place), cut(second, *place)) for place in places)
+
+
 def read_image(path):
     import cv2
     import numpy as np
@@ -398,6 +408,19 @@ class Vision:
     def monitors(self):
         return [Region(m["left"], m["top"], m["width"], m["height"]) for m in self.capture().monitors]
 
+    def fitted(self, area, former=None):
+        whole, *areas = self.monitors()
+        if (seen := area.intersect(whole)) == area:
+            return area
+        home = next((item for item in areas if (item.x, item.y) == (0, 0)), areas[0] if areas else whole)
+        if seen is None:
+            old = Region(*map(int, former)) if former else Region(area.x // home.width * home.width, area.y // home.height * home.height, home.width, home.height)
+            width, height = min(area.width, home.width), min(area.height, home.height)
+            x, y = (min(max(0, round((place - start) * now / size)), now - length) for place, start, size, now, length in (
+                (area.x, old.x, old.width, home.width, width), (area.y, old.y, old.height, home.height, height)))
+            return Region(home.x + x, home.y + y, width, height)
+        return seen
+
     def region(self, value, visited=()):
         if isinstance(value, Region):
             return value
@@ -414,9 +437,8 @@ class Vision:
             raise AutomationError("Circular region reference.")
         if kind == "monitor":
             index = int(value.get("monitor", 1))
-            if not 0 <= index < len(self.monitors()):
-                raise AutomationError(f"Monitor {index} is unavailable.")
-            return self.monitors()[index]
+            areas = self.monitors()
+            return areas[index if 0 <= index < len(areas) else 0]
         if kind in {"window", "client"}:
             window = self.windows().window(value["window"], exact=value.get("exact", True))
             area = window.bounds(client=True) if kind == "client" else window.frame()
@@ -444,7 +466,7 @@ class Vision:
             return Region(parent.x + x, parent.y + y, w, h)
         if kind != "screen":
             raise AutomationError(f"Unknown region type: {kind}")
-        return Region(*map(int, value["rect"]))
+        return self.fitted(Region(*map(int, value["rect"])), value.get("monitor_area"))
 
     def screenshot(self, path=None, region=None):
         import numpy as np
@@ -536,10 +558,12 @@ class Vision:
                 break
         raise MissingTarget(f"Image was not confirmed in {frames} consecutive frames: {pattern.file}")
 
-    def video_find(self, target, *, source, region=None, frames=3, movement=24, stride=1, timeout=10):
+    def video_find(self, target, *, source, similarity=None, region=None, frames=3, movement=24, stride=1, timeout=10):
         """Find a stable template on an explicitly selected camera or local video file."""
         import cv2
-        pattern = self.pattern(target)
+        pattern, best = self.pattern(target), 0
+        if similarity is not None:
+            pattern = pattern.similar(min(1, float(similarity) / 100))
         index_or_path = source if type(source) is int else str(self.project.path(source))
         stream = cv2.VideoCapture(*((source, cv2.CAP_MSMF) if type(source) is int and sys.platform == "win32" else (index_or_path,)))
         try:
@@ -550,6 +574,7 @@ class Vision:
                 raise ValueError("Frame stride must be 1–120.")
 
             def captures():
+                nonlocal best
                 index = 0
                 while True:
                     self.checkpoint()
@@ -565,10 +590,16 @@ class Vision:
                         self.region(region) if region else frame)
                     if frame.intersect(bounds) != bounds:
                         raise ValueError("Video region falls outside the frame.")
-                    yield pixels[bounds.y:bounds.y + bounds.height, bounds.x:bounds.x + bounds.width], bounds
+                    scene = pixels[bounds.y:bounds.y + bounds.height, bounds.x:bounds.x + bounds.width]
+                    if index <= stride * 40:
+                        near = self.find_all(replace(pattern, similarity=NEAREST), bounds, scene=scene, limit=1, every=True)
+                        best = max(best, near[0].confidence if near else 0)
+                    yield scene, bounds
 
-            return self._confirmed(captures(), pattern, frames=frames, movement=movement,
-                                   deadline=time.monotonic() + timeout)
+            try:
+                return self._confirmed(captures(), pattern, frames=frames, movement=movement, deadline=time.monotonic() + timeout)
+            except MissingTarget as exc:
+                raise MissingTarget(f"{exc}. Closest match: {math.floor(best * 100)}%" if best else str(exc)) from exc
         finally:
             stream.release()
 
@@ -630,8 +661,9 @@ class Vision:
         if operation == "write":
             self.windows().mouse("click", *hit.point)
             return self.windows().type_text(str(value))
-        if operation in {"click", "right_click", "double_click", "hover"}:
-            return self.windows().mouse(operation, *hit.point)
+        if operation in {"click", "right_click", "double_click", "middle_click", "hover"}:
+            with self.windows().holding(options.get("held")):
+                return self.windows().mouse(operation, *hit.point)
         raise AutomationError(f"Unsupported image operation: {operation}")
 
     def text_lines(self, region=None, lang=None):

@@ -1,8 +1,7 @@
 import datetime as dt
 
-from PySide6.QtCore import QObject, QProcess, QTimer
+from PySide6.QtCore import QObject, QTimer
 
-from app.bootstrap import ROOT, application_python
 from app.language import tr
 from app.projects import schedules
 from app.ui.components.labels import status_label
@@ -13,10 +12,7 @@ class Scheduler(QObject):
     def __init__(self, studio):
         super().__init__(studio)
         self.studio, self.since = studio, dt.datetime.now()
-        self.waiting, self.active = [], None
-        self.process = QProcess(self)
-        self.process.setWorkingDirectory(str(ROOT))
-        self.process.finished.connect(self.finished)
+        self.waiting, self.active, self.begun = [], None, ""
         self.timer = QTimer(self, interval=15000)
         self.timer.timeout.connect(self.check)
         self.timer.start()
@@ -25,7 +21,7 @@ class Scheduler(QObject):
         now = now or dt.datetime.now()
         if self.studio.project:
             for plan in schedules.due(schedules.load(self.studio.project), self.since, now):
-                self.start(plan)
+                self.start(plan, asked=False)
         self.since = now
 
     def current(self, project):
@@ -35,45 +31,49 @@ class Scheduler(QObject):
         self.studio.test_list.refresh()
         self.studio.update_guide()
 
-    def start(self, plan):
-        self.waiting.append((self.studio.project, plan))
+    def start(self, plan, asked=True):
+        self.waiting.append((self.studio.project, plan, asked))
         self.follow()
 
     def follow(self):
         if self.active or not self.waiting:
             return
-        if self.studio.is_running():
+        if self.studio.is_running() or self.studio.browser_taken():
             QTimer.singleShot(3000, self, self.follow)
             return
-        self.active = self.waiting.pop(0)
-        project, plan = self.active
-        self.studio.footer.message(tr("Zamanlanmış koşu başladı: {}", plan["name"]))
-        self.process.start(application_python(), ["-m", "app.scheduled", str(project.root), plan["id"]])
-        self.told()
-
-    def finished(self, *_):
-        (project, plan), self.active = self.active, None
-        outcome = schedules.outcomes(project).get(plan["id"], {})
-        if self.studio.project and self.studio.project.root == project.root:
-            self.studio.results_page.refresh()
-            self.told()
-        run = outcome.get("run", "")
-        if not run:
-            self.studio.footer.message(tr("Zamanlanmış koşu başlatılamadı: {}. {}", plan["name"], explain(outcome.get("message") or "")).strip(), 0, True)
+        project, plan, asked = self.waiting.pop(0)
+        if not self.studio.project or self.studio.project.root != project.root:
             self.follow()
             return
-        self.studio.footer.message(tr("Zamanlanmış koşu bitti: {} · {}", plan["name"], status_label(outcome["status"])), 12000,
-                                   place=lambda: self.show(run))
+        self.active, self.begun = (project, plan), dt.datetime.now().isoformat(timespec="seconds")
+        self.studio.footer.message(tr("Zamanlanmış koşu başladı: {}", plan["name"]))
+        self.studio.run_plan(plan, asked)
+        self.told()
+
+    def ended(self, stopped):
+        if not self.active:
+            return
+        (project, plan), self.active = self.active, None
+        outcome = schedules.outcomes(project).get(plan["id"], {})
+        if outcome.get("started", "") < self.begun:
+            outcome = {"started": self.begun, "status": "CANCELLED" if stopped else "ERROR", "run": "", "message": ""}
+            schedules.note(project, plan["id"], outcome)
+        self.told()
+        if run := outcome.get("run", ""):
+            failed = outcome["status"] in {"FAIL", "ERROR"}
+            self.studio.footer.message(tr("Zamanlanmış koşu bitti: {} · {}", plan["name"], status_label(outcome["status"])), 12000,
+                                       place=lambda: failed and self.studio.show_failed_step() or self.show(run))
+        elif stopped:
+            self.studio.footer.message(tr("Zamanlanmış koşu durduruldu: {}", plan["name"]))
+        else:
+            self.studio.footer.message(tr("Zamanlanmış koşu başlatılamadı: {}. {}", plan["name"], explain(outcome.get("message") or "")).strip(), 0, True)
         self.follow()
 
     def show(self, run):
         self.studio.results_page.show_run(run)
         self.studio.pages.setCurrentWidget(self.studio.results_page)
+        return True
 
     def shut(self):
         self.timer.stop()
         self.waiting.clear()
-        if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.process.finished.disconnect(self.finished)
-            self.process.kill()
-            self.process.waitForFinished(2000)

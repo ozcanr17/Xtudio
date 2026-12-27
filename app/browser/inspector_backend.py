@@ -13,6 +13,9 @@ from pathlib import Path
 from app.browser.browser_targets import placement
 from app.projects.project import Project
 from automation import browser_host
+from automation.actions import PICTURES
+from automation.errors import BrowserGone
+from automation.survival import needs_browser
 from automation.channel import incoming
 from automation.inspection import WebInspector
 from automation.runtime import Runtime
@@ -61,13 +64,16 @@ class InspectorWorker:
             else:
                 self.replay_storage = tempfile.TemporaryDirectory(prefix="rpa-web-draft-")
                 project = Project.create(self.replay_storage.name, "Web draft")
+            session = self.session_of(payload)
+            if session.get("keep_open") and session.get("connect", "own") == "own":
+                return self.replay_here(project, payload.get("browser") or "chrome", session)
             active = self.web.web if self.web else None
             headless = active.headless if active else os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"
             if active and active.attached and active.context:
                 active.config["highlight"], active.visiting = True, True
                 self.replay_runtime = Runtime(project, web_session=active)
                 return tr("Hazır")
-            play = Web(headless=headless, timeout=6, config={"highlight": True, **SESSION, **payload.get("session", {})})
+            play = Web(headless=headless, timeout=6, config={"highlight": True, **session, "keep_open": ""})
             if not self.share_browser(active, play):
                 if self.web:
                     self.web.close()
@@ -78,6 +84,23 @@ class InspectorWorker:
             self.close_replay()
             raise
         return tr("Hazır")
+
+    @staticmethod
+    def session_of(payload):
+        session = {**SESSION, **payload.get("session", {})}
+        return {**session, "keep_open": ""} if os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1" else session
+
+    def replay_here(self, project, browser, session):
+        inspector = self.inspector()
+        if inspector.guest or not inspector.alive() or not inspector.web.kept:
+            inspector.web.config = session
+            inspector.open("", browser)
+            self.session = None
+        web = inspector.web
+        web.start_over(clean=not session.get("kept_profile"))
+        web.config["highlight"] = True
+        self.replay_runtime = Runtime(project, web_session=web)
+        return {"shared": True}
 
     def shoot(self, payload):
         if payload.get("shot"):
@@ -120,14 +143,14 @@ class InspectorWorker:
             config["highlight"] = action.startswith("object.") and action != "object.screenshot"
         else:
             runtime._engines["windows"] = self._windows()
-        if action in {"object.screenshot", "object.download"}:
+        if action == "object.download":
             project.path(params["value"]).parent.mkdir(parents=True, exist_ok=True)
         try:
             result = runtime.action(action, definition, params, payload["timeout"])
         finally:
             if config is not None:
                 config["highlight"] = before
-        return runtime.redact(payload["params"]["value"] if action == "object.screenshot" else result)
+        return runtime.redact(result)
 
     def read_info(self, payload):
         try:
@@ -157,7 +180,7 @@ class InspectorWorker:
         if not any(beside(url, payload["url"], lead.get("near")) for url in browser_host.open_pages(lead["folder"])):
             return ""
         self.session = None
-        return self.inspector().join(lead["folder"], {**SESSION, **payload.get("session", {})}, payload["url"], lead.get("near"))
+        return self.inspector().join(lead["folder"], self.session_of(payload), payload["url"], lead.get("near"))
 
     def inspector(self):
         if self.web is None:
@@ -175,7 +198,7 @@ class InspectorWorker:
         if command == "shutdown":
             self.close_replay()
             if self.web:
-                self.web.close()
+                self.web.close(leave=True)
             if self.native:
                 self.native.close()
             if self.scratch:
@@ -203,7 +226,7 @@ class InspectorWorker:
                     self.web.web.navigate(payload["url"])
                 return self.web._page_details(self.web.web.active())["page_url"] or self.web.web.active().url
             self.session = session
-            self.inspector().web.config.update({**SESSION, **payload.get("session", {})})
+            self.inspector().web.config.update(self.session_of(payload))
             self.web.web.dialog_policy = self.web.web.config.get("dialogs", "dismiss")
             return self.web.open(payload["url"], payload["browser"], payload.get("endpoint"))
         if command == "replay_begin":
@@ -216,21 +239,29 @@ class InspectorWorker:
             self.replay_runtime.variables.update(payload.get("bound", {}))
             try:
                 given = payload["action"], payload.get("target", ""), payload.get("params", {}), payload.get("timeout")
+                self.replay_runtime.picture_place = Path(payload["shot"]) if payload.get("shot") and payload["action"] in PICTURES else None
                 met, result, why = self.replay_runtime.meets(*given) if payload.get("condition") else (True, self.replay_runtime.action(*given), "")
-            except Exception:
+            except Exception as exc:
+                runtime = self.replay_runtime
+                web = runtime._engines.get("web")
+                if web and needs_browser(runtime.project, payload, [payload]) and (web.context is None or web.vanished()):
+                    web.disconnect()
+                    raise BrowserGone() from exc
                 if payload.get("shots") != "never":
                     self.shoot(payload)
                 raise
             if payload.get("store") and met:
                 self.replay_runtime.keep(payload["store"], result)
-            if payload.get("shots") == "all":
+            if payload.get("shots") == "all" and payload["action"] not in PICTURES:
                 self.shoot(payload)
             return {"met": met, "why": why} if payload.get("condition") else self.replay_runtime.redact(result) if payload.get("store") else result
         if command == "replay_visible":
             return bool(self.replay_runtime and self.replay_runtime.visible_now(payload["target"]))
         if command == "web_leave":
-            if self.web and self.web.guest:
-                self.web.close()
+            if self.web:
+                self.close_replay()
+                self.web.close(leave=True)
+                self.session = None
             return None
         if command == "web_close":
             if self.web:

@@ -1,21 +1,25 @@
 """Lazy Playwright browser session. Keep all calls on its owning thread."""
 from __future__ import annotations
 
+import base64
 import json
+import math
 import os
 import re
 import shutil
 import tempfile
 import time
 import uuid
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
-from app.browser.browser_targets import page_size, placement
+from app.browser.browser_targets import available, page_size, placement
 from . import browser_host, highlight as marker
 from .aim import container_of
+from .geometry import offset
 from .keys import page_keys
-from .errors import AmbiguousTarget, AutomationError, MissingTarget, NoPage
+from .errors import AmbiguousTarget, AssertionFailure, AutomationError, MissingTarget, NoPage
 from .trail import Trail
 from app.language import tr
 
@@ -25,10 +29,10 @@ PHONE_WIDTH = 600
 TAB_WAIT, FOLLOW_REST = 4, 7
 TAB_WORDS = {"last", "first", "previous"}
 DOWNLOAD_GRACE = 250
-DEPARTING = {"click", "double_click", "press", "write", "select", "check", "uncheck"}
+DEPARTING = {"click", "click_row", "double_click", "press", "write", "select", "check", "uncheck"}
 PERMISSION_SETTINGS = {"allow": "granted", "deny": "denied", "ask": "prompt"}
 BROWSER_CHANNELS = {"chrome", "chrome-beta", "chrome-dev", "msedge", "msedge-beta", "msedge-dev", "chromium"}
-COOKIE_NOTICES = Path(__file__).with_name("cookie_notices.js")
+COOKIE_NOTICES, QUIET_PAGE = (Path(__file__).with_name(name) for name in ("cookie_notices.js", "quiet_page.js"))
 
 _OUTLINE = """(el, [duration, color]) => {
     const property = '__rpaStudioOutline';
@@ -98,7 +102,69 @@ _ADDRESS = """el => {
     const path = parts.join(' > '), found = document.querySelectorAll(path);
     return found.length === 1 && found[0] === el ? path : '';
 }"""
-CLICKS = {"click", "double_click", "right_click"}
+CLICKS = {"click", "double_click", "right_click", "middle_click"}
+ROWS = "tbody tr, table > tr:has(> td), [role=row]:has([role=gridcell], [role=cell])"
+CELLS = "td, [role=gridcell], [role=cell]"
+CONTROLS = "a[href], button, input, select, summary, [role=button], [role=link], [role=checkbox], [role=switch], [onclick]"
+ROW_PLACE = """(el, [rowsAre, cellsAre, controlsAre, row, column, part]) => {
+    const plain = text => String(text ?? '').trim().replace(/\\s+/g, ' ').toLocaleLowerCase('tr');
+    const said = node => plain(node.innerText || node.textContent);
+    const named = node => [said(node), ...['aria-label','title','value','alt'].map(key => plain(node.getAttribute(key))),
+        ...Array.from(node.querySelectorAll('img[alt]'), image => plain(image.alt))].filter(Boolean);
+    const turn = (value, total) => /^\\d+$/.test(String(value).trim()) && Number(value) < total ? Number(value) : -1;
+    const closest = (nodes, wanted, read) => {
+        const same = nodes.filter(node => read(node).includes(wanted));
+        return same.length ? same : nodes.filter(node => read(node).some(text => text.includes(wanted)));
+    };
+    const rows = Array.from(el.querySelectorAll(rowsAre));
+    let at = turn(row, rows.length);
+    if (at < 0) {
+        const found = closest(rows, plain(row), node => Array.from(node.querySelectorAll(cellsAre + ',th'), said));
+        if (found.length !== 1) return {missing:'row', count:found.length};
+        at = rows.indexOf(found[0]);
+    }
+    const cells = Array.from(rows[at].querySelectorAll(cellsAre));
+    const heads = Array.from(el.querySelectorAll('thead th, thead td, [role=columnheader]'));
+    const top = heads.length ? heads : Array.from(el.querySelector('tr:has(th):not(:has(td))')?.children || []);
+    const under = wanted => {
+        const found = closest(top, plain(wanted), node => [said(node)]);
+        if (found.length !== 1) return {count:found.length, cell:-1};
+        const place = found[0].cellIndex ?? top.indexOf(found[0]);
+        return {count:1, cell:cells.findIndex((cell, index) => (cell.cellIndex ?? index) === place)};
+    };
+    if (part === null) {
+        const place = turn(column, cells.length);
+        if (place >= 0) return {row:at, cell:place};
+        const found = under(column);
+        return found.cell < 0 ? {missing:'column', count:found.count} : {row:at, cell:found.cell};
+    }
+    if (!plain(part)) return {row:at};
+    const controls = Array.from(rows[at].querySelectorAll(controlsAre));
+    const found = closest(controls, plain(part), named);
+    if (found.length === 1) return {row:at, control:controls.indexOf(found[0])};
+    if (found.length) return {missing:'part', count:found.length};
+    const wide = under(part), cell = cells[wide.cell] || closest(cells, plain(part), node => [said(node)])[0];
+    if (!cell) return {missing:'part', count:0};
+    const own = controls.filter(node => cell.contains(node));
+    return own.length === 1 ? {row:at, control:controls.indexOf(own[0])} : {row:at, cell:cells.indexOf(cell)};
+}"""
+FOOTING = """el => {
+    if (!(el instanceof SVGGeometryElement) && !(el instanceof SVGGElement)) return null;
+    el.scrollIntoViewIfNeeded?.();
+    const box = el.getBoundingClientRect(), root = el.getRootNode(), steps = 12;
+    const owns = (x, y) => { const hit = root.elementFromPoint(box.left + x, box.top + y); return hit === el || el.contains(hit); };
+    if (owns(box.width / 2, box.height / 2)) return null;
+    let best = null;
+    for (let row = 0; row <= steps; row++) for (let column = 0; column <= steps; column++) {
+        const x = box.width * column / steps, y = box.height * row / steps, away = Math.hypot(x - box.width / 2, y - box.height / 2);
+        const room = [[-2, 0], [2, 0], [0, -2], [0, 2], [0, 0]].filter(([dx, dy]) => owns(x + dx, y + dy)).length;
+        if (room && owns(x, y) && (!best || room > best.room || room === best.room && away < best.away)) best = {x, y, room, away};
+    }
+    return best && {x:best.x, y:best.y};
+}"""
+STILL = "el => el.ownerDocument.defaultView.addEventListener('mousedown', event => { if (event.button === 1) event.preventDefault(); }, {once: true})"
+TURNS = {"down": (0, 1), "up": (0, -1), "right": (1, 0), "left": (-1, 0)}
+WHEEL_STEP, NOTICE_MOVE = 100, 250
 _READ_COLOR = """(el, key) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
@@ -166,9 +232,9 @@ _ZOOM = """percent => {
 SHIFTING = ("Execution context was destroyed", "Cannot find context with specified id", "Frame was detached", "Element is not attached")
 WINDOW_STATES = {"fullscreen", "maximized", "normal"}
 DEFAULT_WINDOW = 1296, 816
-ALLOW_LIMIT, SETTLE, HEAL = 60, 2, 1
+ATTACH_LIMIT, SETTLE, HEAL = 60, 2, 1
 REVEAL_AFTER, REVEAL_TRIES, REVEAL_STEPS, STOP_WAIT, POPUP_TIME = 1.2, 2, 6, .3, .6
-POINTED = {"click", "double_click", "right_click", "hover", "write", "append", "clear", "select", "check", "uncheck", "press", "focus", "download", "open_tab", "drag_by"}
+POINTED = {"click", "double_click", "right_click", "middle_click", "hold", "hover", "write", "append", "clear", "select", "check", "uncheck", "press", "focus", "download", "open_tab", "drag_by"}
 SAME_ADDRESS = "(els, picks) => new Set(picks.map(index => els[index].href)).size === 1"
 _HOLDER = """(el, tried) => {
     const parent = node => node.parentElement || node.getRootNode().host;
@@ -212,19 +278,21 @@ class Web:
         self.checkpoint = checkpoint
         self.driver = self.browser = self.context = self.page = None
         self.dialog_policy = self.config.get("dialogs", "dismiss")
-        self.attached = self.kept = self.visiting = False
-        self.origins, self.others = set(), set()
+        self.attached = self.kept = self.visiting = self.retired = False
+        self.origins, self.others, self.base, self.channel = set(), set(), None, ""
         self.expecting_download = False
         self.saving = 0
         self.departure = ""
+        self.walks = {}
         self._policy = None
         self._owner = {}
-        self.dialog_text = ""
+        self.dialog_note = ""
         self.dialog_reply = None
         self.dialogs = []
         self._wired = set()
-        self._temporary_profile = None
-        self.left = None
+        self._temporary_profile = self.hushing = None
+        self.scripts = []
+        self.left = self.steered = None
         self.forget_aim()
 
     def forget_aim(self):
@@ -237,14 +305,16 @@ class Web:
             raise AutomationError("A browser session is already open.")
         from playwright.sync_api import sync_playwright
 
+        self.retired = False
         channel = self.config.get("chosen_browser") or browser or self.config.get("browser", "chrome")
         if channel not in BROWSER_CHANNELS:
             raise AutomationError(f"Unknown browser channel: {channel}")
+        channel = self.channel = channel if executable else available(channel)
         connect = self.config.get("connect", "own")
         if not endpoint and not profile and not self.headless and connect != "own":
-            endpoint = self.config.get("endpoint") if connect == "address" else browser_host.open_address(channel)
+            endpoint = self.config.get("endpoint") if connect == "address" else browser_host.user_endpoint(channel, self.config.get("open_folder"), self.checkpoint)
             if not endpoint:
-                raise AutomationError(tr("Açık tarayıcına bağlanılamadı. Tarayıcında chrome://inspect/#remote-debugging sayfasını açıp uzaktan hata ayıklamaya izin ver, sonra yeniden dene."))
+                raise AutomationError(browser_host.not_allowed(channel))
         if self.config.get("keep_open") and not (endpoint or profile or executable) and not self.phone():
             return self.open_kept(channel, offline)
         if not endpoint and not profile and self.config.get("kept_profile"):
@@ -253,9 +323,7 @@ class Web:
             raise AutomationError("Use a local CDP endpoint for an explicitly prepared test profile.")
         self.driver = sync_playwright().start()
         try:
-            options = {"headless": self.headless, "chromium_sandbox": True, "args": ["--disable-background-networking",
-                        "--disable-component-update", "--no-first-run", "--no-default-browser-check",
-                        "--disable-sync", "--disable-default-apps"]}
+            options = {"headless": self.headless, "chromium_sandbox": True, "args": ["--disable-background-networking", *browser_host.QUIET]}
             place = self.place()
             options["args"].extend(self.window_arguments(place, window_bounds, maximized))
             quiet = self.config.get("quiet_prompts", False)
@@ -271,11 +339,13 @@ class Web:
             viewport = self.context_options(page_size(self.config) or DEFAULT_WINDOW if self.headless else place.get("dimensions"))
             if executable:
                 options["executable_path"] = str(executable)
-            elif channel != "chromium":
+            else:
                 options["channel"] = channel
             if endpoint:
-                self.attach(endpoint, ALLOW_LIMIT)
+                self.attach(endpoint, ATTACH_LIMIT)
                 self.visiting = True
+                if self.config.get("quiet_prompts") and not self.headless:
+                    self.hushing = browser_host.hush(browser_host.open_address(channel) if connect == "running" else endpoint)
             elif profile:
                 self.context = self.driver.chromium.launch_persistent_context(
                     str(profile), **viewport, **options)
@@ -334,11 +404,12 @@ class Web:
 
         folder, place = Path(self.config["keep_open"]), self.place()
         lasting = self.config.get("kept_profile")
-        arguments = [*self.window_arguments(place), *(["--headless=new"] if self.headless else [])]
+        denied = self.config.get("permissions", "deny") == "deny"
+        arguments = [*self.window_arguments(place), *(["--headless=new"] if self.headless else []), *(["--deny-permission-prompts"] if denied else [])]
         if locale := self.config.get("locale"):
             arguments.extend((f"--lang={locale}", f"--accept-lang={locale}"))
         quiet = self.config.get("quiet_prompts", False)
-        signature = [channel, bool(lasting), quiet, *arguments]
+        signature = [channel, bool(lasting), quiet, browser_host.VERSION, *arguments]
         former = browser_host.running(folder)
         if former and not resume and former.get("signature") != signature:
             self.attach_and_quit(former, folder)
@@ -348,7 +419,7 @@ class Web:
         else:
             browser_host.clear_profiles(folder)
             profile = Path(lasting) / channel if lasting else browser_host.fresh_profile(folder)
-            self.write_preferences(profile / "Default" / "Preferences", quiet, self.asks_downloads(), self.config.get("permissions", "deny") == "deny")
+            self.write_preferences(profile / "Default" / "Preferences", quiet, self.asks_downloads(), denied)
             endpoint = browser_host.launch(channel, profile, [*arguments, *(["--disable-translate"] if quiet else [])])
         self.origins = set(former.get("origins") or ())
         self.state = {"profile": str(profile), "channel": channel, "signature": former["signature"] if former else signature}
@@ -357,7 +428,7 @@ class Web:
         try:
             self.attach(endpoint)
             self.kept = True
-            if former and not resume:
+            if former and not resume and not self.config.get("carry_on"):
                 self.start_over(clean=not lasting)
             if self.config.get("offline", False) if offline is None else offline:
                 self.context.set_offline(True)
@@ -390,6 +461,7 @@ class Web:
             session.detach()
             self.context.clear_cookies()
             self.origins.clear()
+        self.page = page
 
     def front(self):
         from playwright.sync_api import Error as PlaywrightError
@@ -405,7 +477,10 @@ class Web:
 
     def resume(self):
         folder = self.config.get("keep_open")
-        if self.driver is not None or not folder or not (former := browser_host.running(folder)):
+        if self.driver is None and not self.retired and not self.headless and self.config.get("connect", "own") != "own":
+            self.open()
+            return True
+        if self.driver is not None or self.retired or not folder or not (former := browser_host.running(folder)):
             return False
         self.open_kept(former["channel"], resume=True)
         return True
@@ -417,11 +492,17 @@ class Web:
         except (OSError, ValueError):
             content = {}
         content.setdefault("download", {})["prompt_for_download"] = asking
+        content.setdefault("signin", {}).update(allowed=False, allowed_on_next_startup=False)
+        content.setdefault("sync", {})["requested"] = False
+        content.setdefault("profile", {}).update(exit_type="Normal", exited_cleanly=True)
         if quiet:
             content.update(credentials_enable_service=False, credentials_enable_autosignin=False)
             content.setdefault("translate", {})["enabled"] = False
-            profile = content.setdefault("profile", {})
-            profile["password_manager_enabled"] = False
+            content.setdefault("browser", {}).update(has_seen_welcome_page=True, show_hub_apps_tower=False)
+            content.update(edge_shopping_assistant_enabled=False)
+            content.setdefault("autofill", {}).update(profile_enabled=False, credit_card_enabled=False)
+            profile = content["profile"]
+            profile.update(password_manager_enabled=False, password_manager_leak_detection=False)
             if denied:
                 profile.setdefault("default_content_setting_values", {})["notifications"] = 2
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -444,12 +525,13 @@ class Web:
     def prepare_context(self, resume=False):
         self.context.set_default_timeout(self.timeout * 1000)
         self.context.on("page", self._wire)
-        self.page = self.front() if self.attached or self.kept else self.context.pages[0] if self.context.pages else self.context.new_page()
+        self.base = self.former_tab() if self.attached and self.config.get("one_tab") else None
+        self.page = self.base or self.front() if self.attached or self.kept else self.context.pages[0] if self.context.pages else self.context.new_page()
         self.others = {page for page in self.context.pages if page is not self.page} if self.attached else set()
         for page in self.context.pages:
             self._wire(page)
         self.apply_permissions()
-        self.setup_cookie_notices()
+        self.setup_page_scripts()
         if not self.attached:
             if not resume or self.config.get("chosen_window"):
                 self.fit_window(resume)
@@ -535,22 +617,45 @@ class Web:
         while self.saving and self.page and not self.page.is_closed() and time.monotonic() < deadline:
             self.page.wait_for_timeout(50)
 
-    def setup_cookie_notices(self):
-        if not self.config.get("decline_cookie_notices", False):
+    def setup_page_scripts(self):
+        scripts = self.scripts = []
+        if self.config.get("quiet_prompts"):
+            deny = self.attached and self.config.get("permissions", "deny") == "deny"
+            scripts.append(f"{QUIET_PAGE.read_text(encoding='utf-8').strip()}({json.dumps(deny)})")
+        if self.config.get("decline_cookie_notices"):
+            scripts.append(COOKIE_NOTICES.read_text(encoding="utf-8"))
+        if not scripts:
             return
-        script = COOKIE_NOTICES.read_text(encoding="utf-8")
-        self.context.add_init_script(script=script)
-        for page in self.context.pages:
-            if not page.is_closed():
-                page.evaluate(script)
+        if self.attached:
+            self.context.on("page", lambda page: self.dress_page(page, scripts))
+        else:
+            for script in scripts:
+                self.context.add_init_script(script=script)
+        for page in self.pages:
+            self.dress_page(page, scripts, self.attached)
+
+    @staticmethod
+    def dress_page(page, scripts, lasting=True):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            for script in scripts:
+                if lasting:
+                    page.add_init_script(script=script)
+                page.evaluate(f"() => {{ {script} }}")
+        except PlaywrightError:
+            pass
 
     def _wire(self, page):
         if page not in self._wired:
             self._wired.add(page)
+            self.walks[page] = {page.url}
+            page.on("framenavigated", lambda frame: self.walks.setdefault(page, set()).add(frame.url) if frame == page.main_frame else None)
+            page.on("domcontentloaded", lambda _: self.walks.update({page: {page.url}}))
             self.trail.watch(page)
             page.on("dialog", self._dialog)
             page.on("download", self._download)
-            page.on("close", lambda _: self._wired.discard(page))
+            page.on("close", lambda _: (self._wired.discard(page), self.walks.pop(page, None)))
             if self.kept:
                 self.dress(page)
 
@@ -570,7 +675,7 @@ class Web:
         else:
             dialog.dismiss()
             if self.dialog_policy == "error":
-                self.dialog_text = dialog.message or dialog.type
+                self.dialog_note = dialog.message or dialog.type
 
     def dialog(self, policy="dismiss", text=None):
         if policy not in {"accept", "dismiss", "error"}:
@@ -598,6 +703,22 @@ class Web:
         finally:
             self.disconnect()
 
+    def retire(self):
+        self.release()
+        self.retired = True
+
+    def vanished(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        if self.context is None:
+            return False
+        if self.page and not self.page.is_closed():
+            try:
+                self.page.wait_for_timeout(1)
+            except PlaywrightError:
+                pass
+        return bool(self.browser and not self.browser.is_connected()) or not self.pages and (self.page is None or self.page.is_closed())
+
     def quit_kept(self):
         from playwright.sync_api import Error as PlaywrightError
 
@@ -614,11 +735,19 @@ class Web:
             self.disconnect()
             browser_host.forget(self.config["keep_open"])
 
+    def speak(self):
+        if self.hushing:
+            self.hushing.stdin.close()
+            self.hushing = None
+
     def disconnect(self):
-        self.driver.stop()
-        self.driver = self.browser = self.context = self.page = self._policy = None
+        self.speak()
+        if self.driver:
+            self.driver.stop()
+        self.driver = self.browser = self.context = self.page = self.base = self._policy = None
         self.kept = self.visiting = False
         self._wired.clear()
+        self.walks.clear()
 
     def close(self):
         if self.driver is None:
@@ -628,14 +757,17 @@ class Web:
             return
         try:
             self.finish_downloads()
+            self.keep_tab()
             if not self.attached and self.browser and self.browser.is_connected():
                 for part in (self.context, self.browser):
                     if part:
                         self._shut(part)
         finally:
+            self.speak()
             self.driver.stop()
-            self.driver = self.browser = self.context = self.page = None
+            self.driver = self.browser = self.context = self.page = self.base = None
             self._wired.clear()
+            self.walks.clear()
             if self._temporary_profile:
                 self._temporary_profile.cleanup()
                 self._temporary_profile = None
@@ -660,21 +792,72 @@ class Web:
             raise NoPage("No active page. Open a browser or switch to an available tab.")
         return self.page
 
-    def navigate(self, url):
+    def walked(self, page, url):
+        return page.url == url or url in self.walks.get(page, ())
+
+    def stands(self, url, specs, limit):
+        page = self.active()
+        if page.url == url:
+            return True
+        apart = any(other.url == url for other in self.context.pages)
+        known = self.walked(page, url)
+        if known and not apart:
+            return True
+        near = plain_address(page.url).split("?")[0] == plain_address(url).split("?")[0] or len(self.walks.get(page, ())) > 1 and origin(page.url) == origin(url)
+        return (known or near) and self._waits_for(specs, 0 if apart else limit) is not None
+
+    def navigate(self, url, keep=False):
         if self.visiting and self.visit(url):
+            return self.page.url
+        if keep and self.walked(self.active(), url):
             return self.page.url
         self.active().goto(url, wait_until="domcontentloaded")
         return self.active().url
 
     def visit(self, url):
         self.visiting = False
-        found = next((page for page in self.context.pages if plain_address(page.url) == plain_address(url)), None)
-        if found or self.active().url not in BLANK_PAGES:
+        pages, wanted = [self.active(), *self.context.pages], plain_address(url)
+        found = self.base or next((page for page in pages if plain_address(page.url) == wanted), None)
+        if found is None and self.config.get("one_tab"):
+            found = next((page for page in pages if origin(url) and origin(page.url) == origin(url)), None)
+        if found or self.page.url not in BLANK_PAGES:
             self.others.add(self.page)
             self.page = found or self.context.new_page()
             self.others.discard(self.page)
+            if found and found is not pages[0]:
+                self.dress_page(found, self.scripts)
             self.page.bring_to_front()
-        return found is not None
+        self.base = self.page
+        self.keep_tab()
+        return plain_address(self.page.url) == wanted
+
+    def tab_identity(self, page):
+        session = self.context.new_cdp_session(page)
+        try:
+            return session.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+        finally:
+            session.detach()
+
+    def former_tab(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            wanted = browser_host.tab_file(self.config.get("open_folder"), self.channel).read_text(encoding="utf-8")
+            return next((page for page in self.context.pages if self.tab_identity(page) == wanted), None)
+        except (OSError, PlaywrightError):
+            return None
+
+    def keep_tab(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        if not self.attached or self.base is None or self.base.is_closed() or not self.config.get("open_folder"):
+            return
+        try:
+            path = browser_host.tab_file(self.config["open_folder"], self.channel)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(self.tab_identity(self.base), encoding="utf-8")
+        except (OSError, PlaywrightError):
+            return
 
     def open_target_page(self, url, *, timeout=None):
         from playwright.sync_api import Error as PlaywrightError
@@ -683,6 +866,9 @@ class Web:
         allowed = parsed.scheme in {"http", "https", "file"} or url == "about:blank"
         if not allowed or parsed.username or parsed.password or self.context is None:
             raise MissingTarget(tr("Nesnenin kayıtlı sayfası açılamıyor."))
+        alone = self.config.get("one_tab")
+        if alone and self.visiting:
+            self.visit(url)
         pages = self.context.pages
         if self.page in pages and self.page.url == url:
             return self.page
@@ -692,15 +878,16 @@ class Web:
         if matches:
             self.page = matches[0]
             return self.page
-        page = self.context.new_page()
+        page = self.active() if alone and pages else self.context.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=max(1, (self.timeout if timeout is None else timeout) * 1000))
         except PlaywrightError as exc:
-            if not page.is_closed():
+            if not alone and not page.is_closed():
                 page.close()
             raise MissingTarget(tr("Nesnenin kayıtlı sayfası açılamadı: {}", url)) from exc
         if page.url.rstrip("/") != url.rstrip("/"):
-            page.close()
+            if not alone:
+                page.close()
             raise MissingTarget(tr("Nesnenin kayıtlı adresi başka bir sayfaya yönlendi: {}", url))
         self.page = page
         return page
@@ -723,7 +910,27 @@ class Web:
             self.checkpoint()
             self.active().wait_for_timeout(40)
 
-    def recorded_page(self, index=None, url="", follow=False, timeout=10):
+    def await_address(self, url, strict, limit):
+        wanted, deadline = url.split("#")[0], time.monotonic() + limit
+        while True:
+            self.checkpoint()
+            for page in dict.fromkeys((self.active(), *self.pages)):
+                current = page.url.split("#")[0]
+                if plain_address(current) == plain_address(wanted) or (wanted.casefold() in current.casefold() if strict else
+                                                                        current != self.departure and current.split("?")[0] == wanted.split("?")[0]):
+                    self.show_page(page)
+                    page.wait_for_load_state("domcontentloaded")
+                    return page.url
+            if time.monotonic() >= deadline:
+                break
+            self.active().wait_for_timeout(40)
+        if strict:
+            raise AssertionFailure(url, self.active().url)
+        return self.settle(url)
+
+    def recorded_page(self, index=None, url="", follow=False, must_open=False, timeout=10):
+        if self.context is not None and url and (must_open or follow and index is None):
+            return self.await_address(url, must_open, timeout if must_open else max(min(3, timeout), timeout - FOLLOW_REST))
         if index is None and self.context is not None:
             index = self.pages.index(self.active())
         if self.context is None or type(index) is not int or index < 0:
@@ -738,18 +945,81 @@ class Web:
         self.show_page(pages[index])
         if follow and url and (reached := self.follow_page(url, max(min(3, timeout), timeout - FOLLOW_REST))):
             return reached
-        return self.navigate(url) if url and self.page.url != url else self.page.url
+        return self.settle(url) if url and not self.walked(self.page, url) else self.page.url
+
+    def settle(self, url):
+        page = self.active()
+        moved = page.url.split("#")[0] != self.departure and self.departure in {seen.split("#")[0] for seen in self.walks.get(page, ())}
+        return page.url if self.departure and moved and origin(page.url) == origin(url) else self.navigate(url)
+
+    def wait_load(self, calm=False, timeout=10):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+        page, deadline = self.active(), time.monotonic() + timeout
+        page.wait_for_timeout(min(NOTICE_MOVE, timeout * 1000))
+        try:
+            for state in ("load", *(("networkidle",) if calm else ())):
+                page.wait_for_load_state(state, timeout=max(1, (deadline - time.monotonic()) * 1000))
+        except PlaywrightTimeout as exc:
+            raise AutomationError(tr("Sayfa {} saniyede tam yüklenmedi.", f"{timeout:g}")) from exc
+        return page.url
+
+    def wait_text(self, expected, present=True, timeout=10):
+        deadline, wanted = time.monotonic() + timeout, str(expected)
+        while (wanted in self.page_text()) != present:
+            self.checkpoint()
+            if time.monotonic() >= deadline:
+                raise MissingTarget(tr("“{}” sayfada görünmedi.", wanted) if present else tr("“{}” sayfadan kaybolmadı.", wanted))
+            self.active().wait_for_timeout(80)
+        return True
+
+    def wheel(self, direction="down", amount=3):
+        page, (across, along) = self.active(), TURNS[direction]
+        if self.steered is not page:
+            page.mouse.move(*page.evaluate("() => [innerWidth / 2, innerHeight / 2]"))
+            self.steered = page
+        for _ in range(max(1, int(amount))):
+            page.mouse.wheel(across * WHEEL_STEP, along * WHEEL_STEP)
+            page.wait_for_timeout(30)
+
+    def type(self, text):
+        self.active().keyboard.type(str(text))
+
+    def pdf(self, path):
+        session = self.context.new_cdp_session(self.active())
+        try:
+            data = session.send("Page.printToPDF", {"printBackground": True, "preferCSSPageSize": True})["data"]
+        finally:
+            session.detach()
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(base64.b64decode(data))
+
+    def dialog_text(self):
+        return next((entry["message"] for entry in reversed(self.dialogs) if entry["kind"] != "download"), "")
 
     def scroll_to(self, point):
         self.active().evaluate(SCROLL_WHEN_READY, [point, SCROLL_WAIT])
 
-    def drag_by(self, locator, x, y, timeout):
+    def point_in(self, locator, at, timeout):
+        across, down = offset(at)
+        locator.scroll_into_view_if_needed(timeout=timeout * 1000)
+        bounds = locator.bounding_box(timeout=timeout * 1000)
+        if not bounds:
+            raise MissingTarget("The target has no visible bounds.")
+        spot = {"x": bounds["width"] / 2 + across, "y": bounds["height"] / 2 + down}
+        if not (0 <= spot["x"] <= bounds["width"] and 0 <= spot["y"] <= bounds["height"]):
+            raise AutomationError(tr("Tıklanacak nokta nesnenin dışında kalıyor. Nesne {} x {} piksel.", round(bounds["width"]), round(bounds["height"])))
+        return spot
+
+    def drag_by(self, locator, x, y, timeout, at=None):
+        spot = self.point_in(locator, at, timeout) if at else None
         locator.scroll_into_view_if_needed(timeout=timeout * 1000)
         bounds = locator.bounding_box(timeout=timeout * 1000)
         if not bounds:
             raise MissingTarget("The drag target has no visible bounds.")
-        source_x = bounds["x"] + bounds["width"] / 2
-        source_y = bounds["y"] + bounds["height"] / 2
+        source_x = bounds["x"] + (spot["x"] if spot else bounds["width"] / 2)
+        source_y = bounds["y"] + (spot["y"] if spot else bounds["height"] / 2)
         mouse = self.active().mouse
         mouse.move(source_x, source_y)
         mouse.down()
@@ -823,6 +1093,12 @@ class Web:
             if not 0 <= index < len(pages):
                 raise AutomationError(f"Tab index {index} is out of range.")
             return self.show_page(pages[index])
+        if operation == "close_others":
+            kept = self.active()
+            for page in self.pages:
+                if page is not kept:
+                    page.close()
+            return kept.url
         if operation == "close":
             closing = self.active()
             following = self.find_tab("previous")
@@ -833,8 +1109,19 @@ class Web:
 
     def history(self, direction):
         page = self.active()
-        operations = {"back": page.go_back, "forward": page.go_forward, "refresh": page.reload}
-        operations[direction](wait_until="domcontentloaded")
+        if direction == "refresh":
+            page.reload(wait_until="domcontentloaded")
+            return page.url
+        session = self.context.new_cdp_session(page)
+        try:
+            trail = session.send("Page.getNavigationHistory")
+        finally:
+            session.detach()
+        place = trail["currentIndex"] + (1 if direction == "forward" else -1)
+        if not 0 <= place < len(trail["entries"]) or trail["entries"][place]["url"] == "about:blank":
+            raise AutomationError(tr("Gidilecek sonraki sayfa yok.") if direction == "forward" else tr("Geri dönülecek sayfa yok."))
+        (page.go_forward if direction == "forward" else page.go_back)(wait_until="commit")
+        page.wait_for_function("document.readyState !== 'loading'")
         return page.url
 
     def viewport(self, width, height):
@@ -884,7 +1171,51 @@ class Web:
         return self.active().evaluate("() => document.body ? document.body.innerText : ''")
 
     def screenshot(self, path, full_page=False):
-        self.active().screenshot(path=str(path), full_page=full_page)
+        if full_page or not self._still(path):
+            self.active().screenshot(path=str(path), full_page=full_page)
+
+    def _still(self, path, area=None, view=None):
+        import cv2
+        import numpy as np
+        from .vision import write_image
+        session = None
+        try:
+            session = self.context.new_cdp_session(self.active())
+            data = base64.b64decode(session.send("Page.captureScreenshot", {"format": "png"}, timeout=4000)["data"])
+            if area is None and Path(path).suffix.lower() == ".png":
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_bytes(data)
+                return True
+            image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+            if area is not None:
+                across, down = image.shape[1] / view[0], image.shape[0] / view[1]
+                left, top, right, bottom = area
+                if abs(across - down) > .02 or left < 0 or top < 0 or right > view[0] or bottom > view[1]:
+                    return False
+                image = image[round(top * down):round(bottom * down), round(left * across):round(right * across)]
+            write_image(path, image)
+            return True
+        except Exception:
+            return False
+        finally:
+            if session is not None:
+                try:
+                    session.detach()
+                except Exception:
+                    pass
+
+    def _picture_of(self, locator, path, timeout):
+        deadline = time.monotonic() + timeout
+        left = lambda: max(1, (deadline - time.monotonic()) * 1000)
+        locator.wait_for(state="visible", timeout=left())
+        locator.scroll_into_view_if_needed(timeout=left())
+        bounds = locator.bounding_box(timeout=left())
+        view = self.active().evaluate("[innerWidth, innerHeight]")
+        if bounds:
+            x, y = bounds["x"], bounds["y"]
+            area = math.floor(x + .001), math.floor(y + .001), math.ceil(x + bounds["width"] - .001), math.ceil(y + bounds["height"] - .001)
+        if not bounds or not self._still(path, area, view):
+            locator.screenshot(path=path, timeout=left())
 
     def storage(self, area, operation="read", key=None, value=None):
         if area == "cookies":
@@ -953,7 +1284,7 @@ class Web:
         locator.evaluate(_OUTLINE, [duration, marker.color()], timeout=min(1200, self.timeout * 1000))
 
     def _present(self, locator, deadline):
-        """Use the same DOM element for scrolling, outlining and performing an action."""
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
         duration = round(marker.seconds() * 1000)
         token = uuid.uuid4().hex
         remaining = lambda: max(1, round((deadline - time.monotonic()) * 1000))
@@ -966,9 +1297,17 @@ class Web:
         }""", [TARGET_MARKER, token, remaining() + duration], timeout=remaining())
         bound = locator.locator(f'xpath=self::*[@{TARGET_MARKER}="{token}"]')
         self.active().bring_to_front()
-        bound.scroll_into_view_if_needed(timeout=remaining())
-        self.touched = bound, self.active().url
-        self._outline(bound, duration)
+        while True:
+            try:
+                bound.scroll_into_view_if_needed(timeout=min(remaining(), 1500))
+                self.touched = bound, self.active().url
+                self._outline(bound, duration)
+                break
+            except PlaywrightTimeout:
+                if time.monotonic() >= deadline:
+                    raise
+                if not bound.count():
+                    return self._present(locator, deadline)
         if remaining() >= 90:
             # Let the browser paint the outline before a click can navigate away.
             self.active().wait_for_timeout(85)
@@ -1131,6 +1470,21 @@ class Web:
                 raise AutomationError(tr("Tıklamadan sonra sayfada bir değişiklik olmadı."))
             self.active().wait_for_timeout(80)
 
+    def in_row(self, table, row, deadline, column=0, part=None):
+        while True:
+            found = table.evaluate(ROW_PLACE, [ROWS, CELLS, CONTROLS, str(row), str(column), part])
+            if "missing" not in found:
+                line = table.locator(ROWS).nth(found["row"])
+                return line.locator(CONTROLS).nth(found["control"]) if "control" in found else line.locator(CELLS).nth(found["cell"]) if "cell" in found else line
+            if time.monotonic() >= deadline:
+                break
+            self.active().wait_for_timeout(100)
+        wanted, count = {"row": row, "column": column, "part": part}[found["missing"]], found["count"]
+        if count:
+            raise AmbiguousTarget(tr("“{}” tabloda {} yerde geçiyor. Yalnız istediğin yerde olan bir yazı yaz.", wanted, count))
+        raise MissingTarget({"row": tr("Tabloda “{}” yazan satır yok.", wanted), "column": tr("Tabloda “{}” başlıklı sütun yok.", wanted),
+                             "part": tr("Satırda “{}” yok.", wanted)}[found["missing"]])
+
     def perform(self, operation, specs, *, value=None, timeout=None, highlight=None, **options):
         if highlight is None:
             highlight = self.config.get("highlight", False)
@@ -1175,24 +1529,33 @@ class Web:
         finally:
             self.pointed = False
         if highlight and (locator.is_visible() or operation in {
-            "click", "double_click", "right_click", "write", "append", "clear", "select", "check",
+            "click", "double_click", "right_click", "middle_click", "hold", "write", "append", "clear", "select", "check",
             "uncheck", "press", "focus", "drag", "drag_by", "hover", "download", "wait_visible",
         }):
             locator = self._present(locator, deadline)
+        if operation in POINTED:
+            self.steered = self.active()
         if operation in CLICKS:
             self.trail.listen(self, locator)
         remaining = max(0.001, timeout - (time.monotonic() - started))
         delay = {"timeout": max(1, remaining * 1000)}
+        if operation == "middle_click":
+            locator.evaluate(STILL, **delay)
+        held = {"modifiers": [options["held"]]} if options.get("held") else {}
+        if options.get("at") and operation in CLICKS:
+            held["position"] = self.point_in(locator, options["at"], remaining)
+        elif operation in CLICKS and (spot := locator.evaluate(FOOTING, **delay)):
+            held["position"] = spot
         simple = {
-            "click": locator.click, "double_click": locator.dblclick, "hover": locator.hover,
+            "click": partial(locator.click, **held), "double_click": partial(locator.dblclick, **held),
+            "right_click": partial(locator.click, button="right", **held), "middle_click": partial(locator.click, button="middle", **held),
+            "hold": partial(locator.click, delay=float(options.get("seconds", 1)) * 1000), "hover": locator.hover,
             "focus": locator.focus, "clear": locator.clear, "check": locator.check,
             "uncheck": locator.uncheck, "read_text": locator.inner_text,
             "scroll_into_view": locator.scroll_into_view_if_needed, "bounds": locator.bounding_box,
         }
         if operation in simple:
             result = simple[operation](**delay)
-        elif operation == "right_click":
-            result = locator.click(button="right", **delay)
         if operation in CLICKS:
             if options.get("must_change"):
                 self.wait_change(deadline)
@@ -1289,7 +1652,7 @@ class Web:
             result = True
         elif operation in {"upload", "screenshot"}:
             result = (locator.set_input_files(value, **delay) if operation == "upload"
-                      else locator.screenshot(path=value, **delay))
+                      else self._picture_of(locator, value, remaining))
         elif operation == "download":
             self.download_to(locator, value, remaining)
             result = value
@@ -1298,17 +1661,17 @@ class Web:
         elif operation == "drag":
             result = locator.drag_to(self._locate(options["destination"], remaining), **delay)
         elif operation == "drag_by":
-            result = self.drag_by(locator, options["x"], options["y"], remaining)
+            result = self.drag_by(locator, options["x"], options["y"], remaining, options.get("at"))
         elif operation == "scroll":
             result = locator.evaluate("(el, pixels) => el.scrollBy(0, pixels)", int(value))
         elif operation == "scroll_element_to":
             result = locator.evaluate("(el, point) => el.scrollTo(...point)", options["point"])
         elif operation == "row_count":
-            result = locator.locator("tbody tr, [role=row]:has([role=gridcell])").count()
+            result = locator.locator(ROWS).count()
         elif operation == "cell":
-            row, column = options["row"], options["column"]
-            result = locator.locator("tbody tr, [role=row]:has([role=gridcell])").nth(row).locator(
-                "td, [role=gridcell], [role=cell]").nth(column).inner_text(**delay)
+            result = self.in_row(locator, options["row"], deadline, column=options["column"]).inner_text(**delay)
+        elif operation == "click_row":
+            result = self.in_row(locator, options["row"], deadline, part=str(options.get("part") or "")).click(**delay)
         elif operation in {"media_play", "media_pause", "media_state"}:
             result = locator.evaluate("""async (el, method) => {
                 if (!(el instanceof HTMLMediaElement)) throw new TypeError('Expected HTML media.');
@@ -1319,7 +1682,7 @@ class Web:
             }""", operation, **delay)
         else:
             raise AutomationError(f"Unsupported web operation: {operation}")
-        if self.dialog_text:
-            message, self.dialog_text = self.dialog_text, ""
+        if self.dialog_note:
+            message, self.dialog_note = self.dialog_note, ""
             raise AutomationError(f"Unexpected browser dialog: {message}")
         return result

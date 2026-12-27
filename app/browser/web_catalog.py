@@ -22,11 +22,14 @@ CONTAINERS = {"site": "site", "page": "page", "frame": "frame", "scope": "dialog
 TRANSIENT = {"token", "page_id", "time", "index", "type", "pressed", "selectedValues", "value"}
 LAYOUT = ("parent", "order", "custom_name")
 OPTIONAL_VARIABLE = {"site", "group", "frame"}
+LANGUAGES = "tr|en|de|fr|es|it|pt|nl|ru|ar|az|bg|cs|da|el|fa|fi|he|hu|id|ja|ko|no|pl|ro|sk|sv|uk|us|gb|zh"
+LOCALE = re.compile(rf"(?:{LANGUAGES})(?:[-_][a-z]{{2}})?")
 SEPARATOR = re.compile(r"\s+[|·–—-]\s+|\s*[|:]\s+")
 
 
 def fingerprint(entry):
-    primary = next(iter(entry.get("locators") or ()), None)
+    own = entry.get("own") or ()
+    primary = next((spec for spec in entry.get("locators") or () if spec not in own), None)
     scope = tuple((item.get("key"), item.get("name")) for item in entry.get("scopes", ()))
     return (entry.get("page_url", ""), json.dumps(primary, ensure_ascii=False, sort_keys=True),
             json.dumps(entry.get("frames", []), ensure_ascii=False), scope,
@@ -35,6 +38,18 @@ def fingerprint(entry):
 
 def token_key(entry):
     return entry.get("page_id"), entry.get("page_url"), entry.get("token")
+
+
+def keep_own(entry):
+    for spec in reversed(entry.get("own") or ()):
+        if not any(plain_spec(item) == spec for item in entry.get("candidates") or ()):
+            entry["candidates"] = [{**spec, "health": {"count": 1, "unique": True}}, *(entry.get("candidates") or ())]
+        entry["locators"] = [spec, *(item for item in entry.get("locators") or () if item != spec)]
+    return entry
+
+
+def plain_spec(spec):
+    return {key: value for key, value in spec.items() if key != "health"}
 
 
 def map_key(key, convert):
@@ -71,6 +86,12 @@ def is_home(url):
     return parts.scheme in {"http", "https"} and (parts.path in {"", "/"} or parts.path.startswith("/ref="))
 
 
+def is_front(url):
+    parts = urlsplit(url or "")
+    steps = [step for step in parts.path.casefold().split("/") if step]
+    return is_home(url) or parts.scheme in {"http", "https"} and not parts.query and 0 < len(steps) < 3 and all(LOCALE.fullmatch(step) for step in steps)
+
+
 def page_name(title, url):
     if is_home(url):
         return tr("Ana sayfa")
@@ -88,7 +109,8 @@ def route_name(url):
     parts = urlsplit(url)
     tail = unquote(parts.path.rstrip("/").rsplit("/", 1)[-1]).rsplit(".", 1)[0]
     query = unquote(parts.query.replace("+", " ")).split("&")[0]
-    return " ".join(part for part in (tail, query) if part)[:40]
+    view = unquote(parts.fragment.split("?")[0].strip("!/")).rsplit("/", 1)[-1] if parts.fragment.startswith(("/", "!/")) else ""
+    return " ".join(part for part in ((view,) if view else (tail, query)) if part)[:40]
 
 
 def step_page(title, url):
@@ -217,7 +239,7 @@ class WebCatalog:
             entry["seen_visible"] = bool(entry.get("visible") or previous.get("visible") or previous.get("seen_visible"))
             previous.update(entry)
             previous.update(frozen)
-            entry = previous
+            entry = keep_own(previous)
         else:
             parent = self._place(entry, group_path(entry))
             entry.update(id=new_id(), parent=parent, order=self._next_order(parent))
@@ -256,7 +278,32 @@ class WebCatalog:
         route = route_name(url or "")
         return f"{name} · {route}" if route and any(same_name(name, other) for other in used) else name
 
+    def front(self, site):
+        pages = [group for group in self.groups.values() if group.get("parent") == site["id"] and group.get("kind") == "page" and is_front(group.get("url"))] if site.get("kind") == "site" and not site.get("variable") else ()
+        return min(pages, key=lambda page: (not is_home(page.get("url")), page["order"]), default=None)
+
+    def carrier(self, node):
+        site = self.groups.get(node.get("parent")) if node and node.get("kind") == "page" else None
+        return site if site and self.front(site) is node else node
+
+    def shown_tree(self):
+        branches = self.tree()
+        for site in [group for group in self.groups.values() if group.get("kind") == "site"]:
+            if page := self.front(site):
+                branches[page["id"]] = [*branches.get(page["id"], ()), *(node for node in branches.pop(site["id"]) if node is not page)]
+                beside = branches[site.get("parent")]
+                beside[beside.index(site)] = page
+        return branches
+
+    def shown_path(self, node):
+        path = self.path_of(node)
+        fronts = [self.front(group) if group.get("kind") == "site" else None for group in path]
+        shown = [page or group for group, page in zip(path, fronts)]
+        return [group for index, group in enumerate(shown) if group is not node and group not in shown[:index]]
+
     def shown_name(self, node):
+        if not node.get("custom_name") and (site := self.carrier(node)) is not node:
+            return display_name(site)
         name = display_name(node)
         if node.get("custom_name") or not self.is_group(node):
             return name
@@ -364,9 +411,53 @@ class WebCatalog:
             self._insert(group, parent, order)
         return group
 
-    def remove(self, node):
+    def tops(self, nodes):
+        chosen = {node["id"] for node in nodes}
+        return [node for node in nodes if not any(group["id"] in chosen for group in self.path_of(node))]
+
+    def gather(self, nodes, name=tr("Yeni grup")):
+        first = nodes[0]
+        parent, order = first.get("parent"), first["order"]
         self._remember()
-        doomed = [node, *self.descendants(node)]
+        identifier = new_id()
+        group = self.groups[identifier] = {"id": identifier, "kind": "group", "name": name, "parent": parent, "order": 0}
+        self._insert(group, parent, order)
+        self._arrange(nodes, identifier)
+        return group
+
+    def dissolve(self, group):
+        siblings, parent = self.children(group.get("parent")), group.get("parent")
+        index = siblings.index(group)
+        self._remember()
+        self._arrange([*siblings[:index], *self.children(group["id"]), *siblings[index + 1:]], parent)
+        del self.groups[group["id"]]
+
+    def sort(self, parent=None):
+        siblings = self.children(parent)
+        ordered = sorted(siblings, key=lambda node: (not self.is_group(node), ascii_key(self.shown_name(node), "x"), self.shown_name(node)))
+        if ordered == siblings:
+            return False
+        self._remember()
+        self._arrange(ordered, parent)
+        return True
+
+    def replace(self, entry, found, drop=True):
+        self._remember()
+        fresh = {**copy.deepcopy(found), "custom_name": display_name(entry)}
+        fresh.pop("own", None)
+        fresh.pop("project_id", None)
+        fresh.update({field: entry[field] for field in ("id", "variable", "project_id", "parent", "order") if field in entry})
+        self.items = [fresh if item is entry else item for item in self.items if item is not found or not drop]
+        self._index()
+        return fresh
+
+    def _index(self):
+        self._known = {fingerprint(item): item for item in self.items}
+        self._tokens = {token_key(item): item for item in self.items if item.get("token")}
+
+    def remove(self, *nodes):
+        self._remember()
+        doomed = [item for node in self.tops(nodes) for item in (node, *self.descendants(node))]
         for item in doomed:
             if self.groups.pop(item["id"], None) is None:
                 self.deleted.add(fingerprint(item))
@@ -385,13 +476,17 @@ class WebCatalog:
         return all(group["id"] != node["id"] for group in self.ancestors(destination))
 
     def move(self, node, target, where="after"):
-        if not self.can_move(node, target, where):
+        return self.move_all([node], target, where)
+
+    def move_all(self, nodes, target, where="after"):
+        nodes = self.tops(nodes)
+        if not nodes or not all(self.can_move(node, target, where) for node in nodes):
             return False
         parent = target and target["id"] if where == "into" else target.get("parent")
-        siblings = [item for item in self.children(parent) if item is not node]
+        siblings = [item for item in self.children(parent) if not any(item is node for node in nodes)]
         index = len(siblings) if where == "into" else siblings.index(target) + (where == "after")
-        updated = [*siblings[:index], node, *siblings[index:]]
-        if node.get("parent") == parent and updated == self.children(parent):
+        updated = [*siblings[:index], *nodes, *siblings[index:]]
+        if updated == self.children(parent):
             return False
         self._remember()
         self._arrange(updated, parent)
@@ -409,7 +504,7 @@ class WebCatalog:
 
     def outdent(self, node):
         parent = self.groups.get(node.get("parent"))
-        return parent is not None and self.move(node, parent, "after")
+        return parent is not None and self.move(node, self.carrier(parent), "after")
 
     def _insert(self, node, parent, order):
         siblings = [item for item in self.children(parent) if item is not node]
@@ -444,14 +539,16 @@ class WebCatalog:
             while parent and parent not in self.groups and parent in current:
                 self.groups[parent] = current[parent]
                 parent = current[parent].get("parent")
+        living = {item["id"]: item for item in self.items}
         for item in state["items"]:
+            if (live := living.get(item["id"])) is not None and live is not item:
+                item.update({field: live[field] for field in ("variable", "project_id") if field in live})
             for field in LAYOUT:
                 item.pop(field, None)
             item.update(state["layout"][item["id"]])
         self.items = [*state["items"], *scanned]
         self.deleted = set(state["deleted"])
-        self._known = {fingerprint(item): item for item in self.items}
-        self._tokens = {token_key(item): item for item in self.items if item.get("token")}
+        self._index()
 
     def undo(self):
         return self._travel(self._past, self._future)
@@ -561,7 +658,7 @@ class WebCatalog:
             catalog._convert(entries, convert_url)
         else:
             catalog._load(entries, copy.deepcopy(data), convert_url, ids)
-        catalog._known = {fingerprint(item): item for item in catalog.items}
+        catalog._index()
         return catalog
 
     def _convert(self, entries, convert_url):

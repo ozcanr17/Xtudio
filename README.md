@@ -4,7 +4,7 @@ Windows masaüstü, web ve görüntü testleri için yerel otomasyon IDE’si.
 
 ## Başlatma
 
-- Hazır portable klasörde `start.bat` dosyasına çift tıklayın. Web testleri için Chrome veya Edge kullanılabilir.
+- Hazır klasörde `Xtudio.exe` dosyasına çift tıklayın. Kurulum gerekmez; bilgisayarda Chrome veya Edge yoksa paketteki Chromium kullanılır.
 - Kaynak geliştirme ortamında Python 3.13 x64 ile bir kez `scripts\setup_dev.bat` çalıştırın. Ardından `start.bat` ile IDE’yi açın.
 - `scripts\doctor.bat --interactive` yerel tarayıcıyı, çalışma ortamını ve ekran yakalamayı kontrol eder.
 

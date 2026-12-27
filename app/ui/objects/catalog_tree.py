@@ -12,9 +12,9 @@ MOVES = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "outdent
 
 
 class CatalogTree(DropTree):
-    moved = Signal(str, str, str)
+    moved = Signal(list, str, str)
     renamed = Signal(str, str)
-    removal = Signal(str)
+    removal = Signal()
     shifted = Signal(str, str)
 
     def __init__(self):
@@ -26,6 +26,7 @@ class CatalogTree(DropTree):
         self.setItemDelegate(TreeDelegate(self))
         self.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed | QAbstractItemView.EditTrigger.DoubleClicked)
         self.setExpandsOnDoubleClick(False)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -35,7 +36,7 @@ class CatalogTree(DropTree):
         self.can_drop = lambda source, target, where: True
         self.nodes = {}
         self.collapsed = set()
-        self.source_id = None
+        self.sources = []
         self.drop_line = None
         self.itemChanged.connect(self.name_edited)
         self.itemCollapsed.connect(lambda item: self.collapsed.add(self.key(item)))
@@ -54,9 +55,12 @@ class CatalogTree(DropTree):
     def sync(self, branches, describe):
         with QSignalBlocker(self):
             alive = {node["id"] for nodes in branches.values() for node in nodes}
-            for identifier in self.nodes.keys() - alive:
-                self.detach(self.nodes[identifier])
+            gone = [self.nodes[identifier] for identifier in self.nodes.keys() - alive]
+            orphans = [child for item in gone for child in item.takeChildren()]
+            for item in gone:
+                self.detach(item)
             self.nodes = {identifier: item for identifier, item in self.nodes.items() if identifier in alive}
+            orphans.clear()
             self.fill(self.invisibleRootItem(), None, branches, describe)
 
     @staticmethod
@@ -102,6 +106,12 @@ class CatalogTree(DropTree):
             index = index.siblingAtColumn(0)
         return super().edit(index, trigger, event)
 
+    def chosen(self):
+        return sorted((item for item in self.selectedItems() if self.key(item)), key=lambda item: self.visualItemRect(item).top())
+
+    def allowed(self, target, where):
+        return all(self.can_drop(source, target, where) for source in self.sources)
+
     def rename_current(self):
         if self.key(self.currentItem()):
             self.editItem(self.currentItem(), 0)
@@ -113,7 +123,7 @@ class CatalogTree(DropTree):
     def keyPressEvent(self, event):
         identifier = self.key(self.currentItem()) if self.selectedItems() else None
         if identifier and event.key() == Qt.Key.Key_Delete:
-            self.removal.emit(identifier)
+            self.removal.emit()
         elif identifier and event.modifiers() & Qt.KeyboardModifier.AltModifier and event.key() in MOVES:
             self.shifted.emit(identifier, MOVES[event.key()])
         else:
@@ -122,17 +132,17 @@ class CatalogTree(DropTree):
         event.accept()
 
     def startDrag(self, supported_actions):
-        item = self.currentItem()
-        self.source_id = self.key(item)
-        if self.source_id:
+        items = self.chosen()
+        self.sources = [self.key(item) for item in items]
+        if self.sources:
             drag = QDrag(self)
-            drag.setMimeData(self.mimeData([item]))
+            drag.setMimeData(self.mimeData(items))
             drag.exec(Qt.DropAction.MoveAction)
-        self.source_id = None
+        self.sources = []
         self.clear_line()
 
     def drop_target(self, event):
-        if event.source() is not self or not self.source_id:
+        if event.source() is not self or not self.sources:
             return None
         return self.target_at(event.position().toPoint())
 
@@ -140,7 +150,7 @@ class CatalogTree(DropTree):
         item = self.itemAt(point)
         if item is None:
             bottom = max((self.visualItemRect(node).bottom() for node in self.nodes.values() if not node.isHidden()), default=0)
-            return ("", "into", bottom, 0) if self.can_drop(self.source_id, "", "into") else None
+            return ("", "into", bottom, 0) if self.allowed("", "into") else None
         rect, key, step = self.visualItemRect(item), self.key(item), self.indentation()
         portion = (point.y() - rect.top()) / max(1, rect.height())
         if item.data(1, NODE) and .25 <= portion < .75:
@@ -151,10 +161,10 @@ class CatalogTree(DropTree):
             target = (self.key(item.child(0)), "before", rect.bottom(), rect.left() + step)
         else:
             target = (key, "after", rect.bottom(), rect.left())
-        return target if self.can_drop(self.source_id, *target[:2]) else None
+        return target if self.allowed(*target[:2]) else None
 
     def dragEnterEvent(self, event):
-        if event.source() is self and self.source_id:
+        if event.source() is self and self.sources:
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -176,6 +186,6 @@ class CatalogTree(DropTree):
         if target:
             event.setDropAction(Qt.DropAction.CopyAction)
             event.accept()
-            self.moved.emit(self.source_id, *target[:2])
+            self.moved.emit(self.sources, *target[:2])
         else:
             event.ignore()

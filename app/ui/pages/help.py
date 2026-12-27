@@ -22,7 +22,9 @@ TOPICS = (
         ("collect", tr("Çoklu Seç"), tr("Sen durdurana kadar tıkladığın her nesne listeye eklenir. Bir menüyü açmak veya sayfa değiştirmek için Ctrl ile tıkla, bitirmek için Esc tuşuna bas.")),
         ("run", tr("Şimdi çalıştır"), tr("Bir işlemi teste eklemeden önce hemen deneyebilirsin. Sonucu düğmenin altında görürsün.")),
         ("text", tr("Adını değiştir"), tr("Görünen ad listede ve adımlarda, değişken adı kodda kullanılır. Anlaşılır adlar testi okumayı kolaylaştırır.")),
-        ("link", tr("Seçici sekmesi"), tr("Nesnenin sayfadaki adresini gösterir. Bir adım nesneyi bulamıyorsa buradan başka bir seçici deneyebilirsin."))),
+        ("group", tr("Ağacı düzenle"), tr("Ctrl veya Shift ile birkaç nesne seç, birlikte taşı, grupla veya sil. Sağ tık menüsünde sıralama, grubu dağıtma ve nesneyi kullanan testler de var.")),
+        ("target", tr("Yeniden seç"), tr("Site değişince nesneye sağ tıkla ve Sayfada yeniden seç de. Adı ve testlerdeki adımları aynı kalır.")),
+        ("link", tr("Seçici sekmesi"), tr("Nesnenin sayfadaki adresini gösterir. Bir adım nesneyi bulamıyorsa buradan başka bir seçici deneyebilir veya kendi seçicini yazabilirsin."))),
      tr("Windows uygulamaları için hedef türünü Windows penceresi yap.")),
     ("image", tr("Görseller"), tr("Seçici ile bulunamayan yerlerde Xtudio ekrana bakar ve verdiğin görüntüyü arar."), "images", (
         ("capture", tr("Ekrandan al"), tr("Aranacak yeri sürükleyerek çerçevele. İstersen tıklanacak noktayı seç, sonra Enter ile kaydet.")),
@@ -41,6 +43,11 @@ TOPICS = (
         ("save", tr("Kaydet"), tr("Sağdaki değişiklik, panelin altındaki Kaydet düğmesine basınca adıma işlenir. Başka adıma geçersen kendiliğinden kaydedilir, istemezsen Geri al.")),
         ("more", tr("Sağ tık"), tr("Ekle menüsünden üstüne veya altına adım, bekleme ya da not koyabilirsin. Çoğaltma, taşıma ve kapatma da burada.")),
         ("check", tr("Kontrol adımları"), tr("Testin asıl değeri buradadır. Görünüyor mu, metni doğru mu, görsel ekranda var mı gibi soruları adım olarak ekle.")),
+        ("page", tr("Doğru sayfa açıldı mı"), tr("Tıklama adımından sonra Sayfa geçişini bekle adımını ekle ve beklediğin adresi yaz. Adresin bir bölümü de yeterlidir. O sayfa açılmazsa adım hata verir.")),
+        ("pick", tr("Haritada veya resimde bir nokta"), tr("Haritadaki işaret listede varsa onu seç. Harita veya görüntü tek parça çizimse Tıklayarak ile o noktaya tıkla. Adım, nesnenin tam o noktasına tıklar.")),
+        ("image", tr("Gözünle bakman gerekenler"), tr("Testin yorumlayamadığı yerlere Sayfanın, Nesnenin veya Ekranın görüntüsünü al adımını koy ve neye bakacağını yaz. Test bitince Koşum ekranında Bakılacak yazar. Görüntüyü açıp Uygun ya da Sorunlu de, istersen yorum ekle. Kararın testin kendi sonucunu değiştirmez.")),
+        ("table", tr("Tabloda satır bulmak"), tr("Satırı sırasıyla değil, içinde geçen yazıyla seç. Örnek: “Ayşe” satırındaki “Sil” düğmesi veya “Ayşe” satırının “Tutar” sütunu. Satırların yeri değişse de doğru satır bulunur.")),
+        ("download", tr("Değerleri dosyada toplamak"), tr("Okuduğun değeri değişkende sakla, sonra Dosyaya satır ekle adımında ${ad} yazarak kullan. Dosya Excel’de açılır.")),
         ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
         ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
@@ -72,10 +79,10 @@ TOPICS = (
         ("run", tr("Takip et"), tr("Çalışırken kaç testin bittiğini, hangi adımda olduğunu ve başarısız olanları aynı ekranda görürsün.")),
         ("calendar", tr("Zamanla"), tr("Testler ekranında sol alttaki Zamanlı testler alanından bir testi veya seti her gece, hafta içi veya seçtiğin günlerde çalıştır."))),
      tr("Zamanlanmış koşunun Xtudio kapalıyken de başlaması için zamanlamada bu seçeneği işaretle.")),
-    ("browser", tr("Tarayıcı seçimi"), tr("Xtudio kendi tarayıcı penceresini açar veya senin açık tarayıcında çalışır. Seçim Ayarlar, Bağlantı bölümündedir."), "", (
+    ("browser", tr("Tarayıcı seçimi"), tr("Xtudio kendi tarayıcı penceresini açar veya senin açık tarayıcında çalışır. Seçim Ayarlar, Tarayıcı bölümündedir."), "", (
         ("save", tr("Açık kalan pencere"), tr("Test bitince pencere kapanmaz, sonraki test aynı sayfadan sürer. Kapatmak için teste Tarayıcıyı kapat adımı ekle.")),
         ("settings", tr("Teste özel"), tr("Testin üstündeki Test ayarları düğmesinden tarayıcı, ekran, boyut, koyu görünüm ve açılış adresi yalnız o test için değişir.")),
-        ("site", tr("Kendi tarayıcın"), tr("Girişlerin ve eklentilerin hazır olur. Tarayıcı her bağlantıda senden izin ister.")),
+        ("site", tr("Kendi tarayıcın"), tr("Girişlerin ve eklentilerin hazır olur. Tarayıcı ilk bağlantıda senden izin ister.")),
         ("settings", tr("Girişleri hatırla"), tr("Xtudio penceresinde yaptığın girişler kalsın istiyorsan Ayarlar, Tarayıcı bölümünde temiz oturumla başlamayı kapat."))), ""),
     ("results", tr("Koşum"), tr("Her çalıştırma saklanır. Ne zaman, hangi adımda, neden başarısız olduğunu sonradan da görürsün."), "results", (
         ("page", tr("Geçmişe bak"), tr("Soldan bir çalıştırma seç. Adımları, süreleri ve ekran görüntüleri sağda görünür. Görüntüye tıklayınca büyür.")),

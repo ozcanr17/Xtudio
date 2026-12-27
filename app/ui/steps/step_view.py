@@ -10,6 +10,7 @@ from automation.labels import action_label
 from automation.messages import explain
 from automation.names import record_name
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
+from automation.reporting import waits_look
 from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, SHARED, is_condition, patience
 
 from app.language import tr
@@ -23,26 +24,30 @@ COLOR_CHECKS = {"assert.object_color", "assert.color"}
 PICTURED = {"assert.object_image", "assert.screenshot", "vision.compare"}
 SIMILAR = {"rengi_kontrol_et", "gorseli_karsilastir", "ekran_rengini_dogrula"}
 PAGES = {"web.navigate": tr("Sayfayı aç"), "web.recorded_page": tr("Sayfa açılana kadar bekle")}
+MUST_OPEN = tr("Bu sayfa açılmalı")
 KINDS = {
     "web.open": (tr("Tarayıcı"), "browser"), "web.navigate": (tr("Sayfa geçişi"), "page"), "web.recorded_page": (tr("Sayfa geçişi"), "page"),
-    "object.click": (tr("Tıklama"), "pick"), "object.double_click": (tr("Tıklama"), "pick"), "object.right_click": (tr("Tıklama"), "pick"),
+    "object.click": (tr("Tıklama"), "pick"), "object.double_click": (tr("Tıklama"), "pick"), "object.right_click": (tr("Tıklama"), "pick"), "object.middle_click": (tr("Tıklama"), "pick"), "object.hold": (tr("Tıklama"), "pick"),
     "object.write": (tr("Yazma"), "textbox"), "object.append": (tr("Yazma"), "textbox"), "object.clear": (tr("Yazma"), "textbox"),
     "web.tab": (tr("Sekme"), "tabs"), "object.open_tab": (tr("Yeni sekme"), "tabs"),
     "object.select": (tr("Seçim"), "combobox"), "object.check": (tr("İşaretleme"), "checkbox"), "object.uncheck": (tr("İşaretleme"), "checkbox"),
     "object.press": (tr("Tuş"), "textbox"), "object.upload": (tr("Dosya"), "upload"), "object.download": (tr("Dosya"), "download"),
     "object.drag": (tr("Sürükleme"), "pick"), "object.drag_by": (tr("Sürükleme"), "pick"), "web.scroll_to": (tr("Kaydırma"), "down"),
+    "object.click_row": (tr("Tıklama"), "pick"), "data.line": (tr("Dosya"), "download"), "object.cell": (tr("Okuma"), "table"), "object.row_count": (tr("Okuma"), "table"),
     "object.scroll_element_to": (tr("Kaydırma"), "down"), "runtime.wait": (tr("Bekleme"), "clock"), "comment": (tr("Not"), "text"),
     "object.wait_visible": (tr("Bekleme"), "clock"), "object.wait_hidden": (tr("Bekleme"), "clock"), "object.hover": (tr("Üzerine gelme"), "pick"),
     "library.call": (tr("Kütüphane"), "group"), "web.close": (tr("Tarayıcı"), "browser"), "web.window": (tr("Tarayıcı"), "browser"),
     "web.zoom": (tr("Tarayıcı"), "browser"), "web.viewport": (tr("Tarayıcı"), "browser"), "web.dialog": (tr("Tarayıcı"), "browser"),
     "web.storage": (tr("Tarayıcı"), "browser"), "web.history": (tr("Sayfa geçişi"), "page"), "web.press": (tr("Tuş"), "textbox"),
+    "web.type": (tr("Yazma"), "textbox"), "web.wheel": (tr("Kaydırma"), "down"), "web.wait_load": (tr("Bekleme"), "clock"), "web.wait_text": (tr("Bekleme"), "clock"),
+    "web.pdf": (tr("Dosya"), "download"), "web.dialog_text": (tr("Okuma"), "text"), "windows.type_text": (tr("Yazma"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
     SHARED: (tr("Ortak adımlar"), "group"), **{action: (tr("Değişken"), "variable") for action in ("runtime.set", "data.part", "data.calculate", "data.make")}, "runtime.log": (tr("Günlük"), "text"),
     **{action: (tr("Eğer"), "tree") for action in CONDITIONS}, OTHERWISE: (tr("Eğer değilse"), "tree"), **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
 FAMILIES = (("assert.", (tr("Kontrol"), "check")), ("vision.click_text", (tr("Tıklama"), "pick")), ("vision.", (tr("Görsel"), "image")), ("audio.", (tr("Ses"), "audio")),
             ("windows.", (tr("Windows"), "windows")), ("web.", (tr("Tarayıcı"), "browser")), ("object.read", (tr("Okuma"), "text")))
-FIXED = {"object.click": tr("Tek tıklama"), "object.double_click": tr("Çift tıklama"), "object.right_click": tr("Sağ tıklama"),
+FIXED = {"object.click": tr("Tek tıklama"), "object.double_click": tr("Çift tıklama"), "object.right_click": tr("Sağ tıklama"), "object.middle_click": tr("Orta tuşla tıklama"),
          "object.check": tr("İşaretle"), "object.uncheck": tr("İşareti kaldır"), "object.clear": tr("Temizle")}
 SPOKEN = {"", "web.open", "web.navigate", "web.recorded_page", "runtime.wait", "comment"}
 BROWSERS = {"chrome": "Chrome", "msedge": "Edge"}
@@ -110,13 +115,21 @@ def value_text(step, default=10):
     if action in HEADERS:
         return flow_text(action, params)
     if action in PAGES:
-        return f"{PAGES[action]}, {longest(step, default)}"
+        return f"{MUST_OPEN if params.get('must_open') else PAGES[action]}, {longest(step, default)}"
     if is_image(step.get("target")):
         return f"{operation_text(step)}, {longest(step, default)}"
     if action in FIXED:
-        return FIXED[action]
+        return f"{FIXED[action]}, {tr('seçilen noktaya')}" if params.get("at") else FIXED[action]
     if action == "comment":
         return ""
+    if action in {"web.wait_text", "assert.page_text", "assert.page_text_absent"}:
+        shown = action != "assert.page_text_absent" and params.get("present", True) is not False
+        words = text_value(params.get("expected", ""))
+        if action == "web.wait_text":
+            return f"{tr('“{}” görünsün', words) if shown else tr('“{}” kaybolsun', words)}, {longest(step, default)}"
+        return tr("“{}” görünmeli", words) if shown else tr("“{}” görünmemeli", words)
+    if action == "web.wait_load":
+        return f"{tr('Arkadan gelen veriler de bitince') if params.get('calm') else tr('Sayfa yüklenince')}, {longest(step, default)}"
     if action == "web.open":
         return BROWSERS.get(params.get("browser"), str(params.get("browser") or "Chrome"))
     if action == "runtime.wait":
@@ -195,20 +208,32 @@ RESULTS = {status: (label, glyph, color, False, "", background) for status, labe
     ("RUNNING", tr("Çalışıyor"), "run", "focus", "selection"), ("PASS", tr("Geçti"), "check", "success", "success_bg"),
     ("MET", tr("Sağlandı"), "check", "success", "success_bg"), ("UNMET", tr("Sağlanmadı"), "minimize", "muted", "surface"),
     ("PAUSED", tr("Bekliyor"), "pause", "next", "surface"),
+    ("REVIEW", tr("Bakılacak"), "image", "next", "surface"), ("FINE", tr("Uygun"), "check", "success", "success_bg"), ("FLAWED", tr("Sorunlu"), "warning", "error", "error_bg"),
     ("FAIL", tr("Başarısız"), "close", "error", "error_bg"), ("ERROR", tr("Hata"), "close", "error", "error_bg"),
     ("HEALED", tr("Yeri değişmiş"), "warning", "next", "surface"),
     ("NOT_RUN", tr("Çalışmadı"), "minimize", "muted", "surface"), ("CANCELLED", tr("Durduruldu"), "stop", "muted", "surface"), ("SKIP", tr("Atlandı"), "minimize", "muted", "surface"),
     ("DISABLED", tr("Devre dışı"), "minimize", "muted", "surface"), ("", tr("Çalışmadı"), "minimize", "muted", "surface"))}
 STATES = {"visible": (tr("Görünür"), tr("Gizli")), "enabled": (tr("Etkin"), tr("Devre dışı")), "exists": (tr("Sayfada var"), tr("Sayfada yok"))}
 STATES.update(hidden=STATES["visible"], disabled=STATES["enabled"], not_exists=STATES["exists"])
-UNTIMED = {*HEADERS, SHARED, "runtime.wait", "runtime.set", "data.part", "data.calculate", "data.make", "runtime.log", "comment", "library.call", "assert.equal", "assert.range", "assert.audio", "audio.signal",
-           "windows.launch", "windows.keyboard", "windows.mouse", "windows.clipboard", "vision.color", "vision.ocr", "vision.find_all", "vision.screenshot", "vision.compare",
+UNTIMED = {*HEADERS, SHARED, "runtime.wait", "runtime.set", "data.part", "data.calculate", "data.make", "runtime.log", "data.line", "comment", "library.call", "assert.equal", "assert.range", "assert.audio", "audio.signal",
+           "windows.launch", "windows.keyboard", "windows.type_text", "web.type", "web.wheel", "web.pdf", "web.dialog_text", "windows.mouse", "windows.clipboard", "vision.color", "vision.ocr", "vision.find_all", "vision.screenshot", "vision.compare",
            "web.close", "web.url", "web.title", "web.zoom", "web.window", "web.press", "web.dialog", "web.storage", "web.scroll_to", "web.viewport"}
 
 
 def shown_status(event):
-    status = event.get("status") or ""
-    return status if status != "PASS" or "met" not in event else "MET" if event["met"] else "UNMET"
+    status, fine = event.get("status") or "", (event.get("opinion") or {}).get("fine")
+    if status != "PASS":
+        return status
+    if "met" in event:
+        return "MET" if event["met"] else "UNMET"
+    return "PASS" if "ask" not in event else "REVIEW" if waits_look(event) else "PASS" if fine is None else "FINE" if fine else "FLAWED"
+
+
+def opinion_note(event):
+    said, fine = (event.get("opinion") or {}).get("text"), (event.get("opinion") or {}).get("fine")
+    if not said and fine is not False:
+        return None
+    return ((tr("Yorumun: {}", said) if said else tr("Görüntü sorunlu bulundu."), "error" if fine is False else "text"),)
 
 
 def step_label(step):
@@ -255,6 +280,8 @@ def result_note(step, event):
         parts = [(tr("Beklenen: {}. {}: ", expected, place), "text"), (found, "strong")]
     elif status in {"FAIL", "ERROR"}:
         parts = [(explain(event.get("message") or ""), "error")]
+    elif note := opinion_note(event):
+        return note
     elif event.get("healed"):
         return ((tr("Nesnenin yeri değişmiş, yine de bulundu. Yeni yerini kaydetmek için Yeri değişmiş yazısına tıkla."), "warning"),)
     if parts and event.get("screenshot"):

@@ -9,6 +9,24 @@ def difference(expected, actual):
     return tr("Beklenen: {}. Bulunan: {}", said(expected), said(actual))
 
 
+STATES = {
+    "exists": tr("Nesne sayfada bulunamadı"), "visible": tr("Nesne sayfada görünmüyor"),
+    "not_exists": tr("Nesne hâlâ sayfada duruyor"), "hidden": tr("Nesne hâlâ sayfada görünüyor"),
+    "enabled": tr("Nesne kullanılamıyor, kullanılabilir olması bekleniyordu"), "disabled": tr("Nesne kullanılabiliyor, kullanılamaz olması bekleniyordu"),
+    "checked": tr("Kutu işaretli değil, işaretli olması bekleniyordu"), "selected": tr("Seçenek seçili değil, seçili olması bekleniyordu"),
+    "window_exists": tr("Pencere açık değil"),
+}
+
+
+def unmet(action, expected, actual, target=""):
+    if not isinstance(expected, bool) or actual is not None and not isinstance(actual, bool):
+        return ""
+    name = str(action).removeprefix("assert.")
+    if name == "image" or str(target).startswith("images."):
+        return f"Image did not reach the requested state: {target}" if expected and name not in {"not_exists", "hidden"} else f"Image is still on the screen: {target}"
+    return STATES.get(name, "") if actual is not None and (expected or name in {"not_exists", "hidden", "disabled"}) else ""
+
+
 class AutomationError(RuntimeError):
     """An operation could not be performed safely."""
 
@@ -19,6 +37,11 @@ class MissingTarget(AutomationError):
 
 class NoPage(AutomationError):
     pass
+
+
+class BrowserGone(AutomationError):
+    def __init__(self):
+        super().__init__("The browser has been closed during the run.")
 
 
 class AmbiguousTarget(AutomationError):

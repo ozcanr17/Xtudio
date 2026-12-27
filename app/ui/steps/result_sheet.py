@@ -1,23 +1,25 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from automation.errors import said
+from automation.errors import said, unmet
 from app.language import tr
+from app.projects.run_history import judge, report_of
 from app.ui.components.picture_view import PictureView, show_image
-from app.ui.components.sheet import SPACE, Sheet, copy_button, text_label
+from app.ui.components.sheet import SPACE, Sheet, copy_button, field_values, notify, text_label
 from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import button, heading, muted, set_glyph
 from app.ui.steps.step_table import Cell, StepDelegate
 from app.ui.steps.step_view import RESULTS, decimal
 from automation.diagnosis import heading as heading_of, shown as short_address
-from automation.messages import describe
+from automation.messages import describe, explain
 from automation.operations import ROLES, TYPES
 from automation.reporting import moment, stability, stability_text
 
 FAILED = {"FAIL", "ERROR"}
 PLAIN = {"PASS": tr("Adım beklendiği gibi çalıştı."), "MET": tr("Koşul sağlandı, içindeki adımlar çalıştı."), "UNMET": tr("Koşul sağlanmadı. Bu bir hata değil: test, varsa “Eğer değilse” adımlarıyla, yoksa alttaki adımla sürdü."), "SKIP": tr("Bu adım atlandı. Bağlı olduğu koşul sağlanmamış, devre dışı bırakılmış ya da yalnızca bir not olabilir."),
          "DISABLED": tr("Bu adım devre dışı, test onu atlar."), "CANCELLED": tr("Test bu adımdayken durduruldu."),
+         "REVIEW": tr("Görüntü alındı. Karar senin: resme bak, uygun mu değil mi söyle."), "FINE": tr("Görüntü alındı, uygun buldun."), "FLAWED": tr("Görüntü alındı, sorunlu buldun."),
          "RUNNING": tr("Bu adım şu an çalışıyor."), "PAUSED": tr("Test bu adımdan önce bekliyor. Devam et deyince sürer.")}
 
 
@@ -102,13 +104,51 @@ def cause_card(cause, values):
     return frame
 
 
+class Look(QWidget):
+    def __init__(self, question, opinion, usable):
+        super().__init__()
+        self.choices, self.text = {}, QPlainTextEdit((opinion or {}).get("text", ""))
+        column, row, group = QVBoxLayout(self), QHBoxLayout(), QButtonGroup(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        if question:
+            asked = text_label(question)
+            asked.setProperty("strong", True)
+            column.addWidget(asked)
+        for fine, label, glyph in ((True, tr("Uygun"), "check"), (False, tr("Sorunlu"), "warning")):
+            control = self.choices[fine] = quiet_default(button(label, lambda: None, glyph=glyph))
+            control.setCheckable(True)
+            control.setProperty("stage", True)
+            control.setChecked((opinion or {}).get("fine") is fine)
+            group.addButton(control)
+            row.addWidget(control)
+        row.setSpacing(6)
+        row.addStretch()
+        column.addLayout(row)
+        self.text.setPlaceholderText(tr("Yorumun (isteğe bağlı)"))
+        self.text.setAccessibleName(tr("Yorumun"))
+        self.text.setTabChangesFocus(True)
+        self.text.setFixedHeight(scaled(66))
+        column.addWidget(self.text)
+        if not usable:
+            column.addWidget(muted(tr("Test bitince karar verip yorum yazabilirsin.")))
+        for control in (*self.choices.values(), self.text):
+            control.setEnabled(usable)
+
+    def values(self):
+        return next((fine for fine, control in self.choices.items() if control.isChecked()), None), self.text.toPlainText().strip()
+
+
 class ResultSheet(Sheet):
-    def __init__(self, parent, name, status, *, number="", message="", values=(), test="", act="", seconds=None, info=(), shot="", verdict=None, evidence=None, inside="", repairs=(), healed=None, adopt=None, actions=()):
+    editable = False
+
+    def __init__(self, parent, name, status, *, number="", message="", values=(), test="", act="", seconds=None, info=(), shot="", verdict=None, evidence=None, inside="", repairs=(), ask=None, opinion=None, judged=None, healed=None, adopt=None, actions=()):
         label, glyph, _, _, _, background = RESULTS.get(status, RESULTS[""])
         super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 540)
         failed = status in FAILED
+        self.look, self.judged, self.changed = Look(ask, opinion, bool(judged)) if ask is not None and not failed else None, judged, False
         told = describe(message) if failed and message else None
-        cause = tr("Değer beklenenden farklı.") if values else told.cause if told else PLAIN.get(status, tr("Bu adım bu çalıştırmada çalışmadı."))
+        cause = tr("Değer beklenenden farklı.") if values else told.cause if told else explain(message) if status == "SKIP" and message else PLAIN.get(status, tr("Bu adım bu çalıştırmada çalışmadı."))
         verdict = verdict if failed else None
         advice = () if values and verdict else (WRONG_VALUE,) if values else told.advice if told else ()
         if verdict:
@@ -125,12 +165,15 @@ class ResultSheet(Sheet):
         columns.setSpacing(12)
         columns.addWidget(self.left, 0 if shot else 1)
         self.body.addLayout(columns)
-        happened = self.group(tr("Ne oldu?"), "warning" if failed else "check" if status in {"PASS", "MET"} else "help", "error" if failed else "success" if status in {"PASS", "MET"} else "plain")
+        good = status in {"PASS", "MET", "FINE"}
+        happened = self.group(tr("Ne oldu?"), "warning" if failed else "check" if good else "help", "error" if failed else "success" if good else "plain")
         if inside:
             happened.addWidget(soft(tr("Ortak adımların içinde: {}", inside)))
         happened.addWidget(text_label(cause))
         if values:
             happened.addLayout(rows_of(values))
+        if self.look:
+            self.group(tr("Senin kararın"), "image").addWidget(self.look)
         if verdict:
             why = self.group(tr("Neden?"), "help")
             why.addWidget(text_label(heading_of(verdict)))
@@ -183,7 +226,8 @@ class ResultSheet(Sheet):
             row.addWidget(self.detail_btn)
         self.summary = "\n".join(part for part in (test, f"{self.windowTitle()}: {label}", " · ".join(filter(None, (name, act, took))), cause, *(f"{key}: {value}" for key, value in values),
                                                    *((heading_of(verdict), verdict["text"]) if verdict else ()), *advice, detail) if part)
-        done = button(tr("Tamam"), self.accept, primary=True)
+        self.editable = self.careful = bool(self.look and judged)
+        done = button(tr("Kaydet") if self.editable else tr("Tamam"), self.accept, primary=True)
         done.setDefault(True)
         row.addStretch()
         for text, callback, mark in actions:
@@ -193,6 +237,16 @@ class ResultSheet(Sheet):
         self.body.addSpacing(4)
         self.body.addLayout(row)
         done.setFocus()
+
+    def accept(self):
+        if self.editable and field_values(self) != self.values:
+            try:
+                self.judged(*self.look.values())
+                self.changed = True
+            except (OSError, ValueError, KeyError) as exc:
+                notify(self, tr("Yorum kaydedilemedi"), str(exc), error=True)
+                return
+        super().accept()
 
     def head(self, name, test, about, pill):
         title = self.top.itemAt(0).widget()
@@ -256,6 +310,8 @@ class ResultSheet(Sheet):
 
 
 def found_values(step):
+    if step.get("message") and isinstance(step.get("expected"), bool) and unmet(step.get("action"), step["expected"], step.get("actual"), step.get("target")):
+        return ()
     return ((tr("Beklenen"), str(said(step.get("expected")))), (tr("Bulunan"), str(said(step["actual"])))) if step["status"] == "FAIL" and "actual" in step else ()
 
 
@@ -267,8 +323,10 @@ def type_name(role):
     return TYPES[ROLES.get(role, "nesne")][0]
 
 
-def told(step):
-    return {"verdict": step.get("diagnosis"), "evidence": step.get("evidence"), "inside": step.get("inside") or "", "repairs": step.get("repairs") or ()}
+def told(step, project=None):
+    ready = project and step.get("ask") is not None and step.get("screenshot") and report_of(project, step).is_file()
+    return {"ask": step.get("ask"), "opinion": step.get("opinion"), "judged": (lambda fine, text: judge(project, step, fine, text)) if ready else None,
+            "verdict": step.get("diagnosis"), "evidence": step.get("evidence"), "inside": step.get("inside") or "", "repairs": step.get("repairs") or ()}
 
 
 def show_stability(parent, report):
@@ -315,4 +373,6 @@ def show_stability(parent, report):
 
 
 def show_result(parent, name, status, **options):
-    ResultSheet(parent, name, status, **options).exec()
+    sheet = ResultSheet(parent, name, status, **options)
+    sheet.exec()
+    return sheet.changed

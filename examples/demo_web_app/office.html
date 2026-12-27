@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Ofis</title>
+<style>
+body { margin: 0; font: 14px sans-serif; color: #223; background: #f3f4f8; }
+.top { height: 44px; background: #2b3a67; color: #fff; display: flex; align-items: center; gap: 16px; padding: 0 16px; }
+.left { position: absolute; top: 44px; left: 0; width: 170px; bottom: 0; background: #e4e8f3; }
+.right { position: absolute; top: 44px; right: 0; width: 210px; bottom: 0; background: #e9edf6; padding: 10px; box-sizing: border-box; }
+.middle { position: absolute; top: 44px; left: 170px; right: 210px; bottom: 0; padding: 14px; overflow: auto; }
+.item { padding: 10px 14px; cursor: pointer; }
+.item:hover { background: #d3daee; }
+.shade { position: fixed; inset: 0; background: #0005; }
+.win { position: fixed; background: #fff; border-radius: 8px; box-shadow: 0 8px 30px #0006; }
+.bar { background: #dde3f3; padding: 9px 12px; display: flex; justify-content: space-between; cursor: move; }
+.body { padding: 12px; display: grid; gap: 8px; }
+.x { cursor: pointer; }
+.wait { position: absolute; inset: 0; background: #fffb; z-index: 5; display: grid; place-items: center; }
+.toast { position: fixed; right: 20px; bottom: 20px; background: #264; color: #fff; padding: 10px 16px; border-radius: 6px; z-index: 900; }
+.map { position: relative; width: 480px; height: 220px; background: #cfe3d4; overflow: hidden; margin-bottom: 12px; }
+.pin { position: absolute; width: 22px; height: 22px; margin: -11px; border-radius: 50%; background: #c33; cursor: pointer; }
+.map svg { position: absolute; inset: 0; }
+.map circle { cursor: pointer; }
+.zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 4px; }
+.balloon { position: absolute; left: 12px; bottom: 12px; background: #fff; border-radius: 6px; padding: 8px 12px; box-shadow: 0 2px 10px #0005; }
+.camera { position: relative; width: 320px; height: 180px; }
+.camera video { width: 320px; height: 180px; background: #000; }
+.camera .aim { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; }
+td, th { padding: 5px 10px; text-align: left; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="vendor/react.production.min.js"></script>
+<script src="vendor/react-dom.production.min.js"></script>
+<script src="office.js"></script>
+</body>
+</html>

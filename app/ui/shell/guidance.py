@@ -32,8 +32,8 @@ class WorkState:
     broken: int = 0
     planning: bool = False
     planned: bool = False
-    busy: bool = False
     done: str = ""
+    progress: str = ""
 
 
 @dataclass(slots=True)
@@ -85,6 +85,8 @@ def images_step(state):
 
 
 def results_step(state):
+    if state.running and not state.paused:
+        return tr("Testi durdur"), "footer", "stop", "stop"
     if not state.results:
         return tr("Önce bir test çalıştır"), "footer", "show_tests", "arrow"
     return tr("Sonucu incele veya dışa aktar") if state.result else tr("Aramayı veya süzgeci değiştir"), "", "", ""
@@ -104,8 +106,6 @@ def tests_step(state):
     if state.running:
         return tr("Testi durdur"), "footer", "stop", "stop"
     if state.planning:
-        if state.busy:
-            return tr("Zamanlanmış koşunun bitmesini bekle"), "", "", ""
         return (tr("Şimdi çalıştır"), "footer", "run", "run") if state.planned else (tr("Yeni zamanlama ekle"), "", "", "")
     if not state.test:
         return tr("Bir test seç veya oluştur"), "", "", ""
@@ -124,8 +124,8 @@ def tests_step(state):
 def status(state):
     if state.page == "tests" and state.broken:
         return tr("Kodda {}. satır düzeltilmeli", state.broken), "error"
-    if state.running and state.page == "tests":
-        return tr("Test duraklatıldı") if state.paused else tr("Test çalışıyor"), "running"
+    if state.running:
+        return "  ·  ".join(filter(None, (tr("Test duraklatıldı") if state.paused else tr("Test çalışıyor"), state.progress))), "running"
     if state.empty and state.page in {"recording", "tests"}:
         return tr("{} adım boş, çalıştırmadan önce işlemini seç", state.empty), "warning"
     if state.page == "recording":

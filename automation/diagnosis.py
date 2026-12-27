@@ -8,7 +8,7 @@ from app.projects.project import read_json
 HISTORY = 30
 SOURCES = {
     "site": tr("Site değişmiş"), "server": tr("Sorun sitede"), "network": tr("Bağlantı sorunu"), "page": tr("Beklenen sayfa açık değil"), "cover": tr("Sayfada bir engel var"),
-    "image": tr("Görsel ekranda farklı"), "object": tr("Nesne artık tek değil"), "test": tr("Testte düzeltilecek bir şey var"), "slow": tr("Site yavaş kalmış"),
+    "image": tr("Görsel ekranda farklı"), "absent": tr("Görsel ekranda yok"), "object": tr("Nesne artık tek değil"), "test": tr("Testte düzeltilecek bir şey var"), "slow": tr("Site yavaş kalmış"),
     "computer": tr("Bu bilgisayardan kaynaklanıyor"), "app": tr("Xtudio’dan kaynaklanıyor"), "value": tr("Sayfadaki değer değişmiş"),
     "busy": tr("Nesne şu an kullanılamıyor"), "hidden": tr("Nesne sayfada gizli"), "unknown": tr("Neden kesin değil"),
 }
@@ -135,6 +135,10 @@ def test_error(message, former, page, step):
 
 
 def image(message, former, result):
+    if re.search(r"Image file is unavailable|Could not read image|Invalid image", message):
+        return Verdict("test", tr("Adımın aradığı görselin dosyası projede yok veya açılamıyor. Siteyle ilgisi yok."), tr("Görseller ekranında görseli yeniden al veya adımda başka bir görsel seç."), sure=True)
+    if "Image is still" in message:
+        return Verdict("unknown", tr("Görselin kaybolması bekleniyordu ama ekranda durmaya devam etti."))
     if "Image" not in message and "OCR text was not found" not in message:
         return None
     if former.get("screen") and result.get("screen") and former["screen"] != result["screen"]:
@@ -144,9 +148,11 @@ def image(message, former, result):
     percent = int(near[1]) if near else 0
     if percent >= 75:
         return Verdict("image", tr("Görsele çok benzeyen bir yer var, benzerlik %{}. Rengi, yazısı veya boyutu biraz değişmiş.", percent),
-                       tr("Görseli Görseller ekranında yeniden al."), tr("Fark önemsizse eşleşme yüzdesini {} yap.", max(60, percent - 3)))
-    return Verdict("page" if former else "image", tr("Görsele benzeyen bir yer ekranda yok. Başka bir pencere üstte olabilir ya da görsel tümüyle değişmiş."),
-                   tr("Ekran görüntüsünde aranan yer görünüyor mu, bak."), tr("Görünüyorsa görseli yeniden al, görünmüyorsa önceki adımları kontrol et."))
+                       tr("Yeni görünüm doğruysa görseli Görseller ekranında yeniden al."))
+    if "OCR" in message:
+        return Verdict("unknown", tr("Beklenen yazı bu adımda ekranda okunamadı."))
+    return Verdict("absent", tr("Testin beklediği görsel bu adımda ekranda değildi.") + (tr(" Daha önce görünüyordu.") if former else ""),
+                   tr("Görselin burada görünmemesi artık doğruysa bu adımı kaldırabilirsin."), sure=True)
 
 
 def text_of(item):
@@ -164,6 +170,9 @@ def value(result, former, step, page):
         return Verdict("test", tr("Bu kontrol son geçtiğinden beri değiştirilmiş. Yeni beklenen değer sayfadakiyle uyuşmuyor."), tr("Beklenen değeri ekran görüntüsüyle karşılaştır."))
     if "expected" in former and former["expected"] != result.get("expected"):
         return Verdict("test", tr("Beklenen değer son geçtiğindekiyle aynı değil. Değer bir değişkenden veya dosyadan geliyor olabilir."), tr("Beklenen değeri ekran görüntüsüyle karşılaştır."))
+    if isinstance(result.get("expected"), bool) and (result["actual"] is None or isinstance(result["actual"], bool)):
+        return Verdict("site" if former else "unknown", tr("Bu kontrol daha önce geçiyordu, sayfanın durumu şimdi farklı. Testin sitede gerçek bir hata bulmuş olabilir.") if former else
+                       tr("Sayfa bu adımda beklenen durumda değildi. Testin sitede gerçek bir hata bulmuş olabilir."))
     before, now = former.get("actual"), result["actual"]
     broken = tr(" Tıklamadan sonra sayfanın kendi kodu da hata verdi, işlem bu yüzden tamamlanmamış olabilir.") if page.get("broken") else ""
     simple = all(isinstance(item, (str, int, float, bool)) for item in (before, now))

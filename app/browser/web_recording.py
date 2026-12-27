@@ -163,6 +163,8 @@ class BrowserRecording:
                     operation = CLICKS.get(kind)
                     if not operation:
                         continue
+            if entry.get("at") and operation.startswith("object."):
+                params["at"] = ", ".join(map(str, entry["at"]))
             if kind in CAUSES:
                 cause = index, entry["_last"]
             delay = round(max(0, entry["_first"] - last) / 1000, 3)

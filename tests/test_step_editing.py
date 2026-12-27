@@ -94,6 +94,9 @@ class StepEditingTests(unittest.TestCase):
         self.relative = self.project.create_case("Arama")
         self.project.save(self.relative, {**read_json(self.project.path(self.relative)), "steps": [
             new_step("object.click", self.button), new_step("runtime.wait", params={"seconds": 1})]})
+        asking = patch("app.ui.shell.studio.unsaved", return_value="save")
+        asking.start()
+        self.addCleanup(asking.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.resize(1280, 720)
@@ -121,6 +124,19 @@ class StepEditingTests(unittest.TestCase):
         self.assertEqual(control.text(), "Tıklayarak")
         for form in (self.panel, self.page.editor):
             self.assertTrue(form.save(), form.error.text())
+
+    def test_a_page_change_step_is_found_added_and_checks_the_address(self):
+        self.steps.add_step()
+        for words in ("geçiş", "web adresi", "doğru sayfa", "yüklenme"):
+            self.panel.picker.finder.setText(words)
+            self.assertIn("sayfanin_acilmasini_bekle", [row.key for row in self.panel.picker.entries()], words)
+        self.panel.choose("sayfanin_acilmasini_bekle")
+        self.panel.form.fields["adres"].set("https://a.test/sepet")
+        self.assertTrue(self.panel.save(), self.panel.error.text())
+        row = next(index for index, step in enumerate(self.steps.steps) if step["action"] == "web.recorded_page")
+        step = self.steps.steps[row]
+        self.assertEqual((step["action"], step["params"]), ("web.recorded_page", {"url": "https://a.test/sepet", "follow": True, "must_open": True}))
+        self.assertEqual([self.steps.grid.item(row, column).text() for column in (1, 3)], ["Sayfa geçişi", "Bu sayfa açılmalı, en çok 10 sn"])
 
     def test_objects_are_collected_until_the_user_stops(self):
         inspector, sent = self.inspector, []

@@ -1,7 +1,7 @@
 from PySide6.QtCore import QRectF, QSignalBlocker, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QPlainTextEdit, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -11,7 +11,7 @@ from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_brackets
 from app.ui.steps.operation_form import FlowLayout, OperationForm
 from app.ui.components.theme import colors, icon_pixmap, scaled
-from app.ui.components.widgets import Menu, button, format_json, glyph_button, heading, muted, set_flag, set_glyph
+from app.ui.components.widgets import GlideRow, Menu, button, format_json, glyph_button, heading, muted, set_flag, set_glyph
 
 STEPS = ((tr("Sayfayı aç"), tr("Adresi yaz, Aç düğmesine bas.")),
          (tr("Nesneleri tara"), tr("Tara tek sefer çalışır. Canlı Tarama sen gezindikçe ağacı günceller.")),
@@ -115,7 +115,7 @@ class IntroPage(QWidget):
             step.addLayout(texts, 1)
             column.addLayout(step)
         column.addWidget(line())
-        actions = QHBoxLayout()
+        actions = GlideRow()
         self.sample_btn = button(tr("Örnek adresi doldur"), sample)
         self.project_btn = button(tr("Kayıtlı projeyi aç"), open_project, quiet=True)
         actions.addWidget(self.sample_btn)
@@ -186,7 +186,7 @@ class ObjectPanel(QFrame):
         header.setContentsMargins(19, 12, 19, 10)
         header.setSpacing(5)
         layout.addLayout(header)
-        top = QHBoxLayout()
+        top = GlideRow()
         self.title = QLabel()
         self.title.setObjectName("objectTitle")
         self.title.setTextFormat(Qt.TextFormat.PlainText)
@@ -231,7 +231,7 @@ class ObjectPanel(QFrame):
         header.addWidget(self.identity)
         self.tabs = QButtonGroup(self)
         self.tab_row = QWidget()
-        tabs = QHBoxLayout(self.tab_row)
+        tabs = GlideRow(self.tab_row)
         tabs.setContentsMargins(0, 4, 0, 0)
         tabs.setSpacing(4)
         for index, name in enumerate((tr("İşlemler"), tr("Bilgiler"), tr("Seçici"))):
@@ -247,7 +247,7 @@ class ObjectPanel(QFrame):
         layout = QVBoxLayout(self.information)
         layout.setContentsMargins(19, 12, 19, 14)
         layout.setSpacing(6)
-        top = QHBoxLayout()
+        top = GlideRow()
         top.addWidget(heading(tr("Bilgiler")), 1)
         self.refresh_btn = button(tr("Yeniden oku"), self.refresh_requested.emit, quiet=True)
         top.addWidget(self.refresh_btn)
@@ -320,6 +320,22 @@ class ObjectPanel(QFrame):
         self.locators.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.locators.currentRowChanged.connect(self.locator_changed)
         layout.addWidget(self.locators)
+        self.own_box = QWidget()
+        own = QHBoxLayout(self.own_box)
+        own.setContentsMargins(0, 0, 0, 0)
+        own.setSpacing(8)
+        self.own_kind = QComboBox()
+        self.own_kind.setAccessibleName(tr("Seçici türü"))
+        for kind in ("css", "xpath"):
+            self.own_kind.addItem(KINDS[kind], kind)
+        self.own_value = QLineEdit()
+        self.own_value.setPlaceholderText(tr("Kendi seçicini yaz, örneğin #sepet button"))
+        self.own_value.setAccessibleName(tr("Kendi seçicin"))
+        self.own_btn = button(tr("Dene ve ekle"), self.add_own, outline=True, glyph="add")
+        self.own_value.returnPressed.connect(self.add_own)
+        own.addWidget(self.own_kind)
+        own.addWidget(self.own_value, 1)
+        own.addWidget(self.own_btn)
         checks = QHBoxLayout()
         checks.setSpacing(8)
         self.match, self.bounds = QLabel(), QLabel()
@@ -330,8 +346,9 @@ class ObjectPanel(QFrame):
         checks.addWidget(self.locator_btn)
         checks.addWidget(self.match, 1)
         layout.addLayout(checks)
+        layout.addWidget(self.own_box)
         layout.addWidget(line())
-        grid = QFormLayout()
+        grid = self.sizes = QFormLayout()
         grid.setVerticalSpacing(8)
         self.timeout = QLineEdit("5")
         self.timeout.setAccessibleName(tr("En çok bekleme (sn)"))
@@ -349,6 +366,9 @@ class ObjectPanel(QFrame):
         self.metadata.hide()
         layout.addWidget(self.metadata, 1)
         layout.addStretch()
+
+    def add_own(self):
+        self.inspector.add_locator(self.own_kind.currentData(), self.own_value.text())
 
     def toggle_raw(self):
         shown = self.metadata.isHidden()
@@ -452,9 +472,13 @@ class ObjectPanel(QFrame):
                 row = next((index for index, candidate in enumerate(entry.get("candidates", []))
                             if candidate.get("health", {}).get("unique")), 0)
                 self.locators.setCurrentRow(row)
+        self.own_box.setVisible(self.inspector.engine == "web")
+        if changed:
+            self.own_value.clear()
         self.show_match()
         bounds = [f"{value:.0f}" for value in entry.get("bounds") or []]
         self.bounds.setText(tr("x {}, y {}, {} × {} px").format(*bounds) if len(bounds) == 4 else "")
+        self.sizes.setRowVisible(self.bounds, len(bounds) == 4)
         raw = {key: value for key, value in entry.items() if key not in {"candidates", "locators", "_identity"}
                and not (key == "value" and entry.get("sensitive"))}
         text = format_json(raw)
@@ -465,7 +489,10 @@ class ObjectPanel(QFrame):
         self.show_match()
         self.inspector.update_buttons()
 
-    def show_match(self):
+    def show_match(self, note=""):
+        if note:
+            self.match.setText(note)
+            return
         row = self.locators.currentRow()
         candidates = (self.entry or {}).get("candidates") or []
         count = candidates[row].get("health", {}).get("count") if 0 <= row < len(candidates) else None
@@ -567,6 +594,8 @@ class ObjectPanel(QFrame):
             values = {"deger": str((self.info or self.entry).get("value") or "")}
         elif values is None and self.operation.name in {"sayfaya_git", "yeni_sekme_ac"} and self.node:
             values = {"sayfa_adresi": self.inspector.group_address(self.node)}
+        elif values is None and self.operation.name == "tikla" and (self.entry or {}).get("at"):
+            values = {"nokta": ", ".join(map(str, self.entry["at"]))}
         elif values is None and self.operation.name == "rengi_kontrol_et" and self.info:
             values = {"beklenen": self.info.get("color", "")}
         self.form.show_operation(self.operation, values, options=(self.info or {}).get("options") or (),

@@ -5,6 +5,7 @@ from app.bootstrap import ROOT, prepare
 prepare()
 
 from app.projects.project import Project
+from automation.vision import closest_agreement
 from automation.actions import ACTIONS
 from automation.colors import color_distance, hex_color, parse_color
 from automation.errors import AssertionFailure, AutomationError
@@ -39,6 +40,15 @@ class ColorAndLabelTests(unittest.TestCase):
         self.assertIn("eşleşti", explain("AmbiguousTarget: Locator matched 3 elements: {}"))
         self.assertIn("süresi doldu", explain("TimeoutError: Locator.click: Timeout 900ms exceeded.\nCall log:"))
         self.assertEqual(explain(AssertionFailure("a", "b")), "Beklenen: a. Bulunan: b.")
+
+
+class AgreementTests(unittest.TestCase):
+    def test_a_picture_one_pixel_wider_is_still_compared(self):
+        import numpy as np
+        picture = np.random.default_rng(1).integers(0, 255, (60, 81, 3), np.uint8)
+        self.assertEqual((closest_agreement(picture[:, 1:], picture), closest_agreement(picture, picture[:-1, :-1])), (100, 100))
+        self.assertLess(closest_agreement(picture, 255 - picture), 40)
+        self.assertIsNone(closest_agreement(picture, picture[:50]))
 
 
 class ObjectCheckTests(unittest.TestCase):

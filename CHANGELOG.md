@@ -2,6 +2,23 @@
 
 ## 0.5.0
 
+- **Koşum** listesi kalabalıklaşınca günlere, eski sonuçlar aylara ayrılır. Son gün açık gelir, bir günün sonuçları birlikte silinebilir.
+- **Nesneler** ağacında site ile ana sayfası tek satırdır; diğer sayfalar altında durur.
+- Görüntü alınırken sayfa artık titremez. Bir iki piksellik boyut farkı görsel karşılaştırmayı bozmaz.
+- **Önceki sayfaya dön** adımı sayfa hafızadan açılınca boşuna beklemez; dönülecek sayfa yoksa bunu söyler. Sitenin o anda yenilediği nesne yeniden bulunur.
+- **Bakılacak görüntüler**: sayfanın, nesnenin veya ekranın bir bölgesinin görüntüsünü alan adıma soru yazılır. Test bitince görüntüye bakıp **Uygun** veya **Sorunlu** dersin, yorum eklersin; karar rapora da geçer.
+- **Tablolar**: satır ve sütun, içindeki yazı veya başlıkla seçilir; satırdaki düğmeye tıklanır. **Dosyaya satır ekle** okunan değerleri CSV dosyasında biriktirir. Görsel arama adımlarında en az eşleşme yüzdesi seçilir.
+- Kalabalık sayfalar çok daha hızlı taranır; 300 satırlık bir tablo yaklaşık yarım saniyede okunur.
+- **Tek sayfada çalışan siteler**: sayfa içindeki pencereler ile sol ve sağ paneller ayrı gruplanır. React gibi araçlarla yazılmış tıklanabilir öğeler ve haritadaki işaretler görünür. Adres sayfa yenilenmeden değişse de sayfa yeniden açılmaz.
+- **Nesnenin bir noktasına tıklama**: tek parça çizilmiş harita veya canlı görüntüde tıklanan nokta kayda geçer ve aynı noktaya tıklanır. **Sayfaya git** adımında sayfa zaten açıksa olduğu gibi bırakılabilir.
+- **Sayfa geçişini bekle** adımı elle de eklenir: tıklamadan sonra açılan adresi kontrol eder, istenirse yanlış sayfada hata verir. Yeni adımlar: sayfanın yüklenmesini veya bir yazıyı bekle, sonraki sayfaya git, diğer sekmeleri kapat, klavyeden yaz, fare tekerleğini çevir, basılı tut, orta tuşla ve Ctrl, Shift veya Alt ile tıkla, uyarı kutusunun yazısını oku ve kontrol et, sayfayı PDF olarak kaydet, dosya var mı.
+- **Hep aynı sekmede devam et** ayarı: açıkken test yeni sekme açmaz, son kullandığı sekmede sürer. Test ayarlarından da seçilir.
+- **Nesne ağacı** çoklu seçimi destekler: birlikte taşınır, gruplanır, silinir. Ada göre sıralama, grubu dağıtma, nesneyi sayfada yeniden seçme, kullanan testleri görme ve kendi CSS veya XPath seçicini yazma eklendi.
+- Proje açılınca **Görseller** hemen listelenir. Boş ekranlar aynı düzendedir.
+- **Kurulumsuz paket**: `Xtudio.exe` çift tıklanınca açılır. Python, gerekli Windows kitaplıkları, yedek tarayıcı ve yedek yazı okuyucu paketin içindedir.
+- Tarayıcıda çeviri, parola, bildirim, konum, eşitleme ve "denetleniyor" uyarıları sayfanın önüne gelmez; çerez pencereleri reddedilir. Kendi tarayıcında çalışırken adres ve bağlantı seçilen tarayıcıya (Chrome veya Edge) göredir.
+- **Kaydedildi** yalnız gerçekten değişen bir şey olunca yazar. Bağlı olmayan ekrana ait arama bölgesi eldeki ekrana uyarlanır.
+- **Koşum** listesinde setler testleriyle birlikte tek kart olarak görünür, ok da açar. Yer değiştiren düğmeler kayarak yerine gider.
 - Uygulamanın ve projenin adı Xtudio oldu. Eski adla kayıtlı ayarlar ve taslak ilk açılışta bir kez taşınır, eski kopya silinmez. Pencere, görev çubuğu ve masaüstü kısayolu uygulamanın logosunu kullanır (`scripts/desktop_shortcut.py`).
 - **Nesneler** tek panelde sayfadan okunan bilgileri, türüne göre işlemleri ve teknik özellikleri gösterir. Gruplar kalıcıdır; ağaçta taşıma, silme ve geri alma vardır. Değişken adları kalıcıdır ve elle değiştirilebilir.
 - Yeni kontroller: durum, değer, renk, görsel karşılaştırma, medya süresi ve ses düzeyi.

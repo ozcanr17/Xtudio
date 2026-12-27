@@ -65,6 +65,8 @@ FAILURES = (None, "stop", "continue")
 
 
 class StepDialog(Sheet):
+    careful = True
+
     def __init__(self, project, original, parent, *, preferred_action="", preferred_target=""):
         super().__init__(parent, tr("Adımı düzenle") if original else tr("Adım ekle"), 560, 540)
         self.project = project

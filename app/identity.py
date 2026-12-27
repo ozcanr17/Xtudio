@@ -8,6 +8,7 @@ from pathlib import Path
 NAME = "Xtudio"
 VERSION = "0.5.0"
 APP_ID = "Xtudio.Desktop"
+LAUNCHER = f"{NAME}.exe"
 ICON = Path(__file__).with_name("assets") / "icons" / "xtudio.ico"
 MAIN = Path(__file__).resolve().parents[1] / "main.py"
 FORMER_NAME = "RPA Studio " + "X"
@@ -35,7 +36,9 @@ def start_command():
     window = Path(sys.executable).with_name("pythonw.exe")
     launcher = str(window if window.is_file() else sys.executable)
     if sys.platform == "win32":
-        portable = MAIN.parent / "runtime/python/pythonw.exe"
+        ready, portable = MAIN.parent / LAUNCHER, MAIN.parent / "runtime/python/pythonw.exe"
+        if ready.is_file():
+            return [str(ready)]
         found = shutil.which("pyw")
         if portable.is_file():
             launcher = str(portable)

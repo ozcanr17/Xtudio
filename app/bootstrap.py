@@ -3,13 +3,28 @@ import ctypes
 import os
 import site
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CHROMIUM, BROWSERS_PATH = ROOT / "runtime/chromium", "PLAYWRIGHT_BROWSERS_PATH"
 _DLL_DIRECTORIES = []
 
 
+def work_folder(name):
+    for folder in (ROOT / name, Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Xtudio" / name):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=folder):
+                return folder
+        except OSError:
+            continue
+    return Path(tempfile.gettempdir())
+
+
 def prepare():
+    if CHROMIUM.is_dir():
+        os.environ.setdefault(BROWSERS_PATH, str(CHROMIUM))
     for directory in (ROOT / "dependencies", ROOT / ".dev"):
         if directory.is_dir():
             site.addsitedir(str(directory))

@@ -14,7 +14,7 @@ from app.ui.components.theme import STRONG, WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import table_cell
 
 CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
-LEVEL, FOLD, NARROW, TYPE_LIMIT = 22, 20, 56, 250
+LEVEL, FOLD, NARROW, TYPE_LIMIT, CARD_SIDE, CARD_GAP, CARD_FOOT, CARD_ROUND = 22, 20, 56, 250, 8, 7, 5, 10
 STOP_ZONE, DIMMED, VEILED, FADE = 24, .38, .14, 170
 CARRIED, SEEN, GUIDE, STRIPE, BLUSH = .8, .8, 1.4, 3, 90
 TONES = {"warning": "next", "empty": "next", "error": "error"}
@@ -24,13 +24,14 @@ FOLDS = {"open": "expand", "closed": "right"}
 
 
 class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold")
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold", "mark", "aside")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold=""):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold="", mark="", aside=""):
         self.text, self.glyph, self.color, self.strong = " ".join(str(text).splitlines()), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
-        self.tone, self.dim, self.level, self.guide, self.fold = tone, dim, level, guide, fold
+        self.tone, self.dim, self.level, self.guide, self.fold, self.mark = tone, dim, level, guide, fold, mark
+        self.aside = aside
 
     def data(self):
         return tuple(getattr(self, name) for name in self.__slots__)
@@ -68,16 +69,19 @@ class StepDelegate(SelectionDelegate):
         blank = QStyleOptionViewItem(option)
         self.initStyleOption(blank, index)
         blank.text, blank.icon = "", QIcon()
-        self.paint_row(painter, option, index)
+        card = QStyleOptionViewItem(option)
+        card.rect = view.content_rect(index.row(), option.rect)
+        self.paint_row(painter, card, index)
         tone = view.tone(index.row())
         if tone == "error":
             shade = QColor(palette["error_bg"])
             shade.setAlpha(BLUSH)
             painter.fillRect(option.rect.adjusted(0, 1, 0, -1), shade)
-        view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, blank, painter, view)
+        if not view.soft:
+            view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, blank, painter, view)
         data, whole = index.data(CELL), option.rect
         option = QStyleOptionViewItem(option)
-        option.rect = view.base_rect(whole)
+        option.rect = view.base_rect(view.content_rect(index.row(), whole))
         painter.save()
         painter.setClipRect(whole)
         for place, cells in enumerate(view.inner.get(index.row(), ()), 1):
@@ -152,6 +156,15 @@ class StepDelegate(SelectionDelegate):
             size = scaled(17)
             draw_icon(painter, cell.glyph, palette[cell.tone or cell.color], inner.left(), inner, size)
             inner.setLeft(inner.left() + size + scaled(9))
+        if cell.aside:
+            width = painter.fontMetrics().horizontalAdvance(cell.aside)
+            painter.setPen(QColor(palette["faint"]))
+            painter.drawText(inner.adjusted(0, 0, -scaled(6), 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, cell.aside)
+            inner.setRight(inner.right() - width - scaled(14))
+        if cell.mark:
+            size = scaled(15)
+            draw_icon(painter, cell.mark, palette["muted"], inner.right() - size - scaled(4), inner, size)
+            inner.setRight(inner.right() - size - scaled(12))
         lines = [(cell.text, cell.color, cell.strong)] + ([(cell.sub, "muted", False)] if cell.sub else [])
         height = painter.fontMetrics().height() + 2
         y = inner.center().y() - height * len(lines) // 2 + 1
@@ -264,7 +277,7 @@ class StepTable(QTableWidget):
         self.stoppable = True
         self.locked, self.gutter, self.inspectable, self.shot_column = False, 26, False, None
         self.source = self.drop_line = None
-        self.inner = {}
+        self.inner, self.cards, self.soft = {}, (), False
         self.pointed = -1
         self.stops, self.ends, self.stop_hover, self.waiting, self.pressed_stop = set(), set(), None, None, False
         self.fading, self.fade = {}, QVariantAnimation(self, duration=FADE, startValue=0.0, endValue=1.0)
@@ -324,12 +337,12 @@ class StepTable(QTableWidget):
             cell.level, cell.guide, cell.fold = 0, "", ""
         return cell
 
-    def set_fold(self, row, fold):
+    def set_fold(self, row, fold, guide):
         for column in (1, 2):
             item = self.item(row, column)
             cell = Cell(*item.data(CELL))
-            if cell.fold in FOLDS and cell.fold != fold:
-                cell.fold = fold
+            if cell.fold in FOLDS and cell.fold != fold or cell.guide[:len(guide)] != guide:
+                cell.fold, cell.guide = fold if cell.fold in FOLDS else cell.fold, guide + cell.guide[len(guide):]
                 item.setData(CELL, cell.data())
 
     def fold_of(self, row):
@@ -599,7 +612,7 @@ class StepTable(QTableWidget):
 
     def fit_rows(self):
         for row in range(self.rowCount()):
-            self.setRowHeight(row, self.base_height * (1 + len(self.inner.get(row, ()))))
+            self.setRowHeight(row, self.soft_height(row) if self.soft else self.base_height * (1 + len(self.inner.get(row, ()))))
 
     def set_rows(self, rows, current=-1):
         self.blockSignals(True)
@@ -727,7 +740,38 @@ class StepTable(QTableWidget):
         if target != source:
             self.moved.emit(source, target)
 
+    def soften(self):
+        self.soft = True
+        self.setProperty("soft", True)
+
+    def card_of(self, row):
+        return next(((first, last) for first, last in self.cards if first <= row <= last), (row, row))
+
+    def soft_height(self, row):
+        first, last = self.card_of(row)
+        return (self.base_height if row == first else self.fontMetrics().height() + scaled(14)) + (scaled(CARD_GAP) if row == last else 0) + (scaled(CARD_FOOT) if first < row == last else 0)
+
+    def content_rect(self, row, rect):
+        if not self.soft:
+            return rect
+        first, last = self.card_of(row)
+        foot = scaled(CARD_GAP) + (scaled(CARD_FOOT) if first < last else 0)
+        return rect.adjusted(scaled(CARD_SIDE), 0, -scaled(CARD_SIDE), -foot if row == last else 0)
+
+    def paint_cards(self):
+        painter, palette = QPainter(self.viewport()), colors()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(palette["hover"]), 1))
+        painter.setBrush(QColor(palette["surface"]))
+        for first, last in self.cards:
+            top, side = self.rowViewportPosition(first), scaled(CARD_SIDE)
+            height = self.rowViewportPosition(last) + self.rowHeight(last) - scaled(CARD_GAP) - top
+            painter.drawRoundedRect(QRectF(side + .5, top + .5, self.viewport().width() - 2 * side - 1, height - 1), CARD_ROUND, CARD_ROUND)
+        painter.end()
+
     def paintEvent(self, event):
+        if self.cards:
+            self.paint_cards()
         super().paintEvent(event)
         if self.stops or self.ends or self.stop_hover is not None:
             painter = QPainter(self.viewport())

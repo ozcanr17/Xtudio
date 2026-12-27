@@ -101,6 +101,26 @@ class OpenBrowserTests(unittest.TestCase):
         self.assertEqual((again.active().title(), len(again.context.pages)), ("a", 2))
         again.close()
 
+    def guest(self, endpoint, one_tab):
+        web = Web(headless=True, timeout=3, config={"open_folder": str(self.open), "one_tab": one_tab})
+        web.open(endpoint=endpoint)
+        return web
+
+    def test_runs_stay_in_the_same_tab_only_when_asked(self):
+        endpoint = browser_host.launch("chrome", self.root / "benim", ["--headless=new"])
+        self.addCleanup(self.quit, endpoint)
+        mine = Web(headless=True, timeout=3)
+        mine.open(endpoint=endpoint)
+        mine.active().goto("data:text/html,<title>benim</title>")
+        mine.close()
+        for one_tab, wanted in ((True, 2), (True, 2), (False, 3)):
+            web = self.guest(endpoint, one_tab)
+            web.navigate(self.url("a"))
+            web.navigate(self.url("b"))
+            self.assertEqual((web.active().title(), len(web.context.pages)), ("b", wanted))
+            self.assertIn("benim", [page.title() for page in web.context.pages])
+            web.close()
+
     def test_window_zoom_and_closed_tab_are_recorded(self):
         web = Web(headless=True, timeout=3)
         inspector = WebInspector(web)

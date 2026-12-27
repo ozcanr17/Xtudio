@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from app.bootstrap import ROOT, application_python
+from app.bootstrap import ROOT, application_python, work_folder
 from app.browser.browser_session import CHOICES, apply_highlight, choice, flag
 from app.projects.image_links import bring, image_key, lack, resolve
 from app.projects.libraries import create_library, generate_components
@@ -43,7 +43,7 @@ from app.ui.editors.code_editor import NEXT
 from app.ui.shell.footer import FooterBar
 from app.ui.shell.frame import WindowCaption, make_resizable, native_frame
 from app.ui.components.live_strip import LiveStrip
-from app.ui.components.sheet import Sheet, ask, choose, notify, prompt_text
+from app.ui.components.sheet import Sheet, ask, choose, notify, prompt_text, unsaved
 from app.ui.shell.history import change_text, step_state
 from app.ui.steps.step_table import StepTable
 from app.ui.shell.guidance import WorkState, guide
@@ -55,7 +55,7 @@ from app.ui.pages.recording import RecordingPage
 from app.ui.pages.results_page import ResultsPage
 from app.ui.shell.run_control import RunControl
 from app.ui.components.theme import COLORS, DEFAULT_WINDOW, apply_palette, icon, load_typography, stylesheet
-from app.ui.components.widgets import CodeEdit, Menu, Splitter, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
+from app.ui.components.widgets import GlideRow, CodeEdit, Menu, Splitter, button, combo, fit_table_rows, heading, muted, paint_glyph, set_flag, set_glyph
 from app.ui.shell.scheduler import Scheduler
 from app.ui.shell.workspace import TestList, TestSplit, Workspace
 
@@ -86,6 +86,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.run_state = "Idle"
         self.run_results, self.run_outcomes = {}, {}
         self.run_case, self.run_cases = "", {}
+        self.run_place = {"order": 1, "total": 1, "size": 0, "step": 0, "name": ""}
         self.buffer = b""
         self.closing = False
         self.task_started = 0.0
@@ -250,7 +251,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         history = QVBoxLayout(self.history)
         history.setContentsMargins(16, 4, 16, 8)
         history.setSpacing(4)
-        bar = QHBoxLayout()
+        bar = GlideRow()
         self.history_toggle = button(tr("Çalıştırma ayrıntıları"), lambda: self.show_history(visible=self.output.isHidden()),
                                      quiet=True, glyph="right")
         bar.addWidget(self.history_toggle)
@@ -348,7 +349,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
             steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
             planning=isinstance(editor, ScheduleEditor), planned=isinstance(editor, ScheduleEditor) and editor.plan() is not None,
-            busy=bool(self.scheduler.current(self.project)), code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor),
+            progress=self.progress_text(), code=isinstance(editor, CaseEditor) and editor.code_view, suite=isinstance(editor, SuiteEditor),
             broken=editor.code.issues[0].line if isinstance(editor, CaseEditor) and editor.broken and editor.code.issues else 0,
             accept=NEXT[source.found.stage] if choosing else "", done=source.found.done if choosing else "")
 
@@ -466,6 +467,13 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.show_side(self.settings_page)
 
     def close_settings(self, *_):
+        page = self.settings_page
+        if page and page.dirty:
+            answer = unsaved(self, tr("Ayarlarda değiştirdiklerin kaydedilmedi."))
+            if answer == "save":
+                page.save()
+            if answer != "drop":
+                return
         self.go_to("")
         self.drop_settings()
 
@@ -521,9 +529,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         lines = "".join(traceback.format_exception(kind, value, trace))
         self.console.appendPlainText(lines)
         try:
-            folder = ROOT / "logs"
-            folder.mkdir(exist_ok=True)
-            with (folder / "errors.log").open("a", encoding="utf-8") as stream:
+            with (work_folder("logs") / "errors.log").open("a", encoding="utf-8") as stream:
                 stream.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}\n{lines}\n")
         except OSError:
             pass
@@ -736,7 +742,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         feedback.setWordWrap(True)
         layout.addWidget(feedback)
         layout.addStretch()
-        bar = QHBoxLayout()
+        bar = GlideRow()
         bar.addStretch()
         bar.addWidget(button(tr("Vazgeç"), dialog.reject))
 
@@ -783,6 +789,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.setWindowTitle(f"{candidate.name}  ·  Xtudio")
         self.inspector.set_project(candidate, self.demo_url())
         self.refresh_project()
+        self.images_page.start_over()
         self.update_actions()
         self.recording_page.switch(adopt)
         self.message(tr("Proje açıldı · {}", candidate.name))
@@ -797,6 +804,41 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def is_running(self):
         return hasattr(self, "worker") and self.worker.state() != QProcess.ProcessState.NotRunning
 
+    def unsaved_places(self, editors):
+        manual, places = not self.settings.value("autosave", True, type=bool), []
+        for editor in editors:
+            form = editor.steps.step_form() if getattr(editor, "steps", None) else None
+            if manual and editor.dirty or form and form.dirty:
+                places.append(editor)
+        return places
+
+    def allow_leaving(self, editors, whole=False):
+        places = self.unsaved_places(editors)
+        draft = self.recording_page if whole and (form := self.recording_page.step_form()) and form.dirty else None
+        page = self.settings_page if whole and self.settings_page and self.settings_page.dirty else None
+        names = [self.display_title(editor) for editor in places] + ([tr("Kayıt")] if draft else []) + ([tr("Ayarlar")] if page else [])
+        if not names:
+            return True
+        answer = unsaved(self, tr("{} içinde değiştirdiklerin kaydedilmedi.", ", ".join(names)))
+        if answer == "save":
+            return all([steps.settle() for steps in (*(editor.steps for editor in places if getattr(editor, "steps", None)), *([draft] if draft else []))]
+                       + [editor.commit() and self.save_editor(editor) for editor in places]) and (page is None or page.save() or self.settings_page is not page)
+        if answer == "drop":
+            for steps in (*(editor.steps for editor in places if getattr(editor, "steps", None)), *([draft] if draft else [])):
+                if (form := steps.step_form()) and form.dirty:
+                    form.discard()
+            if not self.settings.value("autosave", True, type=bool):
+                for editor in places:
+                    self.shed(editor)
+            return True
+        return False
+
+    def shed(self, editor):
+        if editor == self.active_case:
+            self.active_case = None
+        self.tabs.removeTab(self.tabs.indexOf(editor))
+        editor.deleteLater()
+
     def close_project(self, leaving=False):
         if not self.project:
             return True
@@ -804,6 +846,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return False
         if self.is_running():
             self.message(tr("Test çalışıyor. Projeyi kapatmadan önce testi durdur."), True)
+            return False
+        if not leaving and not self.allow_leaving(self.editors(), True):
             return False
         if not self.settle():
             return False
@@ -827,6 +871,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.setWindowTitle("Xtudio")
         self.recording_page.switch()
         self.refresh_project()
+        self.images_page.start_over()
         self.update_actions()
         return True
 
@@ -1100,13 +1145,12 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if index <= 0:
             return
         page = self.tabs.widget(index)
+        if not self.allow_leaving([page]) or self.tabs.indexOf(page) < 0:
+            return
         if isinstance(page, CaseEditor) and not page.settle(True):
             return
         if page.commit() and self.save_editor(page):
-            if page == self.active_case:
-                self.active_case = None
-            self.tabs.removeTab(index)
-            page.deleteLater()
+            self.shed(page)
 
     def _resource(self, label, creator):
         if not self.project:
@@ -1416,7 +1460,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
 
     def demo_project(self):
         from app.projects.demo import create_demo
-        location = ROOT / "projects" / "Studio Demo"
+        location = work_folder("projects") / "Studio Demo"
         project = self.call(lambda: Project(location) if (location / "project.json").exists()
                             else create_demo(location))
         if project:
@@ -1550,7 +1594,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.stop()
             event.ignore()
             return
-        if not self.settle() or not self.close_project(True):
+        if not self.allow_leaving(self.editors(), True) or not self.settle() or not self.close_project(True):
             self.closing = False
             event.ignore()
             return

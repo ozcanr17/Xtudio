@@ -1,6 +1,7 @@
 from functools import lru_cache
 
 from .actions import ACTIONS
+from .meanings import MEANINGS
 from .capabilities import object_actions
 from .colors import SIMILARITY
 from .inspection import ascii_key
@@ -11,12 +12,12 @@ from app.language import tr
 IMAGE_MATCH, IMAGE_TIMEOUT = 95, 2
 USE, CHECK = tr("Kullan ve oku"), tr("Kontrol et")
 REQUIRED = {
-    "web.navigate": ("url",), "web.window": ("state",), "web.press": ("keys",), "web.history": ("direction",), "web.viewport": ("width", "height"),
-    "web.storage": ("area",), "web.screenshot": ("path",), "web.scroll_to": ("point",),
+    "web.navigate": ("url",), "web.pdf": ("path",), "web.type": ("text",), "windows.type_text": ("text",), "assert.file": ("path",), "web.window": ("state",), "web.press": ("keys",), "web.history": ("direction",), "web.viewport": ("width", "height"),
+    "web.storage": ("area",), "web.scroll_to": ("point",),
     "object.write": ("value",), "object.append": ("value",), "object.select": ("value",),
     "object.press": ("value",), "object.read_attribute": ("value",), "object.read_css": ("value",),
     "object.drag": ("destination",), "object.drag_by": ("x", "y"),
-    "object.upload": ("value",), "object.download": ("value",), "object.screenshot": ("value",),
+    "object.upload": ("value",), "object.download": ("value",),
     "object.scroll": ("value",), "object.scroll_element_to": ("point",), "object.cell": ("row", "column"),
     "object.media_seek": ("seconds",), "object.media_volume": ("percent",),
     "flow.shared": ("shared",), "flow.if_text": ("expected",), "flow.if_value": ("left",), "flow.if_variable": ("variable",), "flow.each_row": ("file",), "flow.each_value": ("values",), "flow.repeat": ("count",),
@@ -31,7 +32,7 @@ REQUIRED = {
     "assert.ocr": ("expected",), "assert.screenshot": ("reference",), "assert.response": ("url",),
     "windows.launch": ("executable",), "windows.window": ("operation", "x", "y", "width", "height"), "windows.mouse": ("operation", "x", "y", "to_x", "to_y"), "windows.clipboard": ("operation",), "windows.keyboard": ("keys",),
     "vision.video_find": ("source",), "vision.compare": ("reference",), "vision.find_text": ("value",), "vision.click_text": ("value",),
-    "vision.wait_text": ("value",), "vision.screenshot": ("path",),
+    "vision.wait_text": ("value",),
 }
 BLANK_ALLOWED = {("object.write", "value"), ("object.append", "value"), ("assert.text", "expected"),
                  ("assert.value", "expected"), ("runtime.set", "value")}
@@ -42,7 +43,7 @@ CHOICES = {
     "area": (("local", tr("Yerel depolama")), ("session", tr("Oturum depolaması")), ("cookies", tr("Çerezler"))),
 }
 OPERATION_CHOICES = {
-    "web.tab": (("list", tr("Listele")), ("open", tr("Yeni aç")), ("switch", tr("Geç")), ("close", tr("Kapat"))),
+    "web.tab": (("list", tr("Listele")), ("open", tr("Yeni aç")), ("switch", tr("Geç")), ("close", tr("Kapat")), ("close_others", tr("Diğerlerini kapat"))),
     "web.storage": (("read", tr("Oku")), ("write", tr("Yaz")), ("clear", tr("Temizle"))),
     "windows.window": (("focus", tr("Öne getir")), ("maximize", tr("Ekranı kapla")), ("minimize", tr("Simge durumuna küçült")),
                        ("restore", tr("Önceki boyuta dön")), ("move", tr("Taşı")), ("resize", tr("Boyutlandır")), ("close", tr("Kapat")),
@@ -54,7 +55,7 @@ OPERATION_CHOICES = {
 }
 WINDOW_VALUES = {"move": ("x", "y"), "resize": ("width", "height")}
 READING = tr("Oku")
-READS = {**dict.fromkeys(("web.url", "web.title", "vision.color", "vision.ocr", "vision.find", "vision.find_all", "vision.find_text", "vision.compare",
+READS = {**dict.fromkeys(("web.url", "web.title", "web.dialog_text", "vision.color", "vision.ocr", "vision.find", "vision.find_all", "vision.find_text", "vision.compare",
                           "vision.video_find", "audio.signal", "audio.web_signal", "library.call", "object.read_attribute", "object.read_css",
                           "object.bounds", "object.media_state", "object.media_signal", "object.exists", "object.visible", "object.enabled",
                           "object.checked", "object.selected", "object.row_count")),
@@ -74,6 +75,7 @@ STYLES = tuple((name, f"{name} · {label}") for name, label in (
     ("border-color", tr("kenarlık rengi")), ("cursor", tr("fare imleci"))))
 HEARD = (("caliyor", tr("Ses var"), True), ("sessiz", tr("Ses yok"), False))
 ALIKE = {"label": tr("En az benzerlik (%)"), "kind": "number", "default": 95}
+NEAR = {"label": tr("En az eşleşme (%)"), "kind": "number", "hint": tr("Boş bırakırsan görselin kendi yüzdesi")}
 PLACE_HINT = tr("Örnek: 0, 600")
 DETAILS = {
     ("runtime.set", "name"): {"hint": tr("Örnek: kullanici_adi")}, ("runtime.set", "value"): {"label": tr("Değeri")},
@@ -122,7 +124,14 @@ DETAILS = {
     ("object.read_css", "value"): {"kind": "editable", "choices": STYLES}, ("assert.css", "value"): {"kind": "editable", "choices": STYLES},
     ("assert.attribute", "expected"): {"kind": "text"}, ("assert.css", "expected"): {"kind": "text"},
     ("assert.table_cell", "expected"): {"kind": "text", "blank": True}, ("assert.table_rows", "expected"): {"label": tr("Beklenen satır sayısı"), "kind": "number"},
-    ("assert.table_cell", "row"): {"label": tr("Satır (0’dan başlar)")}, ("assert.table_cell", "column"): {"label": tr("Sütun (0’dan başlar)")},
+    ("assert.table_cell", "row"): {"label": tr("Hangi satır?"), "kind": "auto", "default": 0, "hint": tr("Satırda geçen bir yazı veya sırası. İlk satır 0.")},
+    ("assert.table_cell", "column"): {"label": tr("Hangi sütun?"), "kind": "auto", "default": 0, "hint": tr("Sütunun başlığı veya sırası. İlk sütun 0.")},
+    ("vision.find", "similarity"): NEAR, ("vision.find_all", "similarity"): NEAR, ("assert.image", "similarity"): NEAR,
+    ("vision.video_find", "similarity"): NEAR,
+    ("windows.window", "operation"): {"default": "focus"}, ("windows.clipboard", "operation"): {"default": "read"},
+    ("object.read_color", "value"): {"default": "yazi"},
+    ("web.navigate", "keep"): {"kind": "choice", "default": "yenile", "choices": (("yenile", tr("Adresi yeniden aç"), None), ("kalsin", tr("Olduğu gibi kalsın"), True))},
+    ("object.drag_by", "at"): {"label": tr("Nesnenin neresinden?"), "hint": tr("Ortasından sağa ve aşağı kaç piksel. Örnek: 40, -25")},
     ("object.drag_by", "x"): {"label": tr("Sağa doğru (piksel)"), "hint": tr("Sola taşımak için eksi yaz")},
     ("object.drag_by", "y"): {"label": tr("Aşağı doğru (piksel)"), "hint": tr("Yukarı taşımak için eksi yaz")},
 }
@@ -137,7 +146,7 @@ NUMBERS = {"seconds", "threshold", "index", "width", "height", "percent", "minim
 FLAGS = {"offline", "full_page"}
 PATHS = {"path": "save", "source": "file", "reference": "reference", "executable": "program", "profile": "folder"}
 TEXTS = {"url", "text", "message", "path", "executable", "keys", "destination", "lang", "reference", "endpoint",
-         "profile", "name", "region", "by", "operation", "key", "match"}
+         "profile", "name", "region", "by", "operation", "key", "match", "at"}
 
 
 class Field:
@@ -165,7 +174,7 @@ class Operation:
         self.name, self.label, self.group = name, label, group
         self.actions = actions if isinstance(actions, dict) else {None: actions}
         self.selector, self.fields, self.fixed = selector, tuple(fields), fixed or {}
-        self.topic, self.description = topic, description or label + "."
+        self.topic, self.description = topic, description or MEANINGS.get(name) or label + "."
 
     def field(self, name):
         return next((field for field in self.fields if field.name == name), None)
@@ -229,6 +238,11 @@ KEYBOARD = tuple((name, tr(label)) for name, label in (
     ("Home", "Home"), ("Control+A", "Ctrl + A"), ("Control+C", "Ctrl + C"), ("Control+V", "Ctrl + V")))
 APPEAR_LABEL = tr("En çok kaç saniye beklensin?")
 OPTIONAL_CLICK = tr("Görünürse tıklar, görünmezse hata vermeden sonraki adıma geçer. Bazen çıkan pencereler için uygundur.")
+HELD = Field("basili_tus", tr("Tıklarken basılı tutulacak tuş"), "held", "choice", "yok", choices=(
+    ("yok", tr("Yok"), None), ("Control", "Ctrl"), ("Shift", "Shift"), ("Alt", "Alt")))
+SPOT = Field("nokta", tr("Nesnenin neresine?"), "at", hint=tr("Ortasından sağa ve aşağı kaç piksel. Örnek: 40, -25"))
+PRESSED = {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click", "orta": "object.middle_click"}
+PRESSED_CHOICES = (("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")), ("orta", tr("Orta tuşla tıklama")))
 MATCH = (("icerir", tr("İçerir")), ("esit", tr("Eşittir")))
 SEEN = Field("beklenen", tr("Koşul"), "visible", "choice", "gorunuyor", choices=(("gorunuyor", tr("Görünüyorsa"), True), ("gorunmuyor", tr("Görünmüyorsa"), False)))
 IF_VISIBLE = tr("İçindeki adımlar yalnız koşul sağlanırsa çalışır. Sağlanmazsa atlanır, test hata vermez.")
@@ -237,6 +251,12 @@ ROUND_ERROR = Field("hata_olursa", tr("Bir turda hata olursa"), "on_error", "cho
 COMPARE = (("esit", tr("Eşitse"), "equal"), ("esit_degil", tr("Eşit değilse"), "different"), ("icerir", tr("İçeriyorsa"), "contains"),
            ("icermez", tr("İçermiyorsa"), "lacks"), ("buyuk", tr("Büyükse"), "greater"), ("kucuk", tr("Küçükse"), "less"),
            ("bos", tr("Boşsa"), "empty"), ("dolu", tr("Boş değilse"), "filled"))
+ROW = Field("satir", tr("Hangi satır?"), "row", "auto", 0, required=True, hint=tr("Satırda geçen bir yazı veya sırası. İlk satır 0."))
+COLUMN = Field("sutun", tr("Hangi sütun?"), "column", "auto", 0, required=True, hint=tr("Sütunun başlığı veya sırası. İlk sütun 0."))
+LOOK = Field("soru", tr("Sonuçta neye bakacaksın?"), "note", hint=tr("İsteğe bağlı. Örnek: Grafik doğru çizilmiş mi?"))
+LOOK_HINT = tr("Neye bakacağını yazarsan adım, sen bakana kadar Koşum’da “Bakılacak” görünür. Resme bakıp Uygun veya Sorunlu der, yorumunu yazarsın.")
+KEPT = tr("Ayrıca dosyaya kaydet")
+KEPT_HINT = tr("Boşsa görüntü yalnız sonuçlarda durur")
 SPECIFIC = (
     Operation("gorunuyorsa", tr("Nesne veya görsel görünüyorsa"), USE, "flow.if_visible", (
         SEEN, Field("saniye", APPEAR_LABEL, "seconds", "number", 2)), topic=tr("Koşul"), description=IF_VISIBLE),
@@ -304,12 +324,14 @@ SPECIFIC = (
             ("ArrowDown", tr("Aşağı ok")), ("ArrowUp", tr("Yukarı ok")), ("Space", tr("Boşluk")), ("Control+A", "Ctrl + A")), required=True),),
         topic=tr("Kullan"), description=tr("Nesneye bir tuş veya kısayol gönderir.")),
     Operation("odaklan", tr("Odaklan"), USE, "object.focus", topic=tr("Kullan"), description=tr("Klavye odağını nesneye taşır.")),
-    Operation("tikla", tr("Tıkla"), USE, {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click"}, (
-        Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=(
-            ("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")))),
+    Operation("tikla", tr("Tıkla"), USE, PRESSED, (
+        Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=PRESSED_CHOICES),
         Field("sayfa_degismeli", tr("Tıkladıktan sonra sayfa değişmeli"), "must_change", "switch", choices=((True, tr("Evet")), (False, tr("Hayır"))),
-              hint=tr("Hiçbir şey değişmezse adım hata verir. Böylece boşa giden tıklama hemen anlaşılır."))),
+              hint=tr("Hiçbir şey değişmezse adım hata verir. Böylece boşa giden tıklama hemen anlaşılır.")), SPOT, HELD),
         selector="tur", topic=tr("Kullan"), description=tr("Nesneye tıklar.")),
+    Operation("basili_tut", tr("Basılı tut"), USE, "object.hold", (
+        Field("saniye", tr("Kaç saniye?"), "seconds", "number", 1, required=True),), topic=tr("Kullan"),
+        description=tr("Farenin sol tuşunu nesnenin üzerinde basılı tutar, süre dolunca bırakır.")),
     Operation("gorunurse_tikla", tr("Görünürse tıkla"), USE, "object.click_if_visible", (
         Field("saniye", APPEAR_LABEL, "seconds", "number", 2),), topic=tr("Kullan"), description=OPTIONAL_CLICK),
     Operation("ekrandaki_yaziya_tikla", tr("Ekrandaki yazıya tıkla"), USE, "vision.click_text", (
@@ -326,11 +348,22 @@ SPECIFIC = (
             ("last", tr("Son açılan sekme")), ("previous", tr("Önceki sekme")), ("first", tr("İlk sekme"))), required=True,
             hint=tr("Seç veya sayfanın adından bir bölüm yaz")),), fixed={"operation": "switch"}, topic=tr("Sekme"),
         description=tr("Açık bir sekmeye geçer. Sonraki adımlar o sekmede çalışır.")),
-    Operation("sayfanin_acilmasini_bekle", tr("Sayfanın açılmasını bekle"), USE, "web.recorded_page", (
-        Field("adres", tr("Beklenen sayfanın adresi"), "url", hint="https://"),
+    Operation("sayfanin_acilmasini_bekle", tr("Sayfa geçişini bekle"), USE, "web.recorded_page", (
+        Field("adres", tr("Açılması beklenen adres"), "url", required=True, hint=tr("https:// adresi veya bir bölümü")),
+        Field("acilmazsa", tr("Bu sürede açılmazsa"), "must_open", "choice", "ac", choices=(
+            ("hata", tr("Hata ver"), True), ("ac", tr("Sayfayı aç ve sürdür"), None))),
         Field("sekme", tr("Sekme sırası"), "index", "hidden"),
         Field("izle", tr("Kendiliğinden açılmasını bekle"), "follow", "hidden")), topic=tr("Sayfa"),
-        description=tr("Sayfa açılana kadar bekler. Süre dolmadan açılmazsa sayfayı kendisi açar.")),
+        description=tr("Bir düğmeye bastıktan sonra doğru sayfanın açılmasını bekler ve adresini kontrol eder.")),
+    Operation("sayfanin_yuklenmesini_bekle", tr("Sayfanın yüklenmesini bekle"), USE, "web.wait_load", (
+        Field("ne_zaman", tr("Ne zaman tamam sayılsın?"), "calm", "choice", "yuklendi", choices=(
+            ("yuklendi", tr("Sayfa yüklenince"), None), ("sakin", tr("Arkadan gelen veriler de bitince"), True))),), topic=tr("Sayfa"),
+        description=tr("Açık sayfanın yüklenmesi bitene kadar bekler.")),
+    Operation("sayfada_yazi_bekle", tr("Sayfada yazı bekle"), USE, "web.wait_text", (
+        Field("yazi", tr("Beklenen yazı"), "expected", required=True),
+        Field("beklenen", tr("Ne beklensin?"), "present", "choice", "gorunsun", choices=(
+            ("gorunsun", tr("Yazı görünsün"), None), ("kaybolsun", tr("Yazı kaybolsun"), False)))), topic=tr("Sayfa"),
+        description=tr("Yazı sayfada görünene veya sayfadan kaybolana kadar bekler. “Yükleniyor” yazısının gitmesini beklemek için de kullanılır.")),
     Operation("yeni_sekme_ac", tr("Yeni sekme aç"), USE, "web.tab", (
         Field("sayfa_adresi", tr("Sayfa adresi"), "url", hint="https://"),), fixed={"operation": "open"}, topic=tr("Sekme"),
         description=tr("Yeni bir sekme açar. Adres yazarsan sayfayı da yükler.")),
@@ -340,6 +373,21 @@ SPECIFIC = (
               description=tr("Açık sayfayı yeniden yükler.")),
     Operation("onceki_sayfaya_don", tr("Önceki sayfaya dön"), USE, "web.history", fixed={"direction": "back"}, topic=tr("Sayfa"),
               description=tr("Tarayıcının geri düğmesine basar.")),
+    Operation("sonraki_sayfaya_git", tr("Sonraki sayfaya git"), USE, "web.history", fixed={"direction": "forward"}, topic=tr("Sayfa"),
+              description=tr("Tarayıcının ileri düğmesine basar.")),
+    Operation("diger_sekmeleri_kapat", tr("Diğer sekmeleri kapat"), USE, "web.tab", fixed={"operation": "close_others"}, topic=tr("Sekme"),
+              description=tr("Üzerinde çalışılan sekme dışında, testin açtığı bütün sekmeleri kapatır.")),
+    Operation("klavyeden_yaz", tr("Klavyeden yaz"), USE, "web.type", (
+        Field("metin", tr("Yazılacak metin"), "text", required=True),), topic=tr("Sayfa"),
+        description=tr("Sayfada imleç neredeyse oraya harf harf yazar. Nesne seçmek gerekmez.")),
+    Operation("fare_tekerlegini_cevir", tr("Fare tekerleğini çevir"), USE, "web.wheel", (
+        Field("yon", tr("Yön"), "direction", "choice", "down", choices=(
+            ("down", tr("Aşağı")), ("up", tr("Yukarı")), ("right", tr("Sağa")), ("left", tr("Sola")))),
+        Field("miktar", tr("Kaç kez dönsün?"), "amount", "number", 3)), topic=tr("Sayfa"),
+        description=tr("Farenin bulunduğu yerde tekerleği çevirir. Önce bir nesnenin üzerine gelirsen yalnız o alan kayar.")),
+    Operation("sayfayi_pdf_olarak_kaydet", tr("Sayfayı PDF olarak kaydet"), USE, "web.pdf", (
+        Field("dosya", tr("Dosya adı"), "path", "save", "resources/sayfa.pdf", required=True),), topic=tr("Sayfa"),
+        description=tr("Açık sayfayı PDF dosyası olarak projeye kaydeder.")),
     Operation("tarayici_penceresini_ayarla", tr("Tarayıcı penceresini ayarla"), USE, "web.window", (
         Field("durum", tr("Pencere"), "state", "choice", "fullscreen", choices=WINDOW_STATES, required=True),), topic=tr("Tarayıcı"),
         description=tr("Tarayıcıyı tam ekran yapar, ekranı kaplatır veya eski boyutuna döndürür.")),
@@ -363,6 +411,13 @@ SPECIFIC = (
         Field("beklenen_deger", tr("Beklenen başlık"), "expected", required=True),
         Field("karsilastirma", tr("Karşılaştırma"), kind="choice", default="esit", choices=MATCH)),
         selector="karsilastirma", topic=tr("Sayfa"), description=tr("Açık sayfanın başlığını doğrular.")),
+    Operation("uyari_kutusunu_kontrol_et", tr("Uyarı kutusunun yazısını kontrol et"), CHECK, "assert.dialog", (
+        Field("beklenen", tr("Kutuda geçmesi gereken yazı"), "expected", required=True),), topic=tr("Sayfa"),
+        description=tr("Sitenin çıkardığı son uyarı veya onay kutusundaki yazıyı doğrular. Kutu kapandıktan sonra da çalışır.")),
+    Operation("dosyayi_kontrol_et", tr("Dosya var mı"), CHECK, "assert.file", (
+        Field("dosya", tr("Dosya"), "path", "file", required=True, hint=tr("Örnek: downloads/*.pdf")),
+        Field("beklenen", tr("Beklenen sonuç"), "expected", "choice", "var", choices=(("var", tr("Dosya var"), None), ("yok", tr("Dosya yok"), False)))),
+        topic=tr("Dosya"), description=tr("Dosyanın proje klasöründe olup olmadığını doğrular. İndirilen dosyayı kontrol etmek için uygundur.")),
     Operation("uzerine_gel", tr("Üzerine gel"), USE, "object.hover", topic=tr("Kullan"), description=tr("Fareyi nesnenin üzerine getirir.")),
     Operation("metni_oku", tr("Metni oku"), USE, "object.read_text", topic=tr("Oku"), description=tr("Nesnede görünen metni okur.")),
     Operation("adresi_oku", tr("Adresi oku"), USE, "object.read_attribute", fixed={"value": "href"}, topic=tr("Oku"),
@@ -374,9 +429,17 @@ SPECIFIC = (
         description=tr("Listeden bir seçenek seçer.")),
     Operation("secili_degeri_oku", tr("Seçili değeri oku"), USE, "object.read_value", topic=tr("Oku"), description=tr("Seçili değeri okur.")),
     Operation("secenekleri_oku", tr("Seçenekleri oku"), USE, "object.options", topic=READING, description=tr("Listedeki seçenekleri okur.")),
-    Operation("gorseli_kaydet", tr("Görseli kaydet"), USE, "object.screenshot", (
-        Field("dosya", tr("Dosya adı"), "value", "save", "screenshots/gorsel.png", required=True),), topic=tr("Kullan"),
-        description=tr("Nesnenin görüntüsünü projeye kaydeder.")),
+    Operation("gorseli_kaydet", tr("Nesnenin görüntüsünü al"), USE, "object.screenshot", (
+        LOOK, Field("dosya", KEPT, "value", "save", hint=KEPT_HINT)), topic=tr("Kullan"),
+        description=tr("Yalnız bu nesnenin resmini çeker: bir grafik, harita, tablo veya kart gibi.") + " " + LOOK_HINT),
+    Operation("sayfanin_goruntusunu_al", tr("Sayfanın görüntüsünü al"), USE, "web.screenshot", (
+        Field("tum_sayfa", tr("Ne görünsün?"), "full_page", "choice", "gorunen", choices=(
+            ("gorunen", tr("Ekranda görünen bölüm"), False), ("hepsi", tr("Sayfanın tamamı, en altına kadar"), True))),
+        LOOK, Field("dosya_yolu", KEPT, "path", "save", hint=KEPT_HINT)), topic=tr("Görsel"),
+        description=tr("Açık sayfanın resmini çeker.") + " " + LOOK_HINT),
+    Operation("ekran_goruntusu_al", tr("Ekranın veya bir bölgenin görüntüsünü al"), USE, "vision.screenshot", (
+        Field("ekran_bolgesi", tr("Ekran bölgesi"), "region"), LOOK, Field("dosya_yolu", KEPT, "path", "save", hint=KEPT_HINT)), topic=tr("Görsel"),
+        description=tr("Ekranın tamamının veya çizdiğin bir bölgenin resmini çeker. Windows programları için uygundur.") + " " + LOOK_HINT),
     Operation("oynat", tr("Oynat"), USE, "object.media_play", topic=tr("Kullan"), description=tr("Medyayı başlatır.")),
     Operation("duraklat", tr("Duraklat"), USE, "object.media_pause", topic=tr("Kullan"), description=tr("Medyayı duraklatır.")),
     Operation("sureye_git", tr("Süreye git"), USE, "object.media_seek", (
@@ -392,8 +455,16 @@ SPECIFIC = (
         Field("dosya", tr("Kaydedilecek dosya"), "value", "save", required=True),), topic=tr("Kullan"),
         description=tr("Tıklayınca inen dosyayı projeye kaydeder.")),
     Operation("hucreyi_oku", tr("Hücreyi oku"), USE, "object.cell", (
-        Field("satir", tr("Satır (0’dan başlar)"), "row", "number", 0, required=True),
-        Field("sutun", tr("Sütun (0’dan başlar)"), "column", "number", 0, required=True)), topic=tr("Oku"), description=tr("Tablodan bir hücre okur.")),
+        ROW, COLUMN), topic=tr("Oku"), description=tr("Tablodan bir hücre okur. Örnek: “Ayşe” yazan satırın “Tutar” sütunu.")),
+    Operation("satirda_tikla", tr("Tablo satırında tıkla"), USE, "object.click_row", (
+        Field("satir", tr("Hangi satır?"), "row", "auto", required=True, hint=tr("Satırda geçen bir yazı veya sırası. İlk satır 0.")),
+        Field("neye", tr("Satırda neye tıklansın?"), "part", hint=tr("Düğmenin yazısı veya sütunun başlığı. Boşsa satırın kendisi."))), topic=tr("Kullan"),
+        description=tr("Tablonun bir satırındaki düğmeye, kutuya veya hücreye tıklar. Örnek: “Ayşe” satırındaki “Sil” düğmesi.")),
+    Operation("dosyaya_yaz", tr("Dosyaya satır ekle"), USE, "data.line", (
+        Field("yazi", tr("Yazılacak satır"), "text", required=True, blank=True, hint="${ad};${fiyat}"),
+        Field("dosya", tr("Dosya"), "path", "save", "resources/sonuclar.csv", required=True),
+        Field("nasil", tr("Nasıl yazılsın?"), "how", "choice", "sona", choices=(("sona", tr("Dosyanın sonuna ekle"), "add"), ("bastan", tr("Önce dosyayı boşalt"), "new")))),
+        topic=tr("Dosya"), description=tr("Okuduğun değerleri dosyada biriktirir. CSV dosyası Excel’de açılır; sütunları noktalı virgülle ayır.")),
     Operation("bekle", tr("Bekle"), USE, "runtime.wait", (
         Field("sure", tr("Bekleme süresi (saniye)"), "seconds", "number", 1, required=True),
         Field("sonraki_nesneyi_bekle", tr("Sonraki nesne görünürse beklemeyi bitir"), "until_next", "choice", choices=YES_NO),
@@ -423,7 +494,7 @@ SPECIFIC = (
         Field("en_az_benzerlik", tr("En az benzerlik (%)"), "minimum", "number", SIMILARITY),
         Field("tolerans", tr("Tolerans (0–255)"), "tolerance", "advanced")), topic=tr("Renk"),
         description=tr("Yazı veya arka plan rengini doğrular.")),
-    Operation("ekran_rengini_dogrula", tr("Ekran rengini doğrula"), CHECK, "assert.color", (
+    Operation("ekran_rengini_dogrula", tr("Ekran rengini kontrol et"), CHECK, "assert.color", (
         Field("beklenen_deger", tr("Beklenen renk"), "expected", "color", required=True, hint="#1A1E2A"),
         Field("ekran_bolgesi", tr("Ekran bölgesi"), "region"),
         Field("en_az_benzerlik", tr("En az benzerlik (%)"), "minimum", "number", SIMILARITY),
@@ -452,9 +523,8 @@ MATCHING = (Field("eslesme", tr("En az eşleşme (%)"), "similarity", "number", 
             Field("farkli_boyutlar", tr("Farklı boyutlarda da ara"), "any_size", "choice", "gorsel", choices=(
                 ("gorsel", tr("Görselin ayarındaki gibi"), None), ("evet", tr("Evet"), True), ("hayir", tr("Hayır"), False))))
 IMAGE_OPERATIONS = (
-    Operation("gorsele_tikla", tr("Görsele tıkla"), USE, {"tek": "object.click", "cift": "object.double_click", "sag": "object.right_click"}, (
-        Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=(
-            ("tek", tr("Tek tıklama")), ("cift", tr("Çift tıklama")), ("sag", tr("Sağ tıklama")))), *MATCHING),
+    Operation("gorsele_tikla", tr("Görsele tıkla"), USE, PRESSED, (
+        Field("tur", tr("Tıklama türü"), kind="choice", default="tek", choices=PRESSED_CHOICES), *MATCHING, HELD),
         selector="tur", topic=tr("Görsel"), description=tr("Görseli ekranda bulur ve tıklama noktasına tıklar.")),
     Operation("gorsel_gorunurse_tikla", tr("Görünürse tıkla"), USE, "object.click_if_visible", (
         Field("saniye", APPEAR_LABEL, "seconds", "number", 2), *MATCHING), topic=tr("Görsel"), description=OPTIONAL_CLICK),
@@ -484,10 +554,10 @@ SECTIONS = {
     "shared": (tr("Ortak adımlar"), "group"), "library": (tr("Kütüphane"), "group"),
 }
 FAMILIES = {
-    "wait": ("object.wait_", "vision.wait_", "runtime.wait"), "check": ("assert.", "object.exists", "object.visible", "object.enabled", "object.checked", "object.selected"),
-    "write": ("object.write", "object.append", "object.clear", "object.press", "web.press"),
-    "media": ("object.upload", "object.download", "object.media_", "audio."), "screen": ("object.screenshot", "object.highlight", "web.screenshot", "vision."),
-    "value": ("object.read", "object.options", "object.cell", "object.bounds", "object.row_count", "vision.ocr", "vision.color", "web.url", "web.title", "runtime.", "data."),
+    "wait": ("web.wait_", "object.wait_", "vision.wait_", "runtime.wait"), "check": ("assert.",),
+    "write": ("object.write", "object.append", "object.clear", "object.press", "web.press", "web.type"),
+    "media": ("assert.file", "data.line", "web.pdf", "object.upload", "object.download", "object.media_", "audio."), "screen": ("object.screenshot", "object.highlight", "web.screenshot", "vision."),
+    "value": ("object.exists", "object.visible", "object.enabled", "object.checked", "object.selected", "web.dialog_text", "object.read", "object.options", "object.cell", "object.bounds", "object.row_count", "vision.ocr", "vision.color", "web.url", "web.title", "runtime.", "data."),
     "click": ("object.", "vision.click_text"), "shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "windows": ("windows.",), "library": ("library.",),
 }
 KEYWORDS = {
@@ -495,17 +565,24 @@ KEYWORDS = {
     "gorsele_yaz": "doldur gir type input", "tus_gonder": "bas enter tab klavye kisayol key", "tusa_bas": "enter tab esc klavye kisayol key", "sec": "liste acilir menu dropdown select",
     "isaretle": "kutu onay tik checkbox", "isareti_kaldir": "kutu onay tik checkbox", "uzerine_gel": "fare mouse hover", "surukle_ve_birak": "tasi drag drop", "gorseli_surukle": "tasi drag drop",
     "sayfaya_git": "url link adres site ac navigate", "yeni_sekme_ac": "tab url site", "sayfayi_yenile": "refresh reload f5", "onceki_sayfaya_don": "geri back", "sayfayi_kaydir": "scroll asagi yukari",
-    "kaydir": "scroll asagi yukari", "bekle": "sure saniye dur sleep wait", "gorunmesini_bekle": "yuklenmesini cikmasini wait", "sayfanin_acilmasini_bekle": "yuklenmesini wait load",
+    "kaydir": "scroll asagi yukari", "bekle": "sure saniye dur sleep wait", "gorunmesini_bekle": "yuklenmesini cikmasini wait", "sayfanin_acilmasini_bekle": "sayfanin acilmasini yuklenmesini gecis dogru sayfa mi web adresi url kontrol degisti yonlendi wait", "sayfa_adresini_dogrula": "url dogru sayfa mi link gecis", "sayfanin_yuklenmesini_bekle": "acilmasini wait load network",
+    "sayfada_yazi_bekle": "gorunmesini kaybolmasini yukleniyor wait text", "sonraki_sayfaya_git": "ileri forward", "klavyeden_yaz": "type yazi gir", "fare_tekerlegini_cevir": "mouse scroll kaydir wheel", "basili_tut": "uzun bas long press hold",
+    "sayfayi_pdf_olarak_kaydet": "yazdir print cikti", "uyari_kutusunu_kontrol_et": "alert confirm popup mesaj", "dosyayi_kontrol_et": "indi mi download indirilen",
     "sayfada_yaziyi_kontrol_et": "dogrula metin assert text", "durumu_kontrol_et": "dogrula gorunur var yok etkin assert", "metni_kontrol_et": "dogrula yazi esit assert", "degeri_kontrol_et": "dogrula esit assert",
     "gorunuyorsa": "eger varsa yoksa if", "gorsel_gorunuyorsa": "eger varsa yoksa if", "sayfada_yazi_varsa": "eger yoksa if", "degisken_varsa": "eger varsa yoksa tanimli bos dolu if", "deger_uyuyorsa": "eger esitse buyukse kucukse degisken if",
     "degilse": "yoksa olmazsa else", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop", "listedeki_her_deger_icin": "dongu loop",
     "metni_oku": "yazi al kopyala cek sakla degisken get", "degeri_oku": "al kopyala cek sakla degisken get", "secili_degeri_oku": "liste sakla get", "hucreyi_oku": "tablo sakla get", "sayfa_adresini_oku": "url sakla", "degisken_ata": "sakla kaydet tanimla variable set",
-    "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih random", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "ekran_goruntusu_al": "resim cek screenshot",
+    "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih random", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
     "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",
     "tarayici_ac": "chrome edge baslat", "tarayiciyi_kapat": "bitir cik", "windows_uygulamasini_ac": "program exe baslat", "klavye_kisayolu_gonder": "ctrl alt tus",
 }
 BROWSER = ("tarayici_ac", "tarayiciyi_kapat", "tarayici_penceresini_ayarla", "sayfayi_yakinlastir", "tarayici_gorunumunu_boyutlandir",
            "tarayici_iletisim_kutusunu_yonet", "tarayici_depolamasini_yonet", "cerezleri_temizle")
+REPLACED = {"sayfa_gecmisinde_gezin"}
+ALSO = {"page": ("sayfanin_acilmasini_bekle", "sayfanin_yuklenmesini_bekle", "sayfada_yazi_bekle", "sayfa_adresini_dogrula", "sayfa_basligini_dogrula", "sayfada_yaziyi_kontrol_et"),
+        "check": ("sayfanin_acilmasini_bekle", "dosyayi_kontrol_et")}
+PAGE_ORDER = ("sayfaya_git", "sayfanin_acilmasini_bekle", "sayfa_adresini_dogrula", "sayfa_basligini_dogrula", "sayfada_yaziyi_kontrol_et", "sayfanin_yuklenmesini_bekle", "sayfada_yazi_bekle",
+              "sayfayi_yenile", "onceki_sayfaya_don", "sonraki_sayfaya_git", "sayfayi_kaydir", "fare_tekerlegini_cevir", "yeni_sekme_ac", "sekmeye_gec", "sekmeyi_kapat", "diger_sekmeleri_kapat")
 WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_yazi_gorunmesini_bekle", "gorseli_bekle", "gorselin_kaybolmasini_bekle"}
 READERS = ("metni_oku", "degeri_oku", "secili_degeri_oku", "hucreyi_oku", "ekrandaki_yaziyi_oku", "sayfa_adresini_oku", "sayfa_basligini_oku")
 IMAGE_NAMES = {operation.name for operation in IMAGE_OPERATIONS}
@@ -539,7 +616,7 @@ FREQUENT = {
     "video": MEDIA, "ses": MEDIA, "metin": (("metni_oku",), COMMON_CHECKS),
     "onay": (("isaretle", "isareti_kaldir", "tikla"), ("isareti_kontrol_et", STATE, IMAGE)),
     "secenek": (("isaretle", "tikla"), ("isareti_kontrol_et", STATE, IMAGE)),
-    "tablo": (("satir_sayisini_oku", "hucreyi_oku", "metni_oku"), (STATE, "satir_sayisini_dogrula", IMAGE)),
+    "tablo": (("satirda_tikla", "hucreyi_oku", "satir_sayisini_oku", "metni_oku"), (STATE, "satir_sayisini_dogrula", IMAGE)),
     "dosya": (("dosya_yukle",), (STATE, IMAGE)), "sekme": (CLICKABLE, ("secimi_kontrol_et", STATE, IMAGE)),
     "kaydirici": (("yaz", "degeri_oku", "tus_gonder"), (STATE, VALUE, IMAGE)),
 }
@@ -658,7 +735,7 @@ def object_operations(engine, entry):
 
 
 def free_operations():
-    return [operation for operation in registry().values() if operation.target_kind != "object"]
+    return [operation for operation in registry().values() if operation.target_kind != "object" and operation.name not in REPLACED]
 
 
 def section_of(operation):
@@ -673,10 +750,12 @@ def section_of(operation):
 def sections(operations):
     found = {key: [] for key in SECTIONS}
     for operation in operations:
-        found[section_of(operation)].append(operation)
+        for key in dict.fromkeys((section_of(operation), *(key for key, names in ALSO.items() if operation.name in names))):
+            found[key].append(operation)
     order = {name: place for place, name in enumerate(dict.fromkeys((*BROWSER, *KEYWORDS)))}
     for items in found.values():
         items.sort(key=lambda item: order.get(item.name, len(order)))
+    found["page"].sort(key=lambda item: PAGE_ORDER.index(item.name) if item.name in PAGE_ORDER else len(PAGE_ORDER))
     return [(key, *SECTIONS[key], items) for key, items in found.items() if items]
 
 

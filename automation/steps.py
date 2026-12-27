@@ -72,15 +72,15 @@ def chain_end(steps, index):
     return end
 
 
-def rails(steps):
+def rails(steps, hidden=()):
     result = [""] * len(steps)
     for index, step in enumerate(steps):
         if not is_header(step):
             continue
         end, closing = block_end(steps, index), step.get("action") == OTHERWISE
-        goes_on = chain_end(steps, index) != end
+        goes_on, last = chain_end(steps, index) != end, max(row for row in range(index, end) if row not in hidden or row == index)
         for row in range(index, end):
-            above, below = row > index or closing, goes_on or row < end - 1
+            above, below = row > index or closing, goes_on or row < last
             result[row] += ("+" if row == index else "|") if above and below else "'" if above and row == index else "L" if above else "," if below else " "
     return result
 

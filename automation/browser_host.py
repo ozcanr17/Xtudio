@@ -4,20 +4,50 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import uuid
+import zlib
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from app.browser.browser_targets import executable, user_folder
+from app.bootstrap import ROOT, application_python
+from app.browser.browser_targets import browsers, executable, user_folder
 from app.language import tr
 from .errors import AutomationError
 
 PORT_FILE, STATE_FILE = "DevToolsActivePort", "state.json"
-START_LIMIT = 25
-ARGUMENTS = ("--no-first-run", "--no-default-browser-check", "--disable-popup-blocking", "--disable-background-timer-throttling",
-             "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion")
+START_LIMIT, WAKE_LIMIT, ALLOW_LIMIT = 25, 15, 90
+OWNER = "RPA_STUDIO_OWNER"
+QUIET = ("--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "--disable-search-engine-choice-screen", "--disable-sync",
+         "--disable-default-apps", "--disable-component-update", "--propagate-iph-for-testing", "--noerrdialogs", "--disable-infobars", "--disable-prompt-on-repost",
+         "--disable-save-password-bubble", "--disable-session-crashed-bubble")
+UNWANTED = ("BackForwardCache", "CalculateNativeWinOcclusion", "Translate", "MediaRouter", "DialMediaRouteProvider", "OptimizationHints", "AutofillServerCommunication",
+            "SigninInterceptBubbleV2", "DiceWebSigninInterceptBubble", "PrivacySandboxSettings4", "GlobalMediaControls", "DestroyProfileOnBrowserClose", "PasswordManagerOnboarding", "LensOverlay", "HttpsUpgrades", "HttpsFirstBalancedModeAutoEnable", "AimEnabled", "ChromeWhatsNewUI", "SideSearch",
+            "PasswordLeakDetection", "ReadAnythingSidePanel", "msForceBrowserSignIn", "msImplicitSignin", "msEdgeWelcomePage", "msShoppingTrigger",
+            "msEdgeShoppingUI", "msEdgeSidebarV2", "msHubApps", "msEdgeTranslate", "msEdgeMouseGestureDefaultEnabled", "msEdgeSplitScreenFRE")
+ARGUMENTS = (*QUIET, "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+             f"--disable-features={','.join(UNWANTED)}")
+
+
+VERSION = str(zlib.crc32(" ".join(ARGUMENTS).encode("ascii")))
+
+
+def allow_page(channel):
+    return f"{'edge' if channel.startswith('msedge') else 'chrome'}://inspect/#remote-debugging"
+
+
+def not_allowed(channel):
+    return tr("{} tarayıcına bağlanılamadı. O tarayıcıda {} sayfasını açıp uzaktan hata ayıklamaya izin ver, sonra yeniden dene.",
+              dict(browsers()).get(channel, channel), allow_page(channel))
+
+
+def hush(endpoint):
+    if sys.platform != "win32":
+        return None
+    return subprocess.Popen([application_python(), "-m", "automation.hush", str(urlsplit(endpoint).port)], cwd=str(ROOT), stdin=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def address(profile):
@@ -34,12 +64,94 @@ def open_address(channel):
     return address(folder) if folder else ""
 
 
-def read_state(folder):
+def alive(process):
+    if sys.platform != "win32":
+        try:
+            os.kill(process, 0)
+        except OSError:
+            return False
+        return True
+    import ctypes
+
+    kernel, code = ctypes.WinDLL("kernel32"), ctypes.c_ulong()
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, process))
+    if not handle:
+        return False
+    kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+    kernel.CloseHandle(handle)
+    return code.value == 259
+
+
+def allowed(channel):
+    folder = user_folder(channel)
+    try:
+        state = json.loads((folder / "Local State").read_text(encoding="utf-8"))
+        return bool(state["devtools"]["remote_debugging"]["user-enabled"])
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return False
+
+
+def reachable(endpoint):
+    try:
+        with socket.create_connection(("127.0.0.1", urlsplit(endpoint).port), timeout=.6):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+def link_folder(open_folder, channel):
+    return (Path(open_folder).parent if open_folder else Path(tempfile.gettempdir()) / "xtudio") / "link" / channel
+
+
+def tab_file(open_folder, channel):
+    return link_folder(open_folder, channel) / "tab.txt"
+
+
+def linked(folder, address):
+    state = read_file(folder)
+    return state["endpoint"] if state.get("address") == address and state.get("endpoint") and reachable(state["endpoint"]) else ""
+
+
+def user_endpoint(channel, open_folder, checkpoint=lambda: None):
+    address = open_address(channel)
+    if not address and allowed(channel):
+        start([str(executable(channel))])
+        address = wait_for(lambda: open_address(channel), WAKE_LIMIT, checkpoint)
+    if not address:
+        raise AutomationError(not_allowed(channel))
+    folder = link_folder(open_folder, channel)
+    if endpoint := linked(folder, address):
+        return endpoint
+    (folder / STATE_FILE).unlink(missing_ok=True)
+    start([application_python(), "-m", "automation.relay", str(folder), address, os.environ.get(OWNER) or "0"], cwd=str(ROOT))
+    if endpoint := wait_for(lambda: linked(folder, address) or read_file(folder).get("refused"), ALLOW_LIMIT, checkpoint):
+        if endpoint.startswith("ws:"):
+            return endpoint
+    raise AutomationError(tr("Tarayıcın bağlantıya izin vermedi. Tarayıcıda çıkan soruda izin ver’e basıp yeniden dene."))
+
+
+def wait_for(probe, limit, checkpoint=lambda: None):
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        checkpoint()
+        if found := probe():
+            return found
+        time.sleep(.05)
+    return ""
+
+
+def read_file(folder):
     try:
         state = json.loads((Path(folder) / STATE_FILE).read_text(encoding="utf-8"))
-        return state if isinstance(state, dict) and state.get("profile") else {}
+        return state if isinstance(state, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def read_state(folder):
+    state = read_file(folder)
+    return state if state.get("profile") else {}
 
 
 def write_state(folder, state):
@@ -90,7 +202,14 @@ def launch(channel, profile, arguments=()):
         return endpoint
     (profile / PORT_FILE).unlink(missing_ok=True)
     command = [str(program), f"--user-data-dir={profile}", "--remote-debugging-port=0", *ARGUMENTS, *arguments, "about:blank"]
-    options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True}
+    start(command)
+    if endpoint := wait_for(lambda: address(profile), START_LIMIT):
+        return endpoint
+    raise AutomationError(tr("Tarayıcı açıldı ama ona bağlanılamadı. Açık tarayıcı pencerelerini kapatıp yeniden dene."))
+
+
+def start(command, **options):
+    options.update(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     if sys.platform == "win32":
         detached = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         try:
@@ -99,9 +218,3 @@ def launch(channel, profile, arguments=()):
             subprocess.Popen(command, creationflags=detached, **options)
     else:
         subprocess.Popen(command, start_new_session=True, **options)
-    deadline = time.monotonic() + START_LIMIT
-    while time.monotonic() < deadline:
-        if endpoint := address(profile):
-            return endpoint
-        time.sleep(.05)
-    raise AutomationError(tr("Tarayıcı açıldı ama ona bağlanılamadı. Açık tarayıcı pencerelerini kapatıp yeniden dene."))

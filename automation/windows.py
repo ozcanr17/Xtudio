@@ -7,11 +7,12 @@ import sys
 import threading
 import time
 import warnings
+from contextlib import contextmanager
 from ctypes import wintypes
 
 from .errors import AmbiguousTarget, AutomationError, MissingTarget
-from .geometry import Region
-from .keys import windows_keys
+from .geometry import Region, offset
+from .keys import MODIFIERS, windows_keys
 
 _COM_THREADS = threading.local()
 SETTLE = 3
@@ -335,11 +336,24 @@ class Windows:
         from pywinauto.keyboard import send_keys
         send_keys(windows_keys(keys), with_spaces=True)
 
+    @contextmanager
+    def holding(self, key):
+        if not key:
+            yield
+            return
+        self._desktop()
+        from pywinauto.keyboard import send_keys
+        send_keys(f"{{{MODIFIERS[key]} down}}")
+        try:
+            yield
+        finally:
+            send_keys(f"{{{MODIFIERS[key]} up}}")
+
     def type_text(self, text):
         self._desktop()
         from pywinauto.keyboard import send_keys
         send_keys("".join("{ENTER}" if letter == "\n" else f"{{{letter}}}" if letter in "+^%~(){}[]" else letter
-                          for letter in text.replace("\r", "")), with_spaces=True, with_tabs=True)
+                          for letter in str(text).replace("\r", "")), with_spaces=True, with_tabs=True)
 
     def mouse(self, operation, x, y, to_x=None, to_y=None, amount=3):
         x, y = int(x), int(y)
@@ -437,17 +451,19 @@ class Windows:
             time.sleep(0.1)
         if operation in {"wait_visible", "wait_exists"}:
             return True
-        if operation in {"click", "double_click", "right_click", "hover", "bounds", "screenshot", "highlight"}:
+        if operation in {"click", "double_click", "right_click", "middle_click", "hover", "bounds", "screenshot", "highlight"}:
             rect = item.rectangle()
             bounds = Region(rect.left, rect.top, rect.width(), rect.height())
             if operation == "bounds":
                 return (bounds.x, bounds.y, bounds.width, bounds.height)
             if operation == "highlight":
                 return self.highlight(bounds)
-            if operation == "click" and hasattr(item, "invoke"):
+            held, across = options.get("held"), offset(options["at"]) if options.get("at") else (0, 0)
+            if operation == "click" and not held and not any(across) and hasattr(item, "invoke"):
                 item.invoke()
                 return None
-            return self.mouse(operation, *bounds.center)
+            with self.holding(held):
+                return self.mouse(operation, *(round(middle + shift) for middle, shift in zip(bounds.center, across)))
         if operation in {"read_text", "read_value"}:
             return item.get_value() if operation == "read_value" and hasattr(item, "get_value") else item.window_text()
         if operation in {"check", "uncheck"}:

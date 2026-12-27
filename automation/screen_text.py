@@ -7,12 +7,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from app.bootstrap import ROOT
 from .errors import AutomationError
 from .geometry import Region
 
 READER = Path(__file__).with_name("screen_text.ps1")
 LANGUAGES = {"tur": "tr", "eng": "en", "deu": "de", "fra": "fr", "spa": "es"}
 LARGEST, ENLARGED = 10000, 2
+BUNDLED = ROOT / "runtime/tesseract/tesseract.exe"
 
 
 def folded(text):
@@ -51,7 +53,7 @@ def union(boxes):
 
 class ScreenText:
     def __init__(self):
-        self.process = None
+        self.process, self.lacking = None, set()
 
     def close(self):
         if self.process:
@@ -74,8 +76,18 @@ class ScreenText:
         with tempfile.TemporaryDirectory(prefix="xtudio-text-") as folder:
             path = Path(folder) / "screen.png"
             write_image(path, image)
-            found = self.tesseract(executable, path, lang) if executable else self.windows(path, lang)
+            found = self.tesseract(executable, path, lang) if executable else self.local(path, lang)
         return [[(text, (x / factor, y / factor, width / factor, height / factor)) for text, x, y, width, height in row] for row in found]
+
+    def local(self, path, lang):
+        if not BUNDLED.is_file():
+            return self.windows(path, lang)
+        if not self.lacking & {lang, None}:
+            try:
+                return self.windows(path, lang)
+            except AutomationError:
+                self.lacking.add(lang)
+        return self.tesseract(BUNDLED, path, lang)
 
     def windows(self, path, lang):
         if os.name != "nt":
@@ -96,11 +108,16 @@ class ScreenText:
 
     @staticmethod
     def tesseract(executable, path, lang):
-        done = subprocess.run([executable, str(path), "stdout", "-l", lang or "eng", "tsv"], capture_output=True, text=True, encoding="utf-8", timeout=20)
+        own, home = executable == BUNDLED, None
+        if own:
+            home = BUNDLED.parent / "tessdata"
+            lang = "+".join(name for name in dict.fromkeys((lang, "tur", "eng")) if name and (home / f"{name}.traineddata").is_file())
+        done = subprocess.run([str(executable), "stdin", "stdout", *(["--tessdata-dir", home.name] if own else []), "-l", lang or "eng", "tsv"], input=path.read_bytes(),
+                              capture_output=True, timeout=30, cwd=BUNDLED.parent if own else None, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if done.returncode:
-            raise AutomationError(done.stderr.strip())
+            raise AutomationError(done.stderr.decode("utf-8", "replace").strip())
         rows = {}
-        for row in csv.DictReader(io.StringIO(done.stdout), delimiter="\t", quoting=csv.QUOTE_NONE):
+        for row in csv.DictReader(io.StringIO(done.stdout.decode("utf-8", "replace")), delimiter="\t", quoting=csv.QUOTE_NONE):
             if (row.get("text") or "").strip():
                 key = tuple(row[name] for name in ("block_num", "par_num", "line_num"))
                 rows.setdefault(key, []).append([row["text"], *(int(row[name]) for name in ("left", "top", "width", "height"))])
