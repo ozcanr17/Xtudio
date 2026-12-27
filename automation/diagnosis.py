@@ -4,14 +4,20 @@ import re
 
 from app.language import tr
 from app.projects.project import read_json
+from .messages import describe
 
 HISTORY = 30
 SOURCES = {
     "site": tr("Site değişmiş"), "server": tr("Sorun sitede"), "network": tr("Bağlantı sorunu"), "page": tr("Beklenen sayfa açık değil"), "cover": tr("Sayfada bir engel var"),
-    "image": tr("Görsel ekranda farklı"), "absent": tr("Görsel ekranda yok"), "object": tr("Nesne artık tek değil"), "test": tr("Testte düzeltilecek bir şey var"), "slow": tr("Site yavaş kalmış"),
+    "image": tr("Görsel ekranda farklı"), "absent": tr("Görsel ekranda yok"), "object": tr("Seçici tek nesneyi göstermiyor"), "test": tr("Testte düzeltilecek bir şey var"), "slow": tr("Site yavaş kalmış"),
     "computer": tr("Bu bilgisayardan kaynaklanıyor"), "app": tr("Xtudio’dan kaynaklanıyor"), "value": tr("Sayfadaki değer değişmiş"),
     "busy": tr("Nesne şu an kullanılamıyor"), "hidden": tr("Nesne sayfada gizli"), "unknown": tr("Neden kesin değil"),
 }
+OWNERS = {"test": tr("Test"), "target": tr("Test edilen site veya program"), "network": tr("İnternet bağlantısı veya adres"), "computer": tr("Bu bilgisayar"), "app": tr("Xtudio"),
+          "unknown": tr("Kesin değil")}
+OWNER = {"site": "target", "server": "target", "value": "target", "slow": "target", "cover": "target", "page": "test"}
+EITHER = {"object", "absent", "image", "hidden", "busy"}
+RAISED = re.compile(r"^(StepError|ProjectError|ValueError|ComputerError|OSError|PermissionError|FileNotFoundError|TargetError|Mismatch|MissingTarget|AmbiguousTarget|StillThere|NoPage): ")
 OWN = re.compile(r"^(?:TypeError|AttributeError|KeyError|IndexError|NameError|UnboundLocalError|RecursionError|ImportError|ModuleNotFoundError)\b")
 MISSING = re.compile(r"Missing web target|to be visible|not visible|Timeout [\d.]+ms exceeded|TimeoutError")
 
@@ -79,6 +85,11 @@ def heading(verdict):
     return label if verdict.get("sure") or verdict.get("source") == "unknown" else tr("Büyük olasılıkla: {}", label)
 
 
+def origin(verdict):
+    source = verdict.get("source")
+    return OWNERS[OWNER.get(source) or (("target" if verdict.get("passed") else "test") if source in EITHER else source if source in OWNERS else "unknown")]
+
+
 def lost(result):
     return result.get("status") == "FAIL" and "actual" in result and result["actual"] is None
 
@@ -88,7 +99,28 @@ def diagnose(step, result, former=None, page=None, click=None):
     verdict = network(message) or outside(message) or environment(message, former, result)
     verdict = verdict or test_error(message, former, page, step) or image(message, former, result)
     verdict = verdict or value(result, former, step, page) or web(message, former, page, step, click)
-    return (verdict or unknown(former, step)).data(former)
+    return (verdict or raised(message, former) or unknown(former, step)).data(former)
+
+
+def raised(message, former):
+    kind = found[1] if (found := RAISED.search(message)) else ""
+    advice = describe(message).advice
+    if kind in {"StepError", "ProjectError", "ValueError", "NoPage"}:
+        return Verdict("test", tr("Adım bu hâliyle çalışamaz. İşleminde, nesnesinde veya değerinde düzeltilecek bir şey var."), *(advice or [tr("Adımı aç, işlemini ve değerini kontrol et.")]), sure=True)
+    if kind in {"ComputerError", "OSError", "PermissionError", "FileNotFoundError"}:
+        return Verdict("computer", tr("Adımın gerektirdiği dosya, ekran, tarayıcı veya Windows bileşeni bu bilgisayarda kullanılamadı."), *(advice or [tr("Eksik olanı hazırlayıp testi yeniden çalıştır.")]), sure=True)
+    if kind == "TargetError":
+        return Verdict("site", tr("Site veya program adımı kabul etmedi ya da yarım bıraktı."), *(advice or [tr("Aynı işi elinle dene. Orada da olmuyorsa testin gerçek bir hata bulmuş olabilir.")]))
+    if kind == "Mismatch":
+        return Verdict("value" if former else "test", tr("Okunan yazı, adımın beklediği biçimde değil."), *(advice or [tr("Sayfadaki yazıya bakıp adımdaki değeri düzelt.")]))
+    if kind == "StillThere":
+        return Verdict("site" if former else "unknown", tr("Nesnenin gitmesi bekleniyordu ama yerinde duruyor."), *(advice or [tr("Geç kayboluyorsa adımın en çok bekleme süresini artır.")]))
+    if kind == "AmbiguousTarget":
+        return Verdict("object", tr("Adımın aradığı şey birden çok yere uyuyor.") + (tr(" Son geçtiğinde tekti.") if former else ""), *(advice or [tr("Nesneyi yeniden seç.")]), sure=True)
+    if kind == "MissingTarget":
+        return Verdict("site" if former else "test", tr("Adımın aradığı şey yerinde değil.") + (tr(" Daha önce bulunuyordu.") if former else ""),
+                       *(advice or [tr("Ekran görüntüsünde doğru yerin açık olduğuna bak, sonra nesneyi yeniden seç.")]))
+    return None
 
 
 def network(message):
@@ -113,24 +145,27 @@ def outside(message):
 def environment(message, former, result):
     if re.search(r"browser has been closed|Target .*closed|Browser closed", message):
         return Verdict("computer", tr("Test sürerken tarayıcı penceresi kapandı."), tr("Test bitene kadar tarayıcı penceresini açık bırak."), sure=True)
+    if message.startswith("Frozen:"):
+        return Verdict("server", tr("Sayfa dondu ve yanıt vermedi. Test bu yüzden sürdürülemedi."), tr("Sayfayı kendi tarayıcında aç. Orada da donuyorsa siteyi yönetenlere haber ver."),
+                       tr("Orada açılıyorsa açık programları azaltıp testi yeniden çalıştır."))
     if re.search(r"(?:Target|Page) crashed", message):
         return Verdict("computer", tr("Tarayıcının sekmesi çöktü. Genelde bellek dolunca veya sayfa çok ağır olunca olur. Test veya site değişmiş değil."),
                        tr("Açık programları azaltıp testi yeniden çalıştır."), tr("Aynı sayfada hep oluyorsa Ayarlar’dan başka bir tarayıcı seçip dene."), sure=True)
     if re.search(r"Monitor \d+ is unavailable|Another Studio execution|audio endpoint|Tesseract|OCR language", message, re.I):
-        return Verdict("computer", tr("Adımın gerektirdiği ekran, ses aygıtı veya Windows bileşeni bu bilgisayarda hazır değil."), sure=True)
+        return Verdict("computer", tr("Adımın gerektirdiği ekran, ses aygıtı veya Windows bileşeni bu bilgisayarda hazır değil."), *describe(message).advice, sure=True)
     return None
 
 
 def test_error(message, former, page, step):
     if re.search(r"Variable is not defined|Environment variable|Unknown \w+ reference|Unknown action|Library|Path escapes|Veri dosyası|Data file|requires a target|boş\.|empty", message):
-        return Verdict("test", tr("Adım, projede olmayan bir kayda, dosyaya veya değere bakıyor. Siteyle ilgisi yok."), sure=True)
+        return Verdict("test", tr("Adım, projede olmayan bir kayda, dosyaya veya değere bakıyor. Siteyle ilgisi yok."), *(describe(message).advice or [tr("Adımı aç, eksik kaydı veya değeri düzelt.")]), sure=True)
     options = (page.get("object") or {}).get("options")
     if options is not None and "did not find some options" in message:
         listed = ", ".join(options[:6]) + ("…" if len(options) > 6 else "")
         return Verdict("site" if former and former.get("stamp") == stamp(step) else "test", tr("“{}” seçeneği listede yok. Listede şunlar var: {}.", text_of((step.get("params") or {}).get("value", "")), listed or tr("hiçbir seçenek")),
                        tr("Adımda listedeki seçeneklerden birini seç."), sure=True)
     if re.search(r"not an <input>|option being selected|did not find some options", message):
-        return Verdict("test", tr("Adımdaki işlem veya seçenek bu nesneye uymuyor."), tr("Sağdaki panelden işlemi ve değeri kontrol et."))
+        return Verdict("test", tr("Adımdaki işlem veya seçenek bu nesneye uymuyor."), tr("Adımı aç, işlemini ve değerini kontrol et."), sure=True)
     return None
 
 
@@ -138,7 +173,7 @@ def image(message, former, result):
     if re.search(r"Image file is unavailable|Could not read image|Invalid image", message):
         return Verdict("test", tr("Adımın aradığı görselin dosyası projede yok veya açılamıyor. Siteyle ilgisi yok."), tr("Görseller ekranında görseli yeniden al veya adımda başka bir görsel seç."), sure=True)
     if "Image is still" in message:
-        return Verdict("unknown", tr("Görselin kaybolması bekleniyordu ama ekranda durmaya devam etti."))
+        return Verdict("site" if former else "unknown", tr("Görselin kaybolması bekleniyordu ama ekranda durmaya devam etti."), tr("Geç kayboluyorsa adımın en çok bekleme süresini artır."))
     if not re.search(r"(?:^|: )(?:Image (?:is|was|did|matched)\b|OCR text was not found)", message):
         return None
     if former.get("screen") and result.get("screen") and former["screen"] != result["screen"]:
@@ -150,7 +185,7 @@ def image(message, former, result):
         return Verdict("image", tr("Görsele çok benzeyen bir yer var, benzerlik %{}. Rengi, yazısı veya boyutu biraz değişmiş.", percent),
                        tr("Yeni görünüm doğruysa görseli Görseller ekranında yeniden al."))
     if "OCR" in message:
-        return Verdict("unknown", tr("Beklenen yazı bu adımda ekranda okunamadı."))
+        return Verdict("site" if former else "unknown", tr("Beklenen yazı bu adımda ekranda okunamadı."), tr("Yazı ekran görüntüsünde görünüyorsa adımda daha dar bir ekran bölgesi seç."))
     return Verdict("absent", tr("Testin beklediği görsel bu adımda ekranda değildi.") + (tr(" Daha önce görünüyordu.") if former else ""),
                    tr("Görselin burada görünmemesi artık doğruysa bu adımı kaldırabilirsin."), sure=True)
 
@@ -163,13 +198,22 @@ def quoted(item):
     return f"“{found}”" if (found := text_of(item)) else tr("boş")
 
 
+def compare_with(step):
+    action = str(step.get("action"))
+    if action == "assert.pdf_text":
+        return tr("PDF’i açıp yazının nasıl geçtiğine bak. Okunan yazı Teknik ayrıntı bölümündedir.")
+    if action == "assert.request":
+        return tr("Beklenen değeri servisin yanıtıyla karşılaştır. Alanın adını da kontrol et.")
+    return tr("Beklenen değeri ekran görüntüsüyle karşılaştır.")
+
+
 def value(result, former, step, page):
     if result.get("status") != "FAIL" or "actual" not in result or lost(result) and page.get("url"):
         return None
     if former and former.get("stamp") != result.get("stamp"):
-        return Verdict("test", tr("Bu kontrol son geçtiğinden beri değiştirilmiş. Yeni beklenen değer sayfadakiyle uyuşmuyor."), tr("Beklenen değeri ekran görüntüsüyle karşılaştır."))
+        return Verdict("test", tr("Bu kontrol son geçtiğinden beri değiştirilmiş. Yeni beklenen değer sayfadakiyle uyuşmuyor."), compare_with(step))
     if "expected" in former and former["expected"] != result.get("expected"):
-        return Verdict("test", tr("Beklenen değer son geçtiğindekiyle aynı değil. Değer bir değişkenden veya dosyadan geliyor olabilir."), tr("Beklenen değeri ekran görüntüsüyle karşılaştır."))
+        return Verdict("test", tr("Beklenen değer son geçtiğindekiyle aynı değil. Değer bir değişkenden veya dosyadan geliyor olabilir."), compare_with(step))
     if isinstance(result.get("expected"), bool) and (result["actual"] is None or isinstance(result["actual"], bool)):
         return Verdict("site" if former else "unknown", tr("Bu kontrol daha önce geçiyordu, sayfanın durumu şimdi farklı. Testin sitede gerçek bir hata bulmuş olabilir.") if former else
                        tr("Sayfa bu adımda beklenen durumda değildi. Testin sitede gerçek bir hata bulmuş olabilir."))
@@ -181,7 +225,7 @@ def value(result, former, step, page):
                        tr("Değişiklik bekleniyorsa adımdaki değeri güncelle."), tr("Beklenmiyorsa testin sitede gerçek bir hata bulmuş olabilir."), sure=True)
     return None if result.get("message") and MISSING.search(str(result["message"])) else Verdict(
         "site" if former else "test", tr("Bu kontrol daha önce geçiyordu, sayfanın durumu şimdi farklı.") if former else tr("Bu kontrol henüz hiç geçmedi. Beklenen değer baştan yanlış yazılmış olabilir."),
-        tr("Değişiklik bekleniyorsa adımdaki değeri güncelle.") if former else tr("Beklenen değeri ekran görüntüsüyle karşılaştır."),
+        tr("Değişiklik bekleniyorsa adımdaki değeri güncelle.") if former else compare_with(step),
         tr("Beklenmiyorsa testin sitede gerçek bir hata bulmuş olabilir.") if former else "")
 
 

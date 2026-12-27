@@ -1,7 +1,6 @@
 import json
 import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -134,7 +133,7 @@ class FeedbackTests(StudioCase):
         self.assertFalse(steps.grid.isColumnHidden(SHOT))
         sheet, = self.sheets(lambda: click(steps.grid, self.badge(steps.grid, 0, 4)))
         self.assertIn("1. adım", sheet.windowTitle())
-        for text in ("Nesne sayfada bulunamadı", "Tıklayarak Seç", "1,2 sn", "Missing web target"):
+        for text in ("Nesne sayfada bulunamadı", "Tıklayarak seç", "1,2 sn", "Missing web target"):
             self.assertIn(text, sheet.summary)
         self.assertTrue(sheet.preview.path and sheet.detail.isHidden())
         copy = next(control for control in sheet.findChildren(QPushButton) if control.text() == "Kopyala")
@@ -181,6 +180,21 @@ class FeedbackTests(StudioCase):
             footer.note_menu(QPoint(2, 2))
         self.assertTrue({"Hepsini kopyala", "Kopyala"} <= set(labels))
         self.assertIn("'Combo'", footer.everything())
+        self.assertEqual(len(list(Path(self.config.name).glob("hata-raporu *.txt"))), 1)
+
+    def test_the_same_error_leaves_one_report(self):
+        for _ in range(3):
+            try:
+                raise ValueError("parola: cokgizli99")
+            except ValueError as error:
+                self.studio.unexpected(ValueError, error, error.__traceback__)
+        reports = list(Path(self.config.name).glob("hata-raporu *.txt"))
+        self.assertEqual(len(reports), 1)
+        text = reports[0].read_text(encoding="utf-8")
+        self.assertIn("Xtudio", text)
+        self.assertIn("ValueError", text)
+        self.assertNotIn("cokgizli99", text)
+        self.assertIn(reports[0].name, self.studio.footer.everything())
 
     def test_recording_reopens_a_closed_browser_by_itself(self):
         inspector, sent = self.studio.inspector, []

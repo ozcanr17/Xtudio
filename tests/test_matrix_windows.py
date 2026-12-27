@@ -14,7 +14,7 @@ from automation import passwords
 APART, PARTS = "XTUDIO_TEST_DESKTOP", 3
 table = Table()
 yes, no, edge = table.yes, table.no, table.edge
-MISSING, MANY = "bulunamadı", "nesnesiyle eşleşti"
+MISSING, MANY = "bulunamadı", "nesneye uyuyor"
 CALM = {"exists", "visible", "enabled", "checked", "selected", "read_text", "read_value", "bounds", "options", "window_exists", "text", "text_contains", "value", "wait_visible", "wait_exists", "not_exists", "disabled"}
 
 

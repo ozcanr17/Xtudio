@@ -37,7 +37,7 @@ class ColorAndLabelTests(unittest.TestCase):
         self.assertEqual(fields - set(FIELD_NAMES), set())
 
     def test_engine_errors_are_explained(self):
-        self.assertIn("eşleşti", explain("AmbiguousTarget: Locator matched 3 elements: {}"))
+        self.assertIn("nesneye uyuyor", explain("AmbiguousTarget: Locator matched 3 elements: {}"))
         self.assertIn("süresi doldu", explain("TimeoutError: Locator.click: Timeout 900ms exceeded.\nCall log:"))
         self.assertEqual(explain(AssertionFailure("a", "b")), "Beklenen: a. Bulunan: b.")
 

@@ -158,7 +158,7 @@ class CodeTests(unittest.TestCase):
                 line = f"if {owner}.{item.example[3:]}\n    pass" if header else f"{owner}.{item.example}"
                 with self.subTest(line):
                     messages = [issue.message for issue in parse(line, names)[1]]
-                    self.assertEqual([message for message in messages if "alanını doldurun" not in message], [])
+                    self.assertEqual([message for message in messages if "alanını doldur." not in message], [])
 
     def test_missing_object_keeps_the_old_spelling(self):
         self.assertEqual(render(new_step("object.click", "web.yok"), self.names()), 'action("object.click", "web.yok")')

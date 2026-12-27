@@ -4,7 +4,7 @@ from action_matrix import Table, WebBench
 
 table = Table()
 yes, no, edge = table.yes, table.no, table.edge
-MISSING, MANY = "sayfada bulunamadı", "nesneyle eşleşti"
+MISSING, MANY = "sayfada bulunamadı", "nesneye uyuyor"
 
 
 def said(text, field="son"):

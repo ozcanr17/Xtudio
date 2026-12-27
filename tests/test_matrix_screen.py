@@ -149,7 +149,7 @@ LEFT, RIGHT, MIDDLE = (2, 4), (8, 16), (32, 64)
 TEXT, CORNER = [390, 90, 330, 160], [0, 0, 380, 260]
 yes("vision.find", "düğme bulunur", "images.kaydet", wanted=at("kaydet"))
 no("vision.find", "ekranda yok", "images.yabanci", said="görsel ekranda bulunamadı")
-no("vision.find", "iki yerde aynı düğme", "images.sil", said="Birden fazla")
+no("vision.find", "iki yerde aynı düğme", "images.sil", said="2 yerde var")
 no("vision.find", "çok soluk düğme eşleşmez", "images.gonder", said="görsel ekranda bulunamadı", timeout=.4)
 edge("vision.find", "sonradan çıkan", "images.kaydet", before=lambda bench: (shown("bos")(bench), changed(.5, "ilk")(bench)), wanted=at("kaydet"))
 edge("vision.find", "ekran %125 ölçekli, simge", "images.top", before=shown("buyuk"), wanted=lambda bench, match: abs(match.x - 1154) <= 2 and abs(match.scale - 1.25) < .06)

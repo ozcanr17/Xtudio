@@ -27,12 +27,32 @@ def unmet(action, expected, actual, target=""):
     return STATES.get(name, "") if actual is not None and (expected or name in {"not_exists", "hidden", "disabled"}) else ""
 
 
+def named(error):
+    return f"{type(error).__name__}: {error}"
+
+
 class AutomationError(RuntimeError):
-    """An operation could not be performed safely."""
+    pass
+
+
+class StepError(AutomationError):
+    pass
+
+
+class ComputerError(AutomationError):
+    pass
+
+
+class TargetError(AutomationError):
+    pass
+
+
+class Mismatch(AutomationError):
+    pass
 
 
 class MissingTarget(AutomationError):
-    """The requested object was not found."""
+    pass
 
 
 class NoPage(AutomationError):
@@ -61,11 +81,11 @@ class BrowserGone(AutomationError):
 
 
 class AmbiguousTarget(AutomationError):
-    """More than one candidate matched a single-target operation."""
+    pass
 
 
 class Cancelled(AutomationError):
-    """The operator requested cancellation."""
+    pass
 
 
 class AssertionFailure(AssertionError):
