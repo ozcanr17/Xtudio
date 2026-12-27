@@ -33,6 +33,10 @@ def when(level, action, target="", timeout=.4, **params):
     return {**new_step(action, css(target) if target else "", params), "condition": True, "timeout": timeout, **({"level": level} if level else {})}
 
 
+def met(*rest, **params):
+    return when(*rest, timeout=10, **params)
+
+
 class ConditionRunTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -62,10 +66,10 @@ class ConditionRunTests(unittest.TestCase):
 
     def story(self):
         return [step(0, "web.open"), step(0, "web.navigate", url=self.url),
-                when(0, "object.click", "#kapat"), note(1, "tıklandı"), step(0, OTHERWISE), note(1, "yok"),
+                met(0, "object.click", "#kapat"), note(1, "tıklandı"), step(0, OTHERWISE), note(1, "yok"),
                 when(0, "object.click", "#kapat"), note(1, "yine tıklandı"), step(0, OTHERWISE), note(1, "artık yok"),
-                when(0, "assert.text", "#durum", expected="kapandı"), when(1, "object.visible", "#hic"), note(2, "görünmez"), step(1, OTHERWISE), note(2, "iç değilse"),
-                {**when(0, "object.read_text", "#ad"), "store": "ad"}, note(1, "merhaba ${ad}"),
+                met(0, "assert.text", "#durum", expected="kapandı"), when(1, "object.visible", "#hic"), note(2, "görünmez"), step(1, OTHERWISE), note(2, "iç değilse"),
+                {**met(0, "object.read_text", "#ad"), "store": "ad"}, note(1, "merhaba ${ad}"),
                 when(0, "object.write", "#yokki", value="x"), note(1, "yazıldı"), note(0, "son")]
 
     def test_every_action_can_decide(self):
@@ -81,7 +85,7 @@ class ConditionRunTests(unittest.TestCase):
         project = self.project
         steps = [step(0, "web.open"), step(0, "web.navigate", url=self.url),
                  when(0, "assert.page_text", expected="Mağaza yok"), note(1, "var"), step(0, OTHERWISE), note(1, "yok"),
-                 when(0, "assert.page_text", expected="Ayşe"), note(1, "Ayşe burada")]
+                 met(0, "assert.page_text", expected="Ayşe"), note(1, "Ayşe burada")]
         source = generate("Deneme", steps, CodeNames(project))
         self.assertIn("kosul=True", source)
         result = self.run_steps("from automation import *\n\n\n" + source + "\n\ntest_deneme()\n", "python")

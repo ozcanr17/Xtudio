@@ -66,6 +66,8 @@ class ScreenTests(StudioCase):
         editor = self.write(*steps)
         self.studio.resize(1280, 720)
         QTest.qWait(60)
+        if self.studio.width() < 1280:
+            self.skipTest("Ekran 1280 noktadan dar")
         self.assertFalse(editor.steps.grid.isColumnHidden(1))
         editor.steps.results = {step["id"]: {"id": step["id"], "status": "PASS"} for step in editor.steps.steps}
         editor.steps.refresh()

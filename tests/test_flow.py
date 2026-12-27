@@ -253,6 +253,8 @@ class FlowPageTests(StudioCase):
     def test_columns_follow_the_text_and_the_header(self):
         grid = self.opened(new_step("runtime.wait", params={"seconds": 1})).steps.grid
         self.addCleanup(StepTable.chosen.clear)
+        if grid.isColumnHidden(1):
+            self.skipTest("Ekran dar")
         columns = [column for column in range(grid.columnCount()) if not grid.isColumnHidden(column)]
         width = lambda: [grid.columnWidth(column) for column in columns]
         before = width()

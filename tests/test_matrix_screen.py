@@ -18,6 +18,7 @@ button{border:0;border-radius:6px;font:16px 'Segoe UI';color:#fff;background:#23
 <p style="left:400px;top:100px">Sipariş numarası: 48213</p><p style="left:400px;top:150px">İĞÜŞÖÇ ığüşöç</p><p style="left:400px;top:200px">Toplam 1.249,50 TL</p>
 <p style="left:700px;top:300px">Ayrıntılar</p><p style="left:700px;top:380px">Ayrıntılar</p><div style="left:900px;top:100px;width:120px;height:80px;background:#2e7d32"></div>
 <div style="left:900px;top:500px;width:46px;height:46px;border-radius:23px;background:radial-gradient(#ffb300,#7a1fa2)"></div>"""
+READING = {"vision.ocr", "vision.find_text", "vision.click_text", "vision.wait_text", "assert.ocr"}
 CENTRES = {"kaydet": (170, 122), "top": (923, 523)}
 
 
@@ -284,6 +285,11 @@ class ScreenActionMatrix(Bench):
         clipboard.start()
         self.addCleanup(clipboard.stop)
         self.runtime.windows.tapped = 0
+
+    def examine(self, case):
+        if case.action in READING and self.runtime.vision.reader.readers < 2:
+            self.skipTest("Turkce yazi okuyucu yok")
+        super().examine(case)
 
     def swap(self, name, value):
         change = patch(name, value)

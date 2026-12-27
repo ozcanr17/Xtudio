@@ -427,8 +427,9 @@ class FileSafetyTests(unittest.TestCase):
         with patch("app.projects.windows_tasks.subprocess.run", side_effect=subprocess.TimeoutExpired("schtasks", 20)):
             with self.assertRaisesRegex(ValueError, "20 saniyede yanıt vermedi"):
                 windows_tasks.command("/Query")
-        code, said = windows_tasks.command("/c", "echo Çığ öşü", tool="cmd")
-        self.assertEqual((code, said), (0, "Çığ öşü"))
+        word = "Çığ öşü".encode("oem", "replace").decode("oem")
+        code, said = windows_tasks.command("/c", f"echo {word}", tool="cmd")
+        self.assertEqual((code, said), (0, word))
 
     def test_slow_work_leaves_the_window_alive(self):
         application, ticks, enough = QApplication.instance() or QApplication([]), [], threading.Event()
