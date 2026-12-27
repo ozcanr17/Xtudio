@@ -767,8 +767,17 @@ def describe_step(step):
     return describe(step.get("action", ""), step.get("params"), IMAGE_NAMES if is_image(step.get("target")) else ())
 
 
+@lru_cache(maxsize=1)
+def by_action():
+    found = {}
+    for operation in registry().values():
+        for action in dict.fromkeys(operation.actions.values()):
+            found.setdefault(action, []).append(operation)
+    return found
+
+
 def describe(action, params, prefer=()):
-    matches = [(operation, values) for operation in registry().values()
+    matches = [(operation, values) for operation in by_action().get(action, ())
                if (values := operation.read(action, params or {})) is not None]
     matches.sort(key=lambda match: (match[0].name not in prefer, not match[0].fixed))
     return matches[0] if matches else (None, None)

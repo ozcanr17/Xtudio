@@ -8,6 +8,7 @@ from app.language import tr
 from app.projects import schedules, windows_tasks
 from app.ui.components.placement import explain_with
 from app.ui.components.sheet import ask
+from app.ui.components.waiting import waited
 from app.ui.components.theme import scaled
 from app.ui.components.widgets import Splitter, button, combo, glyph_button, heading, muted, set_flag
 from app.ui.editors.editors import Editor
@@ -40,7 +41,7 @@ def store_plan(studio, plans, plan, former=None):
         schedules.save(project, found)
         return found
 
-    saved = studio.call(write)
+    saved = studio.call(lambda: waited(write)) if plan["windows"] or former and former["windows"] else studio.call(write)
     studio.test_list.refresh()
     return saved
 
@@ -58,7 +59,7 @@ def remove_plan(studio, plan):
             windows_tasks.unregister(plan)
         schedules.save(studio.project, [item for item in schedules.load(studio.project) if item["id"] != plan["id"]])
 
-    studio.call(write)
+    studio.call((lambda: waited(write)) if plan["windows"] else write)
     studio.test_list.refresh()
     return True
 
@@ -406,8 +407,10 @@ class ScheduleEditor(Editor):
         if self.form.problem():
             return False
         self.busy = True
-        saved = store_plan(self.studio, self.plans, plan, None if draft else self.plan())
-        self.busy = False
+        try:
+            saved = store_plan(self.studio, self.plans, plan, None if draft else self.plan())
+        finally:
+            self.busy = False
         if saved is None:
             return False
         if draft:

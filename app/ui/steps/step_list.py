@@ -172,26 +172,31 @@ class StepCommands:
 
     def folded(self, rows):
         self.grid.inner = {}
-        if not any(map(is_header, self.steps)) and not any(map(self.steps_inside, self.steps)):
-            yield from rows
-            return
-        guides = rails(self.steps, self.hidden_rows())
+        guides = self.guides()
         for index, (cells, note) in enumerate(rows):
-            step, fold = self.steps[index], "plain"
-            cells[1].guide = cells[2].guide = guides[index]
-            if step.get("action") == OTHERWISE and (owner := owner_of(self.steps, index)) is not None:
-                cells[2].text = tr("{}. adımdaki koşul sağlanmazsa", owner + 1)
-            if is_header(step):
-                size = block_end(self.steps, index) - index - 1
-                fold = "empty" if not size else "closed" if step["id"] in self.closed else "open"
-                told_size = tr("içi boş") if not size else tr("içinde {} adım", size)
-                cells[3].text = " · ".join(filter(None, (cells[3].text, told_size)))
-            if inside := self.steps_inside(step):
-                fold = self.fold_state(step)
-                if fold == "open":
-                    cells[1].guide = cells[2].guide = self.peek(index, step, inside, guides[index])
-            cells[1].fold = cells[2].fold = fold
+            if guides:
+                self.fold_cells(index, cells, guides[index])
             yield cells, note
+
+    def guides(self):
+        layered = any(map(is_header, self.steps)) or any(map(self.steps_inside, self.steps))
+        return rails(self.steps, self.hidden_rows()) if layered else None
+
+    def fold_cells(self, index, cells, guide):
+        step, fold = self.steps[index], "plain"
+        cells[1].guide = cells[2].guide = guide
+        if step.get("action") == OTHERWISE and (owner := owner_of(self.steps, index)) is not None:
+            cells[2].text = tr("{}. adımdaki koşul sağlanmazsa", owner + 1)
+        if is_header(step):
+            size = block_end(self.steps, index) - index - 1
+            fold = "empty" if not size else "closed" if step["id"] in self.closed else "open"
+            told_size = tr("içi boş") if not size else tr("içinde {} adım", size)
+            cells[3].text = " · ".join(filter(None, (cells[3].text, told_size)))
+        if inside := self.steps_inside(step):
+            fold = self.fold_state(step)
+            if fold == "open":
+                cells[1].guide = cells[2].guide = self.peek(index, step, inside, guide)
+        cells[1].fold = cells[2].fold = fold
 
     def steps_inside(self, step):
         return ()

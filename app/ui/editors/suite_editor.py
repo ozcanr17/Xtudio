@@ -1,4 +1,3 @@
-import json
 import time
 from pathlib import Path
 
@@ -6,13 +5,13 @@ from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
-from app.language import tr
+from app.language import alphabetic, tr
 from app.projects.project import read_json
 from app.projects.run_history import runs
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import CodeEdit, Menu, button, combo, format_json, glyph_button, heading, muted
 from app.ui.editors.case_editor import CaseHeader
-from app.ui.editors.editors import Editor
+from app.ui.editors.editors import Editor, parsed
 from app.ui.editors.run_fields import CAPTION, RunFields
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.steps.result_sheet import found_values, page_info, show_result, told
@@ -62,7 +61,7 @@ class SuiteEditor(Editor):
         self.inspector, self.locked, self.running = inspector, False, False
         self.cases = list(self.data.get("cases", []))
         self.progress, self.outcomes, self.expanded, self.places = {}, {}, set(), []
-        self.known = {item["id"]: (path, item) for path, item in project.catalog("test_cases")}
+        self.reread()
         self.names = TestNames(project, inspector) if inspector else None
         self.current, self.started, self.finished = "", 0, 0
         self.layout.setContentsMargins(0, 0, 0, 0)
@@ -420,11 +419,22 @@ class SuiteEditor(Editor):
             self.cases.insert(place + direction, self.cases.pop(place))
             self.changed_cases(place + direction)
 
+    def reread(self):
+        self.known = {item["id"]: (path, item) for path, item in self.project.catalog("test_cases")}
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        former = self.known
+        self.reread()
+        if self.known != former:
+            self.refresh()
+
     def free_cases(self):
+        self.reread()
         return [(identifier, item["name"]) for identifier, (_, item) in self.known.items() if identifier not in self.cases]
 
     def open_add(self):
-        menu, free = Menu(parent=self), sorted(self.free_cases(), key=lambda entry: entry[1].casefold())
+        menu, free = Menu(parent=self), sorted(self.free_cases(), key=lambda entry: alphabetic(entry[1]))
         for identifier, name in free:
             menu.addAction(name, lambda identifier=identifier: self.add(identifier))
         if len(free) > 1:
@@ -459,7 +469,7 @@ class SuiteEditor(Editor):
 
     def save(self):
         if self.dirty:
-            details = json.loads(self.details.toPlainText() or "{}")
+            details = parsed(self.details.toPlainText() or "{}")
             if not isinstance(details, dict):
                 raise ValueError(tr("Gelişmiş ayarlar bir JSON nesnesi olmalı."))
             if not self.name.text().strip():

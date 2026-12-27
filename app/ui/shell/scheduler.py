@@ -2,10 +2,14 @@ import datetime as dt
 
 from PySide6.QtCore import QObject, QTimer
 
+from app.bootstrap import work_folder
 from app.language import tr
 from app.projects import schedules
 from app.ui.components.labels import status_label
+from app.ui.components.sheet import notify
 from automation.messages import explain
+
+SHOWN = 10
 
 
 class Scheduler(QObject):
@@ -19,7 +23,7 @@ class Scheduler(QObject):
 
     def check(self, now=None):
         now = now or dt.datetime.now()
-        if self.studio.project:
+        if self.studio.project and self.studio.claim and self.studio.claim.held:
             for plan in schedules.due(schedules.load(self.studio.project), self.since, now):
                 self.start(plan, asked=False)
         self.since = now
@@ -73,6 +77,16 @@ class Scheduler(QObject):
         self.studio.results_page.show_run(run)
         self.studio.pages.setCurrentWidget(self.studio.results_page)
         return True
+
+    def show_missed(self):
+        place = work_folder("logs") / schedules.MISSED
+        lines = place.read_text(encoding="utf-8", errors="replace").strip().splitlines() if place.is_file() else []
+        if lines:
+            self.studio.footer.message(tr("{} zamanlanmış koşu başlayamadı. Nedenini görmek için tıkla.", len(lines)), 0, True, place=lambda: self.tell_missed(place, lines))
+
+    def tell_missed(self, place, lines):
+        notify(self.studio, tr("Başlayamayan zamanlı koşular"), "\n".join(lines[-SHOWN:]), error=True)
+        place.unlink(missing_ok=True)
 
     def shut(self):
         self.timer.stop()

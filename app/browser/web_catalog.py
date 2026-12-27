@@ -525,9 +525,15 @@ class WebCatalog:
         self._past = [*self._past[1 - HISTORY_LIMIT:], self._snapshot()]
         self._future.clear()
 
+    def adopt(self, other):
+        self._remember()
+        self._past[-1]["whole"] = True
+        self.name, self.items, self.groups, self.deleted = other.name, other.items, other.groups, set(other.deleted)
+        self._index()
+
     def _restore(self, state):
         known = {item["id"] for item in state["items"]}
-        scanned = [item for item in self.items if item["id"] not in known and fingerprint(item) not in state["deleted"]]
+        scanned = [] if state.get("whole") else [item for item in self.items if item["id"] not in known and fingerprint(item) not in state["deleted"]]
         variables = {node["id"]: node.get("variable") or "" for node in self.groups.values()}
         current = self.groups
         self.groups = {key: dict(group) for key, group in state["groups"].items()}
@@ -559,8 +565,9 @@ class WebCatalog:
     def _travel(self, origin, other):
         if not origin:
             return False
-        other.append(self._snapshot())
-        self._restore(origin.pop())
+        state = origin.pop()
+        other.append({**self._snapshot(), "whole": state.get("whole", False)})
+        self._restore(state)
         return True
 
     @property

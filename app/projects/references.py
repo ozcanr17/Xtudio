@@ -51,10 +51,10 @@ def replace_in_code(source, changes):
         for line, start, end in code_references(source, old):
             if not any(row == line and start < stop and begin < end for row, begin, stop in edits):
                 edits[line, start, end] = new
-    lines = source.splitlines(keepends=True)
+    lines = source.split("\n")
     for (line, start, end), new in sorted(edits.items(), reverse=True):
         lines[line - 1] = lines[line - 1][:start] + new + lines[line - 1][end:]
-    return "".join(lines)
+    return "\n".join(lines)
 
 
 def code_files(project):

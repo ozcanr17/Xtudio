@@ -4,13 +4,13 @@ from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QFileDialog
 
-from app.projects.project import ProjectError, read_json, write_json
+from app.projects.project import ProjectError, read_json, set_aside, write_json
 from app.projects.references import affected_tests, rename_in_code
 from app.browser.web_catalog import WebCatalog, display_name
 from automation.operations import TYPES, element_type
 from app.language import tr
 from app.ui.objects.catalog_tree import NODE
-from app.ui.components.sheet import ask, prompt_text
+from app.ui.components.sheet import ask, choose, prompt_text
 from app.ui.components.widgets import Menu, show_fold, table_cell
 
 KINDS = {"site": tr("Site"), "page": tr("Sayfa"), "frame": tr("Çerçeve"), "dialog": tr("Site içi pencere"), "window": tr("Pencere"), "group": tr("Grup")}
@@ -68,6 +68,24 @@ class CatalogEditing:
                 self.project.save("configuration/web_catalog.json", self.web_catalog.document(self.replay_url))
             except (OSError, ValueError) as exc:
                 self.status.setText(tr("Katalog kaydedilemedi · {}", exc))
+        elif self.project:
+            self.warn_catalog()
+
+    def warn_catalog(self):
+        text = tr("Nesne kataloğu okunamadı, yeni nesneler kaydedilmiyor. Düzeltmek için tıkla.")
+        self.studio.footer.message(text, 0, True, place=self.repair_catalog)
+
+    def repair_catalog(self):
+        if self.project is None or self.catalog_writable:
+            return
+        answer = choose(self, tr("Nesne kataloğu okunamadı"), tr("Yeniden başlatırsan bozuk dosya yedeklenir ve boş bir katalog açılır. Testlerin ve adımlardaki nesnelerin değişmez."),
+                        (("new", tr("Yedekle ve yeniden başlat")), ("", tr("Şimdilik bırak"))), detail=self.catalog_problem, glyph="warning", role="logo")
+        path = self.project.path("configuration/web_catalog.json")
+        if answer == "new" and self.studio.call(lambda: not path.is_file() or set_aside(path)):
+            self.catalog_writable = True
+            self.persist_catalog()
+            self.status.setText("")
+            self.studio.footer.message(tr("Katalog yeniden başlatıldı, bozuk dosya aynı klasörde yedeklendi."), 8000)
 
     def flush_catalog(self):
         if self.catalog_timer.isActive():
@@ -164,7 +182,7 @@ class CatalogEditing:
         self.studio.save_all()
         tests = affected_tests(self.project, [node, *self.catalog.descendants(node)])
         for relative, name in tests:
-            menu.addAction(name.replace("&", "&&"), lambda path=relative: self.studio.show_resource(path))
+            menu.addAction(name.replace("&", "&&"), lambda path=relative: self.studio.open_editor(path))
         if not tests:
             menu.addAction(tr("Hiçbir testte kullanılmıyor")).setEnabled(False)
 
@@ -304,12 +322,12 @@ class CatalogEditing:
         path, _ = QFileDialog.getOpenFileName(self, tr("Katalog aç"), "", "JSON (*.json)")
         if path:
             catalog = self.studio.call(lambda: WebCatalog.from_document(read_json(Path(path))))
-            if catalog:
-                self.catalog = catalog
-                if self.engine == "web":
-                    self.web_catalog = catalog
+            if catalog and (not self.catalog.items or ask(self, tr("Kataloğu değiştir"), tr("Katalogdaki {} nesnenin yerine dosyadaki {} nesne gelsin mi?", len(self.catalog.items), len(catalog.items)),
+                                                          tr("Değiştir"), tr("Vazgeç"), detail=tr("Ctrl+Z ile geri alabilirsin."))):
+                self.catalog.adopt(catalog)
                 self.navigation.forget()
                 self.catalog_edited()
+                self.studio.footer.message(tr("Katalog dosyadan açıldı. Ctrl+Z ile geri alabilirsin."), 8000)
 
     def describe(self, node):
         if self.catalog.is_group(node):

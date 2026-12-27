@@ -338,10 +338,12 @@ class StudioPreferences(SidePage):
             self.refuse(tr("Tarayıcı"), self.endpoint, tr("Yalnızca bu bilgisayardaki bir oturuma bağlanılabilir. http://127.0.0.1:9222 gibi bir adres yaz."))
             return
         values = {**self.values(), "web_startup": url.toString()}
+        restyled = self.kept["ui_font"] != values["ui_font"]
         for key, value in values.items():
             self.settings.setValue(key, value)
         browser_session.apply_highlight(self.settings)
-        self.studio.apply_theme()
+        if restyled:
+            self.studio.apply_theme()
         relaunch = values["language"] != language() and self.ask_relaunch()
         inspector = self.studio.inspector
         inspector.apply_browser_preferences(update_url=True)

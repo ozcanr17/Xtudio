@@ -1,10 +1,8 @@
-from unicodedata import normalize
-
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWidgetItem, QStyle, QVBoxLayout, QWidget
 
-from app.language import tr
+from app.language import folded, tr
 from app.ui.components.delegates import SelectionDelegate, paint_selection
 from app.ui.components.theme import RADIUS, STRONG, WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import clearable
@@ -21,10 +19,6 @@ GLYPHS = {
     "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "degeri_oku": "text", "secili_degeri_oku": "text", "hucreyi_oku": "table", "satirda_tikla": "pick", "dosyaya_yaz": "download", "ekrandaki_yaziyi_oku": "image", "islem_gunlugune_yaz": "text",
     "adresi_oku": "link", "dosya_yukle": "upload", "dosya_indir": "download", "isaretle": "check", "oynat": "run", "duraklat": "pause",
 }
-
-
-def folded(text):
-    return normalize("NFKD", text.casefold().replace("ı", "i")).encode("ascii", "ignore").decode()
 
 
 def closeness(item, words):

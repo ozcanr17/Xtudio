@@ -10,6 +10,19 @@ SINGULAR = re.compile(r"(?<![\d.,/])(1 (?:more |code |visible |saved |variable )
                       r"(?:object|test|step|page|event|file|name|option|line|second|window|match))(?:es|s)\b()")
 
 
+ALPHABET = {letter: place for place, letter in enumerate("abcçdefgğhıijklmnoöpqrsştuüvwxyz", 1000)}
+
+
+def folded(text):
+    from automation.screen_text import plain
+
+    return plain(text)
+
+
+def alphabetic(text):
+    return [ALPHABET.get(letter, ord(letter) if ord(letter) < 1000 else ord(letter) + 1000) for letter in str(text).replace("I", "ı").replace("İ", "i").lower()]
+
+
 def language():
     return "en" if os.environ.get(VARIABLE, DEFAULT).lower().startswith("en") else DEFAULT
 

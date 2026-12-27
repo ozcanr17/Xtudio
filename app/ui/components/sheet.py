@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
-from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout
 
 from app.language import tr
 from app.ui.components.focus import FocusRelease
@@ -103,7 +103,14 @@ class Sheet(QDialog):
         if not self.editable or not (strict or self.careful) or field_values(self) == self.values:
             self.reject()
         elif answer := unsaved(self, tr("Bu pencerede değiştirdiklerin kaydedilmedi.")):
-            self.accept() if answer == "save" else self.reject()
+            self.finish() if answer == "save" else self.reject()
+
+    def finish(self):
+        ways = [control for control in self.findChildren(QPushButton) if control.property("primary") and control.window() is self and control.isVisibleTo(self)]
+        if not ways:
+            self.accept()
+        elif ways[0].isEnabled():
+            ways[0].click()
 
 
 def text_label(text):

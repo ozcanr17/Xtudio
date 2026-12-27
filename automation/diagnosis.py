@@ -139,7 +139,7 @@ def image(message, former, result):
         return Verdict("test", tr("Adımın aradığı görselin dosyası projede yok veya açılamıyor. Siteyle ilgisi yok."), tr("Görseller ekranında görseli yeniden al veya adımda başka bir görsel seç."), sure=True)
     if "Image is still" in message:
         return Verdict("unknown", tr("Görselin kaybolması bekleniyordu ama ekranda durmaya devam etti."))
-    if "Image" not in message and "OCR text was not found" not in message:
+    if not re.search(r"(?:^|: )(?:Image (?:is|was|did|matched)\b|OCR text was not found)", message):
         return None
     if former.get("screen") and result.get("screen") and former["screen"] != result["screen"]:
         return Verdict("computer", tr("Ekranın boyutu değişmiş. Son geçtiğinde {}, şimdi {}.", "×".join(map(str, former["screen"])), "×".join(map(str, result["screen"]))),

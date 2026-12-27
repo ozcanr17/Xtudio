@@ -5,7 +5,7 @@ from PySide6.QtCore import QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
-from app.language import tr
+from app.language import folded, tr
 from app.projects.project import read_json, slug
 from app.projects.run_history import FAILED, delete_run, export_run, grouped, runs
 from automation.messages import explain
@@ -202,9 +202,9 @@ class ResultsPage(QWidget):
 
     def fill(self, select=""):
         forced = bool(select)
-        query, kind = self.search.text().casefold(), self.kind.currentData()
+        query, kind = folded(self.search.text()), self.kind.currentData()
         select = select or (self.record or {}).get("id", "")
-        self.shown = [record for record in self.records if query in record["name"].casefold()
+        self.shown = [record for record in self.records if query in folded(record["name"])
                       and (kind == "all" or (not record["trial"] if kind == "full" else record["waiting"] if kind == "review" else (record["status"] == "PASS") == (kind == "passed")))]
         self.lines, spans = [], {}
         for block in grouped(self.shown):

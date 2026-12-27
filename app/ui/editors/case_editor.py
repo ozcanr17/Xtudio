@@ -16,7 +16,7 @@ from automation.steps import following_target
 from automation.script import Issue, IssueError, generate, parse, reconcile, render
 from app.language import tr
 from app.ui.editors.code_editor import CodeView, ScriptEdit
-from app.ui.editors.editors import Editor, make_target_entries
+from app.ui.editors.editors import Editor, make_target_entries, parsed
 from app.ui.editors.run_fields import RunSheet
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line
@@ -545,11 +545,14 @@ class CaseEditor(Editor):
             menu.addAction(tr("Python testine dönüştür"), self.convert).setEnabled(bool(self.steps.steps) and not self.locked and self.relative.startswith("test_cases/"))
         menu.exec(self.header.menu_btn.mapToGlobal(self.header.menu_btn.rect().bottomLeft()))
 
+    def shown_text(self, path):
+        return self.script.toPlainText() if self.script is not None and path.suffix == ".py" else None
+
     def save(self):
         if self.steps:
             self.code.flush()
         if self.dirty:
-            details = json.loads(self.details.toPlainText())
+            details = parsed(self.details.toPlainText(), tr("Test ayarları"))
             if not isinstance(details, dict) or not isinstance(details.get("name"), str):
                 raise ValueError(tr("Test ayarlarında bir ad olmalı."))
             for protected in PROTECTED:

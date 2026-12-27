@@ -19,7 +19,7 @@ from automation.flow import assigned, offered
 from automation.inspection import ascii_key
 from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, PLAIN, block_end, chain_end, is_condition, is_header, level_of, nested, patience, reach_of, wait_params
 from app.browser.web_recording import repaired
-from app.language import tr
+from app.language import alphabetic, folded, tr
 from app.ui.components.delegates import RowTree, TreeDelegate
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
@@ -577,7 +577,7 @@ class StepPanel(QFrame):
                 entries.append(Choice(entry["id"], display_name(entry), type_label(entry), "web", entry))
         entries += [Choice(f'images.{item["key"]}', item.get("name") or item["key"], tr("Görsel deseni"), "vision", {}, f'images.{item["key"]}')
                     for _, item in images]
-        return result + sorted(entries, key=lambda choice: choice.label.casefold())
+        return result + sorted(entries, key=lambda choice: alphabetic(choice.label))
 
     def refresh(self):
         try:
@@ -628,11 +628,11 @@ class StepPanel(QFrame):
         return sorted(groups.items(), key=lambda group: (group[0] != "", group[0] != here, group[0] not in sites, group[0]))
 
     def filter(self, *_):
-        words = self.search.text().casefold().split()
+        words = folded(self.search.text()).split()
         found = 0
         for key, item in self.items.items():
             choice = self.choices[key]
-            text = f"{choice.label} {choice.kind} {(choice.entry or {}).get('variable', '')} {self.site(choice)}".casefold()
+            text = folded(f"{choice.label} {choice.kind} {(choice.entry or {}).get('variable', '')} {self.site(choice)}")
             visible = all(word in text for word in words)
             item.setHidden(not visible)
             found += visible

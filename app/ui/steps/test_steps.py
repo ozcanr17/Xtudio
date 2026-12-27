@@ -5,11 +5,11 @@ from PySide6.QtWidgets import QDialog, QLabel, QStackedWidget, QVBoxLayout, QWid
 
 from app.projects.draft import StepList, copies
 from app.projects.project import new_step, read_json
-from app.language import tr
+from app.language import alphabetic, tr
 from app.ui.objects.object_panel import line
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_dialog import StepDialog
-from app.ui.steps.step_list import StepCommands, step_cells
+from app.ui.steps.step_list import RESULT, SHOT, StepCommands, step_cells
 from app.ui.steps.step_table import carried_shared
 from app.ui.steps.step_view import TestNames, read_value, result_note, shared_names, shown_status
 from app.ui.components.sheet import prompt_text
@@ -138,7 +138,7 @@ class StepsView(StepCommands, QWidget):
     def fill_shared_menu(self, menu, title, glyph):
         branch = menu.addMenu(title)
         branch.setIcon(self.action_icon(glyph))
-        for key, (name, *_) in sorted(self.names.shared.items(), key=lambda item: item[1][0].casefold()):
+        for key, (name, *_) in sorted(self.names.shared.items(), key=lambda item: alphabetic(item[1][0])):
             branch.addAction(name, lambda key=key: self.put(new_step(SHARED, params={"shared": key})))
         if not self.names.shared:
             branch.addAction(tr("Henüz ortak adım yok")).setEnabled(False)
@@ -349,7 +349,18 @@ class StepsView(StepCommands, QWidget):
             status = merged_status(former.get("status"), event["status"], any(number > 1 for number in event.get("rounds") or ()))
             if status == event["status"]:
                 self.results[event["id"]] = event
-            self.refresh(row if event["status"] == "RUNNING" or event["status"] in {"FAIL", "ERROR"} else None)
+            self.show_result(row, event["status"] in {"RUNNING", "FAIL", "ERROR"})
+
+    def show_result(self, row, follow):
+        grid = self.grid
+        if len(self.results) < 2 or grid.rowCount() != len(self.steps) or grid.isRowHidden(row) or grid.isColumnHidden(RESULT) or grid.isColumnHidden(SHOT) and self.shot(self.steps[row]):
+            self.refresh(row if follow else None)
+            return
+        cells, note = self.row(self.steps[row], row)
+        if guides := self.guides():
+            self.fold_cells(row, cells, guides[row])
+        grid.update_row(row, cells, note, follow)
+        self.update_bar()
 
     def counts(self):
         unused = idle(self.steps)

@@ -7,13 +7,14 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.bootstrap import prepare
 
 prepare()
 from app.projects.project import Project, new_step, read_json, write_text
-from automation.errors import Cancelled
+from automation.errors import Cancelled, Frozen
 from automation.runner import Control, Runner
 from automation.reporting import DRAFT, MOST_STEPS, recover, save_draft, save_report, thinned
 from automation.runtime import Runtime
@@ -127,6 +128,29 @@ class ReportTests(Bed):
     def report(self, **extra):
         return {"id": "abc", "root": str(self.project.root), "project": "P", "suite": None, "environment": "local", "started": "2026-01-01T10:00:00+00:00", "ended": "2026-01-01T10:00:01+00:00",
                 "duration": 1, "status": "PASS", "cases": [{"id": "1", "case_id": "A", "name": "A", "status": "PASS", "duration": 1, "message": "", "steps": [], **extra}]}
+
+    def test_the_guard_waits_for_a_download_but_not_forever(self):
+        runtime = Runtime(self.project, headless=True, emit=self.events.append)
+        broken = []
+        web = SimpleNamespace(saving=1, context=object(), break_free=lambda: broken.append(time.monotonic()))
+        runtime._engines["web"] = web
+        started = time.monotonic()
+        with patch("automation.runtime.SAVING_LIMIT", 1), patch("automation.runtime.GUARD_BEAT", .05):
+            with runtime.guarding("web", .2, {}, grace=0):
+                time.sleep(.6)
+                self.assertEqual(broken, [])
+            with self.assertRaises(Frozen), runtime.guarding("web", .2, {}, grace=0):
+                while not broken and time.monotonic() - started < 10:
+                    time.sleep(.02)
+                raise RuntimeError("kapandi")
+        runtime._engines.clear()
+
+    def test_a_note_from_the_browser_reaches_the_log(self):
+        runtime = Runtime(self.project, headless=True, emit=self.events.append)
+        runtime.secrets.add("gizli-deger")
+        with patch("automation.web.Web.open"):
+            runtime.web.tell("Bakılamadı gizli-deger")
+        self.assertEqual([(event["level"], event["message"]) for event in self.events], [("WARNING", "Bakılamadı ***")])
 
     def test_strange_values_never_lose_the_report(self):
         odd = [{"id": "s", "index": 1, "description": "yarım \ud83d emoji \x00", "action": "a", "status": "PASS", "duration": float("inf"), "actual": {1: float("nan"), "n": {2, 3}}, "retries": []}]

@@ -15,6 +15,7 @@ from app.language import tr
 from app.ui.components.labels import action_label
 from app.ui.steps.operation_form import OperationForm
 from automation.operations import IMAGE_NAMES, LibraryOperation, describe, is_image, registry
+from automation.privacy import secret_object
 from automation.windows import Windows
 from app.ui.components.sheet import Sheet
 from app.ui.components.widgets import button, combo, heading, muted, scalar, text_value
@@ -243,7 +244,13 @@ class StepDialog(Sheet):
             self.kept = {name: value for name, value in params.items() if name not in {field.param for field in operation.fields}}
         self.variant = next((name for name, action in operation.actions.items() if action == key), None)
         self.form.show_operation(operation, values if same else None, project=self.project, complete=True, hidden=(operation.selector,) if operation.selector else (),
-                                 secret="password" in str(target).lower() and key in {"object.write", "object.append"})
+                                 secret=self.private(target) and key in {"object.write", "object.append"})
+
+    def private(self, target):
+        try:
+            return isinstance(target, str) and not is_image(target) and secret_object(self.project.lookup("objects", target)[1])
+        except (OSError, ValueError):
+            return False
 
     def level_labels(self):
         labels = [item.widget() for form in self.forms for row in range(form.rowCount())

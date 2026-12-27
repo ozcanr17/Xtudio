@@ -24,7 +24,7 @@ HOME_KEY, DOWN_KEY, ENTER_KEY = 0x24, 0x28, 0x0D
 PRESSES = {"left": (2, 4), "right": (8, 16), "middle": (32, 64)}
 BUTTONS = {"right_click": "right", "middle_click": "middle"}
 USED = {"click", "double_click", "right_click", "middle_click", "write", "append", "clear", "check", "uncheck", "select", "press"}
-LISTED, CHOICE_WAIT, STATE_WAIT = {"ListItem", "TreeItem", "DataItem", "TabItem", "MenuItem"}, 1.5, 1
+LISTED, CHOICE_WAIT, STATE_WAIT = {"ListItem", "TreeItem", "DataItem", "TabItem", "MenuItem"}, 3, 1
 WORDLESS = {"Button", "CheckBox", "RadioButton", "Text", "Image", "Hyperlink", "MenuItem", "TabItem", "List", "ListItem", "Tree", "TreeItem", "ProgressBar", "SplitButton"}
 UNFIT = {"write": tr("Bu nesneye yazı yazılamıyor. Bir metin alanı seç."), "check": tr("Bu nesne işaretlenemiyor. Bir onay kutusu seç."),
          "select": tr("Bu nesnede seçenek yok. Bir liste seç.")}
@@ -516,10 +516,14 @@ class Windows:
         except native:
             pull = None
         try:
-            if pull is not None and pull.CurrentExpandCollapseState == 0:
-                pull.Expand()
-                opened, deadline = True, time.monotonic() + CHOICE_WAIT
-                while not (found := self._listed(item) or self._popped(item)) and time.monotonic() < deadline:
+            if pull is not None and (not found or pull.CurrentExpandCollapseState == 0):
+                deadline = time.monotonic() + CHOICE_WAIT
+                while True:
+                    if pull.CurrentExpandCollapseState == 0:
+                        pull.Expand()
+                        opened = True
+                    if (found := self._listed(item) or self._popped(item)) or time.monotonic() >= deadline:
+                        break
                     self.checkpoint()
                     time.sleep(.05)
             if not found:

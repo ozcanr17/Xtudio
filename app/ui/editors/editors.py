@@ -9,7 +9,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from app.projects.libraries import functions
-from app.projects.project import write_text
+from app.projects.project import WRITTEN, signature, write_text
 from automation import __all__ as API
 from app.language import tr
 from app.ui.components.widgets import CodeEdit, button, heading, muted
@@ -27,6 +27,13 @@ def make_target_entries(project, kind):
     return []
 
 
+def parsed(text, name=""):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(tr("{} okunamadı. {}. satırdaki yazımı kontrol et.", name or tr("Gelişmiş ayarlar"), exc.lineno)) from exc
+
+
 class Editor(QWidget):
     changed = Signal()
 
@@ -34,7 +41,8 @@ class Editor(QWidget):
         super().__init__()
         self.project = project
         self.relative = relative
-        self.dirty = False
+        self.dirty = self.running = False
+        self.seen, self.used = {}, 0
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(9, 8, 9, 8)
         self.steps = None
@@ -43,8 +51,32 @@ class Editor(QWidget):
         self.dirty = True
         self.changed.emit()
 
+    def files(self):
+        relatives = [self.relative, getattr(self, "data", {}).get("script")]
+        return [path for relative in relatives if relative and (path := self.project.path(relative)).is_file()]
+
+    def witness(self):
+        self.seen = {path: (signature(path), path.read_bytes()) for path in self.files()}
+
+    def altered(self):
+        for path in self.files():
+            if path not in self.seen:
+                continue
+            (sign, content), now = self.seen[path], signature(path)
+            if now in (sign, WRITTEN.get(str(path))):
+                continue
+            found = path.read_bytes()
+            if found != content and found.decode("utf-8-sig", "replace").replace("\r\n", "\n") != self.shown_text(path):
+                return True
+            self.seen[path] = now, found
+        return False
+
+    def shown_text(self, path):
+        return None
+
     def saved(self):
         self.dirty = False
+        self.witness()
         self.changed.emit()
 
     def commit(self):
@@ -81,11 +113,17 @@ class DocumentEditor(Editor):
             self.text.content_changed.connect(self.edit)
             self.layout.addWidget(self.text, 1)
 
+    def files(self):
+        return super().files() if self.text else []
+
+    def shown_text(self, path):
+        return self.text.toPlainText()
+
     def save(self):
         if self.text and self.dirty:
             content = self.text.toPlainText()
             if self.suffix == ".json":
-                data = json.loads(content)
+                data = parsed(content, self.path.name)
                 self.project.save(self.relative, data)
             else:
                 write_text(self.path, content)

@@ -612,28 +612,51 @@ class StepTable(QTableWidget):
 
     def fit_rows(self):
         for row in range(self.rowCount()):
-            self.setRowHeight(row, self.soft_height(row) if self.soft else self.base_height * (1 + len(self.inner.get(row, ()))))
+            self.fit_row(row)
+
+    def fit_row(self, row):
+        self.setRowHeight(row, self.soft_height(row) if self.soft else self.base_height * (1 + len(self.inner.get(row, ()))))
+
+    def fill_row(self, row, cells, note):
+        for column, cell in enumerate(cells):
+            item, data = self.item(row, column), cell.data()
+            text = "\n".join(part for part in (cell.swatch, cell.text, cell.sub) if part)
+            if item is None:
+                item = table_cell(cell.text)
+                self.setItem(row, column, item)
+            if item.data(CELL) != data:
+                item.setData(CELL, data)
+                item.setText(cell.text)
+                item.setToolTip(text)
+                item.setData(Qt.ItemDataRole.AccessibleTextRole, text.replace("\n", ", "))
+            if cell.badge or not column:
+                item.setToolTip("\n".join((*((text,) if column or not note else ()), *((note_text(note),) if note else ()),
+                                           *((tr("Ayrıntısı için tıkla"),) if cell.badge and self.inspectable else ()))))
+            if not column and item.data(NOTE) != note:
+                item.setData(NOTE, note)
+
+    def update_row(self, row, cells, note, follow):
+        told = self.item(row, 0).data(NOTE)
+        self.blockSignals(True)
+        self.fill_row(row, cells, note)
+        if follow:
+            self.selectRow(row)
+            self.scrollToItem(self.item(row, 0))
+        self.blockSignals(False)
+        needs = [max(former, self.need(cell, column)) for column, (former, cell) in enumerate(zip(self.needs, cells))]
+        if needs != list(self.needs):
+            self.needs[:] = needs
+            self.share()
+        self.fit_row(row)
+        self.viewport().update()
+        if note or told:
+            self.filled.emit()
 
     def set_rows(self, rows, current=-1):
         self.blockSignals(True)
         self.setRowCount(len(rows))
         for row, (cells, note) in enumerate(rows):
-            for column, cell in enumerate(cells):
-                item, data = self.item(row, column), cell.data()
-                text = "\n".join(part for part in (cell.swatch, cell.text, cell.sub) if part)
-                if item is None:
-                    item = table_cell(cell.text)
-                    self.setItem(row, column, item)
-                if item.data(CELL) != data:
-                    item.setData(CELL, data)
-                    item.setText(cell.text)
-                    item.setToolTip(text)
-                    item.setData(Qt.ItemDataRole.AccessibleTextRole, text.replace("\n", ", "))
-                if cell.badge or not column:
-                    item.setToolTip("\n".join((*((text,) if column or not note else ()), *((note_text(note),) if note else ()),
-                                               *((tr("Ayrıntısı için tıkla"),) if cell.badge and self.inspectable else ()))))
-                if not column and item.data(NOTE) != note:
-                    item.setData(NOTE, note)
+            self.fill_row(row, cells, note)
         if 0 <= current < len(rows):
             if self.currentRow() != current or not self.selectedIndexes():
                 self.selectRow(current)

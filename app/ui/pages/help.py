@@ -2,7 +2,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from app.language import tr
+from app.language import folded, tr
 from app.ui.components.keys import key_text
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.components.side_page import ROLE, SidePage
@@ -166,12 +166,12 @@ class HelpPage(SidePage):
     @staticmethod
     def words(index):
         if index == len(TOPICS):
-            return " ".join([tr("Klavye kısayolları"), *(word for pair in KEYS for word in pair)]).casefold()
+            return folded(" ".join([tr("Klavye kısayolları"), *(word for pair in KEYS for word in pair)]))
         _, title, lead, _, cards, tip = TOPICS[index]
-        return " ".join([title, lead, tip, *(word for card in cards for word in card[1:])]).casefold()
+        return folded(" ".join([title, lead, tip, *(word for card in cards for word in card[1:])]))
 
     def filter(self, text):
-        query = text.casefold().split()
+        query = folded(text).split()
         self.list.clear()
         for index in range(len(TOPICS) + 1):
             words = self.words(index)

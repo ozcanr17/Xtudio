@@ -11,7 +11,7 @@ import uuid
 import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
-from app.language import tr
+from app.language import folded, tr
 
 VERSION = 1
 FOLDERS = {
@@ -35,7 +35,7 @@ DEFAULTS = {
 REFERENCE_KEYS = {"target", "targets", "fallback", "region", "cases", "setup", "teardown",
                   "data", "file", "script", "mask", "alternatives", "path", "library", "destination", "parent", "shared"}
 LONGEST_NAME, REPLACE_TRIES, REMEMBERED = 80, 12, 20000
-SEEN = {}
+SEEN, WRITTEN = {}, {}
 TOKEN = re.compile(r"\$\{\s*\w[^{}$\n]*}")
 
 
@@ -54,6 +54,20 @@ def read_json(path: Path):
         raise ProjectError(f"{path.name}: {exc}") from exc
 
 
+def signature(path):
+    try:
+        details = os.stat(path)
+    except OSError:
+        return None
+    return details.st_mtime_ns, details.st_size
+
+
+def set_aside(path):
+    place = path.with_name(f"{path.stem}.bozuk-{time.strftime('%Y%m%d-%H%M%S')}{path.suffix}")
+    os.replace(path, place)
+    return place
+
+
 def write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -69,6 +83,7 @@ def write_text(path: Path, content: str) -> None:
                     raise
                 time.sleep(.05)
         SEEN.pop(str(path), None)
+        WRITTEN[str(path)] = signature(path)
     finally:
         Path(temporary).unlink(missing_ok=True)
 
@@ -360,7 +375,7 @@ class Project:
                         found = any(repr(key) in line or json.dumps(key, ensure_ascii=False) in line
                                     for key in needles) if path.suffix == ".py" else False
                     else:
-                        found = needle.casefold() in line.casefold()
+                        found = folded(needle) in folded(line)
                     if found:
                         yield relative, index, line.strip()
 

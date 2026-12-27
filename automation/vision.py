@@ -758,7 +758,7 @@ class Vision:
                 raise MissingTarget(f"Image did not reach the requested state: {pattern.file}.{self.nearest(pattern, region)}")
             time.sleep(0.12)
         if len(hits) > 1 and pattern.ambiguity == "unique" and operation != "similarity":
-            raise AmbiguousTarget(f"Multiple matches for image {pattern.file}. Limit its search region.")
+            raise AmbiguousTarget(f"Image matched {len(hits)} places: {pattern.file}.")
         hit = hits[0]
         if operation in {"find", "wait_visible", "wait_exists"}:
             return hit

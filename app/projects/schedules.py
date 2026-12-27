@@ -1,29 +1,41 @@
 import datetime as dt
 
 from app.language import tr
-from app.projects.project import new_id, read_json, write_json
+from app.projects.project import new_id, read_json, set_aside, write_json
 
 PLANS, OUTCOMES = ".studio/schedules.json", ".studio/schedule_results.json"
 DAYS = (tr("Pazartesi"), tr("Salı"), tr("Çarşamba"), tr("Perşembe"), tr("Cuma"), tr("Cumartesi"), tr("Pazar"))
 EVERY, WEEKDAYS = list(range(7)), list(range(5))
-LATE = dt.timedelta(hours=1)
+LATE, MISSED = dt.timedelta(hours=1), "missed_schedules.log"
 
 
 def read(project, relative, empty):
     path = project.path(relative)
     try:
         found = read_json(path) if path.is_file() else empty
-    except (OSError, ValueError):
+        if not isinstance(found, type(empty)):
+            raise ValueError(tr("Dosyanın içeriği beklenen biçimde değil."))
+    except (OSError, ValueError) as exc:
+        project.broken[relative] = f"{path.name}: {exc}"
         return empty
-    return found if isinstance(found, type(empty)) else empty
+    project.broken.pop(relative, None)
+    return found
+
+
+def usable(plan):
+    return isinstance(plan, dict) and bool(plan.get("id") and plan.get("target") and moment_of(plan))
 
 
 def load(project):
-    return [plan for plan in read(project, PLANS, []) if isinstance(plan, dict) and plan.get("id") and plan.get("target") and moment_of(plan)]
+    return list(filter(usable, read(project, PLANS, [])))
 
 
 def save(project, plans):
-    write_json(project.path(PLANS), plans)
+    strange = [plan for plan in read(project, PLANS, []) if not usable(plan)]
+    if PLANS in project.broken:
+        set_aside(project.path(PLANS))
+        del project.broken[PLANS]
+    write_json(project.path(PLANS), [*plans, *strange])
 
 
 def outcomes(project):

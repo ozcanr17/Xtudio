@@ -136,6 +136,9 @@ class Captures:
             self.show_resource(relative)
 
     def show_resource(self, relative):
+        if relative.split("/")[0] not in ("images", "regions"):
+            self.open_editor(relative)
+            return
         self.images_page.show_record(relative)
         self.pages.setCurrentWidget(self.images_page)
 

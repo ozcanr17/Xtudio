@@ -40,7 +40,7 @@ WATCHED = {"exists", "visible", "enabled", "checked", "selected", "wait_visible"
 STIRRING = {"click", "click_if_visible", "click_row", "double_click", "right_click", "middle_click", "hold", "press", "select", "check", "uncheck", "drag", "drag_by", "open", "navigate", "history", "recorded_page",
             "upload", "download", "open_tab", "keyboard", "mouse", "click_text", "type"}
 WEB_ENGINES = {"web", "object", "assert", "audio", "flow"}
-RESPONSE_LIMIT, STOP_LIMIT, GUARD_BEAT, LONGEST_LIST = 20, 3, .25, 1000
+RESPONSE_LIMIT, STOP_LIMIT, SAVING_LIMIT, GUARD_BEAT, LONGEST_LIST = 20, 3, 120, .25, 1000
 
 
 def current():
@@ -120,7 +120,7 @@ class Runtime:
             try:
                 getattr(engine, "release", engine.close)()
             except Exception as exc:
-                self.emit({"type": "log", "level": "WARNING", "message": self.redact(str(exc))})
+                self.warn(exc)
         self._engines.clear()
         self._libraries.clear()
 
@@ -141,7 +141,11 @@ class Runtime:
                     config[name] = key == "1"
             self._engines["web"] = Web(headless=self.headless, timeout=self.timeout, config=config,
                                        checkpoint=self.checkpoint)
+            self._engines["web"].tell = self.warn
         return self._engines["web"]
+
+    def warn(self, message):
+        self.emit({"type": "log", "level": "WARNING", "message": self.redact(str(message))})
 
     @property
     def windows(self):
@@ -169,6 +173,8 @@ class Runtime:
                 continue
             if self.halted():
                 job["until"] = min(job["until"], moment + STOP_LIMIT)
+            elif job["saving"] > 0 and getattr(job["web"], "saving", 0):
+                job["until"], job["saving"] = job["until"] + GUARD_BEAT, job["saving"] - GUARD_BEAT
             if moment >= job["until"] and not job["broken"]:
                 job["broken"] = self.froze = True
                 job["web"].break_free()
@@ -180,7 +186,7 @@ class Runtime:
             yield
             return
         spent = sum(float(params[key]) for key in ("seconds",) if isinstance(params.get(key), (int, float)))
-        job = self.guarded = {"web": web, "until": time.monotonic() + timeout + spent + (RESPONSE_LIMIT if grace is None else grace), "broken": False}
+        job = self.guarded = {"web": web, "saving": SAVING_LIMIT, "until": time.monotonic() + timeout + spent + (RESPONSE_LIMIT if grace is None else grace), "broken": False}
         if self.guard is None:
             self.guard = threading.Thread(target=self._watch, daemon=True)
             self.guard.start()
@@ -397,7 +403,7 @@ class Runtime:
             result = binding.perform(name, locators, timeout=timeout, **params)
             if engine == "web" and binding.healed:
                 binding.healed, self.healing = False, binding.moved
-                self.emit({"type": "log", "level": "WARNING", "message": tr("Nesnenin sayfadaki yeri değişmiş. Metninden ve adresinden yeniden bulundu.")})
+                self.warn(tr("Nesnenin sayfadaki yeri değişmiş. Metninden ve adresinden yeniden bulundu."))
             return result
         except MissingTarget:
             if not definition.get("fallback"):

@@ -2,14 +2,15 @@ from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QCompleter, QLineEdit
 
+from app.language import folded
 from app.projects.sites import site_of
 
 SHOWN = 9
 
 
 def matching(urls, text):
-    text = text.strip().casefold()
-    found = [url for url in urls if text in url.casefold()]
+    text = folded(text)
+    found = [url for url in urls if text in folded(url)]
     return sorted(found, key=lambda url: not site_of(url).removeprefix("www.").startswith(text)) if text else found
 
 

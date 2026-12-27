@@ -23,7 +23,7 @@ from app.browser.web_catalog import WebCatalog, page_label
 from app.browser.web_recording import BrowserRecording
 from automation.messages import explain
 from automation.operations import type_label
-from app.language import tr
+from app.language import folded, tr
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.catalog_editing import CatalogEditing
 from app.ui.objects.catalog_tree import NODE, CatalogTree
@@ -355,8 +355,8 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     if document["version"] == 1:
                         project.save(".studio/web_catalog_v1.json", document)
                 except (OSError, ValueError) as exc:
-                    self.catalog_writable = False
-                    self.status.setText(str(exc))
+                    self.catalog_writable, self.catalog_problem = False, f"{path.name}: {exc}"
+                    QTimer.singleShot(0, self, self.warn_catalog)
             for item in self.web_catalog.items:
                 if item.get("project_id"):
                     self.project_links[project.root, item["id"]] = item["project_id"]
@@ -972,7 +972,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.rebuild_catalog()
 
     def filter_rows(self, text):
-        query = text.casefold().strip()
+        query = folded(text)
         chosen_type = self.role_filter.currentText() if self.role_filter.currentIndex() > 0 else ""
         shown = 0
         for row in range(self.results.rowCount()):
@@ -984,7 +984,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                                                                    "data-test-id", "data-automation-id"))
             if not entry.get("sensitive"):
                 lookup.append(str(entry.get("value") or ""))
-            match = any(query in value.casefold() for value in lookup)
+            match = any(query in folded(value) for value in lookup)
             match = (match and (not chosen_type or self.item_type(entry) == chosen_type)
                      and (self.hidden_items.isChecked() or bool(entry.get("visible") or entry.get("seen_visible"))))
             self.results.setRowHidden(row, not match)

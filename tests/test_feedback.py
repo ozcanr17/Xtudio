@@ -48,6 +48,10 @@ class StudioCase(unittest.TestCase):
         asking = patch("app.ui.shell.studio.unsaved", return_value="save")
         asking.start()
         self.addCleanup(asking.stop)
+        for module in ("studio", "scheduler"):
+            logs = patch(f"app.ui.shell.{module}.work_folder", return_value=Path(self.config.name))
+            logs.start()
+            self.addCleanup(logs.stop)
         self.studio = Studio()
         self.addCleanup(self.studio.close)
         self.studio.resize(1440, 900)

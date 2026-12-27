@@ -49,6 +49,7 @@ def main(argv=None):
     if options.demo:
         studio.demo_project()
     studio.show()
+    studio.scheduler.show_missed()
     if options.smoke:
         QTimer.singleShot(400, studio.close)
     return application.exec()

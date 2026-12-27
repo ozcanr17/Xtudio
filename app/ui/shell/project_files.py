@@ -8,7 +8,7 @@ from app.projects.project import Project, new_id, slug
 from app.projects.references import rename_in_code
 from automation.messages import explain
 from automation.names import CodeNames
-from app.language import tr
+from app.language import folded, tr
 from app.ui.components.sheet import Sheet, ask
 
 
@@ -107,7 +107,7 @@ class ProjectFiles:
 
         def populate(text):
             listing.clear()
-            listing.addItems([name for name in available if text.casefold() in name.casefold()])
+            listing.addItems([name for name in available if folded(text) in folded(name)])
             if listing.count():
                 listing.setCurrentRow(0)
 

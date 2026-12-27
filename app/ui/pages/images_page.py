@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGraphicsOpacity
 
 from app.projects.image_store import (checked_name, delete_image, delete_region, is_dynamic, picture_path, records, region_choices, region_place, region_text,
                                       search_screen, show_region, usages)
-from app.language import tr
+from app.language import folded, tr
 from app.browser.object_info import seconds
 from app.projects.project import new_step, read_json
 from app.projects.uses import used_steps, without_steps
@@ -483,13 +483,13 @@ class ImagesPage(QWidget):
 
     def refresh(self, select=None):
         wanted = select or self.relative
-        query, entries = self.filter.text().strip().casefold(), records(self.project, self.folder)
+        query, entries = folded(self.filter.text()), records(self.project, self.folder)
         self.list.setIconSize(QSize(64, 40) if self.folder == IMAGES else QSize(scaled(18), scaled(18)))
         with QSignalBlocker(self.list):
             self.list.clear()
             for relative, item in entries:
                 name = item.get("name") or item.get("key") or relative
-                if query and query not in name.casefold():
+                if query and query not in folded(name):
                     continue
                 row = QListWidgetItem(name)
                 row.setData(ROLE, relative)

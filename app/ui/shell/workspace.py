@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QHeaderView, QLineEdit, QTree
 
 from app.projects import schedules
 from app.projects.project import ProjectError, placed, read_json
-from app.language import tr
+from app.language import alphabetic, folded, tr
 from app.ui.components.delegates import DropTree, TreeDelegate
 from app.ui.editors.schedule_editor import SCHEDULES, remove_plan, switch_plan, targets
 from app.ui.steps.operation_form import FlowLayout
@@ -348,7 +348,7 @@ class TestList(QWidget):
                 relative = project.relative(path)
                 rows.append((data.get("name") or path.stem, relative, data, data.get("id") or relative))
         places = {key: place for place, key in enumerate(project.metadata.get("order", []))}
-        return sorted(rows, key=lambda row: (places.get(row[3], len(places)), row[0].casefold()))
+        return sorted(rows, key=lambda row: (places.get(row[3], len(places)), alphabetic(row[0])))
 
     def refresh(self):
         project, scrolled = self.studio.project, self.tree.verticalScrollBar().value()
@@ -394,10 +394,10 @@ class TestList(QWidget):
         self.plan_btn.setEnabled(bool(known))
 
     def sift(self, *_):
-        words = self.filter.text().casefold().split()
+        words = folded(self.filter.text()).split()
 
         def show(item):
-            own = all(word in item.text(0).casefold() for word in words)
+            own = all(word in folded(item.text(0)) for word in words)
             inside = [show(child) for child in map(item.child, range(item.childCount()))]
             seen = bool(own and item.parent() or any(inside) or not words)
             item.setHidden(not seen)
@@ -411,7 +411,7 @@ class TestList(QWidget):
                     group.setHidden(bool(words) or folder != TESTS and not self.tree.sources)
         self.show_fold()
         for item in self.plans.items():
-            item.setHidden(not all(word in item.text(0).casefold() for word in words))
+            item.setHidden(not all(word in folded(item.text(0)) for word in words))
         self.fit_plans()
 
     def show_states(self):

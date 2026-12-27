@@ -10,7 +10,7 @@ from app.bootstrap import prepare
 
 prepare()
 
-LONGEST_RUN, MISSED = 11.5 * 3600, "missed_schedules.log"
+LONGEST_RUN = 11.5 * 3600
 
 
 class Tee(io.StringIO):
@@ -43,6 +43,7 @@ def browser_ready(session, folder):
 def lost(root, identifier, problem):
     from app.bootstrap import work_folder
     from app.language import tr
+    from app.projects.schedules import MISSED
 
     message = f"{dt.datetime.now().isoformat(timespec='seconds')}  " + tr("Zamanlanmış koşu başlayamadı. Proje: {}. {}", root, problem)
     print(message, file=sys.stderr)

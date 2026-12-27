@@ -11,7 +11,7 @@ from app.bootstrap import ROOT, application_python
 from app.language import tr
 from app.projects.schedules import EVERY, moment_of
 
-FOLDER = "Xtudio"
+FOLDER, PATIENCE = "Xtudio", 20
 NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -62,7 +62,10 @@ def can_wake():
 def command(*arguments, tool="schtasks"):
     if sys.platform != "win32":
         raise ValueError(tr("Bu seçenek yalnızca Windows’ta çalışır."))
-    done = subprocess.run([tool, *arguments], capture_output=True, text=True, errors="replace", creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+    try:
+        done = subprocess.run([tool, *arguments], capture_output=True, encoding="oem", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW, timeout=PATIENCE)
+    except subprocess.TimeoutExpired:
+        raise ValueError(tr("Windows zamanlayıcısı {} saniyede yanıt vermedi. Biraz sonra yeniden dene.", PATIENCE)) from None
     return done.returncode, (done.stderr or done.stdout).strip()
 
 

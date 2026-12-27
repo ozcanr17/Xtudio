@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.language import tr
+from app.language import alphabetic, tr
 from app.projects.project import ProjectError, new_id
 from automation.geometry import Region
 from automation.highlight import show_matches
@@ -11,7 +11,7 @@ def records(project, folder):
     if project is None:
         return []
     return sorted(((relative, item) for relative, item in project.catalog(folder) if isinstance(item, dict)),
-                  key=lambda pair: str(pair[1].get("name") or pair[0]).casefold())
+                  key=lambda pair: alphabetic(pair[1].get("name") or pair[0]))
 
 
 def usages(project, relative):

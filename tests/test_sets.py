@@ -202,7 +202,8 @@ class ScheduleTests(StudioCase):
         self.assertEqual(schedules.outcomes(self.project)[plan["id"]]["status"], "PASS")
         self.assertEqual([record["source"] for record in runs(self.project)], ["schedule"])
         self.assertEqual(len(self.studio.results_page.records), 1)
-        self.assertEqual(scheduled.main(str(self.project.root), "yok"), 0)
+        with patch("app.bootstrap.work_folder", return_value=self.project.root), patch("sys.stderr"):
+            self.assertEqual(scheduled.main(str(self.project.root), "yok"), 1)
 
     def open_plans(self, *plans):
         schedules.save(self.project, list(plans))

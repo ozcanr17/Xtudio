@@ -29,7 +29,7 @@ from app.projects.uses import used_steps, without_steps
 from automation.steps import SHARED
 from automation.messages import explain
 from automation.reporting import recover_all
-from app.language import tr
+from app.language import alphabetic, folded, tr
 from app.browser.web_catalog import display_name
 from app.ui.pages.browser_preferences import StudioPreferences
 from app.ui.pages.captures import Captures
@@ -41,6 +41,7 @@ from app.ui.editors.editors import DocumentEditor
 from app.ui.editors.schedule_editor import SCHEDULES, ScheduleEditor
 from app.ui.editors.suite_editor import SuiteEditor
 from app.ui.editors.code_editor import NEXT
+from app.ui.shell.claim import Claim, bring_forward
 from app.ui.shell.footer import FooterBar
 from app.ui.shell.frame import WindowCaption, make_resizable, native_frame
 from app.ui.components.live_strip import LiveStrip
@@ -63,6 +64,7 @@ from app.ui.shell.workspace import TestList, TestSplit, Workspace
 ROLE = Qt.ItemDataRole.UserRole
 PAGES = ("objects", "images", "recording", "tests", "results", "help", "settings")
 SIDE_PAGES = {"help", "settings"}
+KEPT_EDITORS, SAVE_AGAIN = 6, 5000
 INVALID_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
@@ -79,8 +81,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = QSettings()
-        self.project = None
-        self.process_id = os.getpid()
+        self.project = self.claim = self.run_target = None
+        self.process_id, self.turn = os.getpid(), 0
         self.demo_desktop = None
         self.last_report = None
         self.active_case = None
@@ -778,12 +780,31 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.message(tr("Kayıt veya taslak sürüyor. Proje değiştirmeden önce durdur."), True)
         return False
 
+    def claimed(self, project):
+        claim = Claim(project.root)
+        window = claim.take(self.winId())
+        if window is None:
+            return claim
+        answer = choose(self, tr("Proje zaten açık"), tr("“{}” başka bir Xtudio penceresinde açık.", project.name),
+                        (("go", tr("O pencereye geç")), ("stay", tr("Yine de burada aç")), ("", tr("Vazgeç"))),
+                        detail=tr("İki pencerede birden çalışırsan kayıtlar birbirinin üstüne yazılabilir. Zamanlı testler yalnız ilk pencerede başlar."), glyph="warning", role="logo")
+        if answer == "go":
+            bring_forward(window)
+        return claim if answer == "stay" else None
+
     def open_project(self, root, adopt=False):
         candidate = self.call(lambda: Project(root))
         if candidate is None or not self.draft_idle():
             return
-        if self.project is not None and not self.close_project():
+        claim = self.claim if self.project is not None and self.project.root == candidate.root else self.claimed(candidate)
+        if claim is None:
             return
+        if self.project is not None and not self.close_project():
+            claim is self.claim or claim.release()
+            return
+        if not claim.held:
+            claim.take(self.winId())
+        self.claim = claim
         self.project = candidate
         self.call(lambda: recover_all(candidate.path("reports")))
         recent = self.settings.value("recent", [], type=list)
@@ -836,6 +857,47 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return True
         return False
 
+    def at_rest(self, editor):
+        form = editor.steps.step_form() if editor.steps else None
+        return not editor.dirty and not editor.running and not (form and form.dirty)
+
+    def shed_spare(self):
+        editors = self.editors()
+        if any(isinstance(editor, DocumentEditor) for editor in editors):
+            return
+        spare = [editor for editor in editors if isinstance(editor, (CaseEditor, SuiteEditor)) and editor not in (self.current_editor(), self.run_target) and self.at_rest(editor)]
+        for editor in sorted(spare, key=lambda editor: editor.used)[:max(0, len(editors) - KEPT_EDITORS)]:
+            self.shed(editor)
+
+    def follow_files(self):
+        for editor in self.editors():
+            if self.at_rest(editor) and editor.altered():
+                self.reopen(editor)
+
+    def reopen(self, editor):
+        relative, current, page = editor.relative, self.current_editor(), self.pages.currentWidget()
+        if relative.endswith(".json") and self.call(lambda: read_json(self.project.path(relative))) is None:
+            return False
+        self.shed(editor)
+        if editor is current:
+            self.open_editor(relative)
+            self.pages.setCurrentWidget(page)
+        return True
+
+    def settle_conflict(self, editor, quiet):
+        name = self.display_title(editor)
+        self.caption.show_saving("failed")
+        if quiet:
+            self.footer.message(tr("“{}” bu pencerenin dışında değiştirilmiş, kaydedilmedi. Hangisinin kalacağını seçmek için tıkla.", name), 0, True,
+                                place=lambda: isValid(editor) and self.save_editor(editor))
+            return False
+        answer = choose(self, tr("Dosya dışarıda değişmiş"), tr("“{}” sen düzenlerken başka bir yerde de değiştirilmiş. Hangisi kalsın?", name),
+                        (("mine", tr("Buradaki hâli")), ("theirs", tr("Dosyadaki hâli")), ("", tr("Vazgeç"))), glyph="warning", role="logo")
+        if answer == "mine":
+            editor.witness()
+            return self.save_editor(editor)
+        return answer == "theirs" and self.reopen(editor)
+
     def shed(self, editor):
         if editor == self.active_case:
             self.active_case = None
@@ -863,6 +925,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.tabs.removeTab(1)
             editor.deleteLater()
         self.project = None
+        if self.claim:
+            self.claim.release()
+        self.claim = None
         self.active_case = self.last_report = None
         self.run_results.clear()
         self.run_outcomes.clear()
@@ -900,7 +965,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             if self.watcher.directories():
                 self.watcher.removePaths(self.watcher.directories())
             return
-        query = self.filter.text().strip().casefold()
+        self.follow_files()
+        query = folded(self.filter.text())
         watch = {str(self.project.root)}
         for category, prefix in FOLDERS.items():
             base = self.project.path(prefix)
@@ -909,19 +975,21 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             directories = {base: item}
             if base.is_dir():
                 watch.add(str(base))
-            for path in sorted(base.rglob("*"), key=lambda value: (not value.is_dir(), str(value).casefold())):
+            for path in sorted(base.rglob("*"), key=lambda value: (not value.is_dir(), alphabetic(value))):
                 if any(part.startswith(".") or part == "__pycache__" for part in path.relative_to(base).parts):
                     continue
-                if not path.resolve().is_relative_to(self.project.root):
+                real = path.resolve()
+                if not real.is_relative_to(self.project.root):
                     continue
+                relative = real.relative_to(self.project.root).as_posix()
                 if path.is_dir():
                     watch.add(str(path))
                     if not query:
                         sub = QTreeWidgetItem(directories.get(path.parent, item), [path.name])
-                        sub.setData(0, ROLE, self.project.relative(path))
+                        sub.setData(0, ROLE, relative)
                         directories[path] = sub
                 elif path.is_file():
-                    if query and query not in path.relative_to(base).as_posix().casefold():
+                    if query and query not in folded(path.relative_to(base).as_posix()):
                         continue
                     shown = path.name
                     if path.suffix == ".json" and category in {"Test Cases", "Test Suites", "Web Objects",
@@ -932,7 +1000,6 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                         except INVALID_ERRORS:
                             pass
                     child = QTreeWidgetItem(directories.get(path.parent, item), [shown])
-                    relative = self.project.relative(path)
                     child.setData(0, ROLE, relative)
                     child.setToolTip(0, relative)
                     if relative == selected:
@@ -1014,10 +1081,12 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 editor.image_requested.connect(self.show_image)
                 editor.converted.connect(self.open_converted)
                 editor.steps.selection_changed.connect(self.update_guide)
+            editor.witness()
             index = self.tabs.addTab(editor, self.display_title(editor))
             self.tabs.setTabToolTip(index, relative)
             self.tabs.setCurrentIndex(index)
             self.show_tests()
+            self.shed_spare()
             return editor
 
         return self.call(open_path)
@@ -1045,6 +1114,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if not hasattr(self, "properties"):
             return
         editor = self.current_editor()
+        if editor:
+            self.turn += 1
+            editor.used = self.turn
         self.test_list.select(editor.relative if editor else "")
         self.tabs.tabBar().setVisible(any(isinstance(self.tabs.widget(index), DocumentEditor) for index in range(self.tabs.count())))
         blank = QWidget()
@@ -1078,6 +1150,8 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def save_editor(self, editor, quiet=False):
         if editor is None or not editor.dirty:
             return True
+        if editor.altered():
+            return self.settle_conflict(editor, quiet)
         try:
             editor.save()
             if editor.relative.startswith("shared_steps/") and self.active_case and self.active_case.steps:
@@ -1090,7 +1164,9 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             return True
         except INVALID_ERRORS as exc:
             self.caption.show_saving("failed")
-            self.footer.message(f"{editor.relative}: {exc}", 5000, True, self.step_place(editor.relative, ""))
+            self.footer.message(f"{editor.relative}: {explain(exc)}", 5000, True, self.step_place(editor.relative, ""))
+            if quiet and isinstance(exc, OSError):
+                QTimer.singleShot(SAVE_AGAIN, self, self.autosave_editors)
             if not quiet:
                 self.message(exc, True)
             return False
@@ -1598,6 +1674,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.settings.sync()
         if self.close():
             QProcess.startDetached(sys.executable, [str(ROOT / "main.py"), *([str(root)] if root else [])], str(ROOT))
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and self.project:
+            QTimer.singleShot(0, self, self.follow_files)
 
     def closeEvent(self, event):
         if self.is_running():
