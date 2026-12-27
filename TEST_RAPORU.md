@@ -7,9 +7,9 @@ Dal: `audit/release-ready`. Başlangıç: `eb62128`, sürüm 0.5.0. Bu rapor her
 | 1. Keşif ve envanter | Tamamlandı, 27 Aralık 2026 |
 | 2. Kod incelemesi | Tamamlandı, 27 Aralık 2026 |
 | 3. İşlem testleri | Tamamlandı, 27 Aralık 2026 |
-| 4. Uygulama testleri | Onay bekliyor |
-| 5. Arayüz ve eksik yetenekler | Başlamadı |
-| 6. Düzeltmeler | Başlamadı |
+| 4. Uygulama testleri ve düzeltmeler | Tamamlandı, 27 Aralık 2026 |
+| 5. Arayüz ve eksik yetenekler | Onay bekliyor |
+| 6. Düzeltmeler | Bulunanlar 4. aşamada düzeltildi |
 | 7. Temizlik | Başlamadı |
 | 8. Dağıtıma hazırlık | Başlamadı |
 
@@ -442,3 +442,98 @@ Hareketli düğme akışında bir kez tarayıcı sekmesi çöktü. O sırada bil
 
 - `py -3.13 -m unittest discover -s tests` yeni denemeleri de çalıştırır. Windows denemeleri görünmez, ayrı bir masaüstünde açılır; ekrana ve klavye odağına dokunmaz.
 - `py -3.13 tests/measure_accuracy.py` doğruluk ölçümünü, `py -3.13 tests/live_sites.py` açık site akışlarını yineler. İkisi de sıradan takıma dahil değil.
+
+# Aşama 4: Düzeltmeler ve uygulama testleri
+
+## Özet
+
+- 2. aşamanın 61, 3. aşamanın 13 bulgusu ele alındı. İstisnası A2-49'un varsayılanı, aşağıda gerekçesiyle yazılı.
+- Uygulama ayarsız ilk açılıştan geçen teste kadar sağ ekranda **gerçek fare ve klavyeyle** kullanıldı. Bu sırada 7 yeni hata bulundu, hepsi düzeltildi.
+- İki yeni özellik eklendi: **koşu videosu** ve **kayıtlı parolalar**.
+- Son tam koşu: bölünerek koşulan 487 testten 484'ü geçti, 3'ü atlandı, hata yok.
+
+## Uygulamayı kullanırken bulunan ve düzeltilen hatalar
+
+| No | Önem | Sorun |
+|---|---|---|
+| A4-1 | Yüksek | Sonuç penceresindeki **Testte göster** ve **Ortak adımları aç** düğmeleri tıklanınca hiçbir şey yapmıyordu. |
+| A4-2 | Orta | İlk açılışta, proje yokken **Örnek adresi doldur** çalışmıyordu. Oysa en çok o anda gerekiyor. |
+| A4-3 | Orta | Bilgisayardaki bir dosya sayfası için kaydedilen parola, aynı sayfada "başka yer" sayılıp yazılmıyordu. |
+| A4-4 | Orta | Bozuk dosyası olan proje açılınca uyarı, hemen ardından gelen "Proje açıldı" yazısının altında kayboluyordu. Listede de işaret yoktu. |
+| A4-5 | Orta | Okunamayan taslağın üstüne ilk kayıtta yazılıyordu. Artık önce yedeği saklanıyor. |
+| A4-6 | Orta | Test sırasında Xtudio tarayıcının önünde kalırsa videoda sayfa yerine uygulama görünüyordu. |
+| A4-7 | Düşük | Bir saniyeden kısa videonun süresi 00:00 yazıyordu. |
+
+## Denenen durumlar
+
+Kalıcı testler `tests/test_app_life.py`, `tests/test_film.py` ve `tests/test_passwords.py` dosyalarında.
+
+| Durum | Sonuç |
+|---|---|
+| Ayarsız ilk açılış | Uyarısız açılıyor. |
+| Anlamsız değerlerle dolu ayar dosyası | Açılıyor. |
+| Silinmiş proje, bozuk proje dosyası | Söyleniyor, uygulama açık kalıyor. |
+| Bozuk test, bozuk ayar, bozuk taslak, bozuk parola dosyası | Proje açılıyor, bozuk test listede işaretli. |
+| 152 adımlı test | Hepsi geçti. Pencere testin hiçbir anında 0,7 saniyeden uzun donmadı. |
+| Durdur | 5 saniyenin altında bitiyor, tarayıcı kapanıyor, video kalıyor, sonraki koşu çalışıyor. |
+| Test süreci dışarıdan öldürülünce | Farkediliyor, pencere kullanılabilir kalıyor. |
+| 350 tur (1.050 işlem), video açık | Bellek artışı sınırın (40 MB) altında. |
+| Tarayıcı, yazı okuyucu veya ses aygıtı yok | Adım anlaşılır Türkçe iletiyle hata veriyor, test sürüyor. |
+
+**Gerçek fare ve klavyeyle:** örnek sayfayı açma, tarama, kayıt, parola kaydetme, taslağı oynatma, proje oluşturma, teste aktarma, çalıştırma, ayar değiştirme, videoyu sürükleyerek izleme, kapatıp yeniden açma. Ayrıca Windows ve görsel adımlarından **19'un 19'u** beklenen sonucu verdi. 3. aşamada "denenmedi" yazan madde böylece kapandı.
+
+## Koşu videosu
+
+- Testin çalıştığı ekran çekilir. Tarayıcı görünmüyorsa veya başka bir pencerenin arkasındaysa sayfanın kendisi çekilir.
+- Test geçerse video silinir, geçmezse saklanır. **Ayarlar > Çalıştırma > Ekran videosu al** ile her testte saklanır veya hiç alınmaz.
+- Oynat, duraklat, 5 saniye ileri geri, sürüklenen çubuk ve hız vardır. Çubukta adımlar işaretlidir, hatalı adım kırmızıdır.
+- Kurulum gerekmez, Windows'un kendi video sıkıştırıcısı kullanılır.
+- **Boyut:** dakikası yaklaşık 1 MB. **Süreye etkisi:** ölçülemeyecek kadar az (5,68 yerine 5,69 saniye). **İşlemci:** bir çekirdeğin yaklaşık %10'u.
+
+**Sınırlar:** Görünen testte bütün ekran çekildiği için o ekrandaki başka pencereler de videoya girer. Kayıt sayfasındaki taslak oynatmada ve "satır bitene kadar" yinelenen koşularda video alınmaz.
+
+## Kayıtlı parolalar
+
+- Parola Windows hesabınla şifrelenir ve yalnız kaydedildiği siteye veya programa, yalnız gizli parola alanına yazılır.
+- Görünen kutuya, panoya, adrese veya başka siteye yazdırılamaz. Rapora, günlüğe ve olaylara `***` düşer. Sayfa alanı görünür yazıya çevirirse yazılan parola silinir.
+
+**Dürüst sınır:** "Uygulama bile bilmesin" isteği tam olarak karşılanamaz. Yazabilmek için parolanın o anda açılması gerekir. Aynı Windows hesabında bilerek yazılmış bir program veya Python kodu parolayı yine çıkarabilir. Testlerde gerçek hesap yerine test hesabı kullan.
+
+## Hız
+
+| İş | Önce | Şimdi |
+|---|---|---|
+| 500 adımlı testte 50 adım sonucu | 7,0 sn | 0,6–0,8 sn |
+| Ayarları kaydetme | 3,2 sn | 0,01 sn |
+| 200 koşumlu projeyi açma | 1,6–2,8 sn | 0,86 sn |
+| 500 adımlı testi açma | – | 0,2 sn |
+
+## Karar notları
+
+- **A2-49:** Koşum sayısı artık projeyi yavaşlatmadığı için varsayılan "Hepsini sakla" olarak kaldı. Sonuçların kendiliğinden silinmesi daha büyük bir risk.
+- **A2-7:** Benzerlik artık boş zemini değil, değişen yeri ölçüyor. Eski testlerde elle düşürülmüş eşikler varsa bir kez gözden geçir.
+- **A2-26:** Art arda yönlenen sayfada yazı kontrolü 28 denemenin 28'inde doğru sonuç verdi (önceden 14 denemenin 9'u hatalıydı).
+
+## Görsel bulma, düzeltmeden sonra
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| Aynı ekran, hafif gürültü | 40/40 | 40/40 |
+| Ölçek %110 | 24/40 | **40/40** |
+| Ölçek %125 | 27/40 | **40/40** |
+| Ölçek %150 | 40/40 | 40/40 |
+| Ekran biraz karanlık | 24/40 | **39/40** |
+| Renkler kaymış | 29/40 | **34/40** |
+| Uzak masaüstü sıkıştırması | 22/40 | **37/40** |
+| Ölçek %200 | 0/40 | 0/40 (arama sınırının dışında) |
+| Çok soluk, kapalı görünen öğe | – | 0/40 (bilerek bulunmaz) |
+| Benzer öğeli başka sayfa | 0 yanlış | 0 yanlış |
+
+## Doğrulanamayanlar
+
+- Kilitli ekranda veya bağlantısı kesilmiş uzak masaüstünde video.
+- Windows'un video sıkıştırıcısı bulunmayan sürümleri (N sürümleri). Yedek yöntem yalnız taklitle denendi.
+- Video, kendi açık tarayıcına bağlanılan testlerde denenmedi.
+- Hoparlörden gerçek ses ve kamera.
+- CSV dosyasının Excel'de görünüşü.
+- Yazı okuyucu, alandaki yanıp sönen imleci bazen rakam sanıyor: "ğüş 1" yazısı bir denemede "ğüş 11" okundu.

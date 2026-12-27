@@ -2,6 +2,12 @@
 
 ## 0.5.0
 
+- **Koşu videosu**: test çalışırken ekran çekilir, test geçmezse saklanır. Ayarlardan her testte saklanması veya hiç alınmaması seçilir. Uygulamanın içinde oynatılır, sarılır, adımlar çubukta görünür. Dakikası yaklaşık 1 MB yer tutar.
+- **Kayıtlı parolalar**: parola Windows hesabınla şifrelenir, yalnız kaydedildiği yerdeki gizli parola alanına yazılır; raporda ve günlükte görünmez.
+- Kontroller yanlışlıkla "Geçti" demez: yazılan değer geri okunur, liste ve onay kutusu işlemleri doğrulanır, geç değişen sayfa beklenir.
+- Yarıda kesilen koşunun biten testleri kaybolmaz. Donan sayfada da Durdur ve süre sınırı çalışır.
+- Dışarıda değişen dosya sorulmadan ezilmez. Bozuk dosya kenara alınır ve söylenir. Aynı proje iki pencerede açılırsa uyarılır.
+- Uzun testler, çok koşumlu projeler ve ayarları kaydetme belirgin biçimde hızlandı.
 - **Koşum** listesi kalabalıklaşınca günlere, eski sonuçlar aylara ayrılır. Son gün açık gelir, bir günün sonuçları birlikte silinebilir.
 - **Nesneler** ağacında site ile ana sayfası tek satırdır; diğer sayfalar altında durur.
 - Görüntü alınırken sayfa artık titremez. Bir iki piksellik boyut farkı görsel karşılaştırmayı bozmaz.
