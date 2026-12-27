@@ -1491,18 +1491,17 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 return
 
             def callback():
-                gone = {relative, read_json(project.path(relative)).get("id")} if users else set()
-                for path in users:
-                    data = read_json(project.path(path))
-                    project.save(path, {**data, "cases": [key for key in data.get("cases", []) if key not in gone]})
-                identifier = read_json(project.path(relative)).get("id") if kept else ""
-                project.delete(relative)
+                identifier = read_json(project.path(relative)).get("id") if users or kept else ""
                 if extra and extra.isChecked():
                     if relative.startswith("test_cases/"):
                         forget_case(project, identifier)
                     else:
                         for record in kept:
                             delete_run(project, record)
+                for path in users:
+                    data = read_json(project.path(path))
+                    project.save(path, {**data, "cases": [key for key in data.get("cases", []) if key not in {relative, identifier}]})
+                project.delete(relative)
                 self.results_page.refresh()
                 return ""
 

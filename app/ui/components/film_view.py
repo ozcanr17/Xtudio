@@ -10,6 +10,7 @@ from app.ui.components.picture_view import Curtain, ElidedCaption
 from app.ui.components.sheet import ask, notify
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button, glyph_button, muted, set_glyph
+from automation.messages import explain
 from automation.reporting import chapters
 
 JUMP, BEAT, NEAR, SPEEDS = 5, 25, 24, (1, 2, 4, .5)
@@ -383,7 +384,11 @@ def watch(parent, project, case, title, step=None):
         return False
     erased = show_film(parent, path, title or case.get("name") or tr("Ekran videosu"), chapters(case), (step or {}).get("at"), case.get("band") or 0)
     if erased:
-        drop_films(project, [case["video"]])
+        try:
+            drop_films(project, [case["video"]])
+        except OSError as exc:
+            notify(parent, tr("Video silinemedi"), explain(exc))
+            return False
     return erased
 
 

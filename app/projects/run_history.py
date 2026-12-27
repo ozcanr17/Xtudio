@@ -130,16 +130,23 @@ def rewrite(project, place, report):
     os.utime(place, ns=(seen.st_atime_ns, seen.st_mtime_ns + 1000))
 
 
+def erase(project, holder, key):
+    project.path(holder[key]).unlink(missing_ok=True)
+    del holder[key]
+
+
 def drop_films(project, films):
     for record in runs(project):
         if not set(record["films"]) & set(films):
             continue
         place = Path(record["path"])
         report = read_json(place)
-        for case in report["cases"]:
-            if case.get("video") in films:
-                project.path(case.pop("video")).unlink(missing_ok=True)
-        rewrite(project, place, report)
+        try:
+            for case in report["cases"]:
+                if case.get("video") in films:
+                    erase(project, case, "video")
+        finally:
+            rewrite(project, place, report)
 
 
 def forget_case(project, identifier):
@@ -149,12 +156,14 @@ def forget_case(project, identifier):
             continue
         place = Path(record["path"])
         report = read_json(place)
-        for case in report["cases"]:
-            if case.get("id") == identifier:
-                for holder, key in ((case, "video"), *((step, "screenshot") for step in all_steps(case))):
-                    if holder.get(key):
-                        project.path(holder.pop(key)).unlink(missing_ok=True)
-        rewrite(project, place, report)
+        try:
+            for case in report["cases"]:
+                if case.get("id") == identifier:
+                    for holder, key in ((case, "video"), *((step, "screenshot") for step in all_steps(case))):
+                        if holder.get(key):
+                            erase(project, holder, key)
+        finally:
+            rewrite(project, place, report)
 
 
 def report_of(project, step):

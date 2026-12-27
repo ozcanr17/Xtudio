@@ -348,9 +348,10 @@ class ResultsPage(QWidget):
 
     def remove_films(self, films):
         if confirm_erase(self, len(films)):
-            self.studio.call(lambda: drop_films(self.project, films))
+            done = self.studio.call(lambda: drop_films(self.project, films) or True)
             self.refresh()
-            self.studio.footer.message(tr("{} video silindi.", len(films)))
+            if done:
+                self.studio.footer.message(tr("{} video silindi.", len(films)))
 
     def selected(self):
         rows = self.list.rows()
@@ -517,11 +518,12 @@ class ResultsPage(QWidget):
                                  tr("Seçilen {} sonuç, görüntüleri ve videoları silinsin mi? Bu işlem geri alınamaz.", len(chosen)), tr("Sil"), tr("Vazgeç"), danger=True):
             return
         first, gone = self.list.rows()[0], {record["id"] for record in chosen}
-        self.studio.call(lambda: [delete_run(self.project, record) for record in chosen])
+        done = self.studio.call(lambda: [delete_run(self.project, record) for record in chosen])
         following = next((line[0]["id"] for line in (*self.lines[first:], *reversed(self.lines[:first])) if line[0]["id"] not in gone), "")
         self.record = None
         self.refresh(following)
-        self.studio.footer.message(tr("{} sonuç silindi.", len(chosen)))
+        if done:
+            self.studio.footer.message(tr("{} sonuç silindi.", len(chosen)))
 
     def set_running(self, running):
         missing = bool(self.record) and self.gone(self.record)

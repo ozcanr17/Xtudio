@@ -18,6 +18,7 @@ from app.projects.project import Project, new_step, read_json
 from app.projects.run_history import delete_run, drop_films, export_run, films_in, forget_case, prune, runs, runs_of, sweep, weight
 from automation.operations import SECTIONS, free_operations, registry, section_of, sections
 from automation.reporting import save_report
+from automation.messages import explain
 from automation.runner import Runner
 
 PAGE = ROOT / "examples/demo_web_app/index.html"
@@ -205,6 +206,24 @@ class ResultsPageTests(Bench):
             self.studio.mutate_resource("delete", relatives[0])
         self.assertNotIn(second["id"], [item["id"] for item in runs(self.project)])
         self.assertFalse(self.project.path(f"screenshots/{second['id']}").exists())
+
+    def test_a_video_open_elsewhere_is_told_and_nothing_is_half_deleted(self):
+        relatives, _, record = self.filmed("Açık", "Öteki")
+        self.studio.refresh_project()
+        self.page.refresh(record["id"])
+        films = films_in(self.project, record)
+        with self.project.path(films[1]).open("rb"), patch.object(self.studio, "message") as told, patch.object(self.studio.footer, "message") as done, \
+                patch("app.ui.pages.results_page.confirm_erase", return_value=True), patch("app.ui.pages.results_page.ask", return_value=True), \
+                patch("app.ui.shell.studio.ask", side_effect=lambda *_, extra=None, **__: extra.setChecked(True) or True):
+            self.page.remove_films(films)
+            left = next(item for item in runs(self.project) if item["id"] == record["id"])
+            self.assertEqual((left["films"], self.project.path(films[0]).exists()), ([films[1]], False))
+            self.page.remove([left])
+            self.studio.mutate_resource("delete", relatives[1])
+            self.assertEqual((told.call_count, done.call_count), (3, 0))
+        self.assertIn("başka bir programda açık", explain(told.call_args.args[0]))
+        self.assertTrue(self.project.path(relatives[1]).is_file())
+        self.assertIn(record["id"], [item["id"] for item in runs(self.project)])
 
     def test_questions_open_inside_the_window(self):
         from app.ui.components.picture_view import client_area
