@@ -89,6 +89,19 @@ def judge(project, step, fine, text):
     step["opinion"] = opinion
 
 
+def film_of(project, case):
+    path = project.path(case["video"]) if project and (case or {}).get("video") else None
+    return str(path) if path and path.is_file() else ""
+
+
+def chapters(case):
+    return [(step["at"], tr("{}. adım", step.get("index")) + f"  ·  {step['description']}", step["status"] in FAILED) for step in all_steps(case) if step.get("at") is not None and step["status"] != "SKIP"]
+
+
+def outcome_of(case):
+    return {key: case.get(key) for key in ("status", "message", "tried", "video", *(("steps",) if case.get("video") else ()))}
+
+
 def screenshots(project, report):
     found = dict.fromkeys(step.get("screenshot") for case in report["cases"] for step in all_steps(case))
     return [path for relative in found if relative and (path := project.path(relative)).is_file()]
@@ -105,6 +118,8 @@ def export_run(project, record, destination):
                     bundle.write(source.with_suffix(suffix), "rapor" + suffix)
             for image in screenshots(project, report):
                 bundle.write(image, f"goruntuler/{image.name}")
+            for film in filter(None, (film_of(project, case) for case in report["cases"])):
+                bundle.write(film, f"kayitlar/{Path(film).name}")
     elif destination.suffix == ".html":
         write_text(destination, page(report, source.parent, embed=True))
     else:

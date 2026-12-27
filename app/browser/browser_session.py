@@ -13,6 +13,7 @@ LOCALES = (("", tr("Bilgisayarın dili")), ("tr-TR", "Türkçe"), ("en-US", "Eng
            ("fr-FR", "Français"), ("es-ES", "Español"), ("ar-SA", "العربية"))
 SCHEMES = (("", tr("Sitenin varsayılanı")), ("light", tr("Açık")), ("dark", tr("Koyu")))
 SHOTS = (("failure", tr("Yalnızca hata olunca")), ("all", tr("Her adımdan sonra")), ("never", tr("Alma")))
+VIDEOS = (("failure", tr("Yalnız geçmeyen testlerde sakla")), ("all", tr("Her testte sakla")), ("never", tr("Alma")))
 FAILURES = (("stop", tr("Hatada dur")), ("continue", tr("Hatada devam et")))
 AREAS = (("step", tr("Web adımında yalnız sayfa")), ("screen", tr("Her zaman tüm ekran")))
 PACES = (("0", tr("Normal")), ("0.5", tr("Yavaş (adım arası 0,5 sn)")), ("1.5", tr("Çok yavaş (adım arası 1,5 sn)")))
@@ -30,7 +31,7 @@ FLAGS = {"web_clean_session": True, "web_keep_open": True, "web_one_tab": False,
          "web_scan_details": False, "web_scan_dialogs": True, "web_scan_frames": True, "web_scan_hidden": False}
 CHOICES = {"web_dialogs": (DIALOGS, "dismiss"), "web_permissions": (PERMISSIONS, "deny"), "web_downloads": (DOWNLOADS, "project"),
            "web_zoom": (ZOOMS, "100"), "web_locale": (LOCALES, ""), "web_color_scheme": (SCHEMES, ""),
-           "run_shots": (SHOTS, "failure"), "run_pace": (PACES, "0"), "run_failure": (FAILURES, "stop"), "run_shot_area": (AREAS, "step"), "run_keep": (KEEPS, "0"),
+           "run_shots": (SHOTS, "failure"), "run_video": (VIDEOS, "failure"), "run_pace": (PACES, "0"), "run_failure": (FAILURES, "stop"), "run_shot_area": (AREAS, "step"), "run_keep": (KEEPS, "0"),
            "highlight_color": (HIGHLIGHTS, "yellow"), "highlight_seconds": (LENGTHS, "1"),
            "web_connect": (CONNECTIONS, "own"), "draft_failure": (FAILURES, "stop"),
            "web_scan_area": ((("page", tr("Tüm sayfa")), ("view", tr("Yalnızca görünen bölüm"))), "page")}
@@ -94,7 +95,7 @@ def session(settings, kind, data_folder, downloads):
 
 
 def run_options(settings):
-    return {"screenshots": choice(settings, "run_shots"), "pause": float(choice(settings, "run_pace")),
+    return {"screenshots": choice(settings, "run_shots"), "video": choice(settings, "run_video"), "pause": float(choice(settings, "run_pace")),
             "on_failure": choice(settings, "run_failure"), "background": flag(settings, "run_background"), "shot_area": choice(settings, "run_shot_area")}
 
 

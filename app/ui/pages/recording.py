@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBox
 from app.browser.browser_session import FAILURES, choice, run_options
 from app.projects.draft import Draft
 from app.projects.image_links import stamp
-from app.projects.project import write_text
+from app.projects.project import set_aside, write_text
 from app.browser.web_recording import python_script
 from automation.messages import explain
 from automation.survival import pointless, worth_going_on
@@ -228,8 +228,12 @@ class RecordingPage(StepCommands, QWidget):
     def load(self, path):
         try:
             return Draft.load(path) if path.is_file() else Draft()
-        except (OSError, ValueError, TypeError) as exc:
-            self.notice = tr("Önceki taslak açılamadı: {}", exc)
+        except (OSError, ValueError, TypeError):
+            self.notice = tr("Önceki taslak okunamadı.")
+            try:
+                self.notice = tr("Önceki taslak okunamadı, yedeği saklandı: {}", set_aside(path))
+            except OSError:
+                pass
             return Draft()
 
     def save(self):
@@ -263,10 +267,7 @@ class RecordingPage(StepCommands, QWidget):
     def loose(self):
         general = draft_path(self.studio.settings)
         if general not in self.drafts:
-            try:
-                self.drafts[general] = Draft.load(general) if general.is_file() else Draft()
-            except (OSError, ValueError, TypeError):
-                self.drafts[general] = Draft()
+            self.drafts[general] = self.load(general)
         return self.drafts[general]
 
     def offer_loose(self):

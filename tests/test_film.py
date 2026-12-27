@@ -1,0 +1,341 @@
+import json
+import os
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from app.bootstrap import prepare
+prepare()
+
+import cv2
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QPushButton
+
+from app.projects.project import Project
+from app.projects.run_history import chapters, delete_run, export_run, film_of, runs
+from app.ui.components.film_view import FilmBox
+from app.ui.components.theme import colors
+from automation import film, video_writer
+from automation.runner import Runner
+from test_feedback import StudioCase
+
+PAGE = """<!doctype html><title>Kayit denemesi</title><body style="margin:0;background:#c81e1e"><button id=b style="font-size:40px">Bas</button>
+<script>let n=0;setInterval(()=>{document.body.style.background=++n%2?'#1e1ec8':'#c81e1e'},500)</script>"""
+
+
+def frames(path):
+    reader, found = cv2.VideoCapture(str(path)), []
+    while True:
+        ready, image = reader.read()
+        if not ready:
+            break
+        found.append(image)
+    reader.release()
+    return found
+
+
+def tones(images):
+    middle = [image[image.shape[0] // 2, image.shape[1] // 2] for image in images]
+    return {"red" if red > 150 > blue else "blue" if blue > 150 > red else "other" for blue, _, red in (map(int, pixel) for pixel in middle)}
+
+
+class FilmCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.project = Project.create(Path(folder.name) / "proje", "Kayıt")
+        (Path(folder.name) / "sayfa.html").write_text(PAGE, encoding="utf-8")
+        self.address, self.events = (Path(folder.name) / "sayfa.html").as_uri(), []
+
+    def run_case(self, *steps, hidden=True, **options):
+        opening = [{"id": "ac", "action": "web.open", "params": {"browser": "chrome"}}, {"id": "git", "action": "web.navigate", "params": {"url": self.address}}]
+        given = [*opening, *steps] if steps and steps[0]["action"].startswith(("web.", "assert.", "runtime.")) else list(steps)
+        self.project.save("test_cases/deneme.json", {"id": "deneme", "name": "Deneme", "mode": "steps", "steps": given})
+        with patch.dict(os.environ, {"RPA_STUDIO_RUN_OPTIONS": json.dumps(options)}):
+            runner = Runner(self.project, headless=hidden, emit=self.events.append)
+        report, _ = runner.run(cases=["test_cases/deneme.json"])
+        return report["cases"][0]
+
+    def film_of(self, case):
+        return self.project.path(case["video"])
+
+    def leftovers(self):
+        return [path.name for path in self.project.path("screenshots").rglob("*") if path.is_file() and path.suffix == ".mp4"]
+
+
+WAIT = {"id": "bekle", "action": "runtime.wait", "params": {"seconds": 2}}
+BREAK = {"id": "bozuk", "action": "assert.title", "params": {"expected": "Baska"}, "timeout": 1}
+
+
+class RunTests(FilmCase):
+    def test_a_failed_test_keeps_a_playable_film(self):
+        case = self.run_case(WAIT, BREAK)
+        self.assertEqual(case["status"], "FAIL")
+        images = frames(self.film_of(case))
+        self.assertGreater(len(images), 2 * video_writer.FPS)
+        self.assertLessEqual({"red", "blue"}, tones(images))
+
+    def test_a_passed_test_leaves_nothing_behind(self):
+        case = self.run_case(WAIT)
+        self.assertEqual(case["status"], "PASS")
+        self.assertNotIn("video", case)
+        self.assertEqual(self.leftovers(), [])
+        self.assertFalse(self.project.path(f"screenshots/{self.events[0]['run_id']}").exists())
+
+    def test_the_setting_keeps_a_passed_test_or_records_nothing(self):
+        self.assertTrue(self.film_of(self.run_case(WAIT, video="all")).is_file())
+        self.assertNotIn("video", self.run_case(WAIT, BREAK, video="never"))
+        self.assertEqual(len(self.leftovers()), 1)
+
+    def test_each_step_knows_its_place_in_the_film(self):
+        case = self.run_case(WAIT, BREAK)
+        places = [step.get("at") for step in case["steps"]]
+        length = len(frames(self.film_of(case))) / video_writer.FPS
+        self.assertEqual(places[0], 0)
+        self.assertAlmostEqual(places[3] - places[2], 2, delta=.7)
+        self.assertLess(places[3], length)
+
+    def test_a_break_in_recording_never_harms_the_test(self):
+        with patch.object(video_writer, "SystemWriter", side_effect=OSError("yok")), patch.object(video_writer, "PlainWriter", side_effect=OSError("kodlayici yok")):
+            case = self.run_case(WAIT, video="all")
+        self.assertEqual(case["status"], "PASS")
+        self.assertNotIn("video", case)
+        told = [event["message"] for event in self.events if event["type"] == "log" and event["level"] == "WARNING"]
+        self.assertEqual(sum("kodlayici yok" in message for message in told), 1, told)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_the_other_writer_takes_over(self):
+        with patch.object(video_writer, "SystemWriter", side_effect=OSError("yok")):
+            case = self.run_case(WAIT, video="all")
+        self.assertLessEqual({"red", "blue"}, tones(frames(self.film_of(case))))
+
+    def test_a_test_without_a_screen_has_no_film(self):
+        case = self.run_case({"id": "x", "action": "comment", "params": {"text": "not"}}, video="all")
+        self.assertNotIn("video", case)
+        self.assertEqual(self.leftovers(), [])
+
+
+class ScreenTests(FilmCase):
+    def test_a_visible_browser_is_filmed_on_its_own_monitor(self):
+        from app.browser.browser_targets import right_monitor
+        found = right_monitor()
+        if not found:
+            self.skipTest("Ikinci ekran yok")
+        areas, real = [], film.ScreenSource.look
+        with patch.object(film.ScreenSource, "look", lambda source: areas.append(real(source)) or areas[-1]):
+            case = self.run_case(WAIT, BREAK, hidden=False)
+        self.assertEqual({area[0] for area in areas if area}, {found["work"][0]})
+        images = frames(self.film_of(case))
+        self.assertLessEqual({"red", "blue"}, tones(images))
+
+
+class PlayerTests(StudioCase):
+    SECONDS = 20
+
+    def setUp(self):
+        super().setUp()
+        import numpy as np
+        self.file = self.project.path("screenshots/kosu/1.mp4")
+        self.file.parent.mkdir(parents=True)
+        writer = video_writer.open_writer(self.file, 640, 360)
+        for index in range(self.SECONDS * video_writer.FPS):
+            shade = 255 if index // video_writer.FPS % 2 else 0
+            writer.write(video_writer.planes_of(np.full((360, 640, 4), shade, np.uint8), (640, 360)))
+        writer.close()
+        self.case = {"id": "deneme", "case_id": "deneme", "name": "Deneme", "status": "FAIL", "message": "", "duration": 20, "video": "screenshots/kosu/1.mp4",
+                     "steps": [{"id": str(number), "index": number, "description": f"Adım {number}", "status": status, "at": at, "duration": 1, "action": "runtime.wait", "retries": []}
+                               for number, at, status in ((1, 0, "PASS"), (2, 6, "PASS"), (3, 12, "FAIL"))]}
+
+    def player(self, start=None):
+        box = FilmBox(self.studio, film_of(self.project, self.case), "Deneme", chapters(self.case), start)
+        self.addCleanup(box.reject)
+        box.show()
+        self.until(lambda: not box.picture.image.isNull() and box.count, "video acilmadi")
+        return box
+
+    def until(self, ready, what):
+        deadline = time.monotonic() + 6
+        while not ready():
+            self.assertLess(time.monotonic(), deadline, what)
+            QTest.qWait(15)
+
+    def shade(self, box):
+        return box.picture.image.pixelColor(50, 50).lightness() > 128
+
+    def still(self, box, value):
+        if box.playing:
+            box.toggle()
+        box.go(value)
+        wanted = bool(value // video_writer.FPS % 2)
+        self.until(lambda: self.shade(box) == wanted, f"{value}. kare gelmedi")
+
+    def test_it_plays_pauses_and_starts_again_at_the_end(self):
+        box = self.player()
+        self.assertTrue(box.playing)
+        self.until(lambda: box.line.value() >= video_writer.FPS, "ilerlemedi")
+        QTest.keyClick(box, Qt.Key.Key_Space)
+        held = box.line.value()
+        QTest.qWait(300)
+        self.assertEqual((box.playing, box.line.value()), (False, held))
+        box.go(box.count - 3)
+        QTest.mouseClick(box.play_btn, Qt.MouseButton.LeftButton)
+        self.until(lambda: not box.playing, "sonunda durmadi")
+        self.assertEqual(box.line.value(), box.count - 1)
+        self.assertEqual(box.time.text(), "00:20 / 00:20")
+        QTest.mouseClick(box.picture, Qt.MouseButton.LeftButton)
+        self.assertTrue(box.playing)
+        self.assertLess(box.line.value(), video_writer.FPS)
+
+    def test_the_slider_is_dragged_and_the_picture_follows(self):
+        box = self.player()
+        box.toggle()
+        line, middle = box.line, box.line.height() // 2
+        QTest.mousePress(line, Qt.MouseButton.LeftButton, pos=QPoint(round(line.spot(20)), middle))
+        self.assertAlmostEqual(line.value(), 20, delta=1)
+        for value in (60, 100, 140, 12):
+            QTest.mouseMove(line, QPoint(round(line.spot(value)), middle))
+            self.assertAlmostEqual(line.value(), value, delta=1)
+            wanted = bool(line.value() // video_writer.FPS % 2)
+            self.until(lambda: self.shade(box) == wanted, f"{value}. kare gelmedi")
+        QTest.mouseRelease(line, Qt.MouseButton.LeftButton, pos=QPoint(round(line.spot(12)), middle))
+        self.assertFalse(line.isSliderDown())
+        self.assertFalse(box.playing)
+
+    def test_keys_and_buttons_jump_and_the_step_is_told(self):
+        box = self.player()
+        box.toggle()
+        box.go(0)
+        for key, wanted, step in ((Qt.Key.Key_Right, 5, "1. adım  ·  Adım 1"), (Qt.Key.Key_Right, 10, "2. adım  ·  Adım 2"), (Qt.Key.Key_Left, 5, "1. adım  ·  Adım 1"), (Qt.Key.Key_Left, 0, "1. adım  ·  Adım 1")):
+            QTest.keyClick(box, key)
+            self.assertEqual((box.line.value(), box.place.text()), (wanted * video_writer.FPS, step))
+        QTest.keyClick(box, Qt.Key.Key_End)
+        self.assertEqual(box.place.text(), "3. adım  ·  Adım 3")
+        self.assertIn(colors()["error"], box.place.styleSheet())
+        QTest.mouseClick(box.back_btn, Qt.MouseButton.LeftButton)
+        self.assertEqual(box.line.value(), box.count - 1 - 5 * video_writer.FPS)
+        QTest.keyClick(box, Qt.Key.Key_Home)
+        QTest.keyClick(box, Qt.Key.Key_Left)
+        self.assertEqual(box.line.value(), 0)
+        for value in (0, 9, 159, 40, 41, 100, 24):
+            self.still(box, value)
+
+    def test_a_step_opens_its_own_moment_and_speed_changes(self):
+        box = self.player(12)
+        self.assertGreaterEqual(box.line.value(), 11 * video_writer.FPS)
+        self.assertLess(box.line.value(), 13 * video_writer.FPS)
+        for label in ("2×", "4×", "0,5×", "1×", "2×", "4×"):
+            QTest.mouseClick(box.speed_btn, Qt.MouseButton.LeftButton)
+            self.assertEqual(box.speed_btn.text(), label)
+        box.go(0)
+        started = time.monotonic()
+        self.until(lambda: box.line.value() >= 6 * video_writer.FPS, "hizlanmadi")
+        self.assertAlmostEqual(time.monotonic() - started, 1.5, delta=.4)
+
+    def test_closing_stops_the_reader_and_frees_the_file(self):
+        box = self.player()
+        QTest.keyClick(box, Qt.Key.Key_Escape)
+        self.assertFalse(box.isVisible())
+        self.assertFalse(box.reader.worker.is_alive())
+        self.file.unlink()
+
+    def test_a_broken_file_is_told(self):
+        self.file.write_bytes(b"bozuk")
+        box = FilmBox(self.studio, str(self.file), "Deneme")
+        self.addCleanup(box.reject)
+        box.show()
+        self.until(lambda: box.picture.note, "soylenmedi")
+        self.assertEqual(box.picture.note, "Video açılamadı.")
+        self.assertFalse(box.play_btn.isEnabled())
+        QTest.keyClick(box, Qt.Key.Key_Space)
+        QTest.keyClick(box, Qt.Key.Key_Right)
+
+    def saved(self):
+        from automation.reporting import save_report
+        from automation.runner import timestamp
+        report = {"id": "kosu", "root": str(self.project.root), "project": "Deneme", "suite": None, "environment": "local", "started": timestamp(), "ended": timestamp(), "status": "FAIL", "duration": 20, "cases": [self.case]}
+        return save_report(self.project.path("reports"), report)
+
+    def test_the_results_page_offers_the_video(self):
+        self.saved()
+        page = self.studio.results_page
+        page.refresh("kosu")
+        self.assertFalse(page.film_btn.isHidden())
+        opened = []
+        with patch("app.ui.components.film_view.show_film", lambda *given: opened.append(given)):
+            page.film_btn.click()
+            for name in ("Videoda göster", "Testte göster"):
+                with patch("app.ui.steps.result_sheet.ResultSheet.exec", lambda sheet: next(item for item in sheet.findChildren(QPushButton) if item.text() == name).click()), \
+                        patch.object(page, "show_in_test", lambda case, step: opened.append((case, "test", 0, 0, step["id"]))):
+                    page.inspect(2)
+        self.assertEqual([(given[1], given[4]) for given in opened], [(str(self.file), None), (str(self.file), 12), ("test", "3")])
+        self.file.unlink()
+        page.refresh("kosu")
+        self.assertTrue(page.film_btn.isHidden())
+
+    def test_the_test_page_offers_the_last_video(self):
+        self.saved()
+        page = self.studio.results_page
+        page.refresh("kosu")
+        self.project.save("test_cases/deneme.json", {"id": "deneme", "name": "Deneme", "mode": "steps", "steps": [{"id": str(number), "action": "runtime.wait", "params": {"seconds": 1}} for number in (1, 2, 3)]})
+        self.studio.refresh_project()
+        page.show_in_test(page.report["cases"][0])
+        editor = self.studio.current_editor()
+        self.assertFalse(editor.header.film_btn.isHidden())
+        self.assertEqual([action[0] for action in editor.steps.result_actions(2, editor.steps.outcome(editor.steps.steps[2]))], ["Videoda göster"])
+        editor.begin()
+        self.assertTrue(editor.header.film_btn.isHidden())
+
+    def test_exports_carry_it_and_deleting_the_run_deletes_it(self):
+        place = Path(self.saved())
+        self.assertIn('<video controls preload="metadata" src="../screenshots/kosu/1.mp4"', place.with_suffix(".html").read_text(encoding="utf-8"))
+        record = runs(self.project)[0]
+        target = Path(self.config.name) / "sonuc.zip"
+        export_run(self.project, record, target)
+        with zipfile.ZipFile(target) as bundle:
+            self.assertIn("kayitlar/1.mp4", bundle.namelist())
+            self.assertNotIn("<video", bundle.read("rapor.html").decode("utf-8"))
+        delete_run(self.project, record)
+        self.assertFalse(self.file.exists())
+
+
+class WriterTests(unittest.TestCase):
+    def test_odd_and_large_frames_fit(self):
+        import numpy as np
+        for width, height, wanted in ((1367, 767, (1366, 766)), (3840, 2160, (1920, 1080)), (1080, 1920, (1080, 1920)), (90, 30, (90, 64))):
+            size = film.fitted(width, height)
+            self.assertEqual(size, wanted)
+            planes = video_writer.planes_of(np.full((height, width, 4), 200, np.uint8), size)
+            self.assertEqual(planes.shape, (size[1] * 3 // 2, size[0]))
+
+    def test_a_pause_is_not_in_the_film(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as folder:
+            resting, place = [], Path(folder) / "a.mp4"
+
+            class Still:
+                def __init__(self, scene):
+                    pass
+
+                def frame(self):
+                    return np.full((64, 64, 4), 90, np.uint8)
+
+                def close(self):
+                    pass
+
+            with patch.object(film, "ScreenSource", Still):
+                made = film.Film(place, {}, False, lambda: bool(resting), self.fail)
+                time.sleep(1)
+                resting.append(1)
+                time.sleep(1.5)
+                resting.clear()
+                time.sleep(1)
+                self.assertTrue(made.finish(True))
+            self.assertAlmostEqual(len(frames(place)) / video_writer.FPS, 2, delta=.4)
+
+
+if __name__ == "__main__":
+    unittest.main()

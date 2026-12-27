@@ -4,6 +4,7 @@ from automation.errors import difference
 from automation.messages import explain
 from app.language import tr
 from app.projects.run_history import FAILED
+from app.ui.components.film_view import film_choice
 from app.ui.components.picture_view import show_image
 from app.ui.components.theme import scaled
 from app.ui.components.widgets import muted
@@ -55,7 +56,7 @@ def trace_table():
 class StepTrace(QWidget):
     def __init__(self, project, name):
         super().__init__()
-        self.project, self.name, self.steps = project, name, {}
+        self.project, self.name, self.steps, self.film = project, name, {}, None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -100,7 +101,8 @@ class StepTrace(QWidget):
             self.table.scrollToItem(self.table.item(current, 0))
 
     def inspect(self, row):
-        if show_step(self, self.project, self.listed()[row], self.name()):
+        step = self.listed()[row]
+        if show_step(self, self.project, step, self.name(), actions=film_choice(self, self.project, self.film, self.name(), step)):
             self.show_steps(row)
 
     def open_shot(self, row):

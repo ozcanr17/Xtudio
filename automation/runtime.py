@@ -83,7 +83,7 @@ class Runtime:
         self.staying = False
         self.halted = self.resting = lambda: False
         self.guarded = self.guard = None
-        self.froze = False
+        self.froze = self.filming = False
         self.usual_timeout = self.timeout = float(self.config("execution").get("timeout", 10))
         if self.timeout <= 0:
             raise ProjectError("Execution timeout must be positive.")
@@ -143,6 +143,7 @@ class Runtime:
             self._engines["web"] = Web(headless=self.headless, timeout=self.timeout, config=config,
                                        checkpoint=self.checkpoint)
             self._engines["web"].tell = self.warn
+            self._engines["web"].filming = self.headless and self.filming
         return self._engines["web"]
 
     def warn(self, message):

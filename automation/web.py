@@ -294,6 +294,7 @@ class Web:
         self.tell = lambda message: None
         self.departure = ""
         self.walks = {}
+        self.filming, self.frames = False, {}
         self._policy = None
         self._owner = {}
         self.dialog_note = ""
@@ -730,9 +731,28 @@ class Web:
             self.trail.watch(page)
             page.on("dialog", self._dialog)
             page.on("download", self._download)
-            page.on("close", lambda _: (self._wired.discard(page), self.walks.pop(page, None)))
+            page.on("close", lambda _: (self._wired.discard(page), self.walks.pop(page, None), self.frames.pop(page, None)))
+            if self.filming:
+                self.film(page)
             if self.kept:
                 self.dress(page)
+
+    def film(self, page):
+        from playwright.sync_api import Error as PlaywrightError
+
+        def shown(event):
+            self.frames[page] = event["data"]
+            try:
+                session.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+            except PlaywrightError:
+                pass
+
+        try:
+            session = self.context.new_cdp_session(page)
+            session.on("Page.screencastFrame", shown)
+            session.send("Page.startScreencast", {"format": "jpeg", "quality": 80, "maxWidth": 1920, "maxHeight": 1920})
+        except PlaywrightError as exc:
+            self.tell(exc)
 
     def dress(self, page):
         page.on("framenavigated", lambda frame: self.origins.add(origin(frame.url)))

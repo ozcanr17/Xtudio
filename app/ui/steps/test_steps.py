@@ -11,6 +11,7 @@ from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_list import RESULT, SHOT, StepCommands, step_cells
 from app.ui.steps.step_table import carried_shared
+from app.ui.components.film_view import film_choice
 from app.ui.steps.step_view import TestNames, read_value, result_note, shared_names, shown_status
 from app.ui.components.sheet import prompt_text
 from app.ui.components.widgets import muted
@@ -31,7 +32,7 @@ class StepsView(StepCommands, QWidget):
         self.known = known
         self.project, self.inspector = project, inspector
         self.model = StepList(steps)
-        self.results, self.pages_seen, self.last = {}, {}, ""
+        self.results, self.pages_seen, self.last, self.film = {}, {}, "", None
         self.locked, self.waiting, self.form, self.own = False, None, None, ""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 0, 1, 1)
@@ -125,10 +126,9 @@ class StepsView(StepCommands, QWidget):
         return (lambda locators: self.adopt_place(row, *locators)) if self.editable and self.steps[row].get("target") else None
 
     def result_actions(self, row, event):
-        if event.get("status") not in {"FAIL", "ERROR"}:
-            return ()
-        key = (self.steps[row].get("params") or {}).get("shared") if self.steps[row].get("action") == SHARED else ""
-        return [(tr("Ortak adımları aç"), lambda: self.shared_opened.emit(key), "open")] if key in self.names.shared else ()
+        found = film_choice(self, self.project, self.film, self.test_name(), event)
+        key = (self.steps[row].get("params") or {}).get("shared") if self.steps[row].get("action") == SHARED and event.get("status") in {"FAIL", "ERROR"} else ""
+        return (*found, *([(tr("Ortak adımları aç"), lambda: self.shared_opened.emit(key), "open")] if key in self.names.shared else ()))
 
     def refresh_shared(self):
         if shared_names(self.project) != self.names.shared:

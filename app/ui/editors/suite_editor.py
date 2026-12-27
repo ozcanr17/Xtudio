@@ -14,6 +14,7 @@ from app.ui.editors.case_editor import CaseHeader
 from app.ui.editors.editors import Editor, parsed
 from app.ui.editors.run_fields import CAPTION, RunFields
 from app.ui.objects.object_panel import line, scroll_area
+from app.ui.components.film_view import film_choice
 from app.ui.steps.result_sheet import found_values, page_info, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
@@ -344,7 +345,7 @@ class SuiteEditor(Editor):
             self.progress[self.current] = {"status": "RUNNING", "steps": [], "duration": 0, "message": ""}
         elif event_kind == "case_end":
             state = self.progress.setdefault(event["id"], {"steps": []})
-            state.update(status=event["status"], duration=event.get("duration", 0), message=event.get("message") or "")
+            state.update(status=event["status"], duration=event.get("duration", 0), message=event.get("message") or "", video=event.get("video"))
             state["steps"] = event.get("steps") or state["steps"]
             self.outcomes[event["id"]] = event["status"]
             self.finished, self.current = self.finished + 1, ""
@@ -395,9 +396,10 @@ class SuiteEditor(Editor):
         identifier = self.cases[number]
         state = self.progress.get(identifier) or {}
         step = step or next((item for item in state.get("steps", []) if item["status"] in FAILED), None) or {
-            "description": self.title_of(identifier), "status": state.get("status", ""), "message": state.get("message", ""), "duration": state.get("duration")}
+            "description": self.title_of(identifier), "status": state.get("status", ""), "message": state.get("message", ""), "duration": state.get("duration"), "at": 0}
         if show_result(self, step["description"], shown_status(step), number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), **told(step, self.project),
-                    test=self.title_of(identifier), seconds=step.get("duration"), info=page_info(step), shot=self.shot(step)):
+                    test=self.title_of(identifier), seconds=step.get("duration"), info=page_info(step), shot=self.shot(step),
+                    actions=film_choice(self, self.project, state, self.title_of(identifier), step)):
             self.refresh(row)
 
     def changed_cases(self, number):

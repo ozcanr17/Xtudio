@@ -36,7 +36,7 @@ main{max-width:1080px;margin:auto;padding:32px 20px 60px}h1{font-size:24px;margi
 .facts b{display:block;font-size:20px}.badge{border-radius:20px;padding:3px 12px;font-size:13px;white-space:nowrap;background:var(--rest-bg)}
 .PASS{color:var(--good);background:var(--good-bg)}.FAIL,.ERROR,.BLOCKED{color:var(--bad);background:var(--bad-bg)}
 table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:top;border-top:1px solid var(--line);padding:9px 18px;overflow-wrap:anywhere}
-th{color:var(--muted);font-weight:500;font-size:13px}td:first-child{color:var(--muted);width:56px}.note{color:var(--bad);margin:4px 0 0}img{max-width:220px;max-height:130px;border-radius:6px;border:1px solid var(--line)}
+th{color:var(--muted);font-weight:500;font-size:13px}td:first-child{color:var(--muted);width:56px}.note{color:var(--bad);margin:4px 0 0}video{max-width:100%;max-height:420px;border-radius:6px;border:1px solid var(--line)}img{max-width:220px;max-height:130px;border-radius:6px;border:1px solid var(--line)}
 """
 
 
@@ -201,6 +201,17 @@ def picture(report, directory, relative, embed):
     return f'<a href="{escape(source)}"><img alt="{escape(tr("Ekran görüntüsü"))}" loading="lazy" src="{escape(source)}"></a>'
 
 
+def film(report, directory, relative):
+    place = Path(report["root"]) / relative
+    if not place.is_file():
+        return ""
+    try:
+        source = quote(Path(os.path.relpath(place, directory)).as_posix())
+    except ValueError:
+        source = place.as_uri()
+    return f'<p class="facts"><video controls preload="metadata" src="{escape(source)}" title="{escape(tr("Ekran videosu"))}"></video></p>'
+
+
 def badge(status):
     return f'<span class="badge {escape(status)}">{escape(status_label(status))}</span>'
 
@@ -225,6 +236,7 @@ def page(report, directory, embed=False):
     for case in report["cases"]:
         rows = "".join(step_row(report, directory, step, embed) for step in all_steps(case))
         message = f'<p class="facts note">{escape(case["message"])}</p>' if case.get("message") and not rows else ""
+        message += film(report, directory, case["video"]) if case.get("video") and not embed else ""
         cases.append(f'<section class="card"><div class="head"><div><h2>{escape(case["name"])}</h2><p class="muted">{escape(tally(all_steps(case)))}</p></div>{badge(case["status"])}</div>{message}<table><thead><tr>'
                      + "".join(f"<th>{escape(name)}</th>" for name in (tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre (sn)"), tr("Görüntü")))
                      + f"</tr></thead><tbody>{rows}</tbody></table></section>")

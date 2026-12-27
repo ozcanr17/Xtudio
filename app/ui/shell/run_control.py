@@ -11,7 +11,7 @@ from app.bootstrap import application_python
 from app.browser.browser_session import apply_highlight, choice, run_options
 from app.language import tr
 from app.projects.project import read_json
-from app.projects.run_history import prune
+from app.projects.run_history import outcome_of, prune
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.editors.case_editor import CaseEditor
 from app.ui.editors.schedule_editor import ScheduleEditor
@@ -300,7 +300,9 @@ class RunControl:
         elif kind == "case_end":
             previous = self.run_outcomes.get(event["id"])
             if not previous or previous["status"] == "PASS":
-                self.run_outcomes[event["id"]] = {key: event.get(key) for key in ("status", "message", "tried")}
+                self.run_outcomes[event["id"]] = outcome_of(event)
+            elif event["status"] in {"FAIL", "ERROR"}:
+                self.run_outcomes[event["id"]].update(video=event.get("video"), steps=event.get("steps"))
             self.run_cases[event["id"]] = True
         else:
             results = self.run_results.setdefault(self.run_case, {})

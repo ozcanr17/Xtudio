@@ -20,6 +20,7 @@ from app.projects.project import ProjectError, new_id, read_json
 from .actions import ACTIONS, PICTURES
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
 from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, Finished, Frozen, difference, unmet
+from .film import Film, filmed, wanted
 from .flow import load_rows, reachable
 from .inspection import safe_url
 from .labels import action_label
@@ -188,7 +189,7 @@ class Runner:
         self.case_timeout = None
         self.pause_at_case_start = 0.0
         self.until_empty, self.unfilled, self.gone, self.walked = False, "", False, ()
-        self.report, self.case_result, self.drafted, self.overdue = None, None, 0, ""
+        self.report, self.case_result, self.drafted, self.overdue, self.film = None, None, 0, "", None
 
     def checkpoint(self):
         self.control.checkpoint()
@@ -288,6 +289,28 @@ class Runner:
     def _shot_place(self, ordinal):
         return f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{'_'.join(map(str, (ordinal, *self.rounds)))}.png"
 
+    def _start_film(self):
+        runtime = self.runtime
+        runtime.filming = filmed(self.options) and not self.until_empty
+        if runtime.filming:
+            self.film = Film(self.project.path(self._film_place()), runtime._engines, runtime.headless, runtime.resting,
+                             lambda exc: runtime.warn(tr("Ekran videosu alınamadı: {}", exc)))
+
+    def _film_place(self):
+        return f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}.mp4"
+
+    def _on_film(self, definition):
+        web, scene = self.runtime._engines.get("web"), self.film.scene
+        scene.stage = engine_of(self.project, definition) or scene.stage
+        if web and web.filming and web.context:
+            with self._looking():
+                web.pulse()
+        return {"at": self.film.moment()}
+
+    def _end_film(self, status):
+        film, self.film = self.film, None
+        return {"video": self._film_place()} if film and film.finish(wanted(self.options.get("video", "failure"), status)) else {}
+
     def _shared(self, key):
         try:
             relative, data = self.project.lookup("shared_steps", str(key or ""))
@@ -354,6 +377,8 @@ class Runner:
             result.update(status="SKIP", message=tr("Tarayıcı kapandığı için atlandı."))
             self._step_result(result, start)
             return "SKIP"
+        if self.film:
+            result.update(self._on_film(definition))
         self._event({"type": "step_start", **result})
         note = ""
         try:
@@ -668,6 +693,7 @@ class Runner:
         waiting = []
         size = len(case.get("steps") or ()) if case.get("mode", "steps") == "steps" else 0
         self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": attempt, "order": self.order, "total": self.total, "size": size})
+        self._start_film()
         try:
             self.checkpoint()
             self._hook(case.get("setup"))
@@ -717,6 +743,7 @@ class Runner:
             result["remaining"] = [{"id": case["steps"][index].get("id"), "index": index + 1, "status": "NOT_RUN",
                                     "description": self._spoken(case["steps"][index])} for index in waiting]
             result.update(ended=timestamp(), duration=elapsed(started))
+            result.update(self._end_film(result["status"]))
             runtime.close()
             self.case_started = self.case_result = None
         return {**runtime.redact({**result, "steps": [], "remaining": []}), "steps": thinned(self.case_steps),

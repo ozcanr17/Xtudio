@@ -238,32 +238,55 @@ class ElidedCaption(QLabel):
         self.setMinimumWidth(1)
 
 
-class Lightbox(QDialog):
-    def __init__(self, parent, path, title, shots=()):
+class Curtain(QDialog):
+    inset = INSET
+
+    def __init__(self, parent, title, view, controls=()):
         super().__init__(parent.window())
-        self.shots = list(shots) or [(path, title)]
-        self.place = next((index for index, shot in enumerate(self.shots) if shot[0] == path), 0)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(title)
         layout, row = QVBoxLayout(self), QHBoxLayout()
-        layout.setContentsMargins(28, 10, 28, 12)
-        self.view = PictureView(path, True)
-        self.view.left_empty.connect(self.reject)
-        many = len(self.shots) > 1
         self.caption = ElidedCaption()
+        self.caption.setText(title)
+        row.addWidget(self.caption, 1)
+        for control in (*controls, glyph_button("close", tr("Kapat"), self.reject)):
+            row.addWidget(control)
+        layout.addLayout(row)
+        layout.addWidget(view, 1)
+
+    def showEvent(self, event):
+        area = client_area(self.parentWidget())
+        self.setGeometry(area)
+        across, down = round(area.width() * self.inset), round(area.height() * self.inset)
+        self.layout().setContentsMargins(across + 28, down + 10, across + 28, down + 12)
+        super().showEvent(event)
+
+    def paintEvent(self, event):
+        painter, shade = QPainter(self), QColor(colors()["chrome"])
+        shade.setAlpha(238)
+        painter.fillRect(event.rect(), shade)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        self.reject()
+
+
+class Lightbox(Curtain):
+    def __init__(self, parent, path, title, shots=()):
+        self.shots = list(shots) or [(path, title)]
+        self.place = next((index for index, shot in enumerate(self.shots) if shot[0] == path), 0)
+        many = len(self.shots) > 1
+        self.view = PictureView(path, True)
         self.back_btn = glyph_button("left", tr("Önceki adımın görüntüsü (Sol ok)"), lambda: self.go(-1))
         self.next_btn = glyph_button("right", tr("Sonraki adımın görüntüsü (Sağ ok)"), lambda: self.go(1))
-        row.addWidget(self.caption, 1)
+        super().__init__(parent, title, self.view, (self.back_btn, self.next_btn))
         for control in (self.back_btn, self.next_btn):
             control.setVisible(many)
-            row.addWidget(control)
-        row.addWidget(glyph_button("close", tr("Kapat"), self.reject))
+        self.view.left_empty.connect(self.reject)
         self.hint = muted(tr("Sol ve sağ okla adımlar arasında gez. Tekerlekle yakınlaştır, kapatmak için Esc’ye bas.") if many else tr("Tekerlekle yakınlaştır, sürükleyerek gezin. Kapatmak için dışına tıkla veya Esc’ye bas."))
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addLayout(row)
-        layout.addWidget(self.view, 1)
-        layout.addWidget(self.hint)
+        self.layout().addWidget(self.hint)
         self.view.setFocus()
         self.go(0)
 
@@ -280,22 +303,6 @@ class Lightbox(QDialog):
     def keyPressEvent(self, event):
         change = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
         self.go(change) if change else super().keyPressEvent(event)
-
-    def showEvent(self, event):
-        area = client_area(self.parentWidget())
-        self.setGeometry(area)
-        across, down = round(area.width() * INSET), round(area.height() * INSET)
-        self.layout().setContentsMargins(across + 28, down + 10, across + 28, down + 12)
-        super().showEvent(event)
-
-    def paintEvent(self, event):
-        painter, shade = QPainter(self), QColor(colors()["chrome"])
-        shade.setAlpha(238)
-        painter.fillRect(event.rect(), shade)
-        painter.end()
-
-    def mousePressEvent(self, event):
-        self.reject()
 
 
 def client_area(window):

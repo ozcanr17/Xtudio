@@ -7,10 +7,12 @@ from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QStac
 
 from app.language import folded, tr
 from app.projects.project import read_json, slug
-from app.projects.run_history import FAILED, delete_run, export_run, grouped, runs
+from app.projects.run_history import FAILED, delete_run, export_run, film_of, grouped, outcome_of, runs
+from automation.labels import status_label
 from automation.messages import explain
 from automation.reporting import all_steps, moment, stability, stability_text, tally
 from app.ui.shell.footer import ElidedLabel
+from app.ui.components.film_view import film_choice, watch
 from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import ask
 from app.ui.steps.result_strip import ResultStrip
@@ -159,11 +161,13 @@ class ResultsPage(QWidget):
         self.title = ElidedLabel()
         self.title.setProperty("title", True)
         top.addWidget(self.title, 1)
+        self.film_btn = button(tr("Videoyu izle"), self.watch, outline=True, glyph="video")
+        self.film_btn.setToolTip(tr("Test çalışırken alınan ekran videosunu açar."))
         self.again_btn = button(tr("Yeniden çalıştır"), self.rerun, glyph="run")
         self.export_btn = button(tr("Dışa aktar"), self.open_exports, outline=True, glyph="save")
         self.more_btn = glyph_button("more", tr("Diğer"), self.open_more)
         self.more_btn.setProperty("tool", True)
-        for control in (self.again_btn, self.export_btn, self.more_btn):
+        for control in (self.film_btn, self.again_btn, self.export_btn, self.more_btn):
             top.addWidget(control)
         layout.addLayout(top)
         facts = QHBoxLayout()
@@ -376,6 +380,7 @@ class ResultsPage(QWidget):
         self.facts.set_text("  ·  ".join(parts))
         same = [entry for entry in self.records if entry["name"] == record["name"]][:RECENT]
         self.trend.show_records(same[::-1])
+        self.film_btn.setVisible(bool(self.films()))
         self.show_steps()
 
     def shown_cases(self):
@@ -413,19 +418,33 @@ class ResultsPage(QWidget):
         case = self.report["cases"][number]
         if step is None:
             broken = next((item for item in all_steps(case) if item["status"] in FAILED), None)
-            step = broken or {"description": case["name"], "status": case["status"], "message": case.get("message"), "duration": case["duration"]}
-        if show_step(self, self.project, step, case["name"], actions=((tr("Testte göster"), lambda: self.show_in_test(case, step), "follow"),) if case.get("id") else ()):
+            step = broken or {"description": case["name"], "status": case["status"], "message": case.get("message"), "duration": case["duration"], "at": 0}
+        if show_step(self, self.project, step, case["name"], actions=(*film_choice(self, self.project, case, case["name"], step),
+                                                                          *(((tr("Testte göster"), lambda: self.show_in_test(case, step), "follow"),) if case.get("id") else ()))):
             opened = self.opened
             self.refresh()
             self.opened = opened
             self.show_steps(row)
+
+    def films(self):
+        return [case for _, case in self.shown_cases() if film_of(self.project, case)]
+
+    def watch(self):
+        films = self.films()
+        if len(films) == 1:
+            watch(self, self.project, films[0], films[0]["name"])
+        elif films:
+            menu = Menu("", self)
+            for index, case in enumerate(films, 1):
+                menu.addAction(f"{index}.  {case['name']}  ·  {status_label(case['status'])}", lambda case=case: watch(self, self.project, case, case["name"]))
+            menu.exec(self.film_btn.mapToGlobal(self.film_btn.rect().bottomLeft()))
 
     def show_in_test(self, case, step=None):
         results = {}
         for item in all_steps(case):
             if item.get("id") and (results.get(item["id"]) or {}).get("status") not in FAILED:
                 results[item["id"]] = item
-        self.studio.show_in_test(case["id"], results, {key: case.get(key) for key in ("status", "message", "tried")}, (step or {}).get("id") or "")
+        self.studio.show_in_test(case["id"], results, outcome_of(case), (step or {}).get("id") or "")
 
     def failure_title(self, problem):
         number, step = self.places[problem.row]
@@ -465,8 +484,8 @@ class ResultsPage(QWidget):
 
     def remove(self):
         chosen = self.chosen()
-        if not chosen or not ask(self, tr("Sonucu sil"), tr("“{}” sonucu ve ekran görüntüleri silinsin mi? Bu işlem geri alınamaz.", chosen[0]["name"]) if len(chosen) == 1 else
-                                 tr("Seçilen {} sonuç ve ekran görüntüleri silinsin mi? Bu işlem geri alınamaz.", len(chosen)), tr("Sil"), tr("Vazgeç"), danger=True):
+        if not chosen or not ask(self, tr("Sonucu sil"), tr("“{}” sonucu, görüntüleri ve videoları silinsin mi? Bu işlem geri alınamaz.", chosen[0]["name"]) if len(chosen) == 1 else
+                                 tr("Seçilen {} sonuç, görüntüleri ve videoları silinsin mi? Bu işlem geri alınamaz.", len(chosen)), tr("Sil"), tr("Vazgeç"), danger=True):
             return
         first, gone = self.list.rows()[0], {record["id"] for record in chosen}
         self.studio.call(lambda: [delete_run(self.project, record) for record in chosen])

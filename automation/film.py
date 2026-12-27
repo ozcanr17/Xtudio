@@ -1,0 +1,213 @@
+import base64
+import ctypes
+import sys
+import threading
+import time
+from ctypes import wintypes
+from pathlib import Path
+from urllib.parse import urlsplit
+
+LARGEST, SEEK, PATIENCE, CLOSING = 1920, .5, 3, 8
+ARROW = ((0, 0), (0, 16), (4, 12), (7, 19), (10, 18), (7, 11), (12, 11))
+KEPT = {"all": {"PASS", "FAIL", "ERROR", "BLOCKED", "CANCELLED"}, "failure": {"FAIL", "ERROR", "BLOCKED", "CANCELLED"}}
+
+
+class MonitorInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("bounds", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+
+class CursorInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD), ("cursor", wintypes.HANDLE), ("place", wintypes.POINT)]
+
+
+def area_of(monitor):
+    info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
+    ctypes.windll.user32.GetMonitorInfoW(wintypes.HANDLE(monitor), ctypes.byref(info))
+    edge = info.bounds
+    return edge.left, edge.top, edge.right - edge.left, edge.bottom - edge.top
+
+
+def monitor_of(handle=None, point=None):
+    user = ctypes.windll.user32
+    user.MonitorFromWindow.restype = user.MonitorFromPoint.restype = wintypes.HANDLE
+    return area_of(user.MonitorFromPoint(wintypes.POINT(*map(int, point)), 2) if point else user.MonitorFromWindow(wintypes.HWND(handle), 2))
+
+
+def fitted(width, height):
+    scale = min(1, LARGEST / max(width, height))
+    return tuple(max(64, int(side * scale) // 2 * 2) for side in (width, height))
+
+
+class Scene:
+    def __init__(self, engines):
+        self.engines, self.stage, self.door = engines, "", {}
+
+    def browser(self, web):
+        from .hush import owner_of, windows_of
+        from . import browser_host
+        owners = list(web.processes)
+        if web.visiting:
+            address = browser_host.open_address(web.channel) if web.config.get("connect") == "running" else web.config.get("endpoint")
+            if address and address not in self.door:
+                self.door[address] = owner_of(urlsplit(address).port)
+            owners.append(self.door.get(address))
+        shown = [handle for owner in owners if owner for handle in windows_of(owner)]
+        return next((handle for handle in shown if not ctypes.windll.user32.IsIconic(wintypes.HWND(handle))), shown[0] if shown else None)
+
+    def area(self):
+        web, windows, vision = map(self.engines.get, ("web", "windows", "vision"))
+        spot = vision.aimed[1] if vision and vision.aimed else None
+        seen = windows.seen if windows and ctypes.windll.user32.IsWindow(wintypes.HWND(windows.seen)) else None
+        ways = {"web": lambda: web and web.context and (handle := self.browser(web)) and monitor_of(handle),
+                "windows": lambda: seen and monitor_of(seen),
+                "vision": lambda: spot and monitor_of(point=(spot.x + spot.width / 2, spot.y + spot.height / 2))}
+        order = [self.stage, *(name for name in ways if name != self.stage)] if self.stage in ways else ways
+        return next((area for name in order if (area := ways[name]())), None)
+
+    def idle(self):
+        return not self.engines
+
+
+class ScreenSource:
+    def __init__(self, scene):
+        from mss import mss
+        self.scene, self.capture = scene, mss()
+        self.area, self.looked, self.began, self.last = None, 0, time.monotonic(), None
+
+    def look(self):
+        now = time.monotonic()
+        if now - self.looked > SEEK:
+            self.looked = now
+            self.area = self.scene.area() or self.area
+            if self.scene.idle():
+                self.began = now
+            elif not self.area and now - self.began > PATIENCE and self.scene.stage in {"windows", "vision"}:
+                self.area = monitor_of(point=(0, 0))
+        return self.area
+
+    def frame(self):
+        import numpy as np
+        area = self.look()
+        if not area:
+            return None
+        shot = self.capture.grab(dict(zip(("left", "top", "width", "height"), area)))
+        pointer = self.pointer(area)
+        now = bytes(shot.raw), pointer, area
+        if now == self.last:
+            return None
+        self.last = now
+        image = np.frombuffer(now[0], np.uint8).reshape(shot.height, shot.width, 4)
+        return self.pointed(image, pointer) if pointer else image
+
+    @staticmethod
+    def pointer(area):
+        info = CursorInfo(size=ctypes.sizeof(CursorInfo))
+        if not ctypes.windll.user32.GetCursorInfo(ctypes.byref(info)) or info.flags != 1:
+            return None
+        x, y = info.place.x - area[0], info.place.y - area[1]
+        return (x, y) if 0 <= x < area[2] and 0 <= y < area[3] else None
+
+    @staticmethod
+    def pointed(image, place):
+        import cv2
+        import numpy as np
+        image, shape = image.copy(), np.array([[place[0] + x, place[1] + y] for x, y in ARROW], np.int32)
+        cv2.fillPoly(image, [shape], (255, 255, 255, 255), cv2.LINE_AA)
+        cv2.polylines(image, [shape], True, (0, 0, 0, 255), 1, cv2.LINE_AA)
+        return image
+
+    def close(self):
+        self.capture.close()
+
+
+class PageSource:
+    def __init__(self, scene):
+        self.scene, self.last = scene, None
+
+    def frame(self):
+        import cv2
+        import numpy as np
+        web = self.scene.engines.get("web")
+        data = web.frames.get(web.page) if web else None
+        if data is None or data is self.last:
+            return None
+        self.last = data
+        image = cv2.imdecode(np.frombuffer(base64.b64decode(data), np.uint8), cv2.IMREAD_COLOR)
+        return None if image is None else cv2.cvtColor(image, cv2.COLOR_BGR2BGRA)
+
+    def close(self):
+        self.last = None
+
+
+class Film:
+    def __init__(self, path, engines, hidden, resting, tell):
+        self.path, self.part = Path(path), Path(path).with_suffix(".part.mp4")
+        self.scene, self.source, self.resting, self.tell = Scene(engines), PageSource if hidden else ScreenSource, resting, tell
+        self.over, self.began, self.rested, self.count, self.fps, self.failed = threading.Event(), None, 0, 0, 1, False
+        self.worker = threading.Thread(target=self._work, daemon=True)
+        self.worker.start()
+
+    def moment(self):
+        return 0 if self.began is None else round(time.monotonic() - self.began - self.rested, 1)
+
+    def _work(self):
+        try:
+            self._shoot()
+        except Exception as exc:
+            self.failed = True
+            self.tell(exc)
+
+    def _shoot(self):
+        from . import video_writer
+        source, writer, planes = self.source(self.scene), None, None
+        self.fps, pace = video_writer.FPS, 1 / video_writer.FPS
+        try:
+            while not self.over.is_set():
+                now = time.monotonic()
+                if self.resting():
+                    self.over.wait(pace)
+                    self.rested += time.monotonic() - now if self.began else 0
+                    continue
+                try:
+                    image = source.frame()
+                except Exception:
+                    image = None
+                if image is not None:
+                    if writer is None:
+                        self.path.parent.mkdir(parents=True, exist_ok=True)
+                        writer = video_writer.open_writer(self.part, *fitted(image.shape[1], image.shape[0]))
+                        self.began = now
+                    planes = video_writer.planes_of(image, writer.size)
+                if writer:
+                    while self.count <= (now - self.began - self.rested) * self.fps:
+                        writer.write(planes)
+                        self.count += 1
+                self.over.wait(max(.01, pace - (time.monotonic() - now)))
+        finally:
+            source.close()
+            if writer:
+                writer.close()
+
+    def finish(self, keep):
+        self.over.set()
+        self.worker.join(CLOSING)
+        if self.worker.is_alive():
+            return False
+        try:
+            if keep and self.count and not self.failed:
+                self.part.replace(self.path)
+                return True
+            self.part.unlink(missing_ok=True)
+            if self.path.parent.is_dir() and not any(self.path.parent.iterdir()):
+                self.path.parent.rmdir()
+        except OSError as exc:
+            self.tell(exc)
+        return False
+
+
+def wanted(policy, status):
+    return status in KEPT.get(policy, ())
+
+
+def filmed(options):
+    return sys.platform == "win32" and options.get("video", "failure") in KEPT

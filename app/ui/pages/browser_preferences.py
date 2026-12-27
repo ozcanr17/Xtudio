@@ -202,7 +202,9 @@ class StudioPreferences(SidePage):
         self.part(column, tr("Koşum kayıtları"))
         self.choice(column, "run_shots", tr("Ekran görüntüsü al"))
         self.choice(column, "run_shot_area", tr("Görüntüye ne girsin"))
-        self.choice(column, "run_keep", tr("Saklanacak sonuçlar")).setToolTip(tr("Sınırı aşan en eski sonuçlar, görüntüleriyle birlikte silinir."))
+        self.choice(column, "run_video", tr("Ekran videosu al")).setToolTip(
+            tr("Testin çalıştığı ekranın tamamı sessiz olarak çekilir, o ekrandaki başka pencereler de görünür. Tarayıcı gizliyse yalnız sayfa çekilir. Dakikası yaklaşık 1 MB yer tutar."))
+        self.choice(column, "run_keep", tr("Saklanacak sonuçlar")).setToolTip(tr("Sınırı aşan en eski sonuçlar, görüntü ve videolarıyla birlikte silinir."))
 
     def scan_page(self):
         column = self.section("scan", tr("Tarama"))

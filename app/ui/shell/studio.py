@@ -812,11 +812,12 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.caption.set_project(candidate.name)
         self.setWindowTitle(f"{candidate.name}  ·  Xtudio")
         self.inspector.set_project(candidate, self.demo_url())
+        self.told_broken = set()
+        self.message(tr("Proje açıldı · {}", candidate.name))
         self.refresh_project()
         self.images_page.start_over()
         self.update_actions()
         self.recording_page.switch(adopt)
-        self.message(tr("Proje açıldı · {}", candidate.name))
         self.call(self.warn_lost_images)
         if flag(self.settings, "web_open_on_project") and self.settings.value("web_startup", "") and not self.inspector.connected:
             self.inspector.start_at(self.settings.value("web_startup", ""))

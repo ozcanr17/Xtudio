@@ -75,6 +75,8 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 - Ctrl, Shift veya Ctrl+A ile birden çok sonuç seçilir; Delete tuşu veya çöp kutusu düğmesi hepsini siler.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
 - Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
+- **Ekran videosu:** test çalışırken bulunduğu ekran sessiz olarak çekilir (saniyede 8 kare, dakikası yaklaşık 1 MB). Başlangıçta test geçerse video silinir, geçmezse saklanır; **Ekran videosu al** ayarından her testte saklanabilir veya kapatılabilir. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.
+- Video **Koşum** ekranındaki **Videoyu izle** düğmesiyle, Testler ekranında sonucun yanındaki video düğmesiyle veya adımın sonuç penceresindeki **Videoda göster** ile açılır. Boşluk oynatır ve duraklatır, sol ve sağ ok 5 saniye atlar, çubuk sürüklenir; çubuktaki işaretler adımları, kırmızı işaret hatalı adımı gösterir. Dosya `screenshots/<kimlik>/<test sırası>.mp4` olarak durur, başka oynatıcıda da açılır.
 - **Hatada dur** testi ilk hatada bitirir, **Hatada devam et** ekran görüntüsünü alıp sonraki adıma geçer; test yine başarısız sayılır. Seçim Testler ekranının altında ve ayarlarda durur, adımın **Hata durumunda** ayarı varsa o geçerlidir.
 - Görseli projede olmayan adım listede işaretlenir ve sağ altta yazar. Görsel son açılan projelerden birinde duruyorsa aynı yerden **Eksik görselleri projeye getir** ile kopyalanır. Çalıştırmadan önce ayrıca sorulur.
 
@@ -93,7 +95,8 @@ Zamanlama bir testi ya da seti her gün, hafta içi, seçilen günlerde veya bir
 | Tarayıcı, açılış sayfası | Adres alanını doldurur, istenirse projeyle birlikte açılır. |
 | Tarayıcı, ekran | Tarayıcının açılacağı ekran, pencere boyutu, tam ekran (F11) ve sayfa yakınlaştırması. Telefon boyutunda dokunmatik görünüm kullanılır. |
 | Tarayıcı, siteye bildirilenler | Tercih edilen dil, açık veya koyu görünüm, geçersiz sertifikaların kabulü. |
-| Çalıştırma | Arka planda çalışma, adımlar arası bekleme, ekran görüntüsü ve saklanacak sonuç sayısı. |
+| Parolalar | Kayıtlı parolalar: ekleme, değiştirme, silme. |
+| Çalıştırma | Arka planda çalışma, adımlar arası bekleme, ekran görüntüsü, ekran videosu ve saklanacak sonuç sayısı. |
 | Tarama | Görünen bölüm, site içi pencereler, iframe’ler, gizli nesneler, metin ve görseller. |
 | Uyarılar ve izinler | Uyarı kutuları, konum ve bildirim izni, indirmeler, çerez panelleri. |
 | Bağlantı | Xtudio penceresi, sizin açık tarayıcınız veya adresi yazılan CDP oturumu. Uygulanmayan ayarların yanında bu yazar. |

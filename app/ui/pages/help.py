@@ -89,7 +89,8 @@ TOPICS = (
         ("trash", tr("Sil"), tr("Ctrl veya Shift ile birden çok sonuç seç, Delete tuşuna bas. Birkaç adımlık denemeler aynı gün için tek satırda toplanır.")),
         ("save", tr("Paylaş"), tr("Dışa aktar düğmesi görüntüleri içinde taşıyan tek bir HTML dosyası veya ZIP oluşturur. Alıcının Xtudio kurması gerekmez.")),
         ("run", tr("Yeniden çalıştır"), tr("Seçili sonuçtaki testleri bugünkü hâlleriyle yeniden çalıştırır.")),
-        ("settings", tr("Ne kadar saklansın"), tr("Ayarlar, Çalıştırma bölümünden ekran görüntüsü sıklığını ve kaç sonucun tutulacağını seçebilirsin."))), ""),
+        ("video", tr("Videosunu izle"), tr("Geçmeyen testin ekran videosu saklanır. Videoyu izle düğmesine bas, kırmızı işaret hatanın yerini gösterir.")),
+        ("settings", tr("Ne kadar saklansın"), tr("Ayarlar, Çalıştırma bölümünden görüntü ve videoların ne zaman saklanacağını, kaç sonucun tutulacağını seçebilirsin."))), ""),
     ("text", tr("Kod görünümü"), tr("Aynı test Türkçe kod olarak da görünür. İki görünüm birbirini izler."), "tests", (
         ("text", tr("Yazmaya başla"), tr("Birkaç harf yaz, önerilerden seç. Önce nesne, sonra işlem, sonra değer gelir.")),
         ("warning", tr("Yanlış satır"), tr("Düzeltilmesi gereken satır işaretlenir. Adımlar bu sırada son geçerli hâlinde bekler.")),

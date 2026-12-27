@@ -424,8 +424,11 @@ class TestList(QWidget):
                 status = "PAUSED" if studio.run_state == "PAUSED" else "RUNNING"
             if not relative:
                 continue
-            glyph, color = STATES.get(status) or (GROUPS[folder_of(item)][1], "muted")
+            problem = studio.project.broken.get(relative) if studio.project else ""
+            glyph, color = ("warning", "next") if problem else STATES.get(status) or (GROUPS[folder_of(item)][1], "muted")
             item.setIcon(0, icon(glyph, palette[color], size=scaled(17)))
+            if problem:
+                item.setToolTip(0, tr("Bu dosya okunamadı: {}", problem))
 
     def picked(self):
         return self.tree.selectedItems()

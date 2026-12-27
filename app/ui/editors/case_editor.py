@@ -23,6 +23,7 @@ from app.ui.objects.object_panel import line
 from app.ui.steps.step_trace import StepTrace
 from app.ui.steps.step_panel import StepPanel
 from app.ui.steps.test_steps import StepsView
+from app.ui.components.film_view import film_of, watch
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import CodeEdit, GlideRow, Menu, Splitter, button, format_json, glyph_button, least_width, set_flag
 
@@ -49,7 +50,7 @@ class StatusBadge(QLabel):
 
 
 class CaseHeader(QWidget):
-    def __init__(self, title, menu, panel, settings=None):
+    def __init__(self, title, menu, panel, settings=None, film=lambda: None):
         super().__init__()
         row = GlideRow(self)
         row.setContentsMargins(16, 12, 12, 12)
@@ -62,6 +63,10 @@ class CaseHeader(QWidget):
         row.addWidget(self.panel_btn)
         self.badge = StatusBadge()
         row.addWidget(self.badge)
+        self.film_btn = glyph_button("video", tr("Son çalıştırmanın videosunu izle"), film)
+        self.film_btn.setProperty("tool", True)
+        self.film_btn.hide()
+        row.addWidget(self.film_btn)
         self.views = QHBoxLayout()
         self.views.setSpacing(0)
         row.addLayout(self.views)
@@ -89,13 +94,11 @@ class CaseHeader(QWidget):
 
     def arrange(self):
         row = self.layout()
+        needed = lambda: row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180)) + (self.badge.sizeHint().width() + row.spacing() if self.badge.isHidden() else 0)
         self.settings_btn.setText(self.settings_label)
-        if row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180)) > self.width():
+        if needed() > self.width():
             self.settings_btn.setText("")
-        needed = row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180))
-        if self.badge.isHidden():
-            needed += self.badge.sizeHint().width() + row.spacing()
-        self.badge.setVisible(self.width() >= needed)
+        self.badge.setVisible(self.width() >= needed())
         self.setMinimumWidth(least_width(row, {self.title: scaled(56), self.badge: 0, self.settings_btn: self.menu_btn.sizeHint().width()}))
 
 
@@ -116,7 +119,7 @@ class CaseEditor(Editor):
         content = QVBoxLayout(middle)
         content.setContentsMargins(1, 1, 1, 1)
         content.setSpacing(0)
-        self.header = CaseHeader(self.data["name"], self.open_menu, self.toggle_panel, self.edit_settings if self.studio else None)
+        self.header = CaseHeader(self.data["name"], self.open_menu, self.toggle_panel, self.edit_settings if self.studio else None, self.watch)
         content.addWidget(self.header)
         content.addWidget(line())
         self.note = QLabel()
@@ -452,8 +455,13 @@ class CaseEditor(Editor):
             self.steps.mark(event)
             self.show_summary()
 
+    def watch(self):
+        watch(self, self.project, self.outcome, self.data["name"])
+
     def finish(self, event):
         self.running, self.outcome = False, event
+        for shown in filter(None, (self.steps, self.trace)):
+            shown.film = {**event, "name": self.data["name"]}
         if self.steps:
             for key in [key for key, item in self.steps.results.items() if item["status"] == "RUNNING"]:
                 del self.steps.results[key]
@@ -495,6 +503,7 @@ class CaseEditor(Editor):
             text, kind = tr("{} adımın hepsi geçti", total) if total > 1 else tr("Geçti"), "success"
         if tried := (self.outcome or {}).get("tried"):
             text += tr(" ({}. denemede)", len(tried) + 1)
+        self.header.film_btn.setVisible(not self.running and bool(film_of(self.project, self.outcome)))
         self.header.show_status(text, kind)
 
     def apply_colors(self):

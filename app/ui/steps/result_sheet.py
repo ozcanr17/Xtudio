@@ -231,7 +231,7 @@ class ResultSheet(Sheet):
         done.setDefault(True)
         row.addStretch()
         for text, callback, mark in actions:
-            row.addWidget(quiet_default(button(text, lambda callback=callback: (self.accept(), callback()), glyph=mark)))
+            row.addWidget(quiet_default(button(text, lambda _=False, callback=callback: (self.accept(), callback()), glyph=mark)))
         row.addWidget(copy_button(self.summary))
         row.addWidget(done)
         self.body.addSpacing(4)

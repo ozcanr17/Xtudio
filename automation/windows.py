@@ -61,7 +61,8 @@ class Window:
         hits = self.matches()
         if len(hits) != 1:
             raise (AmbiguousTarget if hits else MissingTarget)(f"Window {self.title!r}: found {len(hits)} matches.")
-        return hits[0]["handle"]
+        Windows.seen = hits[0]["handle"]
+        return Windows.seen
 
     def exists(self):
         return bool(self.matches())
@@ -167,8 +168,11 @@ def running_programs():
 
 
 class Windows:
+    seen = 0
+
     def __init__(self, checkpoint=lambda: None):
         _windows_only()
+        Windows.seen = 0
         self.checkpoint = checkpoint
         self.owned = []
         self.tapped = 0
