@@ -1,6 +1,6 @@
 import threading
 
-from PySide6.QtCore import QStandardPaths, QTimer, QUrl
+from PySide6.QtCore import QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QFontInfo, QGuiApplication
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
@@ -8,6 +8,7 @@ from app.browser import browser_session
 from app.browser.browser_targets import browsers
 from app.language import language, tr
 from app.ui.objects.object_panel import line, scroll_area
+from app.ui.components.passwords import SAFE, PasswordList
 from app.ui.components.placement import explain_with
 from app.ui.components.side_page import SidePage
 from app.ui.steps.operation_form import swatch_icon
@@ -42,6 +43,7 @@ class StudioPreferences(SidePage):
         self.run_page()
         self.scan_page()
         self.prompt_page()
+        self.password_page()
         for page in self.sections.values():
             page.layout().addStretch()
         self.list.currentRowChanged.connect(self.views.setCurrentIndex)
@@ -226,6 +228,17 @@ class StudioPreferences(SidePage):
         for field in (self.choices["web_dialogs"], permissions, downloads):
             field.currentIndexChanged.connect(self.asking_changed)
         self.asking_changed()
+
+    def password_page(self):
+        column = self.section("lock", tr("Parolalar"))
+        note = muted(SAFE)
+        note.setWordWrap(True)
+        column.addWidget(note)
+        self.passwords = PasswordList()
+        self.passwords.changed.connect(self.studio.inspector.resources_changed)
+        add = button(tr("Yeni parola"), self.passwords.add, glyph="add")
+        column.addWidget(add, 0, Qt.AlignmentFlag.AlignLeft)
+        column.addWidget(self.passwords)
 
     def connection_part(self, column):
         self.connection = self.choice(column, "web_connect", tr("Testler ve kayıt nerede çalışsın"))

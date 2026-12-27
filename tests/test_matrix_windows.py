@@ -9,6 +9,7 @@ from pathlib import Path
 
 from action_matrix import Bench, Table
 from app.bootstrap import ROOT
+from automation import passwords
 
 APART, PARTS = "XTUDIO_TEST_DESKTOP", 3
 table = Table()
@@ -19,6 +20,13 @@ CALM = {"exists", "visible", "enabled", "checked", "selected", "read_text", "rea
 
 def field(name, wanted):
     return lambda bench, _: bench.until(lambda: bench.act("object.read_value", bench.goal(name)) == wanted)
+
+
+def vault(place=""):
+    def ready(bench):
+        os.environ[passwords.FOLDER] = str(bench.root / "kasa")
+        passwords.keep("Pencere", place or bench.runtime.windows.program_of(bench.process.pid), "Gizli-Parola 42")
+    return ready
 
 
 def bounds(**wanted):
@@ -58,6 +66,9 @@ no("object.write", "yazı alanı olmayan nesne", "Kaydet", {"value": "x"}, said=
 edge("object.write", "boş değer", "Ad", {"value": ""}, field("Ad", ""))
 yes("object.append", "sona ekler", "Ad", {"value": " Şen"}, field("Ad", "ilk Şen"))
 yes("object.clear", "boşaltır", "Ad", wanted=field("Ad", ""))
+yes("object.write", "kayıtlı parolayı parola alanına yazar", "Şifre", {"value": "${parola:Pencere}"}, field("Durum", "15 harf"), before=vault())
+no("object.write", "kayıtlı parola görünen alana yazılmaz", "Ad", {"value": "${parola:Pencere}"}, "gösteriyor", before=vault())
+no("object.write", "başka programın parolası", "Şifre", {"value": "${parola:Pencere}"}, "için kayıtlı", before=vault("baska.exe"))
 yes("object.read_value", "alanın değeri", "Ad", wanted="ilk")
 edge("object.read_value", "listede seçili değer", "Renk", wanted="Kırmızı")
 yes("object.read_text", "etiketin yazısı", "Toplam 1.249,50 TL", wanted="Toplam 1.249,50 TL")
@@ -84,7 +95,7 @@ yes("assert.value", "alanın değeri", "Ad", {"expected": "ilk"}, passes)
 no("assert.value", "farklı değer", "Ad", {"expected": "son"}, said="Bulunan: ilk")
 yes("assert.disabled", "pasif düğme", "Kapalı", wanted=passes)
 yes("assert.not_exists", "olmayan nesne", "Yok", wanted=passes)
-KINDS_OF = {"Ad": "Edit", "Durum": "Edit", "Renk": "ComboBox", "Onay": "CheckBox", "Liste": "List", "Toplam 1.249,50 TL": "Text"}
+KINDS_OF = {"Ad": "Edit", "Şifre": "Edit", "Durum": "Edit", "Renk": "ComboBox", "Onay": "CheckBox", "Liste": "List", "Toplam 1.249,50 TL": "Text"}
 
 
 @unittest.skipUnless(os.environ.get(APART), "Bu denemeler kendi masaustunde calisir")

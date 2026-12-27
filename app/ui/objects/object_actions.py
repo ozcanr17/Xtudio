@@ -4,12 +4,12 @@ from app.browser.web_catalog import display_name, plain_spec
 from app.projects.references import affected_tests
 from automation.inspection import suggest_key
 from automation.operations import registry, type_label
+from automation.passwords import UNSET
 from automation.steps import reach_of
 from automation.errors import difference
 from app.language import tr
 from app.ui.components.widgets import text_value
 
-SECRET = "${env:RPA_TEST_PASSWORD}"
 TRANSIENT = {"candidates", "locators", "token", "page_id", "value", "type", "pressed", "selected", "checked",
              "parent", "order", "custom_name", "variable", "own", "draft", "project_id", "seen_visible"}
 
@@ -287,8 +287,8 @@ class ObjectActions:
     def built_step(self, target, **details):
         entry = self.entry() or {}
         action, params = self.panel.form.build()
-        if entry.get("sensitive") and action in {"object.write", "object.append"} and not str(params.get("value", "")).startswith("${env:"):
-            params["value"] = SECRET
+        if entry.get("sensitive") and action in {"object.write", "object.append"} and not str(params.get("value", "")).startswith("${"):
+            params["value"] = UNSET
         return new_step(action, target, params, timeout=self.timeout_seconds(), **details)
 
     def add_to_test(self):

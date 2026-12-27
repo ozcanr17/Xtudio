@@ -308,7 +308,7 @@ def interpret(node, names):
     spec = finish(*bind(operation, args, kwargs))
     value = spec["params"].get("value")
     if target.private and spec["action"] in WRITES and value != HIDDEN and not str(value).startswith("${"):
-        raise ScriptError(tr("Parolayı teste yazma. Bunun yerine \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeni kullan."))
+        raise ScriptError(tr("Parolayı teste yazma. Ayarlar > Parolalar bölümünde kaydet, burada \"${parola:Adı}\" yaz."))
     return spec, target
 
 
@@ -430,7 +430,7 @@ def updated(old, statement, new_id):
     if spec["params"].get("value") == HIDDEN:
         before = (old or {}).get("params", {}).get("value")
         if before is None or old.get("action") not in WRITES:
-            raise ScriptError(tr("Gizli değer yalnızca kendi adımında kalabilir. Yeni satırda \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeni kullan."))
+            raise ScriptError(tr("Gizli değer yalnızca kendi adımında kalabilir. Yeni satırda kayıtlı parolanı \"${parola:Adı}\" diye kullan."))
         spec["params"]["value"] = before
     for key in ("timeout", "store", "condition"):
         step.pop(key, None)

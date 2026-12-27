@@ -13,6 +13,7 @@ from app.projects.project import new_step
 from automation.actions import ACTIONS
 from app.language import tr
 from app.ui.components.labels import action_label
+from app.ui.components.passwords import home_of
 from app.ui.steps.operation_form import OperationForm
 from automation.operations import IMAGE_NAMES, LibraryOperation, describe, is_image, registry
 from automation.privacy import secret_object
@@ -248,9 +249,11 @@ class StepDialog(Sheet):
 
     def private(self, target):
         try:
-            return isinstance(target, str) and not is_image(target) and secret_object(self.project.lookup("objects", target)[1])
+            item = self.project.lookup("objects", target)[1] if isinstance(target, str) and target and not is_image(target) else {}
         except (OSError, ValueError):
             return False
+        self.form.address = home_of(self.project, item.get("engine"), item.get("metadata"))
+        return secret_object(item)
 
     def level_labels(self):
         labels = [item.widget() for form in self.forms for row in range(form.rowCount())

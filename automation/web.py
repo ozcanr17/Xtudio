@@ -20,6 +20,7 @@ from .geometry import offset
 from .keys import lone_letter, page_keys, unknown_keys
 from .errors import AmbiguousTarget, AssertionFailure, AutomationError, MissingTarget, NoPage, StillThere, shifting
 from .fields import fitting, kept, refused
+from .passwords import Sealed
 from .screen_text import folded
 from .trail import Trail
 from app.language import tr
@@ -35,7 +36,7 @@ FIELD = """el => ({kind: el instanceof HTMLInputElement ? el.type : el instanceo
 DEPARTING = {"click", "click_row", "double_click", "press", "write", "select", "check", "uncheck"}
 PERMISSION_SETTINGS = {"allow": "granted", "deny": "denied", "ask": "prompt"}
 BROWSER_CHANNELS = {"chrome", "chrome-beta", "chrome-dev", "msedge", "msedge-beta", "msedge-dev", "chromium"}
-COOKIE_NOTICES, QUIET_PAGE = (Path(__file__).with_name(name) for name in ("cookie_notices.js", "quiet_page.js"))
+COOKIE_NOTICES, QUIET_PAGE, PASSWORD_GUARD = (Path(__file__).with_name(name) for name in ("cookie_notices.js", "quiet_page.js", "password_guard.js"))
 
 _OUTLINE = """(el, [duration, color]) => {
     const property = '__rpaStudioOutline';
@@ -1598,9 +1599,21 @@ class Web:
             self.pulse(.08)
         return True
 
+    def _fill_sealed(self, locator, sealed, **delay):
+        address = locator.evaluate(PASSWORD_GUARD.read_text(encoding="utf-8"), **delay)
+        if address is None:
+            raise AutomationError(tr("Bu alan yazılanı gösteriyor, kayıtlı parola yazılmadı. Kayıtlı parola yalnız parola alanına yazılır."))
+        password = sealed.open(address)
+        locator.fill(password, **delay)
+        self.confirm(locator, "password", password, "", True)
+        if locator.count() and locator.evaluate("el => el.type", timeout=1000) != "password":
+            raise AutomationError(tr("Sayfa parola alanını görünür yazıya çevirdi, yazılan parola silindi."))
+
     def _fill(self, locator, value, secret, **delay):
         from playwright.sync_api import Error as PlaywrightError
 
+        if isinstance(value, Sealed):
+            return self._fill_sealed(locator, value, **delay)
         field = locator.evaluate(FIELD, **delay)
         kind, text = field["kind"], str(value)
         wanted = fitting(kind, text)
@@ -1731,7 +1744,7 @@ class Web:
         elif operation == "write":
             result = self._fill(locator, value, options.get("secret", False), **delay)
         elif operation == "read_value":
-            result = locator.evaluate("""el => el.value ?? el.getAttribute('aria-valuetext') ??
+            result = locator.evaluate("""el => el.__xtudioSealed ? '***' : el.value ?? el.getAttribute('aria-valuetext') ??
                 el.getAttribute('aria-valuenow') ?? el.innerText ?? ''""", **delay)
         elif operation == "append":
             field = locator.evaluate(FIELD, **delay)

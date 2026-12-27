@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QVBoxLayout, QWidget,
@@ -13,7 +13,9 @@ from app.language import tr
 from app.projects.image_store import region_choices, screen_label
 from automation.operations import NUMBERS
 from automation.vision import monitor_number
-from automation.windows import Windows
+from automation import passwords
+from automation.windows import running_programs
+from app.ui.components.passwords import new_password, spoken_place
 from app.ui.components.color_picker import pick_screen_color, pick_screen_point
 from app.ui.components.key_field import KeyField
 from app.projects.sites import offered_addresses
@@ -53,11 +55,6 @@ def read_timeout(text):
     if not 0 < value <= 300:
         raise ValueError(tr("Zaman aşımı 0 ile 300 saniye arasında olmalı."))
     return int(value) if value.is_integer() else value
-
-
-def running_programs():
-    names = {Windows.program_of(process) for process in {entry["process"] for entry in Windows.open_windows()}}
-    return sorted((name for name in names if name), key=str.casefold)
 
 
 def swatch_icon(color):
@@ -157,9 +154,10 @@ class FieldEditor(QWidget):
     reading = Signal()
     located = Signal(int, int)
 
-    def __init__(self, field, operation, *, options=(), secret=False, project=None, capture=None, offers=None):
+    def __init__(self, field, operation, *, options=(), secret=False, project=None, capture=None, offers=None, address=""):
         super().__init__()
         self.field, self.operation, self.project = field, operation, project
+        self.address, self.sealing = address, secret and field.param == "value"
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
@@ -174,7 +172,16 @@ class FieldEditor(QWidget):
         resources = resource_choices(field, project)
         listed = bool(resources) or catalog_of(field) in CATALOGS
         self.choices = self.choices or [(value, label, value) for value, label in resources]
-        if self.flag:
+        if self.sealing:
+            self.editor = combo(editable=True)
+            self.editor.setCompleter(None)
+            self.editor.setMaxVisibleItems(12)
+            self.editor.setSizeAdjustPolicy(self.editor.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            self.editor.lineEdit().setPlaceholderText(tr("Kayıtlı parola seç"))
+            self.editor.currentTextChanged.connect(lambda *_: (self.mask(), self.edited()))
+            self.editor.before_popup = self.fill_passwords
+            self.fill_passwords()
+        elif self.flag:
             self.editor = QCheckBox(field.label)
             self.editor.toggled.connect(lambda *_: self.edited())
         elif field.kind == "shortcut":
@@ -195,15 +202,16 @@ class FieldEditor(QWidget):
         else:
             self.editor = QLineEdit()
             self.editor.setPlaceholderText(field.hint)
-            if secret and field.param == "value":
-                self.editor.setEchoMode(QLineEdit.EchoMode.Password)
             self.editor.textEdited.connect(lambda *_: self.edited())
             if field.param == "url" and project:
                 AddressCompleter(self.editor, lambda: offered_addresses(project)).activated.connect(self.use_address)
         self.editor.setAccessibleName(field.label)
         caption.setBuddy(self.editor)
         row.addWidget(self.editor, 1)
-        if field.kind == "color":
+        if self.sealing:
+            self.new_btn = button(tr("Yeni parola"), self.add_password, glyph="lock")
+            layout.addWidget(self.new_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        elif field.kind == "color":
             self.drop_btn = button(tr("Ekrandan al"), self.drop_color, glyph="drop")
             self.drop_btn.setToolTip(tr("Xtudio küçülür, büyüteçle gösterdiğin noktanın rengi alınır. Vazgeçmek için Esc."))
             self.pick_btn = glyph_button("", tr("Renk paletini aç"), self.pick_color)
@@ -245,6 +253,44 @@ class FieldEditor(QWidget):
         self.error.setWordWrap(True)
         self.error.hide()
         layout.addWidget(self.error)
+
+    def fill_passwords(self, value=None):
+        value, near = self.typed() if value is None else value, passwords.fitting(self.address)
+        found = sorted(passwords.records().items(), key=lambda item: item[0] not in near)
+        self.choices = [(passwords.reference(name), f"{name}  ·  {spoken_place(record['place'])}", None) for name, record in found]
+        if (name := passwords.asked(value)) and value not in [choice[0] for choice in self.choices]:
+            self.choices.append((value, name, None))
+        with QSignalBlocker(self.editor):
+            self.editor.clear()
+            for reference, label, _ in self.choices:
+                self.editor.addItem(label, reference)
+            index = self.editor.findData(value) if value else -1
+            self.editor.setCurrentIndex(index)
+            if index < 0:
+                self.editor.setEditText("" if value in {None, passwords.UNSET} else value)
+        self.unset = value == passwords.UNSET
+        self.mask()
+
+    def typed(self):
+        index, text = self.editor.currentIndex(), self.editor.currentText()
+        if index >= 0 and text == self.editor.itemText(index):
+            return self.editor.itemData(index)
+        return passwords.UNSET if not text and getattr(self, "unset", False) else text
+
+    def mask(self):
+        text = self.editor.currentText()
+        plain = not text or text.startswith("$") or self.editor.findText(text, Qt.MatchFlag.MatchExactly) >= 0
+        self.editor.lineEdit().setEchoMode(QLineEdit.EchoMode.Normal if plain else QLineEdit.EchoMode.Password)
+
+    def add_password(self):
+        value = self.typed() or ""
+        name, wrote = passwords.asked(value), "" if value.startswith("$") else value
+        taken = name if name in passwords.records() else ""
+        if saved := new_password(self, "" if taken else name, self.address, wrote):
+            self.fill_passwords(passwords.reference(saved))
+            self.edited()
+            if inspector := getattr(self.window(), "inspector", None):
+                QTimer.singleShot(0, inspector.resources_changed.emit)
 
     def use_address(self, url):
         self.editor.setText(url)
@@ -328,6 +374,9 @@ class FieldEditor(QWidget):
         self.editor.style().polish(self.editor)
 
     def set(self, value):
+        if self.sealing:
+            self.fill_passwords(text_value(value) if value else value)
+            return
         self.editor.blockSignals(True)
         if self.field.param == "region" and monitor_number(value) and value not in [choice[0] for choice in self.choices]:
             label = screen_label(monitor_number(value))
@@ -357,6 +406,8 @@ class FieldEditor(QWidget):
 
     def value(self):
         field = self.field
+        if self.sealing:
+            return self.typed()
         if self.flag:
             return self.editor.isChecked()
         if not isinstance(self.editor, QLineEdit):
@@ -477,7 +528,7 @@ class OperationForm(QWidget):
         self.tail = tail
         self.columns = columns
         self.fields = {}
-        self.extra, self.offers = {}, None
+        self.extra, self.offers, self.address = {}, None, ""
         self.body = QGridLayout(self)
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setVerticalSpacing(13)
@@ -505,7 +556,7 @@ class OperationForm(QWidget):
                                                          or field.param in RARE and not supplied.get(field.name)):
                 continue
             editor = FieldEditor(field, operation, options=options if field.kind == "options" else (), secret=secret,
-                                 project=project, capture=capture, offers=self.offers)
+                                 project=project, capture=capture, offers=self.offers, address=self.address)
             editor.setParent(self)
             editor.set(shown.get(field.name))
             editor.changed.connect(self.field_changed)

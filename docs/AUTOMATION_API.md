@@ -17,6 +17,7 @@ with step("Inspect camera frame"):
 ```
 
 - Supported target forms include an object ID, a unique logical name or an engine-qualified name such as `web.apply`. Pass a `Pattern` for direct image targets. `Pattern.similar()`, `scale()` and `target_offset()` return configured patterns.
+- Use `${parola:Name}` as the value of `object.write` to write a password saved under Settings > Passwords. It is only opened for a real password field on the site or program it was saved for; every other use raises `AutomationError`.
 - Use `${env:RPA_TEST_PASSWORD}` in structured JSON or `var("env:RPA_TEST_PASSWORD")` in Python. Variables are resolved during execution. `data.column` points into the current JSON or CSV row.
 - Use `action("audio.signal", process="chrome.exe", seconds=2, threshold=.01)` for Windows render sessions. Omit process to measure the default endpoint. For HTML media, use `action("audio.web_signal", "web.media", seconds=2)`.
 - Use `action("assert.css", "web.status", value="color", expected="rgb(0, 128, 0)")` for DOM computed styles and `action("assert.color", region="regions/status.json", expected="#008000", tolerance=10)` for a physical region.

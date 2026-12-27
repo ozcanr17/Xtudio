@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from app.projects.project import ProjectError, browser_url, read_json
-from . import values as made
+from . import passwords, values as made
 from .actions import ACTIONS, PICTURES
 from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
@@ -41,6 +41,7 @@ STIRRING = {"click", "click_if_visible", "click_row", "double_click", "right_cli
             "upload", "download", "open_tab", "keyboard", "mouse", "click_text", "type"}
 WEB_ENGINES = {"web", "object", "assert", "audio", "flow"}
 RESPONSE_LIMIT, STOP_LIMIT, SAVING_LIMIT, GUARD_BEAT, LONGEST_LIST = 20, 3, 120, .25, 1000
+SEALED_ENGINES, LONG_PASSWORD = {"web", "windows"}, 8
 
 
 def current():
@@ -69,7 +70,7 @@ class Runtime:
         self.acquire_desktop = lambda: None
         self.emit = emit
         self.variables = {}
-        self.secrets = set()
+        self.secrets, self.opened = set(), set()
         self._engines = {}
         if web_session is not None:
             self._engines["web"] = web_session
@@ -237,7 +238,30 @@ class Runtime:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             self.secrets.add(str(value))
 
+    def learn(self, password):
+        self.opened.add(password)
+        self.hide(password)
+
+    def concealed(self, value):
+        if not self.opened:
+            return value
+        if isinstance(value, str):
+            for password in self.opened:
+                value = value.replace(password, HIDDEN) if len(password) >= LONG_PASSWORD else HIDDEN if value == password else value
+            return value
+        if isinstance(value, (list, tuple)) and not hasattr(value, "_fields"):
+            return type(value)(map(self.concealed, value))
+        return {key: self.concealed(item) for key, item in value.items()} if isinstance(value, dict) else value
+
+    def check_passwords(self, *values):
+        if passwords.mentions(values):
+            raise AutomationError(passwords.ONLY)
+        if any(password in text for password in self.opened if len(password) >= LONG_PASSWORD for text in string_values(values)):
+            raise AutomationError(tr("Kayıtlı bir parola başka bir yere yazılamaz veya gönderilemez."))
+
     def lookup_variable(self, key):
+        if key.startswith(passwords.MARK):
+            return passwords.reference(key.removeprefix(passwords.MARK).strip())
         if key.startswith("env:"):
             name = key.removeprefix("env:")
             if name not in os.environ:
@@ -363,6 +387,9 @@ class Runtime:
         definition, stay = self.resolve(target), stay or self.staying
         engine = definition["engine"]
         timeout = definition.get("timeout", self.timeout) if timeout is None else timeout
+        if name == "write" and engine in SEALED_ENGINES and (key := passwords.asked(params.get("value"))):
+            params["value"] = passwords.Sealed(key, self.learn)
+        self.check_passwords(params)
         if engine == "vision":
             params.pop("must_change", None)
             params.setdefault("region", definition.get("region"))
@@ -404,9 +431,9 @@ class Runtime:
             if engine == "web" and binding.healed:
                 binding.healed, self.healing = False, binding.moved
                 self.warn(tr("Nesnenin sayfadaki yeri değişmiş. Metninden ve adresinden yeniden bulundu."))
-            return result
+            return self.concealed(result)
         except MissingTarget:
-            if not definition.get("fallback"):
+            if not definition.get("fallback") or isinstance(params.get("value"), passwords.Sealed):
                 raise
             fallback_params = {key: value for key, value in params.items() if key != "region"}
             return self.vision.perform(name, definition["fallback"], region=definition.get("region"),
@@ -695,6 +722,7 @@ class Runtime:
         params = self.measured(action, self.expand(params or {}))
         target = self.expand(target)
         domain, name = action.split(".", 1)
+        self.check_passwords(target, params if action != "object.write" else {key: value for key, value in params.items() if key != "value"})
         self.forget_aim()
         timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(measured(timeout))
         if timeout <= 0:
@@ -702,7 +730,7 @@ class Runtime:
         with self.guarding(domain, timeout, params):
             if name in STIRRING and domain != "assert" and "web" in self._engines and hasattr(self.web, "stir"):
                 self.web.stir()
-            return self._act(action, domain, name, target, timeout, params)
+            return self.concealed(self._act(action, domain, name, target, timeout, params))
 
     @staticmethod
     def measured(action, params):

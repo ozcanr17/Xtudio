@@ -15,6 +15,7 @@ from .errors import AmbiguousTarget, AutomationError, MissingTarget
 from .fields import refused
 from .geometry import Region, offset
 from .keys import MODIFIERS, windows_keys
+from .passwords import Sealed
 from .screen_text import folded
 
 _COM_THREADS = threading.local()
@@ -158,6 +159,11 @@ class Window:
         handle, user = self.handle(), ctypes.windll.user32
         if not user.MoveWindow(handle, int(x), int(y), int(width), int(height), True):
             raise AutomationError("Cannot move or resize this window.")
+
+
+def running_programs():
+    names = {Windows.program_of(process) for process in {entry["process"] for entry in Windows.open_windows()}}
+    return sorted((name for name in names if name), key=str.casefold)
 
 
 class Windows:
@@ -638,6 +644,15 @@ class Windows:
             raise refused("text", text, item.iface_value.CurrentValue)
         return None
 
+    def _write_sealed(self, item, sealed):
+        if not self.sensitive(item):
+            raise AutomationError(tr("Bu alan yazılanı gösteriyor, kayıtlı parola yazılmadı. Kayıtlı parola yalnız parola alanına yazılır."))
+        password = sealed.open(self.program_of(item.element_info.process_id))
+        try:
+            item.iface_value.SetValue(password)
+        except self._native_errors():
+            raise AutomationError(tr("Parola bu alana yazılamadı. Program dışarıdan yazılmasına izin vermiyor.")) from None
+
     @staticmethod
     def sensitive(item):
         try:
@@ -704,6 +719,8 @@ class Windows:
             return self._value(item) if operation == "read_value" else item.window_text()
         if operation in {"check", "uncheck"}:
             return self._check(item, operation == "check")
+        if isinstance(value, Sealed):
+            return self._write_sealed(item, value)
         if operation in {"write", "clear", "append"}:
             text = "" if operation == "clear" else str(value)
             return self._write(item, self._value(item) + text if operation == "append" else text)

@@ -17,7 +17,7 @@ def used_names(tree, names):
 
 def python_source(source, project, names, save):
     if HIDDEN_NAME in source:
-        raise ValueError(tr("Bu testte düz metin bir parola var. Önce onu \"${env:RPA_TEST_PASSWORD}\" gibi bir ortam değişkeniyle değiştir."))
+        raise ValueError(tr("Bu testte düz yazılmış bir parola var. Önce adımını aç, “Yeni parola” ile kaydet."))
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:

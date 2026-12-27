@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from app.browser.object_info import seconds as short_number
 from app.projects.project import read_json
 from app.browser.web_catalog import display_name, page_label, short_text, step_page
+from automation import passwords
 from automation.colors import hex_color
 from automation.keys import shown_keys
 from automation.labels import action_label
@@ -138,6 +139,8 @@ def value_text(step, default=10):
         return tr("En çok ") + text if params.get("until_next") else text
     if action in {"object.write", "object.append"}:
         value = str(params.get("value", ""))
+        if name := passwords.asked(value):
+            return tr("Kayıtlı parola: {}", name)
         return tr("Gizli değer") if value.startswith("${env:") else f"“{value}”" if value else tr("Boş")
     return operation_text(step)
 
@@ -386,6 +389,6 @@ class TestNames(StepNames):
             key = (step.get("params") or {}).get("shared", "")
             return tr("{} adım", self.shared[key][1]) if key in self.shared else tr("Projede yok")
         target = step.get("target")
-        if isinstance(target, str) and target in self.private and step["action"] in {"object.write", "object.append"}:
+        if isinstance(target, str) and target in self.private and step["action"] in {"object.write", "object.append"} and not passwords.asked((step.get("params") or {}).get("value")):
             return tr("Gizli değer")
         return super().value(step)

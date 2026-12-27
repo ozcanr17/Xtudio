@@ -4,6 +4,7 @@ from pathlib import Path
 from app.language import tr
 from app.projects.image_store import picture_path, records
 from app.projects.project import Project
+from automation import passwords
 from automation.vision import monitor_number
 
 PREFIX, SOURCE = "images.", "image_source"
@@ -78,7 +79,7 @@ def lack(project, step):
             return tr("“{}” görseli bu projede yok, “{}” projesinde duruyor.", name, found[0].name) if found else tr("“{}” görseli projede bulunamadı.", name)
     if project and region_key(step) and not find(project, "regions", region_key(step)):
         return tr("“{}” bölgesi projede bulunamadı.", Path(region_key(step)).stem)
-    return ""
+    return passwords.lacking(step)
 
 
 def copy_file(origin, project, file):

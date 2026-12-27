@@ -15,7 +15,7 @@
 - **Adım ekle** seçili adımın altına elle adım ekler. Adımlar Ctrl+C, Ctrl+X ve Ctrl+V ile taslaklar ve testler arasında taşınır.
 - Bekleme adımında **Sonraki nesne görünürse beklemeyi bitir** seçiliyse süre üst sınırdır.
 - Bir tıklamanın açtığı sayfa geçişi, oynatmada o tıklamanın sonucunu bekler. Aynı sayfanın yalnızca sorgusu değişmişse yeni adres kabul edilir; geçiş olmazsa kayıtlı adres açılır.
-- Parola alanları `${env:RPA_TEST_PASSWORD}` olarak kaydedilir.
+- Parola alanına yazdığınız yazı kaydedilmez. Adım “Parola seçilmedi” diye uyarır, adımı açıp kayıtlı parolayı seçin.
 
 Kayıt sürerken tarayıcı penceresi kapatılırsa kayıt biter ve son adıma **Tarayıcıyı kapat** eklenir. Bağlantı hatasında bu adım eklenmez.
 
@@ -26,6 +26,17 @@ Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **
 İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için adımı seçip çubuktaki **bayrak** düğmesine basın, kaldırmak için yine aynı düğmeye basın; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
 
 **Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve aksiyon ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
+
+### Parolalar
+
+Parola alanına yazan adımda **Yeni parola** düğmesine basın; ad, parola ve hangi siteye yazılacağı sorulur. Kayıtlı parolalar **Ayarlar > Parolalar** bölümünde listelenir; oradan değiştirilir veya silinir, ama parolanın kendisi bir daha gösterilmez.
+
+- Parola bu bilgisayarda, Windows hesabınızla şifrelenir. Projeye, rapora, günlüğe ve dışa aktarılan dosyaya girmez; testte yalnız adı durur. Projeyi alan başkası aynı adla kendi parolasını kaydeder.
+- Yalnız kayıtlı olduğu sitedeki (veya programdaki) gerçek parola alanına yazılır. Görünen bir kutuya, notlara, panoya, adrese veya başka bir siteye yazdırılmak istenirse adım hata verir.
+- Sayfa parola alanını görünür yazıya çevirirse (örneğin **Göster** düğmesi) yazılan parola silinir.
+- Python testinde `write(web.giris.parola, "${parola:Adı}")` yazılır. Veri tablosundaki bir sütun da `${parola:Adı}` tutabilir.
+- **Sınırı:** Xtudio parolayı alana yazarken bir an için açmak zorundadır. Aynı Windows hesabında çalışan ve bunun için yazılmış bir program veya Python kodu da onu açabilir. Bu yüzden testlerde gerçek hesabınızı değil, test için açılmış bir hesabı kullanın.
+- Ortam değişkeni kullanmak isteyenler alana `${env:DEGISKEN}` yazabilir.
 
 ### Kütüphaneler, ortamlar ve çevrimdışı
 

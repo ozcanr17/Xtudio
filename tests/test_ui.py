@@ -83,7 +83,7 @@ class StudioTests(unittest.TestCase):
         def choose_font():
             dialog = studio.settings_page
             self.assertIs(studio.pages.currentWidget(), dialog)
-            self.assertEqual(list(dialog.sections), ["Genel", "Tarayıcı", "Çalıştırma", "Tarama", "Uyarılar ve izinler"])
+            self.assertEqual(list(dialog.sections), ["Genel", "Tarayıcı", "Çalıştırma", "Tarama", "Uyarılar ve izinler", "Parolalar"])
             fonts = dialog.findChild(QComboBox, "fontChoice")
             self.assertLessEqual({"Inter", "Figtree", "Source Sans 3", "Noto Sans"}, {fonts.itemText(index) for index in range(fonts.count())})
             self.assertFalse({"DM Sans", "Nunito Sans"} & {fonts.itemText(index) for index in range(fonts.count())})
@@ -209,13 +209,14 @@ class StudioTests(unittest.TestCase):
             panel.list.setCurrentItem(panel.items[captured["id"]])
             self.assertEqual(panel.operation.name, "yaz")
             self.assertTrue(panel.timeout.isVisible())
-            self.assertEqual(panel.form.fields["deger"].editor.text(), "${env:RPA_TEST_PASSWORD}")
+            field = panel.form.fields["deger"].editor
+            self.assertEqual((field.currentText(), panel.form.fields["deger"].value()), ("", "${env:RPA_TEST_PASSWORD}"))
             self.assertTrue(panel.save())
-            panel.form.fields["deger"].editor.clear()
-            QTest.keyClicks(panel.form.fields["deger"].editor, "acik-parola")
+            QTest.keyClicks(field.lineEdit(), "acik-parola")
+            self.assertEqual(field.lineEdit().echoMode(), QLineEdit.EchoMode.Password)
             self.assertEqual(editor.steps.steps[-1]["params"]["value"], "${env:RPA_TEST_PASSWORD}")
-            self.assertIn("ortam değişkeni", panel.error.text())
-            panel.form.fields["deger"].editor.setText("${env:RPA_TEST_PASSWORD}")
+            self.assertIn("Yeni parola", panel.error.text())
+            field.setEditText("${env:RPA_TEST_PASSWORD}")
             QTest.keyClicks(panel.timeout, "3.5")
             self.assertTrue(panel.save())
             self.assertEqual(editor.steps.steps[-1]["timeout"], 3.5)

@@ -119,7 +119,7 @@ def strangers(project, steps, known=()):
             continue
         for name in references(step.get("params")):
             root = name.partition(".")[0]
-            if name.startswith("env:") or root in {"data", "data_index"}:
+            if name.startswith(("env:", "parola:")) or root in {"data", "data_index"}:
                 continue
             if names is None:
                 names = {*project_names(project), *known}

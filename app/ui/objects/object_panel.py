@@ -9,6 +9,7 @@ from app.browser.object_info import rows
 from automation.operations import CHECK, USE, object_operations, type_label
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_brackets
+from app.ui.components.passwords import home_of
 from app.ui.steps.operation_form import FlowLayout, OperationForm
 from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import GlideRow, Menu, button, format_json, glyph_button, heading, muted, set_flag, set_glyph
@@ -598,6 +599,7 @@ class ObjectPanel(QFrame):
             values = {"nokta": ", ".join(map(str, self.entry["at"]))}
         elif values is None and self.operation.name == "rengi_kontrol_et" and self.info:
             values = {"beklenen": self.info.get("color", "")}
+        self.form.address = home_of(self.inspector.project, self.inspector.engine, self.entry) if (self.entry or {}).get("sensitive") else ""
         self.form.show_operation(self.operation, values, options=(self.info or {}).get("options") or (),
                                  secret=bool((self.entry or {}).get("sensitive")), project=self.inspector.project,
                                  capture=self.reference_requested.emit)

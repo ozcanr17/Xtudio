@@ -14,6 +14,7 @@ from app.projects.sites import current_site, filled, page_at, site_of, values_of
 from app.projects.image_links import SOURCE, image_key
 from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, READERS, READING, TYPES, USE, describe_step, element_type, free_operations,
                                    object_operations, registry, sections, type_label)
+from automation import passwords
 from automation.script import NOTE
 from automation.flow import assigned, offered
 from automation.inspection import ascii_key
@@ -25,9 +26,9 @@ from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.steps.operation_form import OperationForm, read_timeout
 from app.ui.steps.operation_picker import OperationPicker, operation_row
-from app.ui.objects.object_actions import SECRET
 from app.ui.steps.step_clipboard import embedded
 from app.ui.steps.step_dialog import called, target_options
+from app.ui.components.passwords import home_of
 from app.ui.components.placement import explain_with, keep_inside
 from app.ui.components.preview import ImagePreview
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
@@ -830,6 +831,7 @@ class StepPanel(QFrame):
         self.operation = operation
         self.show_error("")
         entry = self.choice.entry or {}
+        home = home_of(self.project, self.choice.engine, entry) if entry.get("sensitive") else ""
         if operation:
             if values is None and (operation.topic == READING or operation.name in READERS) and not self.store.text().strip():
                 self.store.setText(self.suggested())
@@ -844,7 +846,9 @@ class StepPanel(QFrame):
             elif values is None and entry.get("at") and operation.name == "tikla":
                 values = {"nokta": ", ".join(map(str, entry["at"]))}
             elif values is None and entry.get("sensitive") and operation.name == "yaz":
-                values = {"deger": SECRET}
+                found = passwords.fitting(home)
+                values = {"deger": passwords.reference(found[0]) if len(found) == 1 else passwords.UNSET}
+        self.form.address = home
         self.form.show_operation(operation, values, options=entry.get("options") or (), secret=bool(entry.get("sensitive")), project=self.project)
         kind = operation.target_kind if operation else ""
         self.target_box.setVisible(kind in TARGETS)
@@ -912,7 +916,9 @@ class StepPanel(QFrame):
                 parts.append(tr("Kayıtta {} saniye ölçüldü.", decimal(round(step["measured"], 1))))
             if self.lonely:
                 parts.append(tr("Sonraki adımın nesnesi yok, sürenin tamamı beklenir."))
-        elif str((step.get("params") or {}).get("value", "")).startswith("${env:"):
+        elif passwords.asked((step.get("params") or {}).get("value")):
+            parts.append(tr("Parola bu adımda durmaz, çalışırken yalnız kayıtlı sitesindeki parola alanına yazılır."))
+        elif str((step.get("params") or {}).get("value", "")).startswith("${env:") and not passwords.lacking(step):
             parts.append(tr("Gizli değer kaydedilmez, çalışırken ortam değişkeninden okunur."))
         elif name == "sayfanin_acilmasini_bekle":
             parts.append(self.operation.description)
@@ -1009,7 +1015,7 @@ class StepPanel(QFrame):
         if (self.choice.entry or {}).get("sensitive") and action in {"object.write", "object.append"}:
             before = (self.step or {}).get("params", {}).get("value")
             if params["value"] != before and not str(params["value"]).startswith("${"):
-                raise ValueError(tr("Parolayı teste yazma. Bunun yerine ${env:RPA_TEST_PASSWORD} gibi bir ortam değişkeni kullan."))
+                raise ValueError(tr("Parola teste yazılmaz. “Yeni parola” düğmesiyle kaydet, adım yalnız adını tutar."))
         step = copy.deepcopy(self.step) if self.step else new_step(action)
         if self.operation is NOTE:
             return {**step, "action": action, "target": "", "params": {}, "description": params["description"]}

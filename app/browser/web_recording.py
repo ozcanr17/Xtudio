@@ -5,12 +5,13 @@ import copy
 from dataclasses import dataclass, field
 
 from app.projects.project import new_step
+from automation.passwords import UNSET
 from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, reach_of, tidied
 from app.language import tr
 
 CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
 TEXT_EVENTS = {"input", "change"}
-SENSITIVE_VALUE = "${env:RPA_TEST_PASSWORD}"
+SENSITIVE_VALUE = UNSET
 CLOCK_GROUP = 1800
 PAGE_ACTIONS = {"web.navigate", "web.recorded_page"}
 CAUSED_WITHIN = 8000
