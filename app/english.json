@@ -3090,5 +3090,6 @@
  "Geçmeyen testin ekran videosu saklanır. Videoyu izle düğmesine bas, kırmızı işaret hatanın yerini gösterir.": "The screen video of a test that did not pass is kept. Press Watch video, the red mark shows where it failed.",
  "Bu dosya okunamadı: {}": "This file could not be read: {}",
  "Önceki taslak okunamadı.": "The previous draft could not be read.",
- "Önceki taslak okunamadı, yedeği saklandı: {}": "The previous draft could not be read, a backup was kept: {}"
+ "Önceki taslak okunamadı, yedeği saklandı: {}": "The previous draft could not be read, a backup was kept: {}",
+ "Önce bir proje gerekli": "A project is needed first"
 }

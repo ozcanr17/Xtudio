@@ -324,7 +324,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.update_buttons()
 
     def fill_sample(self):
-        self.url.setText(self.demo_url)
+        self.url.setText(self.demo_url or (ROOT / "examples/demo_web_app/index.html").as_uri())
         self.url.setFocus()
 
     def toggle_results_view(self):

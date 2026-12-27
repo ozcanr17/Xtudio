@@ -1590,7 +1590,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def ensure_project_for_objects(self):
         if self.project:
             return True
-        answer = choose(self, tr("Nesneyi projeye kaydet"), tr("Nesneleri veya test adımlarını kaydetmek için bir proje seç."),
+        answer = choose(self, tr("Önce bir proje gerekli"), tr("Nesneleri veya test adımlarını kaydetmek için bir proje seç."),
                         (("create", tr("Yeni proje")), ("open", tr("Proje aç")), ("", tr("Vazgeç"))), glyph="project")
         if answer == "create":
             self.new_project()

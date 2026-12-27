@@ -21,5 +21,5 @@ el => {
         for (const place of new Set([document, root]))
             watch.observe(place, {subtree: true, childList: true, attributes: true, attributeFilter: ['type']});
     }
-    return location.origin && location.origin !== 'null' ? location.origin : location.href;
+    return location.origin && location.origin !== 'null' && location.protocol !== 'file:' ? location.origin : location.href;
 }

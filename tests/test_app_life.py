@@ -7,6 +7,8 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from app.bootstrap import ROOT, prepare
 prepare()
@@ -14,6 +16,7 @@ prepare()
 import psutil
 from PySide6.QtCore import QTimer
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QPushButton
 
 from app.browser.browser_targets import browsers
 from app.projects.project import Project, new_step, read_json
@@ -153,6 +156,11 @@ class RunningTests(StudioCase):
 
 
 class BrokenFileTests(StudioCase):
+    def test_the_sample_address_is_there_without_a_sample_project(self):
+        next(item for item in self.studio.inspector.findChildren(QPushButton) if item.text() == "Örnek adresi doldur").click()
+        address = self.studio.inspector.url.text()
+        self.assertTrue(address.startswith("file:///") and Path(url2pathname(urlsplit(address).path)).is_file(), address)
+
     def test_an_unreadable_test_and_draft_are_told_and_kept(self):
         other = Project.create(Path(self.config.name) / "bozuk", "Bozuk")
         other.create_case("Saglam")

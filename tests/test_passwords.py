@@ -156,6 +156,20 @@ class WritingTests(Vault):
         self.assertEqual(self.runtime.action("object.read_value", self.spot("#parola")), "***")
         self.assertEqual(self.runtime.operate("read_value", self.spot("#parola")), "***")
 
+    def test_a_page_on_this_computer_is_a_place_of_its_own(self):
+        pages = [self.root / f"{name}.html" for name in ("giris", "baska")]
+        for page in pages:
+            page.write_text("<input id=parola type=password>", encoding="utf-8")
+        passwords.keep("Dosya", pages[0].as_uri(), SECRET)
+        self.runtime.action("web.open")
+        self.runtime.action("web.navigate", params={"url": pages[0].as_uri() + "?a=1#b"})
+        self.write(value="${parola:Dosya}")
+        self.assertEqual(self.value(), SECRET)
+        self.runtime.action("web.navigate", params={"url": pages[1].as_uri()})
+        with self.assertRaisesRegex(AutomationError, "için kayıtlı"):
+            self.write(value="${parola:Dosya}")
+        self.assertEqual(self.value(), "")
+
     def test_a_visible_field_is_refused(self):
         self.open()
         for name in ("#kullanici", "#not"):
