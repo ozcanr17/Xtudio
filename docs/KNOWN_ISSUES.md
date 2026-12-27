@@ -12,6 +12,10 @@
 - Cookie panels are refused, never accepted. A panel that only offers to accept stays open.
 - Sites can recognise an automated browser and refuse sign-in or ask for extra verification. Xtudio does not hide the automation.
 - A plan that runs while Xtudio is closed is registered on one computer. After moving the project or the Xtudio folder, save the plan again. The computer must be on and the user signed in. Registration was checked with a simulated `schtasks`, not with a real scheduled task.
+- Scanned PDF files hold no text; the PDF steps say so. Open the file on the screen and read it with the screen text steps. Password-protected PDF and Excel files cannot be read.
+- Excel files are read, not written. The first visible sheet is used. Formulas give the value Excel saved last. Old `.xls` and `.xlsb` files must be saved as `.xlsx`.
+- API steps send one request and do not follow a login flow. Client certificates, SOAP envelopes and file uploads need a library function.
+- There is no direct database step and no real phone support. A phone-sized browser window is available.
 - Suites run sequentially. Debugging supports breakpoints, pause, continue and step over. General Python line debugging and parallel suite scheduling remain outside this increment.
 - The previous RPA Studio matcher was used as a design reference. The license metadata conflict prevented direct redistribution, and a comparative benchmark against that engine was not performed.
 - Points drawn on one canvas (WebGL maps, live camera frames) are not separate objects. A click there is recorded as a point measured from the center of the canvas, so the map must show the same place and zoom when the test runs. Markers without a name are found by their order on the page.

@@ -3,7 +3,7 @@
 ## Web
 
 1. **Nesneler** ekranında hedef **Web sayfası** iken adresi yazıp **Aç** düğmesine basın. Taramak için proje gerekmez.
-2. **Tara**, **Canlı Tarama** veya **Tıklayarak Seç** ile nesneleri toplayın. **Çoklu Seç** siz durdurana kadar sayfada tıkladığınız her nesneyi ekler; sayfayı kullanmak için Ctrl ile tıklayın, bitirmek için Esc’e basın. Tıklayarak seçerken üzerine geldiğiniz nesne ince, listede ait olacağı grup kesik çizgiyle çerçevelenir. Katalog, açık projeye kaydedilir.
+2. **Tara**, **Canlı tarama** veya **Tıklayarak seç** ile nesneleri toplayın. **Çoklu seç** siz durdurana kadar sayfada tıkladığınız her nesneyi ekler; sayfayı kullanmak için Ctrl ile tıklayın, bitirmek için Esc’e basın. Tıklayarak seçerken üzerine geldiğiniz nesne ince, listede ait olacağı grup kesik çizgiyle çerçevelenir. Katalog, açık projeye kaydedilir.
 3. Nesneyi seçip işlemi belirleyin. **Şimdi çalıştır** sayfada dener. **Teste ekle** açık teste, test yoksa yeni teste ekler. **Test başında bu sayfayı aç** ilk adımda tarayıcı ve sayfa açma adımlarını da ekler.
 4. Ağaçta bir siteyi, sayfayı veya grubu yeniden adlandırınca alttaki değişken adlarının öneki ve kodlar da değişir. Site düğümüne isterseniz bir değişken adı verebilirsiniz; boşsa önek eklenmez.
 5. **Seçici ve teknik özellikler** bölümünde seçiciyi doğrulayın. Birden çok nesne eşleşirse işlem durur.
@@ -83,8 +83,11 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 - Ctrl, Shift veya Ctrl+A ile birden çok sonuç seçilir; Delete tuşu veya çöp kutusu düğmesi hepsini siler.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
 - Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
-- **Ekran videosu:** test çalışırken bulunduğu ekran sessiz olarak çekilir (saniyede 8 kare, dakikası yaklaşık 1 MB). Başlangıçta test geçerse video silinir, geçmezse saklanır; **Ekran videosu al** ayarından her testte saklanabilir veya kapatılabilir. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.
-- Video **Koşum** ekranındaki **Videoyu izle** düğmesiyle, Testler ekranında sonucun yanındaki video düğmesiyle veya adımın sonuç penceresindeki **Videoda göster** ile açılır. Boşluk oynatır ve duraklatır, sol ve sağ ok 5 saniye atlar, çubuk sürüklenir; çubuktaki işaretler adımları, kırmızı işaret hatalı adımı gösterir. Dosya `screenshots/<kimlik>/<test sırası>.mp4` olarak durur, başka oynatıcıda da açılır.
+- **Ekran videosu:** test çalışırken bulunduğu ekran sessiz olarak çekilir. Bütün test tek bir MP4 dosyasıdır (H.264, saniyede 8 kare); sakin sayfalarda dakikası yaklaşık 1 MB, sürekli hareket eden sayfada en çok 2–3 MB tutar. Görüntünün altındaki şeritte o anki adım yazar: `Adım 3 / 12 · Bekle`. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.
+- Başlangıçta test geçerse video silinir, geçmezse saklanır. **Ayarlar → Çalıştırma → Ekran videosu al** ile her testte saklanabilir veya kapatılabilir.
+- Video **Koşum** ekranındaki **Videoyu izle** düğmesiyle, Testler ekranında sonucun yanındaki video düğmesiyle veya adımın sonuç penceresindeki **Videoda göster** ile açılır. Boşluk oynatır ve duraklatır, sol ve sağ ok 5 saniye atlar, yukarı ve aşağı ok önceki ve sonraki adıma geçer. Çubuktaki işaretler adımları, kırmızı işaret hatalı adımı gösterir.
+- **Dosyalar nerede:** sol üstteki menüde **Ekran videoları klasörü** (`screenshots/videos/2026-12-28 00.48.16 Deneme.mp4`). Yanında kapladığı yer yazar. Dosyalar Windows Media Player gibi her oynatıcıda açılır, silinebilir veya taşınabilir; sonuçlar etkilenmez.
+- **Silme:** izleme penceresindeki çöp kutusu yalnız videoyu, **Sonucu sil** sonucu görüntü ve videolarıyla siler. Test silinirken **Sonuçlarını ve videolarını da sil** kutusu çıkar; işaretlenmezse sonuçlar Koşum ekranında kalır.
 - **Hatada dur** testi ilk hatada bitirir, **Hatada devam et** ekran görüntüsünü alıp sonraki adıma geçer; test yine başarısız sayılır. Seçim Testler ekranının altında ve ayarlarda durur, adımın **Hata durumunda** ayarı varsa o geçerlidir.
 - Görseli projede olmayan adım listede işaretlenir ve sağ altta yazar. Görsel son açılan projelerden birinde duruyorsa aynı yerden **Eksik görselleri projeye getir** ile kopyalanır. Çalıştırmadan önce ayrıca sorulur.
 
@@ -98,7 +101,7 @@ Zamanlama bir testi ya da seti her gün, hafta içi, seçilen günlerde veya bir
 
 | Bölüm | Etkisi |
 | --- | --- |
-| Genel | Dil, yazı tipi ve otomatik kayıt. Dil, uygulama yeniden açılınca değişir. |
+| Genel | Dil, yazı tipi, yazı boyutu ve otomatik kayıt. Dil ve yazı boyutu, uygulama yeniden açılınca değişir. |
 | Tarayıcı | Kurulu Chrome veya Edge. **Her çalıştırmada temiz oturumla başla** kapalıyken çerezler ve girişler bu bilgisayarda saklanır; tarama ve test oturumları ayrıdır. **Test bitince tarayıcı açık kalsın** açıkken sonraki test aynı pencereden sürer. |
 | Tarayıcı, açılış sayfası | Adres alanını doldurur, istenirse projeyle birlikte açılır. |
 | Tarayıcı, ekran | Tarayıcının açılacağı ekran, pencere boyutu, tam ekran (F11) ve sayfa yakınlaştırması. Telefon boyutunda dokunmatik görünüm kullanılır. |
@@ -119,7 +122,14 @@ Tarayıcı gizli çalışırken **Bana sor** seçenekleri Vazgeç ve Reddet olar
 
 ## Görünüm
 
-Xtudio tek koyu temayla çalışır. Yazı tipi **Ayarlar → Genel** bölümündedir. Pencere en az 820 × 520 olabilir. Kurallar [tasarım dilinde](DESIGN.md).
+Xtudio tek koyu temayla çalışır. Yazı tipi ve yazı boyutu (10–18, normali 14) **Ayarlar → Genel** bölümündedir; boyut uygulama yeniden açılınca değişir. Pencere en az 820 × 520 olabilir. Kurallar [tasarım dilinde](DESIGN.md).
+
+## Excel, PDF ve API
+
+- **Excel:** **Dosyadaki her satır için** adımında `.xlsx` dosyasını seçin. İlk görünen sayfa okunur, ilk satır sütun adlarıdır. İçindeki adımda `${satir.Ad}` yazın veya kutunun yanındaki düğmeden sütunu seçin. Tarihler `31.12.2026` biçiminde gelir. Eski `.xls` dosyalarını Excel’de `.xlsx` olarak kaydedin.
+- **PDF:** **PDF’te yazı var mı** adımı indirilen dosyayı kontrol eder. Adı her seferinde değişiyorsa `downloads/*.pdf` yazın, en yenisi okunur. Harf büyüklüğü ve boşluklar önemli değildir. **PDF yazısını oku** bütün yazıyı verir; tutar gibi bir parçayı almak için ardından **Yazının bir bölümünü al** kullanın.
+- **API:** **API isteği gönder** yanıtı verir, **API yanıtını kontrol et** doğrular. Yanıtın bir alanını noktayla seçin: `siparis.tutar`, listede `urunler.0.ad`. **Beklenen değer** boşsa yalnız isteğin başarılı olduğuna bakılır. Yanıtı saklarsanız sonraki adımlarda `${yanit.siparis.tutar}` yazabilirsiniz.
+- Anahtarları adıma yazmayın. Windows’ta bir ortam değişkeni oluşturup başlıkta `Authorization: Bearer ${env:API_KEY}` yazın; değer raporda ve günlükte görünmez. Kayıtlı parolalar servislere gönderilmez.
 
 ## Ses, renk ve video
 
@@ -132,3 +142,7 @@ Ses kontrolündeki **Ne kadar ses yeterli?** alanı, hangi düzeyin “ses var�
 DOM renklerini **CSS özelliğini oku** veya **CSS özelliğini doğrula** ile okuyun. Fiziksel görüntüde **Ekran rengini oku** ve **Ekran rengini doğrula** kullanın. Bölge medyan rengi RGB olarak ölçülür. `minimum` en az benzerlik yüzdesidir ve varsayılanı 90’dır. `tolerance` verilirse kanal başına 0–255 arası fark kullanılır.
 
 **Videoda görsel bul** adımında `source` proje içi video yolu veya kamera indeksi (alanın yanındaki kamera düğmesi bağlı kameraları listeler), `frames` art arda doğrulanacak kare sayısı, `movement` ise kareden kareye kabul edilen maksimum piksel kaymasıdır. Pattern’in `strategy` alanında `color`, `gray` veya `edge`; `scales` alanında birden fazla ölçek belirleyebilirsiniz. Masaüstünde canlı bir alanı izlerken **Ekranda görsel bul** adımında aynı ardışık kare ayarlarını kullanın.
+
+## Bir sorun olursa
+
+Uygulama beklenmeyen bir hata verirse alt çubukta yazar ve bir hata raporu kaydeder. Menüde **Yardım → Günlük ve hata raporları klasörü** ile açıp geliştiriciye gönderebilirsiniz. Raporda parola yoktur; proje ve dosya adları bulunabilir.

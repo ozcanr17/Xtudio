@@ -28,7 +28,7 @@ Bu maddeler `tests/test_project_format.py` ile her sürümde denenir. Test, `tes
 | `regions/` | Ekranda aranacak bölgeler |
 | `variables/` | `variables/global.json` ortak değişkenler, `variables/environments/` ortamlara göre değişkenler |
 | `variables/environments/local.json` | Yalnız bu bilgisayardaki değerler. Proje paylaşılırken sorulmadan eklenmez |
-| `resources/test_data/` | Testlerin okuduğu CSV, JSON ve TXT dosyaları |
+| `resources/test_data/` | Testlerin okuduğu Excel, CSV, JSON ve TXT dosyaları |
 | `resources/` | Diğer dosyalar: belgeler, şablonlar, karşılaştırma görüntüleri |
 | `libraries/` | Python işlevleri |
 | `configuration/` | `configuration/browser.json`, `configuration/execution.json`, `configuration/vision.json`, `configuration/windows.json`: projenin tarayıcı, çalıştırma, görsel ve Windows ayarları |
@@ -40,7 +40,7 @@ Silinirlerse testlerin çalışmasına engel olmaz.
 | Yer | İçinde ne var |
 |---|---|
 | `reports/` | Koşum sonuçları |
-| `screenshots/` | Ekran görüntüleri ve koşu videoları |
+| `screenshots/` | Ekran görüntüleri, `videos/` altında koşu videoları |
 | `logs/` | Koşum günlükleri |
 | `downloads/` | Testlerin indirdiği dosyalar |
 

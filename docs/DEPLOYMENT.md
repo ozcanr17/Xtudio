@@ -29,6 +29,26 @@ What it does, in this order: backs up every known project, the settings and the 
 
 If the folder is read-only, logs and the sample project are kept in `%LOCALAPPDATA%\Xtudio`. Projects are separate folders and are copied separately. Set `RPA_TESSERACT` to use another Tesseract executable.
 
+## Release a new version
+
+1. Change `VERSION` in `app/identity.py`. The window, the reports, the folder name and the updater all read it from there.
+2. Write what changed at the top of `CHANGELOG.md`.
+3. Run `py -3.13 -m unittest discover -s tests` and wait for the green check of **Actions** on GitHub.
+4. Build with the command below. Extract the ZIP into a folder with Turkish letters in its name, start `Xtudio.exe` and run one test.
+5. Upload both ZIP files to a new release: `gh release create v<version> <full.zip> <update.zip> --title "Xtudio <version>" --notes-file notes.md`.
+6. People update by extracting the new ZIP into an empty folder and opening `Kur.bat`. The application does not look for updates by itself and sends nothing anywhere.
+
+## Code signing
+
+The program is not signed, so Windows SmartScreen or the security software of a company may warn. Inside a company the shortest way is to ask the IT department to allow the folder or the SHA-256 value of the ZIP, which GitHub shows next to the file. To sign it:
+
+1. Choose who signs. [Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) of Microsoft costs about 10 dollars a month. Individual developers must live in the United States or Canada; organizations are accepted from more countries. Everyone else buys an **OV code signing certificate** from a certificate authority, usually 300 to 500 dollars a year ([options](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)).
+2. The key of a bought certificate is kept on a USB token or in a cloud key store. A certificate issued after 1 March 2026 is valid for [at most 460 days](https://www.digicert.com/blog/understanding-the-new-code-signing-certificate-validity-change).
+3. Sign `Xtudio.exe` after building and before making the ZIP, with a timestamp so that the signature outlives the certificate: `signtool sign /fd SHA256 /tr <timestamp address of the authority> /td SHA256 /a "dist\Xtudio <version>\Xtudio.exe"`.
+4. Check it: `signtool verify /pa /v "dist\Xtudio <version>\Xtudio.exe"`.
+
+A signature does not remove the warning on the first day. SmartScreen trusts a signer as more people run its files. This section was not tried, because there is no certificate.
+
 ## Rebuild
 
 Run from the source directory using Windows x64 Python 3.13 after `scripts\setup_dev.bat`. The folder and the ZIP are written to `dist\Xtudio <version>`.
