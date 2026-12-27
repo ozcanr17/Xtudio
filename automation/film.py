@@ -1,13 +1,16 @@
 import base64
 import ctypes
+import re
 import sys
 import threading
 import time
 from ctypes import wintypes
+from itertools import count
 from pathlib import Path
 from urllib.parse import urlsplit
 
 LARGEST, SEEK, PATIENCE, CLOSING, HIDDEN = 1920, .5, 3, 8, .25
+FILMS, PART = "screenshots/videos", ".part.mp4"
 ARROW = ((0, 0), (0, 16), (4, 12), (7, 19), (10, 18), (7, 11), (12, 11))
 KEPT = {"all": {"PASS", "FAIL", "ERROR", "BLOCKED", "CANCELLED"}, "failure": {"FAIL", "ERROR", "BLOCKED", "CANCELLED"}}
 
@@ -90,12 +93,19 @@ class Scene:
     def idle(self):
         return not self.engines
 
+    def opened(self):
+        web = self.engines.get("web")
+        return bool(web and web.context)
+
 
 class ScreenSource:
     def __init__(self, scene):
         from mss import mss
         self.scene, self.capture, self.pages = scene, mss(), PageSource(scene)
         self.area, self.looked, self.began, self.last, self.waited = None, 0, time.monotonic(), None, 0
+
+    def found(self):
+        return self.area is not None
 
     def look(self):
         now = time.monotonic()
@@ -155,6 +165,9 @@ class PageSource:
     def __init__(self, scene):
         self.scene, self.last = scene, None
 
+    def found(self):
+        return self.scene.opened()
+
     def ready(self):
         web = self.scene.engines.get("web")
         return web.frames.get(web.page) if web else None
@@ -175,8 +188,9 @@ class PageSource:
 
 class Film:
     def __init__(self, path, engines, hidden, resting, tell):
-        self.path, self.part = Path(path), Path(path).with_suffix(".part.mp4")
+        self.path, self.part = Path(path), Path(path).with_suffix(PART)
         self.scene, self.source, self.resting, self.tell = Scene(engines), PageSource if hidden else ScreenSource, resting, tell
+        self.lines, self.band, self.told, self.strip = [(0, "")], 0, None, None
         self.over, self.began, self.rested, self.count, self.fps, self.failed = threading.Event(), None, 0, 0, 1, False
         self.worker = threading.Thread(target=self._work, daemon=True)
         self.worker.start()
@@ -184,7 +198,21 @@ class Film:
     def moment(self):
         return 0 if self.began is None else round(time.monotonic() - self.began - self.rested, 1)
 
+    def say(self, text):
+        self.lines.append((self.moment(), text))
+
+    def line(self, moment):
+        return next(text for start, text in reversed(self.lines) if start <= moment)
+
+    def _titled(self, picture, text):
+        import numpy as np
+        from .film_caption import drawn
+        if text != self.told:
+            self.told, self.strip = text, drawn(text, picture.shape[1], self.band)
+        return np.vstack((picture, self.strip))
+
     def _work(self):
+        ctypes.windll.kernel32.SetThreadPriority(wintypes.HANDLE(-2), -1)
         try:
             self._shoot()
         except Exception as exc:
@@ -193,7 +221,8 @@ class Film:
 
     def _shoot(self):
         from . import video_writer
-        source, writer, planes = self.source(self.scene), None, None
+        from .film_caption import band_of
+        source, writer, planes, picture, size, fresh = self.source(self.scene), None, None, None, None, False
         self.fps, pace = video_writer.FPS, 1 / video_writer.FPS
         try:
             while not self.over.is_set():
@@ -206,19 +235,24 @@ class Film:
                     image = source.frame()
                 except Exception:
                     image = None
+                if self.began is None and (image is not None or source.found()):
+                    self.began = now
                 if image is not None:
                     if writer is None:
                         self.path.parent.mkdir(parents=True, exist_ok=True)
-                        writer = video_writer.open_writer(self.part, *fitted(image.shape[1], image.shape[0]))
-                        self.began = now
-                    planes = video_writer.planes_of(image, writer.size)
-                if writer:
-                    while self.count <= (now - self.began - self.rested) * self.fps:
-                        writer.write(planes)
-                        self.count += 1
+                        size = fitted(image.shape[1], image.shape[0])
+                        self.band = band_of(size[0])
+                        writer = video_writer.open_writer(self.part, size[0], size[1] + self.band)
+                    picture, fresh = video_writer.shaped(image, size), True
+                while writer and self.count <= (now - self.began - self.rested) * self.fps:
+                    text = self.line(self.count / self.fps)
+                    if fresh or text != self.told:
+                        planes, fresh = video_writer.planes_of(self._titled(picture, text), writer.size), False
+                    writer.write(planes)
+                    self.count += 1
                 self.over.wait(max(.01, pace - (time.monotonic() - now)))
             if writer and (image := source.frame()) is not None:
-                writer.write(video_writer.planes_of(image, writer.size))
+                writer.write(video_writer.planes_of(self._titled(video_writer.shaped(image, size), self.lines[-1][1]), writer.size))
                 self.count += 1
         finally:
             source.close()
@@ -240,6 +274,13 @@ class Film:
         except OSError as exc:
             self.tell(exc)
         return False
+
+
+def film_place(project, name):
+    title = " ".join(re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).split())[:60].rstrip(". ")
+    stem = f"{FILMS}/{time.strftime('%Y-%m-%d %H.%M.%S')} {title}".rstrip()
+    names = (stem + (f" ({number})" if number > 1 else "") + ".mp4" for number in count(1))
+    return next(name for name in names if not project.path(name).exists() and not project.path(name).with_suffix(PART).exists())
 
 
 def wanted(policy, status):

@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 import zipfile
@@ -14,8 +15,9 @@ from PySide6.QtWidgets import QApplication
 
 from app.browser.browser_targets import browsers
 from app.projects.project import Project, new_step, read_json
-from app.projects.run_history import delete_run, export_run, prune, runs
+from app.projects.run_history import delete_run, drop_films, export_run, films_in, forget_case, prune, runs, runs_of, sweep, weight
 from automation.operations import SECTIONS, free_operations, registry, section_of, sections
+from automation.reporting import save_report
 from automation.runner import Runner
 
 PAGE = ROOT / "examples/demo_web_app/index.html"
@@ -31,7 +33,7 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(sorted({name for names in groups.values() for name in names}), sorted(item.name for item in free_operations()))
 
 
-class HistoryTests(unittest.TestCase):
+class Bench(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -44,6 +46,24 @@ class HistoryTests(unittest.TestCase):
         with patch.dict("os.environ", {"RPA_STUDIO_RUN_OPTIONS": json.dumps(options or {})}):
             return Runner(self.project, headless=True).run(cases=[relative])[0]
 
+    def filmed(self, *names):
+        relatives = [self.project.create_case(name) for name in names]
+        for relative in relatives:
+            self.project.save(relative, {**read_json(self.project.path(relative)), "steps": [new_step("runtime.log", params={"message": "a"})]})
+        report = Runner(self.project, headless=True).run(cases=relatives)[0]
+        folder = self.project.path(f"screenshots/{report['id']}")
+        folder.mkdir(parents=True, exist_ok=True)
+        place = self.project.path(f"reports/{report['id']}.json")
+        data = read_json(place)
+        for index, case in enumerate(data["cases"], 1):
+            case["video"], case["steps"][0]["screenshot"] = (f"screenshots/{report['id']}/{name}" for name in (f"{index}.mp4", f"{index}_1.png"))
+            for key in (case["video"], case["steps"][0]["screenshot"]):
+                self.project.path(key).write_bytes(b"x" * 700000)
+        save_report(place.parent, data)
+        return relatives, [case["id"] for case in data["cases"]], next(record for record in runs(self.project) if record["id"] == report["id"])
+
+
+class HistoryTests(Bench):
     def test_runs_are_listed_exported_pruned_and_deleted(self):
         self.run_case("Bir", [new_step("runtime.log", params={"message": "<b>selam</b>"})])
         self.run_case("İki", [new_step("assert.equal", params={"actual": "a", "expected": "b"})])
@@ -63,6 +83,38 @@ class HistoryTests(unittest.TestCase):
         delete_run(self.project, found[0])
         self.assertEqual(runs(self.project), [])
 
+    def test_only_the_video_can_be_deleted(self):
+        _, _, record = self.filmed("Bir")
+        films = films_in(self.project, record)
+        self.assertEqual((len(films), weight(self.project, [record])), (1, 1400000))
+        drop_films(self.project, films)
+        kept = runs(self.project)
+        self.assertEqual(([item["id"] for item in kept], films_in(self.project, kept[0]), self.project.path(films[0]).exists()), ([record["id"]], [], False))
+        self.assertTrue(self.project.path(read_json(Path(record["path"]))["cases"][0]["steps"][0]["screenshot"]).is_file())
+        self.assertNotIn("<video", Path(record["path"]).with_suffix(".html").read_text(encoding="utf-8"))
+
+    def test_results_of_a_deleted_test_go_and_the_set_run_stays(self):
+        _, (first, second), together = self.filmed("Bir", "İki")
+        with patch.dict("os.environ", {"RPA_STUDIO_RUN_OPTIONS": "{}"}):
+            Runner(self.project, headless=True).run(cases=["test_cases/Bir.json"])
+        self.assertEqual(len(runs_of(self.project, first)), 2)
+        forget_case(self.project, first)
+        self.assertEqual([record["id"] for record in runs(self.project)], [together["id"]])
+        cases = read_json(Path(together["path"]))["cases"]
+        self.assertEqual([("video" in case, "screenshot" in case["steps"][0], case["status"]) for case in cases], [(False, False, "PASS"), (True, True, "PASS")])
+        self.assertEqual(sorted(path.name for path in self.project.path(f"screenshots/{together['id']}").iterdir()), ["2.mp4", "2_1.png"])
+
+    def test_leftovers_without_a_result_are_swept(self):
+        _, _, record = self.filmed("Bir")
+        old, fresh, own = (self.project.path(f"screenshots/{name}") for name in ("a" * 32, "b" * 32, "benim klasörüm"))
+        for folder in (old, fresh, own):
+            folder.mkdir(parents=True)
+            (folder / "1.mp4").write_bytes(b"x")
+        for folder in (old, own, self.project.path(f"screenshots/{record['id']}")):
+            os.utime(folder, (1, 1))
+        sweep(self.project)
+        self.assertEqual([folder.exists() for folder in (old, fresh, own, self.project.path(f"screenshots/{record['id']}"))], [False, True, True, True])
+
     @unittest.skipUnless(CHROME, "Installed Chrome is unavailable")
     def test_browser_steps_checks_and_pictures(self):
         report = self.run_case("Tarayıcı", [
@@ -80,9 +132,7 @@ class HistoryTests(unittest.TestCase):
         self.assertFalse(self.project.path(shots[0]).exists())
 
 
-class ResultsPageTests(HistoryTests):
-    test_runs_are_listed_exported_pruned_and_deleted = test_browser_steps_checks_and_pictures = None
-
+class ResultsPageTests(Bench):
     def setUp(self):
         from app.ui.shell.studio import Studio
         super().setUp()
@@ -124,6 +174,37 @@ class ResultsPageTests(HistoryTests):
         with patch("app.ui.pages.results_page.ask", return_value=True):
             page.remove()
         self.assertEqual(len(page.records), 2)
+
+    def test_a_deleted_test_leaves_or_takes_its_results(self):
+        relatives, _, record = self.filmed("Silinecek")
+        self.studio.refresh_project()
+        self.page.refresh(record["id"])
+        self.assertTrue(self.page.film_btn.isVisibleTo(self.page))
+        asked = []
+
+        def answer(checked):
+            def reply(*_, extra=None, **__):
+                asked.append(extra.text())
+                extra.setChecked(checked)
+                return True
+            return reply
+
+        with patch("app.ui.shell.studio.ask", side_effect=answer(False)):
+            self.studio.mutate_resource("delete", relatives[0])
+        self.assertEqual(asked, ["Sonuçlarını ve videolarını da sil (1 sonuç, 1 MB)"])
+        self.page.show_run(record["id"])
+        self.assertTrue(self.page.gone(self.page.record))
+        self.assertFalse(self.page.again_btn.isEnabled())
+        self.page.kind.setCurrentIndex(self.page.kind.findData("gone"))
+        self.assertEqual([item["id"] for item in self.page.shown], [record["id"]])
+        with patch("app.ui.pages.results_page.confirm_erase", return_value=True):
+            self.page.remove_films([read_json(Path(record["path"]))["cases"][0]["video"]])
+        self.assertFalse(self.page.film_btn.isVisibleTo(self.page))
+        relatives, _, second = self.filmed("İkinci")
+        with patch("app.ui.shell.studio.ask", side_effect=answer(True)):
+            self.studio.mutate_resource("delete", relatives[0])
+        self.assertNotIn(second["id"], [item["id"] for item in runs(self.project)])
+        self.assertFalse(self.project.path(f"screenshots/{second['id']}").exists())
 
     def test_questions_open_inside_the_window(self):
         from app.ui.components.picture_view import client_area

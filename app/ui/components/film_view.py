@@ -5,10 +5,12 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSlider, QToolTip, QWidget
 
 from app.language import tr
-from app.projects.run_history import chapters, film_of
+from app.projects.run_history import drop_films, film_of
 from app.ui.components.picture_view import Curtain, ElidedCaption
+from app.ui.components.sheet import ask, notify
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button, glyph_button, muted, set_glyph
+from automation.reporting import chapters
 
 JUMP, BEAT, NEAR, SPEEDS = 5, 25, 24, (1, 2, 4, .5)
 LEAD = 1
@@ -28,8 +30,9 @@ class FilmReader(QObject):
     shown = Signal(int, QImage)
     failed = Signal()
 
-    def __init__(self, path):
+    def __init__(self, path, band=0):
         super().__init__()
+        self.band = band
         self.path, self.wanted, self.over, self.room, self.again = path, 0, False, None, False
         self.bell = threading.Condition()
         self.worker = threading.Thread(target=self.work, daemon=True)
@@ -61,7 +64,7 @@ class FilmReader(QObject):
             if not reader.isOpened() or count < 1 or pace <= 0:
                 self.failed.emit()
                 return
-            self.opened.emit(count, pace, QSize(int(reader.get(cv2.CAP_PROP_FRAME_WIDTH)), int(reader.get(cv2.CAP_PROP_FRAME_HEIGHT))))
+            self.opened.emit(count, pace, QSize(int(reader.get(cv2.CAP_PROP_FRAME_WIDTH)), int(reader.get(cv2.CAP_PROP_FRAME_HEIGHT)) - self.band))
             place, last = 0, -1
             while True:
                 with self.bell:
@@ -79,6 +82,7 @@ class FilmReader(QObject):
                 ready, image = reader.read()
                 place += 1
                 if ready:
+                    image = image[:image.shape[0] - self.band]
                     if room and room.width() < image.shape[1]:
                         image = cv2.resize(image, (max(1, room.width()), max(1, room.height())), interpolation=cv2.INTER_AREA)
                     height, width = image.shape[:2]
@@ -172,7 +176,14 @@ class Timeline(QSlider):
         return round(min(1, max(0, (x - area.left()) / area.width())) * self.maximum())
 
     def chapter(self, value):
-        return next((item for item in reversed(self.chapters) if item[0] * self.pace <= value + .5), None)
+        begun = [item for item in self.chapters if item[0] * self.pace <= value + .5]
+        return next((item for item in reversed(begun) if value + .5 < item[3] * self.pace), begun[-1] if begun else None)
+
+    def neighbour(self, value, direction):
+        places = sorted({round(item[0] * self.pace) for item in self.chapters})
+        if direction > 0:
+            return next((place for place in places if place > value), None)
+        return next((place for place in reversed(places) if place < value - self.pace), 0)
 
     def paintEvent(self, event):
         painter, palette, area = QPainter(self), colors(), self.track()
@@ -183,7 +194,7 @@ class Timeline(QSlider):
             painter.setBrush(QColor(color))
             painter.drawRoundedRect(QRectF(area.left(), area.top(), max(0, right - area.left()), area.height()), 2, 2)
         last = None
-        for moment, _, failed in self.chapters:
+        for moment, _, failed, _ in self.chapters:
             x = self.spot(moment * self.pace)
             if not failed and last is not None and x - last < 5:
                 continue
@@ -222,9 +233,10 @@ class Timeline(QSlider):
 class FilmBox(Curtain):
     inset = .04
 
-    def __init__(self, parent, path, title, chapters=(), start=None):
-        self.picture = FilmScreen()
-        super().__init__(parent, title, self.picture)
+    def __init__(self, parent, path, title, chapters=(), start=None, band=0):
+        self.picture, self.erased = FilmScreen(), False
+        self.erase_btn = glyph_button("trash", tr("Videoyu sil"), self.erase)
+        super().__init__(parent, title, self.picture, (self.erase_btn,))
         self.count, self.pace, self.speed, self.playing = 0, 1, 1, False
         self.start_at = 0 if start is None else max(0, start - LEAD)
         self.from_frame, self.since, self.beat = 0, QElapsedTimer(), QTimer(self)
@@ -240,6 +252,8 @@ class FilmBox(Curtain):
         self.speed_btn.setAccessibleName(tr("Oynatma hızı"))
         self.time = muted("00:00 / 00:00")
         self.place = ElidedCaption()
+        self.former_btn = glyph_button("left", tr("Önceki adım (Yukarı ok)"), lambda: self.step(-1))
+        self.later_btn = glyph_button("right", tr("Sonraki adım (Aşağı ok)"), lambda: self.step(1))
         row = QHBoxLayout()
         row.setSpacing(6)
         for control in (self.back_btn, self.play_btn, self.next_btn):
@@ -247,12 +261,19 @@ class FilmBox(Curtain):
         row.addWidget(self.line, 1)
         row.addWidget(self.time)
         row.addWidget(self.speed_btn)
-        for control in (self.play_btn, self.back_btn, self.next_btn, self.speed_btn):
+        for control in (self.play_btn, self.back_btn, self.next_btn, self.speed_btn, self.erase_btn, self.former_btn, self.later_btn):
             control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.layout().addLayout(row)
-        self.layout().addWidget(self.place)
+        told = QHBoxLayout()
+        told.setSpacing(scaled(10))
+        told.addStretch()
+        for control in (self.former_btn, self.place, self.later_btn):
+            control.setVisible(bool(self.line.chapters))
+            told.addWidget(control)
+        told.addStretch()
+        self.layout().addLayout(told)
         self.place.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.controls = (self.play_btn, self.back_btn, self.next_btn, self.speed_btn, self.line)
+        self.controls = (self.play_btn, self.back_btn, self.next_btn, self.speed_btn, self.former_btn, self.later_btn, self.line)
         for control in self.controls:
             control.setEnabled(False)
         self.picture.pressed.connect(self.toggle)
@@ -261,7 +282,7 @@ class FilmBox(Curtain):
         self.line.sliderReleased.connect(self.resume)
         self.line.valueChanged.connect(self.moved)
         self.finished.connect(self.leave)
-        self.reader = FilmReader(path)
+        self.reader = FilmReader(path, band if chapters else 0)
         self.reader.opened.connect(self.ready)
         self.picture.sized.connect(self.reader.fit)
         self.reader.shown.connect(lambda _, image: self.picture.show_frame(image))
@@ -319,6 +340,11 @@ class FilmBox(Curtain):
             self.line.setValue(value)
             self.resume()
 
+    def step(self, direction):
+        place = self.line.neighbour(self.line.value(), direction)
+        if place is not None:
+            self.go(place)
+
     def jump(self, seconds):
         self.go(self.line.value() + round(seconds * self.pace))
 
@@ -327,19 +353,38 @@ class FilmBox(Curtain):
         self.speed_btn.setText(f"{self.speed:g}×".replace(".", ","))
         self.resume()
 
+    def erase(self):
+        if self.playing:
+            self.toggle()
+        if confirm_erase(self):
+            self.erased = True
+            self.accept()
+
     def leave(self):
         self.beat.stop()
         self.reader.close()
 
     def keyPressEvent(self, event):
         act = {Qt.Key.Key_Space: self.toggle, Qt.Key.Key_Left: lambda: self.jump(-JUMP), Qt.Key.Key_Right: lambda: self.jump(JUMP),
+               Qt.Key.Key_Up: lambda: self.step(-1), Qt.Key.Key_Down: lambda: self.step(1),
                Qt.Key.Key_Home: lambda: self.go(0), Qt.Key.Key_End: lambda: self.go(self.count - 1)}.get(event.key())
         act() if act else super().keyPressEvent(event)
 
 
+def confirm_erase(parent, count=1):
+    return ask(parent, tr("Videoyu sil"), tr("Ekran videosu silinsin mi? Sonuç ve ekran görüntüleri kalır.") if count == 1 else tr("{} ekran videosu silinsin mi? Sonuçlar ve ekran görüntüleri kalır.", count),
+               tr("Sil"), tr("Vazgeç"), detail=tr("Bu işlem geri alınamaz."), danger=True)
+
+
 def watch(parent, project, case, title, step=None):
-    if path := film_of(project, case):
-        show_film(parent, path, title or case.get("name") or tr("Ekran videosu"), chapters(case), (step or {}).get("at"))
+    path = film_of(project, case)
+    if not path:
+        notify(parent, tr("Ekran videosu"), tr("Video yerinde yok. Silinmiş veya başka bir klasöre taşınmış olabilir."))
+        return False
+    erased = show_film(parent, path, title or case.get("name") or tr("Ekran videosu"), chapters(case), (step or {}).get("at"), case.get("band") or 0)
+    if erased:
+        drop_films(project, [case["video"]])
+    return erased
 
 
 def film_choice(parent, project, case, title, step):
@@ -347,8 +392,9 @@ def film_choice(parent, project, case, title, step):
     return ((tr("Videoda göster"), lambda: watch(parent, project, case, title, step), "video"),) if ready else ()
 
 
-def show_film(parent, path, title, chapters=(), start=None):
-    box = FilmBox(parent, path, title, chapters, start)
+def show_film(parent, path, title, chapters=(), start=None, band=0):
+    box = FilmBox(parent, path, title, chapters, start, band)
     box.exec()
     box.setParent(None)
     box.deleteLater()
+    return box.erased

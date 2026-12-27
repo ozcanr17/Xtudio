@@ -1,4 +1,3 @@
-"""Run reports in machine-readable and offline formats."""
 import base64
 import csv
 import html
@@ -18,7 +17,7 @@ from urllib.parse import quote
 from app.language import language, tr
 from automation.errors import difference
 from app.projects.project import write_json, write_text
-from .diagnosis import flattened, heading
+from .diagnosis import flattened, heading, origin
 from .labels import status_label
 
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}
@@ -201,12 +200,28 @@ def picture(report, directory, relative, embed):
     return f'<a href="{escape(source)}"><img alt="{escape(tr("Ekran görüntüsü"))}" loading="lazy" src="{escape(source)}"></a>'
 
 
-def film(report, directory, relative):
-    place = Path(report["root"]) / relative
+def step_title(index, count):
+    return tr("Adım {} / {}", index, count) if count else tr("Adım {}", index)
+
+
+def lasted(seconds):
+    text = f"{round(float(seconds or 0), 1):g}"
+    return text.replace(".", ",") if language() == "tr" else text
+
+
+def chapters(case):
+    steps = [step for step in all_steps(case) if step.get("index")]
+    count = case.get("size") or max((int(str(step["index"]).split(".")[0]) for step in steps), default=0)
+    return [(step["at"], step_title(step["index"], count) + f"  ·  {step['description']}  ·  " + tr("{} sn", lasted(step.get("duration"))),
+             step["status"] in FAILURES, step.get("until", step["at"] + (step.get("duration") or 0))) for step in steps if step.get("at") is not None and step["status"] != "SKIP"]
+
+
+def film(report, directory, case, films=""):
+    place = Path(report["root"]) / case["video"]
     if not place.is_file():
         return ""
     try:
-        source = quote(Path(os.path.relpath(place, directory)).as_posix())
+        source = films and films + "/" + quote(place.name) or quote(Path(os.path.relpath(place, directory)).as_posix())
     except ValueError:
         source = place.as_uri()
     return f'<p class="facts"><video controls preload="metadata" src="{escape(source)}" title="{escape(tr("Ekran videosu"))}"></video></p>'
@@ -226,22 +241,24 @@ def step_row(report, directory, step, embed):
     said, fine = (step.get("opinion") or {}).get("text"), (step.get("opinion") or {}).get("fine")
     note += f'<p class="muted">{escape(tr("Soru: {}", step["ask"]))}</p>' if step.get("ask") else ""
     note += f'<p class="{"note" if fine is False else "muted"}"><b>{escape(tr("Yorum") if fine is None else tr("Uygun") if fine else tr("Sorunlu"))}</b> {escape(said)}</p>' if said or fine is not None else ""
-    note += f'<p class="muted"><b>{escape(heading(verdict))}</b>. {escape(verdict["text"])}</p>' if verdict else ""
+    if verdict:
+        note += f'<p class="muted"><b>{escape(heading(verdict))}</b>. {escape(verdict["text"])}<br>{escape(tr("Kaynağı: {}", origin(verdict)))}</p>'
+        note += f'<p class="muted"><b>{escape(tr("Nasıl düzeltirim?"))}</b> {escape(" ".join(verdict["advice"]))}</p>' if verdict.get("advice") else ""
     return (f'<tr><td>{escape(step.get("index"))}</td><td>{escape(step["description"])}{note}</td><td>{badge(step["status"])}</td>'
-            f'<td>{escape(step.get("duration"))}</td><td>{shot}</td></tr>')
+            f'<td>{lasted(step.get("duration"))}</td><td>{shot}</td></tr>')
 
 
-def page(report, directory, embed=False):
+def page(report, directory, embed=False, films=""):
     cases = []
     for case in report["cases"]:
         rows = "".join(step_row(report, directory, step, embed) for step in all_steps(case))
         message = f'<p class="facts note">{escape(case["message"])}</p>' if case.get("message") and not rows else ""
-        message += film(report, directory, case["video"]) if case.get("video") and not embed else ""
+        message += film(report, directory, case, films) if case.get("video") and (films or not embed) else ""
         cases.append(f'<section class="card"><div class="head"><div><h2>{escape(case["name"])}</h2><p class="muted">{escape(tally(all_steps(case)))}</p></div>{badge(case["status"])}</div>{message}<table><thead><tr>'
                      + "".join(f"<th>{escape(name)}</th>" for name in (tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre (sn)"), tr("Görüntü")))
                      + f"</tr></thead><tbody>{rows}</tbody></table></section>")
     failed = sum(case["status"] in FAILURES for case in report["cases"])
-    facts = ((tr("Test"), len(report["cases"])), (tr("Başarısız"), failed), (tr("Süre (sn)"), report["duration"]), (tr("Ortam"), report["environment"]))
+    facts = ((tr("Test"), len(report["cases"])), (tr("Başarısız"), failed), (tr("Süre (sn)"), lasted(report["duration"])), (tr("Ortam"), report["environment"]))
     return f"""<!doctype html>
 <html lang="{language()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>{escape(report["project"])} · {escape(tr("Test raporu"))}</title>

@@ -1,6 +1,3 @@
-"""Case, suite, debugger and data-driven execution."""
-from __future__ import annotations
-
 import json
 import math
 import os
@@ -19,8 +16,8 @@ from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json
 from .actions import ACTIONS, PICTURES
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
-from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, Finished, Frozen, difference, unmet
-from .film import Film, filmed, wanted
+from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, ComputerError, difference, Finished, Frozen, named, StepError, unmet
+from .film import Film, film_place, filmed, wanted
 from .flow import load_rows, reachable
 from .inspection import safe_url
 from .labels import action_label
@@ -28,7 +25,7 @@ from .messages import explain
 from .names import catalog_names, record_name
 from .operations import IMAGE_TIMEOUT, describe_step, is_image
 from .repair import similar
-from .reporting import save_draft, save_report, thinned
+from .reporting import save_draft, save_report, step_title, thinned
 from .run_profile import merged
 from .objects import script_globals
 from .privacy import secret_name, string_values
@@ -118,7 +115,7 @@ class DesktopLease:
         import msvcrt
         session = ctypes.c_ulong()
         if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
-            raise AutomationError("Could not identify the Windows desktop session.")
+            raise ComputerError("Could not identify the Windows desktop session.")
         path = Path(tempfile.gettempdir()) / f"xtudio_desktop_{session.value}.lock"
         stream = path.open("a+b")
         try:
@@ -126,7 +123,7 @@ class DesktopLease:
             msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as exc:
             stream.close()
-            raise AutomationError("Another Studio execution owns this desktop session.") from exc
+            raise ComputerError("Another Studio execution owns this desktop session.") from exc
         self.stream = stream
 
     def close(self):
@@ -189,14 +186,14 @@ class Runner:
         self.case_timeout = None
         self.pause_at_case_start = 0.0
         self.until_empty, self.unfilled, self.gone, self.walked = False, "", False, ()
-        self.report, self.case_result, self.drafted, self.overdue, self.film = None, None, 0, "", None
+        self.report, self.case_result, self.drafted, self.overdue, self.film, self.film_name, self.case_size = None, None, 0, "", None, "", 0
 
     def checkpoint(self):
         self.control.checkpoint()
         if self.case_timeout and self.case_started is not None:
             active = elapsed(self.case_started) - (self.control.pause_duration - self.pause_at_case_start)
             if active >= self.case_timeout:
-                raise AutomationError(f"Test case exceeded its {self.case_timeout:g} second timeout.")
+                raise StepError(f"Test case exceeded its {self.case_timeout:g} second timeout.")
 
     def _event(self, event):
         if self.nest and event["type"] in {"step_start", "step_end"}:
@@ -223,6 +220,8 @@ class Runner:
     def _step_result(self, result, started):
         result["ended"] = timestamp()
         result["duration"] = elapsed(started)
+        if self.film and "at" in result:
+            result["until"] = self.film.moment()
         if self.inner:
             result["inner"], self.inner = self.inner, None
         safe = self.runtime.redact(result)
@@ -293,24 +292,23 @@ class Runner:
         runtime = self.runtime
         runtime.filming = filmed(self.options) and not self.until_empty
         if runtime.filming:
-            self.film = Film(self.project.path(self._film_place()), runtime._engines, runtime.headless, runtime.resting,
+            self.film_name = film_place(self.project, runtime.redact(self.case_result["name"]))
+            self.film = Film(self.project.path(self.film_name), runtime._engines, runtime.headless, runtime.resting,
                              lambda exc: runtime.warn(tr("Ekran videosu alınamadı: {}", exc)))
 
-    def _film_place(self):
-        return f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}.mp4"
-
-    def _on_film(self, definition):
+    def _on_film(self, definition, number, description):
         web, scene = self.runtime._engines.get("web"), self.film.scene
         scene.stage = engine_of(self.project, definition) or scene.stage
         if web and web.context and (web.filming or scene.covered):
             with self._looking():
                 web.film_pages()
                 web.pulse()
+        self.film.say(self.runtime.redact(f"{step_title(number, self.case_size)}  \u00b7  {description}"))
         return {"at": self.film.moment()}
 
     def _end_film(self, status):
         film, self.film = self.film, None
-        return {"video": self._film_place()} if film and film.finish(wanted(self.options.get("video", "failure"), status)) else {}
+        return {"video": self.film_name, "band": film.band} if film and film.finish(wanted(self.options.get("video", "failure"), status)) else {}
 
     def _shared(self, key):
         try:
@@ -379,7 +377,7 @@ class Runner:
             self._step_result(result, start)
             return "SKIP"
         if self.film:
-            result.update(self._on_film(definition))
+            result.update(self._on_film(definition, ordinal, description))
         self._event({"type": "step_start", **result})
         note = ""
         try:
@@ -452,15 +450,13 @@ class Runner:
             raise
         except Cancelled as exc:
             result.update(status="CANCELLED", message=str(exc))
-        except Frozen as exc:
-            result.update(status="ERROR", message=str(exc))
         except Exception as exc:
-            result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}",
+            result.update(status="ERROR", message=named(exc),
                           screenshot=self._screenshot(ordinal))
         if result["status"] == "FAIL" and not note and (told := unmet(action, result.get("expected"), result.get("actual"), result["target"])):
             result["message"] = told
         if result["status"] in {"FAIL", "ERROR"} and not self.gone and self._closed(definition):
-            result.update(status="ERROR", message=str(Frozen()) if runtime.froze else f"BrowserGone: {BrowserGone()}")
+            result.update(status="ERROR", message=named(Frozen() if runtime.froze else BrowserGone()))
         if result["status"] in {"FAIL", "ERROR"} and "inside" not in result:
             with self._looking():
                 self._investigate(definition, result)
@@ -541,6 +537,8 @@ class Runner:
         result = {"id": new_id(), "index": ordinal, "description": description, "started": timestamp(),
                   "action": "python", "status": "PASS", **({"level": len(self.open_steps)} if self.open_steps else {})}
         self.open_steps.append(ordinal)
+        if self.film:
+            result.update(self._on_film(result, ordinal, description))
         start = time.monotonic()
         self._event({"type": "step_start", **result})
         before, telling, self.runtime.telling = len(self.runtime.soft_failures), self.runtime.telling, True
@@ -565,7 +563,7 @@ class Runner:
                 result.update(status="ERROR", message=ended(exc.code), screenshot=self._screenshot(ordinal))
             raise
         except Exception as exc:
-            result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}", screenshot=self._screenshot(ordinal))
+            result.update(status="ERROR", message=named(exc), screenshot=self._screenshot(ordinal))
             raise
         finally:
             self.runtime.telling = telling
@@ -608,7 +606,7 @@ class Runner:
             if "CANCELLED" in statuses:
                 raise Cancelled("Execution stopped.")
             if statuses & {"FAIL", "ERROR"}:
-                raise AutomationError("A setup or teardown step failed.")
+                raise StepError("A setup or teardown step failed.")
         else:
             raise ProjectError("Setup and teardown expect a library function or a step list.")
 
@@ -692,7 +690,7 @@ class Runner:
                   "status": "SKIP", "steps": self.case_steps}
         self.case_result = result
         waiting = []
-        size = len(case.get("steps") or ()) if case.get("mode", "steps") == "steps" else 0
+        result["size"] = self.case_size = size = len(case.get("steps") or ()) if case.get("mode", "steps") == "steps" else 0
         self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": attempt, "order": self.order, "total": self.total, "size": size})
         self._start_film()
         try:
@@ -727,7 +725,7 @@ class Runner:
             if exc.code:
                 result.update(status="ERROR", message=ended(exc.code))
         except Exception as exc:
-            result.update(status="ERROR", message=f"{type(exc).__name__}: {exc}")
+            result.update(status="ERROR", message=named(exc))
         finally:
             self.case_timeout = None
             if not self.control.stopped:
@@ -793,7 +791,6 @@ class Runner:
                        **({"plan": plan} if (plan := os.environ.get("RPA_STUDIO_RUN_PLAN")) else {}),
                        **({"source": source} if (source := os.environ.get("RPA_STUDIO_RUN_SOURCE")) else {})}
         runtime = Runtime(self.project, headless=self.headless, checkpoint=self.checkpoint, emit=self._event)
-        # Desktop engines acquire the same lease even during headless web runs.
         runtime.acquire_desktop = self.lease.acquire
         runtime.halted, runtime.resting = lambda: self.control.stopped, lambda: self.control.paused
         self.runtime = runtime

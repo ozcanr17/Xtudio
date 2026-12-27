@@ -1,6 +1,3 @@
-"""The independent automation session used by structured and Python tests."""
-from __future__ import annotations
-
 import contextvars
 import glob
 import importlib.util
@@ -13,27 +10,26 @@ import time
 from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from urllib.request import urlopen
 
 from app.projects.project import ProjectError, browser_url, read_json
-from . import passwords, values as made
+from . import passwords, service, values as made
 from .actions import ACTIONS, PICTURES
 from .aim import screen_mark, stamp, web_mark
 from .colors import color_test, hex_color
-from .errors import AmbiguousTarget, AssertionFailure, AutomationError, Cancelled, Frozen, MissingTarget, NoPage, StillThere, shifting
+from .errors import AmbiguousTarget, AssertionFailure, AutomationError, Cancelled, Frozen, MissingTarget, NoPage, shifting, StepError, StillThere, TargetError
 from .flow import REFERENCE, compared, measured, number, rounds
 from .operations import IMAGE_TIMEOUT, WINDOW_VALUES, is_image
-from .privacy import HIDDEN, secret_name, secret_object, string_values
+from .privacy import HIDDEN, secret_header, secret_name, secret_object, string_values
 from .run_profile import browser_config
-from .screen_text import contains
+from .screen_text import contains, squeezed
 from .steps import CONDITIONS, SHARED, loop_name, patience, reach_of
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
 SAME_PAGE_WAIT = 2
 MISTAKES = (Cancelled, ProjectError, NoPage, Frozen, AttributeError, NameError, TypeError, ImportError)
-MEASURES = {"seconds", "threshold", "index", "width", "height", "percent", "x", "y", "to_x", "to_y", "amount", "frames", "movement", "stride", "similarity", "tolerance"}
-COUNTS = {"index", "width", "height", "amount", "frames", "stride", "x", "y", "to_x", "to_y"}
+MEASURES = {"seconds", "threshold", "index", "width", "height", "percent", "x", "y", "to_x", "to_y", "amount", "frames", "movement", "stride", "similarity", "tolerance", "status"}
+COUNTS = {"index", "width", "height", "amount", "frames", "stride", "x", "y", "to_x", "to_y", "status"}
 MEASURED = {("object.scroll", "value"), ("assert.response", "expected"), ("assert.table_rows", "expected"), ("assert.similarity", "expected"), ("assert.screenshot", "expected"),
             ("assert.object_image", "minimum"), ("assert.object_color", "minimum"), ("assert.color", "minimum")}
 WATCHED = {"exists", "visible", "enabled", "checked", "selected", "wait_visible", "wait_hidden", "wait_exists", "wait_detached"}
@@ -48,7 +44,7 @@ def current():
     try:
         return _ACTIVE.get()
     except LookupError as exc:
-        raise AutomationError("Run this script inside a Studio automation session.") from exc
+        raise StepError("Run this script inside a Studio automation session.") from exc
 
 
 def percent(value):
@@ -256,9 +252,9 @@ class Runtime:
 
     def check_passwords(self, *values):
         if passwords.mentions(values):
-            raise AutomationError(passwords.ONLY)
+            raise StepError(passwords.ONLY)
         if any(password in text for password in self.opened if len(password) >= LONG_PASSWORD for text in string_values(values)):
-            raise AutomationError(tr("Kayıtlı bir parola başka bir yere yazılamaz veya gönderilemez."))
+            raise StepError(tr("Kayıtlı bir parola başka bir yere yazılamaz veya gönderilemez."))
 
     def lookup_variable(self, key):
         if key.startswith(passwords.MARK):
@@ -396,7 +392,7 @@ class Runtime:
             params.setdefault("region", definition.get("region"))
             return self.vision.perform(name, definition["locator"], timeout=timeout, **params)
         if engine not in {"web", "windows"}:
-            raise AutomationError(f"Unknown object engine: {engine}")
+            raise StepError(f"Unknown object engine: {engine}")
         binding = self.web if engine == "web" else self.windows
         if engine == "web":
             binding.spot, binding.reach = definition.get("place"), reach_of(definition).get("reach", [])
@@ -422,10 +418,10 @@ class Runtime:
         if name == "drag" and engine == "web":
             destination = self.resolve(params["destination"])
             if destination["engine"] != "web":
-                raise AutomationError("Both drag targets must use the same engine.")
+                raise StepError("Both drag targets must use the same engine.")
             route = destination.get("metadata", {}).get("page_url")
             if route and not self.web.stands(browser_url(self.project, route), [destination["locator"], *destination.get("alternatives", [])], SAME_PAGE_WAIT):
-                raise AutomationError(tr("Sürükleme hedefleri aynı web sayfasında olmalıdır."))
+                raise StepError(tr("Sürükleme hedefleri aynı web sayfasında olmalı."))
             params["destination"] = [destination["locator"], *destination.get("alternatives", [])]
         try:
             result = binding.perform(name, locators, timeout=timeout, **params)
@@ -497,10 +493,16 @@ class Runtime:
             wanted, comparison = str(expected), "contains"
             actual = self._until(timeout, lambda _: self.web.dialog_text(fresh=True), lambda text: bool(text) and wanted in text) or tr("Kutu çıkmadı")
         elif name == "file":
-            wanted, expected = self.project.path(params["path"]), bool(expected)
-            present = lambda _: wanted.is_file() or any(found.is_file() for found in wanted.parent.glob(glob.escape(wanted.name).replace("[*]", "*").replace("[?]", "?")))
-            actual = self._until(timeout, present, lambda found: found == expected)
+            expected = bool(expected)
+            actual = self._until(timeout, lambda _: self._newest(params["path"]) is not None, lambda found: found == expected)
             note = tr("“{}” dosyası yok.", params["path"]) if expected else tr("“{}” dosyası hâlâ duruyor.", params["path"])
+        elif name == "pdf_text":
+            wanted, read = str(expected), self._pdf(params["path"], timeout)
+            found = squeezed(wanted) in squeezed(read)
+            expected, actual = tr("“{}” PDF’te var", wanted), tr("“{}” PDF’te var", wanted) if found else tr("“{}” PDF’te yok", wanted)
+            note = tr("“{}” PDF’te yok. Okunan yazı: {}", wanted, service.shown(read))
+        elif name == "request":
+            return self._answer(params, timeout, expected, soft)
         elif name == "window_exists":
             actual = self.windows.window(target, **params).wait(timeout, self.checkpoint)
         elif name == "image":
@@ -570,19 +572,56 @@ class Runtime:
         web = self._engines.get("web")
         return bool(web and web.context is not None and not web.blank())
 
+    def _newest(self, path):
+        wanted = self.project.path(path)
+        if wanted.is_file():
+            return wanted
+        found = [item for item in wanted.parent.glob(glob.escape(wanted.name).replace("[*]", "*").replace("[?]", "?")) if item.is_file()]
+        return max(found, key=lambda item: item.stat().st_mtime, default=None)
+
+    def _pdf(self, path, timeout):
+        from .documents import pdf_text
+        file = self._until(timeout, lambda _: self._newest(path), bool)
+        if file is None:
+            raise StepError(tr("PDF dosyası bulunamadı: {}", path))
+        return pdf_text(file)
+
+    def _request(self, params, timeout):
+        wanted, place = params.pop("status", None), params.pop("field", "")
+        headers = params["headers"] = service.headed(params.get("headers"))
+        self.hide([part for name, value in headers.items() if secret_header(name) for part in {value, value.split()[-1] if value.split() else ""}])
+        code, text = service.ask(timeout=timeout, **params)
+        fine = code == int(wanted) if wanted not in (None, "") else 200 <= code < 300
+        return code, text, place, fine, str(int(wanted)) if wanted not in (None, "") else "200–299"
+
+    def _ask(self, params, timeout):
+        code, text, place, fine, wanted = self._request(params, timeout)
+        if not fine:
+            raise TargetError(tr("Sunucu {} kodunu gönderdi, beklenen {}. Yanıt: {}", code, wanted, service.shown(text)))
+        found = service.picked(text, place)
+        if secret_name(place):
+            self.hide(found)
+        return found
+
+    def _answer(self, params, timeout, expected, soft):
+        code, text, place, fine, wanted = self._request(params, timeout)
+        if not fine:
+            return self.assertion(wanted, code, soft=soft, note=tr("Sunucu {} kodunu gönderdi, beklenen {}. Yanıt: {}", code, wanted, service.shown(text)))
+        if expected in (True, None, "") and not place:
+            return {"expected": wanted, "actual": code, "passed": True, "soft": soft}
+        found = service.picked(text, place)
+        if secret_name(place):
+            self.hide(found)
+        if expected in (True, None, ""):
+            return {"expected": place, "actual": service.written(found), "passed": True, "soft": soft}
+        said, asked = service.written(found), service.written(expected)
+        if isinstance(found, (dict, list)) or not place:
+            return self.assertion(asked, asked if asked in said or asked in text else service.shown(said), soft=soft)
+        return self.assertion(asked, asked if said.strip() == asked.strip() or isinstance(found, bool) and said == asked.strip().lower() else said, soft=soft)
+
     @staticmethod
     def _answer_code(url, timeout):
-        from urllib.error import HTTPError, URLError
-        if not url.startswith(("http://", "https://")):
-            raise AutomationError(tr("Adresi https:// ile başlayarak yaz: {}", url))
-        try:
-            with urlopen(url, timeout=timeout) as response:
-                return response.status
-        except HTTPError as exc:
-            exc.close()
-            return exc.code
-        except (URLError, OSError, ValueError) as exc:
-            raise AutomationError(tr("Sunucuya ulaşılamadı: {}. Adresi ve bağlantıyı kontrol et.", url)) from exc
+        return service.ask(url, timeout)[0]
 
     def _until(self, timeout, observe, matches):
         deadline = time.monotonic() + timeout
@@ -603,7 +642,7 @@ class Runtime:
         expected = hex_color(expected)
         matches = color_test(expected, tolerance, minimum)
         if self.resolve(target)["engine"] != "web":
-            raise AutomationError(tr("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullan."))
+            raise StepError(tr("Nesne rengi yalnızca web nesnelerinde okunabilir. Ekran rengi kontrolünü kullan."))
         actual = self._until(timeout, lambda remaining: self.operate("read_color", target, timeout=remaining, value=value),
                              matches)
         if matches(actual):
@@ -615,10 +654,10 @@ class Runtime:
         from .vision import _bgr, closest_agreement, read_image
         minimum = float(minimum)
         if not 0 < minimum <= 100:
-            raise ValueError(tr("En az benzerlik 0 ile 100 arasında olmalıdır."))
+            raise ValueError(tr("En az benzerlik 0 ile 100 arasında olmalı."))
         path = self.project.path(reference)
         if not path.is_file():
-            raise AutomationError(tr("Referans görsel yok. Önce nesnenin şu anki hâlini referans yap."))
+            raise StepError(tr("Referans görsel yok. Önce nesnenin şu anki hâlini referans yap."))
         origin = _bgr(read_image(path))
         size = lambda image: tr("{} × {} px", image.shape[1], image.shape[0])
         options = {"highlight": False} if self.resolve(target)["engine"] == "web" else {}
@@ -696,7 +735,7 @@ class Runtime:
 
     def wait(self, seconds, until_next=False, until=None):
         if seconds < 0:
-            raise AutomationError("Wait duration cannot be negative.")
+            raise StepError("Wait duration cannot be negative.")
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             self.checkpoint()
@@ -756,7 +795,7 @@ class Runtime:
                 values = supplied if isinstance(supplied, list) else [supplied]
                 resolved = [str(self.project.path(value)) for value in values]
                 if name == "upload" and (absent := next((value for value, path in zip(values, resolved) if not Path(path).is_file()), None)):
-                    raise AutomationError(tr("Yüklenecek dosya bulunamadı: {}", absent))
+                    raise StepError(tr("Yüklenecek dosya bulunamadı: {}", absent))
                 params["value"] = resolved if isinstance(supplied, list) else resolved[0]
             private = name in {"write", "append", "read_value", "read_attribute", "read_text"} and secret_object(self.resolve(target))
             if private and "value" in params and name in {"write", "append"}:
@@ -823,10 +862,14 @@ class Runtime:
             return getattr(self.windows, name)(**params)
         if action == SHARED:
             if self.include is None:
-                raise AutomationError(tr("Ortak adımlar yalnız bir testin içinde çalışır."))
+                raise StepError(tr("Ortak adımlar yalnız bir testin içinde çalışır."))
             return self.include(params["shared"])
         if domain == "flow":
             return self.decide(name, target, params)
+        if name == "pdf_text":
+            return self._pdf(params["path"], timeout)
+        if name == "request":
+            return self._ask(params, timeout)
         if name == "line":
             return made.line(self.project.path(params.pop("path")), **params)
         if domain == "data":

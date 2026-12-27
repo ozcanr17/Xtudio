@@ -17,10 +17,11 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton
 
 from app.projects.project import Project
-from app.projects.run_history import chapters, delete_run, export_run, film_of, runs
-from app.ui.components.film_view import FilmBox
+from app.projects.run_history import delete_run, export_run, film_of, runs
+from app.ui.components.film_view import FilmBox, watch
 from app.ui.components.theme import colors
 from automation import film, video_writer
+from automation.reporting import chapters
 from automation.runner import Runner
 from test_feedback import StudioCase
 
@@ -99,6 +100,29 @@ class RunTests(FilmCase):
         self.assertEqual(places[0], 0)
         self.assertAlmostEqual(places[3] - places[2], 2, delta=.7)
         self.assertLess(places[3], length)
+        ends = [step.get("until") for step in case["steps"]]
+        self.assertTrue(all(start <= end for start, end in zip(places, ends)))
+        self.assertTrue(all(end <= start + .2 for end, start in zip(ends, places[1:])))
+        self.assertAlmostEqual(ends[2] - places[2], 2, delta=.7)
+
+    def test_the_film_has_a_plain_name_and_tells_the_step_in_any_player(self):
+        first, second = (self.run_case(WAIT, BREAK, video="all") for _ in range(2))
+        self.assertRegex(first["video"], r"^screenshots/videos/\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d \S.*\.mp4$")
+        self.assertNotEqual(first["video"], second["video"])
+        images, band = frames(self.film_of(first)), first["band"]
+        strips = [image[-band:].astype(int) for image in images]
+        self.assertGreater(min((strip.max() - strip.min()) for strip in strips[1:]), 120)
+        self.assertGreater(abs(strips[1] - strips[-1]).max(), 100)
+
+    def test_the_film_opens_in_common_players(self):
+        with open(self.film_of(self.run_case(WAIT, video="all")), "rb") as file:
+            data = file.read()
+        self.assertEqual(data[4:8], b"ftyp")
+        self.assertIn(b"avc1", data)
+
+    def test_a_name_never_breaks_the_file(self):
+        self.assertRegex(film.film_place(self.project, 'a/b:c*? "x" <y>|.'), r" a b c x y\.mp4$")
+        self.assertRegex(film.film_place(self.project, "..."), r"\d\.mp4$")
 
     def test_a_break_in_recording_never_harms_the_test(self):
         with patch.object(video_writer, "SystemWriter", side_effect=OSError("yok")), patch.object(video_writer, "PlainWriter", side_effect=OSError("kodlayici yok")):
@@ -176,7 +200,7 @@ class PlayerTests(StudioCase):
             writer.write(video_writer.planes_of(np.full((360, 640, 4), shade, np.uint8), (640, 360)))
         writer.close()
         self.case = {"id": "deneme", "case_id": "deneme", "name": "Deneme", "status": "FAIL", "message": "", "duration": 20, "video": "screenshots/kosu/1.mp4",
-                     "steps": [{"id": str(number), "index": number, "description": f"Adım {number}", "status": status, "at": at, "duration": 1, "action": "runtime.wait", "retries": []}
+                     "steps": [{"id": str(number), "index": number, "description": f"Adım {number}", "status": status, "at": at, "until": at + 5, "duration": 5, "action": "runtime.wait", "retries": []}
                                for number, at, status in ((1, 0, "PASS"), (2, 6, "PASS"), (3, 12, "FAIL"))]}
 
     def player(self, start=None):
@@ -238,11 +262,15 @@ class PlayerTests(StudioCase):
         box = self.player()
         box.toggle()
         box.go(0)
-        for key, wanted, step in ((Qt.Key.Key_Right, 5, "1. adım  ·  Adım 1"), (Qt.Key.Key_Right, 10, "2. adım  ·  Adım 2"), (Qt.Key.Key_Left, 5, "1. adım  ·  Adım 1"), (Qt.Key.Key_Left, 0, "1. adım  ·  Adım 1")):
+        told = [f"Adım {number} / 3  ·  Adım {number}  ·  5 sn" for number in (1, 2, 3)]
+        for key, wanted in ((Qt.Key.Key_Down, 6), (Qt.Key.Key_Down, 12), (Qt.Key.Key_Down, 12), (Qt.Key.Key_Up, 6), (Qt.Key.Key_Up, 0), (Qt.Key.Key_Up, 0)):
+            QTest.keyClick(box, key)
+            self.assertEqual(box.line.value(), wanted * video_writer.FPS)
+        for key, wanted, step in ((Qt.Key.Key_Right, 5, told[0]), (Qt.Key.Key_Right, 10, told[1]), (Qt.Key.Key_Left, 5, told[0]), (Qt.Key.Key_Left, 0, told[0])):
             QTest.keyClick(box, key)
             self.assertEqual((box.line.value(), box.place.text()), (wanted * video_writer.FPS, step))
         QTest.keyClick(box, Qt.Key.Key_End)
-        self.assertEqual(box.place.text(), "3. adım  ·  Adım 3")
+        self.assertEqual(box.place.text(), told[2])
         self.assertIn(colors()["error"], box.place.styleSheet())
         QTest.mouseClick(box.back_btn, Qt.MouseButton.LeftButton)
         self.assertEqual(box.line.value(), box.count - 1 - 5 * video_writer.FPS)
@@ -318,6 +346,23 @@ class PlayerTests(StudioCase):
         editor.begin()
         self.assertTrue(editor.header.film_btn.isHidden())
 
+    def test_a_video_moved_elsewhere_is_told(self):
+        self.saved()
+        self.file.unlink()
+        with patch("app.ui.components.film_view.notify") as told:
+            self.assertFalse(watch(self.studio, self.project, self.case, "Deneme"))
+        self.assertIn("Video yerinde yok", told.call_args.args[2])
+
+    def test_the_menu_opens_the_folder_and_tells_its_size(self):
+        with patch.object(self.studio, "open_external") as opened, patch("app.ui.shell.studio.notify") as told:
+            self.studio.weigh_films()
+            self.assertRegex(self.studio.films_action.text(), r"^Ekran videoları klasörü \(\d+ MB\)$")
+            self.studio.films_action.trigger()
+            self.assertEqual(opened.call_args.args[0], self.project.path("screenshots"))
+            self.file.unlink()
+            self.studio.films_action.trigger()
+        self.assertEqual((opened.call_count, told.call_count), (1, 1))
+
     def test_exports_carry_it_and_deleting_the_run_deletes_it(self):
         place = Path(self.saved())
         self.assertIn('<video controls preload="metadata" src="../screenshots/kosu/1.mp4"', place.with_suffix(".html").read_text(encoding="utf-8"))
@@ -326,7 +371,7 @@ class PlayerTests(StudioCase):
         export_run(self.project, record, target)
         with zipfile.ZipFile(target) as bundle:
             self.assertIn("kayitlar/1.mp4", bundle.namelist())
-            self.assertNotIn("<video", bundle.read("rapor.html").decode("utf-8"))
+            self.assertIn('src="kayitlar/1.mp4"', bundle.read("rapor.html").decode("utf-8"))
         delete_run(self.project, record)
         self.assertFalse(self.file.exists())
 
@@ -349,6 +394,9 @@ class WriterTests(unittest.TestCase):
                 def __init__(self, scene):
                     pass
 
+                def found(self):
+                    return True
+
                 def frame(self):
                     return np.full((64, 64, 4), 90, np.uint8)
 
@@ -364,6 +412,35 @@ class WriterTests(unittest.TestCase):
                 time.sleep(1)
                 self.assertTrue(made.finish(True))
             self.assertAlmostEqual(len(frames(place)) / video_writer.FPS, 2, delta=.4)
+
+    def test_a_late_first_picture_does_not_shift_the_steps(self):
+        import numpy as np
+
+        class Slow:
+            def __init__(self, scene):
+                self.born = time.monotonic()
+
+            def found(self):
+                return True
+
+            def frame(self):
+                return np.full((64, 64, 4), 90, np.uint8) if time.monotonic() - self.born > 1 else None
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, patch.object(film, "ScreenSource", Slow):
+            place = Path(folder) / "gec.mp4"
+            made = film.Film(place, {}, False, lambda: False, self.fail)
+            time.sleep(.5)
+            made.say("Bir")
+            first = made.moment()
+            time.sleep(1.2)
+            made.say("İki")
+            self.assertTrue(made.finish(True))
+            self.assertAlmostEqual(first, .5, delta=.25)
+            self.assertEqual((made.line(0), made.line(first + .1)), ("", "Bir"))
+            self.assertAlmostEqual(len(frames(place)) / video_writer.FPS, 1.7, delta=.4)
 
 
 if __name__ == "__main__":

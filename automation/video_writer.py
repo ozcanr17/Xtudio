@@ -126,7 +126,7 @@ def open_writer(path, width, height):
         return PlainWriter(path, width, height)
 
 
-def planes_of(image, size):
+def shaped(image, size):
     import cv2
     import numpy as np
     height, width = image.shape[:2]
@@ -138,4 +138,9 @@ def planes_of(image, size):
             whole, left, top = np.zeros((size[1], size[0], 4), np.uint8), (size[0] - inner[0]) // 2, (size[1] - inner[1]) // 2
             whole[top:top + inner[1], left:left + inner[0]] = image
             image = whole
-    return cv2.cvtColor(image, cv2.COLOR_BGRA2YUV_I420)
+    return image
+
+
+def planes_of(image, size):
+    import cv2
+    return cv2.cvtColor(shaped(image, size), cv2.COLOR_BGRA2YUV_I420)
