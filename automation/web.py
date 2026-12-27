@@ -737,6 +737,12 @@ class Web:
             if self.kept:
                 self.dress(page)
 
+    def film_pages(self):
+        if not self.filming:
+            self.filming = True
+            for page in tuple(self._wired):
+                self.film(page)
+
     def film(self, page):
         from playwright.sync_api import Error as PlaywrightError
 

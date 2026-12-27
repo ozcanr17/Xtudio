@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -131,6 +132,34 @@ class ScreenTests(FilmCase):
         self.assertEqual({area[0] for area in areas if area}, {found["work"][0]})
         images = frames(self.film_of(case))
         self.assertLessEqual({"red", "blue"}, tones(images))
+
+    def test_a_browser_behind_another_window_is_still_seen(self):
+        import win32con
+        import win32gui
+        from app.browser.browser_targets import right_monitor
+        found = right_monitor()
+        if not found:
+            self.skipTest("Ikinci ekran yok")
+        left, top, right, bottom = found["work"]
+        shut, up = threading.Event(), threading.Event()
+
+        def cover():
+            handle = win32gui.CreateWindowEx(win32con.WS_EX_TOPMOST | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW, "STATIC", "", win32con.WS_POPUP, left, top, right - left, bottom - top, 0, 0, 0, None)
+            win32gui.ShowWindow(handle, win32con.SW_SHOWNOACTIVATE)
+            up.set()
+            while not shut.wait(.02):
+                win32gui.PumpWaitingMessages()
+            win32gui.DestroyWindow(handle)
+
+        worker = threading.Thread(target=cover)
+        worker.start()
+        try:
+            up.wait(5)
+            case = self.run_case(WAIT, {**WAIT, "id": "bekle2"}, BREAK, hidden=False)
+        finally:
+            shut.set()
+            worker.join(5)
+        self.assertLessEqual({"red", "blue"}, tones(frames(self.film_of(case))))
 
 
 class PlayerTests(StudioCase):

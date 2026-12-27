@@ -14,6 +14,10 @@ JUMP, BEAT, NEAR, SPEEDS = 5, 25, 24, (1, 2, 4, .5)
 LEAD = 1
 
 
+def whole(seconds):
+    return max(1, round(seconds))
+
+
 def clock(seconds):
     whole = max(0, int(seconds))
     return "{:02d}:{:02d}".format(*divmod(whole, 60))
@@ -278,7 +282,7 @@ class FilmBox(Curtain):
     def moved(self, value):
         self.reader.ask(value)
         length = self.count / self.pace
-        self.time.setText(f"{clock(length if value >= self.count - 1 else value / self.pace)} / {clock(length)}")
+        self.time.setText(f"{clock(whole(length) if value >= self.count - 1 else value / self.pace)} / {clock(whole(length))}")
         found = self.line.chapter(value)
         self.place.setText(found[1] if found else "")
         self.place.setStyleSheet(f"color: {colors()['error' if found and found[2] else 'text']};")

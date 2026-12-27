@@ -7,7 +7,7 @@ from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import urlsplit
 
-LARGEST, SEEK, PATIENCE, CLOSING = 1920, .5, 3, 8
+LARGEST, SEEK, PATIENCE, CLOSING, HIDDEN = 1920, .5, 3, 8, .25
 ARROW = ((0, 0), (0, 16), (4, 12), (7, 19), (10, 18), (7, 11), (12, 11))
 KEPT = {"all": {"PASS", "FAIL", "ERROR", "BLOCKED", "CANCELLED"}, "failure": {"FAIL", "ERROR", "BLOCKED", "CANCELLED"}}
 
@@ -33,6 +33,24 @@ def monitor_of(handle=None, point=None):
     return area_of(user.MonitorFromPoint(wintypes.POINT(*map(int, point)), 2) if point else user.MonitorFromWindow(wintypes.HWND(handle), 2))
 
 
+def owner_of_window(handle):
+    owner = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(handle), ctypes.byref(owner))
+    return owner.value
+
+
+def behind(handle):
+    user, place, owner = ctypes.windll.user32, wintypes.RECT(), owner_of_window(handle)
+    user.WindowFromPoint.restype = wintypes.HWND
+    if user.IsIconic(wintypes.HWND(handle)):
+        return True
+    if not user.GetWindowRect(wintypes.HWND(handle), ctypes.byref(place)):
+        return False
+    spots = [wintypes.POINT(place.left + (place.right - place.left) * x // 6, place.top + (place.bottom - place.top) * y // 5) for x in range(1, 6) for y in range(1, 5)]
+    seen = [owner_of_window(found) for spot in spots if (found := user.WindowFromPoint(spot))]
+    return sum(item != owner for item in seen) > len(seen) * HIDDEN
+
+
 def fitted(width, height):
     scale = min(1, LARGEST / max(width, height))
     return tuple(max(64, int(side * scale) // 2 * 2) for side in (width, height))
@@ -40,7 +58,7 @@ def fitted(width, height):
 
 class Scene:
     def __init__(self, engines):
-        self.engines, self.stage, self.door = engines, "", {}
+        self.engines, self.stage, self.door, self.covered = engines, "", {}, False
 
     def browser(self, web):
         from .hush import owner_of, windows_of
@@ -54,11 +72,16 @@ class Scene:
         shown = [handle for owner in owners if owner for handle in windows_of(owner)]
         return next((handle for handle in shown if not ctypes.windll.user32.IsIconic(wintypes.HWND(handle))), shown[0] if shown else None)
 
+    def uncover(self, handle):
+        self.covered = behind(handle)
+        return monitor_of(handle)
+
     def area(self):
+        self.covered = False
         web, windows, vision = map(self.engines.get, ("web", "windows", "vision"))
         spot = vision.aimed[1] if vision and vision.aimed else None
         seen = windows.seen if windows and ctypes.windll.user32.IsWindow(wintypes.HWND(windows.seen)) else None
-        ways = {"web": lambda: web and web.context and (handle := self.browser(web)) and monitor_of(handle),
+        ways = {"web": lambda: web and web.context and (handle := self.browser(web)) and self.uncover(handle),
                 "windows": lambda: seen and monitor_of(seen),
                 "vision": lambda: spot and monitor_of(point=(spot.x + spot.width / 2, spot.y + spot.height / 2))}
         order = [self.stage, *(name for name in ways if name != self.stage)] if self.stage in ways else ways
@@ -71,12 +94,12 @@ class Scene:
 class ScreenSource:
     def __init__(self, scene):
         from mss import mss
-        self.scene, self.capture = scene, mss()
-        self.area, self.looked, self.began, self.last = None, 0, time.monotonic(), None
+        self.scene, self.capture, self.pages = scene, mss(), PageSource(scene)
+        self.area, self.looked, self.began, self.last, self.waited = None, 0, time.monotonic(), None, 0
 
     def look(self):
         now = time.monotonic()
-        if now - self.looked > SEEK:
+        if now - self.looked > (SEEK if self.area else 0):
             self.looked = now
             self.area = self.scene.area() or self.area
             if self.scene.idle():
@@ -90,6 +113,14 @@ class ScreenSource:
         area = self.look()
         if not area:
             return None
+        if self.scene.covered:
+            if self.pages.ready():
+                self.last = None
+                return self.pages.frame()
+            self.waited = self.waited or time.monotonic()
+            if self.last is None and time.monotonic() - self.waited < 1:
+                return None
+        self.pages.last = None
         shot = self.capture.grab(dict(zip(("left", "top", "width", "height"), area)))
         pointer = self.pointer(area)
         now = bytes(shot.raw), pointer, area
@@ -124,11 +155,14 @@ class PageSource:
     def __init__(self, scene):
         self.scene, self.last = scene, None
 
+    def ready(self):
+        web = self.scene.engines.get("web")
+        return web.frames.get(web.page) if web else None
+
     def frame(self):
         import cv2
         import numpy as np
-        web = self.scene.engines.get("web")
-        data = web.frames.get(web.page) if web else None
+        data = self.ready()
         if data is None or data is self.last:
             return None
         self.last = data
@@ -183,6 +217,9 @@ class Film:
                         writer.write(planes)
                         self.count += 1
                 self.over.wait(max(.01, pace - (time.monotonic() - now)))
+            if writer and (image := source.frame()) is not None:
+                writer.write(video_writer.planes_of(image, writer.size))
+                self.count += 1
         finally:
             source.close()
             if writer:

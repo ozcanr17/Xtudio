@@ -302,8 +302,9 @@ class Runner:
     def _on_film(self, definition):
         web, scene = self.runtime._engines.get("web"), self.film.scene
         scene.stage = engine_of(self.project, definition) or scene.stage
-        if web and web.filming and web.context:
+        if web and web.context and (web.filming or scene.covered):
             with self._looking():
+                web.film_pages()
                 web.pulse()
         return {"at": self.film.moment()}
 
