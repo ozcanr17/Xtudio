@@ -3288,5 +3288,10 @@
  "Dinleme sesi": "Listening volume",
  "En son çalıştığım projeyle": "With my last project",
  "Proje açmadan": "Without a project",
- "Xtudio nasıl açılsın?": "How should Xtudio start?"
+ "Xtudio nasıl açılsın?": "How should Xtudio start?",
+ "Görseldeki yazıyı oku": "Read the text in the image",
+ "Görseli ekranda bulur ve üzerindeki yazıyı okur. Okunan yazı değişkende saklanabilir.": "Finds the image on the screen and reads the text on it. The text can be kept in a variable.",
+ "Görselde bu yazı var mı": "Does the image contain this text",
+ "Görseli ekranda bulur ve üzerinde beklenen yazının geçtiğini doğrular.": "Finds the image on the screen and checks that the expected text is on it.",
+ "Görsel bulundu ama üzerinde okunabilen yazı yok. Yazının tamamını içeren daha geniş bir görsel al.": "The image was found but has no readable text. Take a larger image that contains the whole text."
 }

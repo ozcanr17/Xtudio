@@ -14,6 +14,7 @@
 - **Adım paneli** üç bölüm oldu: **Neyin üzerinde?**, **Ne yapılacak?**, **Ayrıntılar**. Nesne gerektirmeyen işlemde ilk bölüm çıkmaz. Kalabalık işlem listeleri ara başlıklarla bölündü.
 - **Adım listesi** aynı sırayla okunur: tür, neyin üzerinde, ne yapılacak, sonuç, görüntü. İşlem ile seçeneği arasında ok vardır, bekleme süresi açık sarı yazılır.
 - **Alırken ad verme**: görsel veya bölge çizildiğinde yanında ad kutusu çıkar. Yazmaya başlamak yeter, Enter kaydeder.
+- **Görseldeki yazı**: **Görseldeki yazıyı oku** ve **Görselde bu yazı var mı** eklendi. Görsel seçiliyken yalnız görselle yapılabilen işlemler listelenir.
 - **Dinleme sesi**: ses kaydını ve videoyu dinlerken ses kısılıp açılır. Kayıt değişmez.
 - **Açılışta son proje**: Xtudio en son çalışılan projeyle açılır. **Ayarlar > Genel** içinden projesiz açılacak şekilde değiştirilir.
 - **Giderilen hatalar**: proje açık değilken zamanlı testlerdeki **+** hata veriyordu. Testler arasında gezerken bir an küçük pencereler beliriyordu. Açık menü başka programın önünde kalabiliyordu. Zamanlama menüsü açıkken liste yenilenirse veya bölge alınacak pencere kapanırsa hata çıkıyordu.

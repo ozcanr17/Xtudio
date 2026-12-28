@@ -13,6 +13,7 @@ from .errors import AmbiguousTarget, AutomationError, ComputerError, MissingTarg
 from .geometry import SCALES, Region, to_physical
 from .screen_text import ScreenText, contains, matches, plain, region_of
 
+MARGIN = 24
 NEAREST, CLICKS = .5, ("click", "double_click", "right_click")
 COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
 COARSE_PEAKS, COARSE_FACTOR, COARSE_SLACK = 80, 2, .12
@@ -434,6 +435,7 @@ def screens():
         return [Region(item["left"], item["top"], item["width"], item["height"]) for item in capture.monitors[1:]]
 
 
+
 class Vision:
     def __init__(self, project, windows=None, checkpoint=lambda: None, web=None, acquire_desktop=lambda: None):
         self.project = project
@@ -771,6 +773,8 @@ class Vision:
             return hit.region
         if operation == "similarity":
             return hit.confidence
+        if operation == "read_text":
+            return self.written(hit.region)
         if operation == "screenshot":
             self.screenshot(value, hit.region)
             return str(value)
@@ -793,6 +797,17 @@ class Vision:
 
     def ocr(self, region=None, lang=None, second=False):
         return "\n".join(" ".join(word for word, _ in words) for words in self.text_lines(region, lang, second)[0])
+
+    def written(self, region):
+        import cv2
+        image = self.screenshot(region=region)
+        framed = cv2.copyMakeBorder(image, MARGIN, MARGIN, MARGIN, MARGIN, cv2.BORDER_REPLICATE)
+        for picture, second in ((framed, False), (framed, True), (image, True)):
+            if second and self.reader.readers < 2:
+                continue
+            if text := "\n".join(" ".join(word for word, _ in words) for words in self.reader.lines(picture, None, second)).strip():
+                return text
+        raise MissingTarget("No readable text in the image.")
 
     def says(self, wanted, region=None, lang=None):
         read = self.ocr(region, lang)

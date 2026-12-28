@@ -615,6 +615,8 @@ class Runtime:
                     expected = int(expected)
                 if name in {"text", "value", "attribute", "css", "table_cell"} and isinstance(actual, str):
                     expected = str(expected)
+                if comparison == "contains" and is_image(target) and actual and contains(actual, str(expected)):
+                    actual = str(expected)
                 same = str(expected) in str(actual) if comparison == "contains" else actual == expected
                 if same or time.monotonic() >= deadline:
                     break

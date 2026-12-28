@@ -92,6 +92,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Too many files named (.*)", r"\1 adıyla çok fazla dosya var. Başka bir ad yaz."),
     (r"Choose an engine and a logical object name", "Nesne için bir ad yaz."),
     (r"object already exists: (.*)", r"Bu adda bir nesne zaten var: \1"),
+    (r"No readable text in the image", "Görsel bulundu ama üzerinde okunabilen yazı yok. Yazının tamamını içeren daha geniş bir görsel al."),
     (r"Unsupported image type: (.*)", r"Bu görsel türü desteklenmiyor: \1. PNG veya JPG seç."),
     (r"Move requires an existing file", "Yeni yol aynı uzantıyla bitmeli ve dosya yerinde durmalı."),
     (r"project\.json must stay|Cannot delete the project manifest", "Proje dosyası taşınamaz ve silinemez."),

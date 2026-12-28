@@ -42,7 +42,7 @@ WINDOWS_TYPES = {
 
 
 VISION_ACTIONS = ("flow.if_visible", "object.click", "object.click_if_visible", "object.double_click", "object.right_click", "object.middle_click", "object.hover", "object.exists", "object.visible",
-                  "object.wait_visible", "object.wait_hidden", "object.write", "object.drag", "assert.exists", "assert.not_exists", "assert.visible", "assert.hidden")
+                  "object.wait_visible", "object.wait_hidden", "object.write", "object.drag", "object.read_text", "assert.text_contains", "assert.exists", "assert.not_exists", "assert.visible", "assert.hidden")
 
 
 def operations(engine, entry):

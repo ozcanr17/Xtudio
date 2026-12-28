@@ -8,12 +8,15 @@ prepare()
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtWidgets import QAbstractButton, QApplication, QWidget
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.ui.components.placement import GUARDS
 from app.ui.components.player import Player
 from app.ui.components.widgets import Menu
-from app.ui.shell.studio import PAGES, Studio
+from app.ui.steps.step_panel import StepPanel
+from app.ui.shell.studio import PAGES
+from automation.capabilities import object_actions
+from automation.operations import IMAGE_NAMES, object_operations, supports
 from automation.errors import MissingTarget
 from automation.hearing import RATE, read_sound, write_sound
 from test_feedback import StudioCase
@@ -104,23 +107,32 @@ class PopupTests(StudioCase):
 
 class StartTests(StudioCase):
     def start(self, chosen="last"):
-        studio = Studio()
-        self.addCleanup(studio.close)
+        studio = self.studio
+        studio.close_project()
         studio.settings.setValue("start_with", chosen)
         studio.open_last()
         return studio.project and studio.project.root
 
     def test_the_last_project_opens_unless_the_settings_say_otherwise(self):
-        self.studio.close_project()
         with patch("app.ui.shell.studio.Claim.take", return_value=5):
             self.assertIsNone(self.start())
         self.assertEqual(self.start(), self.project.root)
         self.assertIsNone(self.start("none"))
 
     def test_a_deleted_project_leaves_the_first_page(self):
-        self.studio.close_project()
         self.studio.settings.setValue("recent", [str(Path(self.config.name) / "yok")])
         self.assertIsNone(self.start())
+
+
+class ImageActionTests(StudioCase):
+    def test_only_actions_that_work_on_images_are_offered(self):
+        uses, checks, others = object_operations("vision", {"name": "Sepet"})
+        self.assertEqual({item.name for item in (*uses, *checks, *others)}, IMAGE_NAMES)
+        self.assertTrue(all(supports(item, object_actions("vision", {})) for item in (*uses, *checks)))
+        panel = StepPanel(self.project, None)
+        panel.choice = Mock(engine="vision", entry={"name": "Sepet"}, url="")
+        frequent, rest = panel.available()
+        self.assertEqual({item.name for item in (*frequent, *rest)}, IMAGE_NAMES)
 
 
 class VolumeTests(unittest.TestCase):

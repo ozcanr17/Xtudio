@@ -40,7 +40,7 @@ from automation.messages import explain
 
 ROLE = Qt.ItemDataRole.UserRole
 FREE = ("tikla", "yaz", "sayfaya_git", "sayfanin_acilmasini_bekle", "bekle", "sayfada_yaziyi_kontrol_et", "durumu_kontrol_et", "metni_oku", "tarayici_ac")
-IMAGE_TWINS = {"gorunuyorsa": "gorsel_gorunuyorsa", "gorunurse_tikla": "gorsel_gorunurse_tikla", "tikla": "gorsele_tikla", "yaz": "gorsele_yaz", "uzerine_gel": "gorselin_uzerine_gel", "durumu_kontrol_et": "gorseli_kontrol_et",
+IMAGE_TWINS = {"gorunuyorsa": "gorsel_gorunuyorsa", "gorunurse_tikla": "gorsel_gorunurse_tikla", "tikla": "gorsele_tikla", "yaz": "gorsele_yaz", "uzerine_gel": "gorselin_uzerine_gel", "durumu_kontrol_et": "gorseli_kontrol_et", "metni_oku": "gorseldeki_yaziyi_oku", "metni_kontrol_et": "gorseldeki_yaziyi_kontrol_et",
                "gorunmesini_bekle": "gorseli_bekle"}
 OBJECT_TWINS = {image: plain for plain, image in IMAGE_TWINS.items()}
 PAGE_USES = {"sayfaya_git": "sayfa_adresi", "yeni_sekme_ac": "sayfa_adresi", "sayfanin_acilmasini_bekle": "adres", "sayfa_adresini_dogrula": "beklenen_deger"}
@@ -853,7 +853,7 @@ class StepPanel(QFrame):
             plain = [item for item in names.values() if item.target_kind == "object" and (item.topic != tr("Diğer") or item.name in KEYWORDS) and item.name not in IMAGE_NAMES]
             return uses, [item for item in (*free_operations(), *plain) if item not in uses]
         uses, checks, others = object_operations(choice.engine, choice.entry)
-        if element_type(choice.entry) == "nesne":
+        if choice.engine == "web" and element_type(choice.entry) == "nesne":
             known = {item.name for item in (*uses, *checks, *others)}
             others = others + [item for item in registry().values() if item.target_kind == "object" and item.name not in known]
         return uses + checks, others

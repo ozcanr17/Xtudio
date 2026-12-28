@@ -611,6 +611,11 @@ IMAGE_OPERATIONS = (
               description=tr("Görsel ekranda görünene kadar bekler.")),
     Operation("gorselin_kaybolmasini_bekle", tr("Kaybolmasını bekle"), USE, "object.wait_hidden", MATCHING, topic=tr("Görsel"),
               description=tr("Görsel ekrandan kaybolana kadar bekler.")),
+    Operation("gorseldeki_yaziyi_oku", tr("Görseldeki yazıyı oku"), USE, "object.read_text", MATCHING, topic=tr("Görsel"),
+              description=tr("Görseli ekranda bulur ve üzerindeki yazıyı okur. Okunan yazı değişkende saklanabilir.")),
+    Operation("gorseldeki_yaziyi_kontrol_et", tr("Görselde bu yazı var mı"), CHECK, "assert.text_contains", (
+        Field("beklenen", tr("Beklenen metin"), "expected", required=True), *MATCHING), topic=tr("Görsel"),
+        description=tr("Görseli ekranda bulur ve üzerinde beklenen yazının geçtiğini doğrular.")),
     Operation("gorseli_kontrol_et", tr("Görsel ekranda var mı"), CHECK, {"var": "assert.visible", "yok": "assert.hidden"}, (
         Field("beklenen", tr("Beklenen sonuç"), kind="choice", default="var", choices=(
             ("var", tr("Ekranda var")), ("yok", tr("Ekranda yok")))), *MATCHING), selector="beklenen", topic=tr("Görsel"),
@@ -649,7 +654,7 @@ KEYWORDS = {
     "degilse": "yoksa olmazsa else", "ilk_uygun_olani_yap": "secenek alternatif hangisi varsa birinden biri veya ya da eger any alter", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop data", "listedeki_her_deger_icin": "dongu loop",
     "metni_oku": "yazi al kopyala cek sakla degisken get", "degeri_oku": "al kopyala cek sakla degisken get", "secili_degeri_oku": "liste sakla get", "hucreyi_oku": "tablo sakla get", "sayfa_adresini_oku": "url sakla", "degisken_ata": "sakla kaydet tanimla variable set",
     "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "ac_kapat": "panel menu goster gizle daralt genislet open close show hide toggle switch", "tarife_tikla": "benzer liste kamera renk yazi satir isaret", "kac_tane_oku": "say sayi adet renk liste kamera count", "grubu_kontrol_et": "say sayi adet renk liste kamera bekle", "renk_sayisini_kontrol_et": "say adet liste kamera", "grubu_karsilastir": "liste kamera ayni esit renk sayi", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih saat random eposta e-posta mail isim", "kutuphane_islevini_calistir": "python kod fonksiyon script javascript sql veritabani", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
-    "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",
+    "gorseldeki_yaziyi_oku": "ocr metin al sakla", "gorseldeki_yaziyi_kontrol_et": "ocr metin dogrula", "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",
     "gizlenmesini_bekle": "kaybolmasini yukleniyor bitmesini hidden wait", "hucre_metnini_dogrula": "tablo satir sutun assert", "tarayici_gorunumunu_boyutlandir": "mobil telefon tablet responsive ekran",
     "tarayici_ac": "chrome edge baslat", "tarayiciyi_kapat": "bitir cik", "windows_uygulamasini_ac": "program exe baslat", "klavye_kisayolu_gonder": "ctrl alt tus",
 }
@@ -661,7 +666,7 @@ ALSO = {"page": ("sayfanin_acilmasini_bekle", "sayfanin_yuklenmesini_bekle", "sa
 PAGE_ORDER = ("sayfaya_git", "sayfanin_acilmasini_bekle", "sayfa_adresini_dogrula", "sayfa_basligini_dogrula", "sayfada_yaziyi_kontrol_et", "sayfanin_yuklenmesini_bekle", "sayfada_yazi_bekle",
               "sayfayi_yenile", "onceki_sayfaya_don", "sonraki_sayfaya_git", "sayfayi_kaydir", "fare_tekerlegini_cevir", "yeni_sekme_ac", "sekmeye_gec", "sekmeyi_kapat", "diger_sekmeleri_kapat")
 WAITING = {"bekle", "sayfanin_acilmasini_bekle", "gorunmesini_bekle", "ekranda_yazi_gorunmesini_bekle", "gorseli_bekle", "gorselin_kaybolmasini_bekle"}
-READERS = ("metni_oku", "degeri_oku", "secili_degeri_oku", "hucreyi_oku", "ekrandaki_yaziyi_oku", "sayfa_adresini_oku", "sayfa_basligini_oku")
+READERS = ("metni_oku", "degeri_oku", "secili_degeri_oku", "hucreyi_oku", "ekrandaki_yaziyi_oku", "gorseldeki_yaziyi_oku", "sayfa_adresini_oku", "sayfa_basligini_oku")
 IMAGE_NAMES = {operation.name for operation in IMAGE_OPERATIONS}
 TYPES = {
     "metin_alani": (tr("Metin alanı"), "textbox"), "dugme": (tr("Düğme"), "button"), "baglanti": (tr("Bağlantı"), "link"),
