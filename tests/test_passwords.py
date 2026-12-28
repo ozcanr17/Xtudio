@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import tempfile
@@ -45,8 +46,10 @@ class StoreTests(Vault):
     def test_the_file_never_holds_the_password(self):
         passwords.keep("Giriş", "https://a.test/giris?x=1", SECRET)
         raw = passwords.store().read_bytes()
-        for form in (SECRET, SECRET.encode("utf-8").hex(), "Gizli", "42"):
-            self.assertNotIn(form.encode("utf-8"), raw.replace(b"2026", b"").replace(b":42", b""))
+        sealed = base64.b64decode(read_json(passwords.store())["Giriş"]["data"])
+        for form in (SECRET, SECRET.encode("utf-8").hex(), "Gizli"):
+            for coding in ("utf-8", "utf-16-le"):
+                self.assertNotIn(form.encode(coding), raw + sealed)
         self.assertEqual(passwords.records()["Giriş"]["place"], "https://a.test")
         self.assertEqual(passwords.reveal("Giriş", "https://a.test/baska"), SECRET)
 
