@@ -1917,7 +1917,7 @@ class Web:
             if operation not in {"hover", "focus", "download"}:
                 self._ready(locator, deadline)
         if operation in CLICKS:
-            self.trail.listen(self, locator)
+            self.trail.listen(self, locator, bool(options.get("must_change")))
             if options.get("must_change") and self.trail.echo is None:
                 self.tell(tr("Tıklamadan sonra sayfanın değişip değişmediği denetlenemedi."))
         remaining = max(0.001, timeout - (time.monotonic() - started))

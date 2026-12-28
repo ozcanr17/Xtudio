@@ -76,9 +76,13 @@ def loudest(utilities, meter):
 
 
 def sounding():
-    from pycaw.pycaw import AudioUtilities
     names = set()
-    for session in AudioUtilities.GetAllSessions():
+    try:
+        from pycaw.pycaw import AudioUtilities
+        sessions = AudioUtilities.GetAllSessions()
+    except Exception:
+        return []
+    for session in sessions:
         try:
             if session.Process and session.ProcessId != os.getpid():
                 names.add(session.Process.name())

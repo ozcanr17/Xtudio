@@ -143,7 +143,7 @@ for action, text in CLICKS.items():
 no("object.click", "üstü örtülü düğme", "#ortulu", said="")
 no("object.click", "aynı seçici iki nesneyi gösteriyor", ".ikiz", said=MANY)
 no("object.click", "sayfa değişmeli ama değişmedi", "#hicbir", {"must_change": True}, said="değişiklik olmadı",
-   before=lambda bench: bench.runtime.web.page.wait_for_function("!gecikmeli.disabled"))
+   before=lambda bench: (bench.runtime.web.page.set_viewport_size({"width": 1000, "height": 300}), bench.runtime.web.page.wait_for_function("!gecikmeli.disabled")))
 edge("object.click", "etkinleşmesini bekler", "#gecikmeli", wanted=said("gecikmeli"))
 edge("object.click", "ekranın çok altındaki düğme", "#uzakta", wanted=said("uzakta"))
 edge("object.click", "çerçeve içindeki düğme", framed("#ic"), wanted=lambda bench, _: bench.runtime.web.page.frame_locator("#cerceve").locator("#ic").inner_text() == "basıldı")

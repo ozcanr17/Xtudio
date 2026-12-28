@@ -15,6 +15,16 @@ OBJECT = """el => { const box = el.getBoundingClientRect(); return {
     visible: el.checkVisibility({visibilityProperty: true}) && box.width > 0 && box.height > 0,
     options: el.localName === 'select' ? Array.from(el.options, option => option.label.trim()).filter(Boolean).slice(0, 200) : null}; }"""
 GATE = ("captcha", "robot olmad", "not a robot", "are you human", "verify you are", "insan olduğunuzu", "olağan dışı trafik", "unusual traffic", "just a moment")
+REST = """async el => {
+    const root = el.ownerDocument, end = performance.now() + 800;
+    const frame = () => Promise.race([new Promise(done => requestAnimationFrame(done)), new Promise(done => setTimeout(done, 100))]);
+    let moved = false;
+    const scrolled = () => { moved = true; };
+    root.addEventListener('scroll', scrolled, true);
+    el.scrollIntoViewIfNeeded?.();
+    do { moved = false; await frame(); await frame(); await frame(); } while (moved && performance.now() < end);
+    root.removeEventListener('scroll', scrolled, true);
+}"""
 ECHO = """el => {
     const root = el.ownerDocument, state = {changes: 0}, stop = new AbortController();
     window.__xtudioEcho?.();
@@ -82,8 +92,13 @@ class Trail:
         if "ERR_ABORTED" not in reason:
             self.add("request", plain(request.url), reason=reason)
 
-    def listen(self, web, locator):
+    def listen(self, web, locator, rest=False):
         self.clicked, self.echo = time.monotonic(), None
+        if rest:
+            try:
+                locator.evaluate(REST, timeout=1500)
+            except Exception:
+                pass
         for _ in range(2):
             try:
                 self.echo = locator.evaluate_handle(ECHO, timeout=1000), web.active(), web.active().url, len(web.context.pages), self.sent, len(web.dialogs)

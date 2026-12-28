@@ -21,7 +21,7 @@ from app.ui.steps.step_panel import StepPanel
 from app.ui.shell.studio import PAGES
 from automation.capabilities import object_actions
 from automation.operations import IMAGE_NAMES, object_operations, supports
-from automation.errors import MissingTarget
+from automation.errors import ComputerError, MissingTarget
 from automation.hearing import RATE, read_sound, write_sound
 from test_feedback import StudioCase
 
@@ -38,6 +38,13 @@ class Windows(QObject):
 
 
 class LooseSheetTests(StudioCase):
+    def test_a_computer_without_speakers_is_told(self):
+        with patch("pycaw.pycaw.AudioUtilities.GetAllSessions", side_effect=RuntimeError("Element not found")), \
+                patch("app.ui.components.sound_view.Ear", side_effect=ComputerError("Windows has no accessible default render endpoint.")), \
+                patch.object(self.studio, "message") as told:
+            self.assertIsNone(self.studio.record_sound())
+        self.assertIsInstance(told.call_args.args[0], ComputerError)
+
     def test_the_sound_recorder_can_be_opened_again_and_again(self):
         def show(sheet):
             sheet.show()
