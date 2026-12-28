@@ -22,6 +22,7 @@ def work_folder(name):
 
 
 def prepare():
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     if CHROMIUM.is_dir():
         os.environ.setdefault(BROWSERS_PATH, str(CHROMIUM))
     for directory in (ROOT / "dependencies", ROOT / ".dev"):

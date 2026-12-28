@@ -1,12 +1,13 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.bootstrap import prepare, work_folder
+from app.bootstrap import ROOT, prepare, work_folder
 
 prepare()
 
@@ -52,6 +53,12 @@ class PortableTests(unittest.TestCase):
         (self.root / LAUNCHER).touch()
         with patch("app.identity.MAIN", self.root / "main.py"), patch.object(sys, "platform", "win32"):
             self.assertEqual(start_command(), [str(self.root / LAUNCHER)])
+
+    def test_every_process_starts_light(self):
+        code = "from app.bootstrap import prepare; prepare(); import numpy, cv2, psutil; print(psutil.Process().memory_info().private >> 20)"
+        clean = {name: value for name, value in os.environ.items() if name != "OPENBLAS_NUM_THREADS"}
+        said = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=clean, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertLess(int(said.stdout), 150, said.stderr)
 
     def test_a_locked_folder_moves_the_work_to_the_user(self):
         blocked = self.root / "kilitli"

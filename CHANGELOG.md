@@ -13,6 +13,7 @@
 - İşlem araması günlük sözlerle de bulur (fatura, mobil, veri, python, parola). Tek kalan ada uymayan arama seçimi bozmaz.
 - **Günlük ve hata raporu**: günlük en çok 4 MB yer tutar, parolalar yazılmaz. Beklenmeyen bir hatada rapor dosyası kaydedilir. Klasör Yardım menüsünden açılır.
 - **Adım paneli**: dosya alanına bilgisayardaki bir yol yapıştırılınca dosya projeye kopyalanır. Boş alan uyarısı alan elden geçtikten veya **Kaydet**’e basıldıktan sonra çıkar. Nesne listesi klavyeyle de gezilir.
+- **Bellek**: çok çekirdekli bilgisayarda her süreç 700 MB'a kadar daha az bellek ayırır.
 - Yarıda kalan geçici tarayıcı klasörleri bir gün sonra kendiliğinden silinir. Ayarlar pencere kapanırken hemen diske yazılır.
 
 ## 0.6.0
