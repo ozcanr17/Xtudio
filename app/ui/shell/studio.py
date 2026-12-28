@@ -44,6 +44,7 @@ from app.ui.shell.claim import Claim, bring_forward
 from app.ui.shell.footer import FooterBar
 from app.ui.shell.frame import WindowCaption, make_resizable, native_frame
 from app.ui.components.live_strip import LiveStrip
+from app.ui.components.run_card import RunCard
 from app.ui.components.sheet import Sheet, ask, choose, notify, prompt_text, unsaved
 from app.ui.shell.history import change_text, step_state
 from app.ui.steps.step_table import StepTable
@@ -91,6 +92,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.run_case, self.run_cases = "", {}
         self.run_place = {"order": 1, "total": 1, "size": 0, "step": 0, "name": ""}
         self.buffer, self.troubles = b"", {}
+        self.run_card = RunCard(self.settings)
         self.closing = False
         self.task_started = 0.0
         self.actions = []
@@ -1794,6 +1796,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 self.demo_desktop.kill()
                 self.demo_desktop.waitForFinished(1200)
         self.scheduler.shut()
+        self.run_card.dismiss()
         self.recording_page.save()
         self.settings.setValue("object_dock_state", self.saveState())
         self.settings.setValue("window_geometry", self.saveGeometry())

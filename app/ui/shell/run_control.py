@@ -116,6 +116,7 @@ class RunControl:
         self.footer.release()
         self.run_cases, self.run_failures, self.run_case = {}, {}, ""
         self.run_place = {"order": 1, "total": 1, "size": 0, "step": 0, "name": ""}
+        self.run_card.begin()
         self.inspector.leave_test()
         for other in self.editors():
             if isinstance(other, CaseEditor) and other.steps:
@@ -223,6 +224,7 @@ class RunControl:
             raw, self.buffer = self.buffer.split(b"\n", 1)
             try:
                 event = json.loads(raw)
+                self.run_card.follow(event)
                 self.run_event(event)
             except (ValueError, KeyError, TypeError):
                 self.console.appendPlainText(raw.decode("utf-8", errors="replace"))
@@ -384,6 +386,7 @@ class RunControl:
         if error == QProcess.ProcessError.FailedToStart:
             self.console.appendPlainText(self.worker.errorString())
             self.state_label.setText(tr("Başlatma hatası"))
+            self.run_card.leave()
             self.finish_results(-1)
             self.update_actions()
             self.scheduler.ended(False)
@@ -401,6 +404,7 @@ class RunControl:
         self.read_events()
         self.read_console()
         self.stop_timer.stop()
+        self.run_card.finish()
         ended = self.last_report is not None
         self.recover_report()
         if not ended:

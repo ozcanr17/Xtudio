@@ -48,7 +48,7 @@ def _controls(control):
             control.command(command)
 
 
-def main(argv=None):
+def main(argv=None, watch=None):
     args = parser().parse_args(argv)
     if args.command == "doctor":
         from app.doctor import diagnose
@@ -72,6 +72,8 @@ def main(argv=None):
         writing = threading.Lock()
 
         def emit(event):
+            if watch:
+                watch(event)
             if args.events:
                 line = json.dumps(event, ensure_ascii=True) + "\n"
                 with writing:

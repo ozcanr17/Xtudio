@@ -12,6 +12,7 @@ from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button
 
 HIDDEN, SHOWN, SETTLE, SMALLEST = 0x11, 0, 90, 5
+UNSEEN = "unseen"
 CHOSEN_HINT = tr("Enter veya Boşluk: kaydet · Dışına sürükle: yeniden seç · Esc: vazgeç")
 NAMED_HINT = tr("Yazmaya başla: ad ver")
 AIMED_HINT = tr("Sağ tık: tıklanacak nokta · Enter veya Boşluk: kaydet · Dışına sürükle: yeniden seç · Esc: vazgeç")
@@ -20,7 +21,7 @@ AIMED_HINT = tr("Sağ tık: tıklanacak nokta · Enter veya Boşluk: kaydet · D
 def exclude_from_capture(active):
     if sys.platform != "win32":
         return False
-    windows = [widget for widget in QApplication.topLevelWidgets() if widget.isVisible()]
+    windows = [widget for widget in QApplication.topLevelWidgets() if widget.isVisible() and not widget.property(UNSEEN)]
     done = [ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(int(widget.winId())), HIDDEN if active else SHOWN)
             for widget in windows]
     return all(done)

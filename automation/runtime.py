@@ -159,9 +159,12 @@ class Runtime:
                     config[name] = key == "1"
             self._engines["web"] = Web(headless=self.headless, timeout=self.timeout, config=config,
                                        checkpoint=self.checkpoint)
-            self._engines["web"].tell = self.warn
+            self._engines["web"].tell, self._engines["web"].waits = self.warn, self.waits
             self._engines["web"].filming = self.headless and self.filming
         return self._engines["web"]
+
+    def waits(self, text):
+        self.emit({"type": "waiting", "awaits": text})
 
     def warn(self, message):
         self.emit({"type": "log", "level": "WARNING", "message": self.redact(str(message))})

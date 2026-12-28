@@ -152,6 +152,8 @@ class StudioPreferences(SidePage):
         self.size_of_text.setToolTip(tr("Yeni boyut, Xtudio yeniden açılınca görünür."))
         self.choice(column, "start_with", tr("Xtudio nasıl açılsın?"))
         self.flag(column, "show_code", tr("Testlerde kod görünümünü göster"), tr("Test ekranının üstüne Adımlar ve Kod düğmeleri gelir."))
+        self.flag(column, "run_card", tr("Test koşarken ne yapıldığını ekranda göster"),
+                  tr("Ekranın altında küçük bir bildirim çıkar. Tıklamalar içinden geçer, testi etkilemez. Ekran görüntüsünde ve videoda görünmez."))
         self.autosave = QCheckBox(tr("Test ve belge değişikliklerini otomatik kaydet"))
         self.autosave.setChecked(self.settings.value("autosave", True, type=bool))
         column.addWidget(self.autosave)

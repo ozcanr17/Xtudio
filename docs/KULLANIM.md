@@ -122,6 +122,7 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 - Bir testin seçili adımlarla veya durdurularak yapılan denemeleri gün içinde tek satırda toplanır, tıklayınca açılır. **Denemeler hariç** süzgeci yalnız tam çalıştırmaları gösterir.
 - Ctrl, Shift veya Ctrl+A ile birden çok sonuç seçilir; Delete tuşu veya çöp kutusu düğmesi hepsini siler.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
+- Test koşarken ekranın altında küçük bir bildirim çıkar: test, adım, yapılan iş ve beklenen şey. Tıklamalar içinden geçer, ekran görüntüsünde ve videoda görünmez. **Ayarlar → Genel → Test koşarken ne yapıldığını ekranda göster** ile kapatılır.
 - Xtudio en son çalışılan projeyle açılır. **Ayarlar → Genel → Xtudio nasıl açılsın?** ile projesiz açılması seçilebilir.
 - Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
 - **Ekran videosu:** test çalışırken bulunduğu ekran çekilir. Testin tarayıcısından ve kullandığı programdan çıkan ses de videoya girer; başka programların sesi ve mikrofon girmez. Tarayıcı gizliyse ses yalnız ses kontrolü olan testlerde bulunur. Bütün test tek bir MP4 dosyasıdır (H.264, saniyede 8 kare); sakin sayfalarda dakikası yaklaşık 1 MB, sürekli hareket eden sayfada en çok 2–3 MB tutar. Görüntünün altındaki şeritte o anki adım yazar: `Adım 3 / 12 · Bekle`. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.

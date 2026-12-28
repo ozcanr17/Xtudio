@@ -124,6 +124,11 @@ def action_label(key):
     return tr(SHOWN.get(key) or action_name(key))
 
 
+def span(seconds):
+    whole = round(seconds)
+    return tr("{} dk {} sn", *divmod(whole, 60)) if whole >= 60 else tr("{} sn", whole)
+
+
 def status_label(key):
     return tr(STATUS_NAMES.get(key, key))
 

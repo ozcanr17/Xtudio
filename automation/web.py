@@ -13,6 +13,7 @@ from urllib.parse import urlparse, urlsplit
 
 from app.browser.browser_targets import available, page_size, placement
 from . import browser_host, highlight as marker
+from .awaiting import CHANGE, FILE, READY
 from .aim import container_of
 from .geometry import offset
 from .hush import owner_of
@@ -309,7 +310,7 @@ class Web:
         self.expecting_download = False
         self.saving, self.claimed, self.lost = 0, set(), []
         self.processes, self.heard, self.door = [], 0, {}
-        self.tell = lambda message: None
+        self.tell = self.waits = lambda message: None
         self.departure = ""
         self.walks, self.paints = {}, {}
         self.filming, self.frames = False, {}
@@ -723,6 +724,8 @@ class Web:
             return
         self.pulse(DOWNLOAD_GRACE / 1000)
         answer = time.monotonic() + DOWNLOAD_ANSWER
+        if self.saving or self.trail.awaited():
+            self.waits(FILE)
         if self.trail.awaited():
             while self.trail.awaited() and time.monotonic() < answer:
                 checkpoint()
@@ -1732,12 +1735,16 @@ class Web:
     def _ready(self, locator, deadline):
         from playwright.sync_api import Error as PlaywrightError
 
+        told = False
         while time.monotonic() < deadline - LAST_TRY:
             try:
                 if locator.is_visible() and locator.is_enabled(timeout=500):
                     return
             except PlaywrightError:
                 return
+            if not told:
+                told = True
+                self.waits(READY)
             self.checkpoint()
             self.pulse(.08)
 
@@ -1842,6 +1849,7 @@ class Web:
             self.pointed = self.stateful = False
 
     def wait_change(self, deadline):
+        self.waits(CHANGE)
         while self.trail.silent(self):
             self.checkpoint()
             if time.monotonic() >= deadline:

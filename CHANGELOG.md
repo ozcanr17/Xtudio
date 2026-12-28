@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- **Test bildirimi**: test koşarken ekranın altında hangi testin kaçıncı adımında olunduğu, ne yapıldığı ve neyin beklendiği görünür. Tıklamalar içinden geçer; ekran görüntüsünde ve videoda çıkmaz. **Ayarlar > Genel** içinden kapatılır. Windows 10’un 2004 öncesi sürümlerinde açılmaz.
+
 ## 0.8.0
 
 - **Benzerler grubu**: kameradaki işaretler veya listedeki satırlar gibi birbirine benzeyen nesneler **Benzerleriyle grupla** ile tek satırda toplanır. İçindekiler ayrı ayrı durur, hiçbiri silinmez. Sonradan gelen benzerleri gruba kendiliğinden girer.

@@ -79,8 +79,14 @@ def main(root, identifier, *flags):
     arguments = ["run", "--project", str(project.root), *target, *(["--headless"] if plan.get("hidden") or "--headless" in flags else []), *(["--events"] if live else [])]
     from automation.__main__ import main as automation
     said, complaint = (Tee(sys.stdout), Tee(sys.stderr)) if live else (io.StringIO(), io.StringIO())
-    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(complaint):
-        code = automation(arguments)
+    from app.run_notice import Feeder
+    notice = None if live or os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1" else Feeder()
+    try:
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(complaint):
+            code = automation(arguments, notice and notice.tell)
+    finally:
+        if notice:
+            notice.close()
     lines = said.getvalue().strip().splitlines()
     try:
         report = json.loads(lines[-1]) if lines else {}

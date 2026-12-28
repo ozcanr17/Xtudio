@@ -16,6 +16,7 @@ from app.browser.web_catalog import page_label, short_text, step_page
 from app.language import tr
 from app.projects.project import ProjectError, new_id, read_json
 from .actions import ACTIONS, PICTURES
+from .awaiting import awaited, patience
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
 from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, ComputerError, difference, Finished, Frozen, named, StepError, unmet
 from .film import Film, film_place, filmed, wanted
@@ -201,6 +202,8 @@ class Runner:
         if self.nest and event["type"] in {"step_start", "step_end"}:
             if event["type"] == "step_end":
                 self.emit({"type": "log", "level": event["status"], "message": f"{event['index']}  {event['description']}"})
+            else:
+                self.emit(self.runtime.redact({"type": "waiting", "awaits": event["description"]}))
             return
         self.emit(self.runtime.redact(event) if self.runtime else event)
 
@@ -343,6 +346,12 @@ class Runner:
             raise SharedFailure(broken)
         return len(inner)
 
+    def _awaits(self, definition):
+        try:
+            return {"awaits": awaited(definition, is_image(definition.get("target"))), "limit": patience(definition, self._patience(definition))}
+        except Exception:
+            return {}
+
     def _patience(self, definition):
         own = definition.get("timeout") or None
         if not self.case_timeout:
@@ -381,7 +390,7 @@ class Runner:
             return "SKIP"
         if self.film:
             result.update(self._on_film(definition, ordinal, description))
-        self._event({"type": "step_start", **result})
+        self._event({"type": "step_start", **result, **self._awaits(definition)})
         note = ""
         try:
             self.control.checkpoint(boundary=debug and not halted)

@@ -19,16 +19,12 @@ from app.ui.steps.result_sheet import found_values, page_info, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, TestNames, kind, shown_status
+from automation.labels import span
 from automation.messages import explain
 
 FAILED = {"FAIL", "ERROR", "BLOCKED"}
 KNOWN = {"id", "name", "cases", "stop_on_failure", "repeat", "environment", "run"}
 TONES = {"PASS": "success", "FAIL": "error", "ERROR": "error", "BLOCKED": "error", "RUNNING": "focus", "PAUSED": "next"}
-
-
-def span(seconds):
-    whole = round(seconds)
-    return tr("{} dk {} sn", *divmod(whole, 60)) if whole >= 60 else tr("{} sn", whole)
 
 
 class Progress(QWidget):
