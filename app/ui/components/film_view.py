@@ -1,14 +1,15 @@
 import threading
 
-from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSlider, QToolTip, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from app.language import tr
 from app.projects.run_history import drop_films, film_of
 from app.ui.components.picture_view import Curtain, ElidedCaption
 from app.ui.components.player import Player
 from app.ui.components.sheet import ask, notify
+from app.ui.components.slide import SlideLine, VolumeControl
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button, glyph_button, muted, set_glyph
 from automation.hearing import RATE
@@ -100,7 +101,7 @@ class FilmVoice(QObject):
 
     def __init__(self, path):
         super().__init__()
-        self.player, self.samples, self.wanted = Player(), None, True
+        self.player, self.samples = Player(), None
         threading.Thread(target=self.load, args=(path,), daemon=True).start()
 
     def load(self, path):
@@ -113,7 +114,7 @@ class FilmVoice(QObject):
 
     def play(self, seconds):
         self.stop()
-        if self.samples is not None and self.wanted and (rest := self.samples[int(seconds * RATE):]).size:
+        if self.samples is not None and (rest := self.samples[int(seconds * RATE):]).size:
             self.player.play(rest, lift=False)
 
     def stop(self):
@@ -182,27 +183,11 @@ class FilmScreen(QWidget):
             (self.pressed if self.placed().contains(event.position()) else self.left_empty).emit()
 
 
-class Timeline(QSlider):
+class Timeline(SlideLine):
     def __init__(self):
-        super().__init__(Qt.Orientation.Horizontal)
-        self.pace, self.chapters, self.hovered = 1, (), None
-        self.setMouseTracking(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        super().__init__(tr("Videonun neresinde"))
+        self.pace, self.chapters = 1, ()
         self.setMinimumHeight(scaled(24))
-        self.setAccessibleName(tr("Videonun neresinde"))
-
-    def track(self):
-        edge = scaled(8)
-        return QRectF(edge, self.height() / 2 - 2, max(1, self.width() - 2 * edge), 4)
-
-    def spot(self, value):
-        area = self.track()
-        return area.left() + area.width() * min(1, max(0, value) / max(1, self.maximum()))
-
-    def value_at(self, x):
-        area = self.track()
-        return round(min(1, max(0, (x - area.left()) / area.width())) * self.maximum())
 
     def chapter(self, value):
         begun = [item for item in self.chapters if item[0] * self.pace <= value + .5]
@@ -214,14 +199,7 @@ class Timeline(QSlider):
             return next((place for place in places if place > value), None)
         return next((place for place in reversed(places) if place < value - self.pace), 0)
 
-    def paintEvent(self, event):
-        painter, palette, area = QPainter(self), colors(), self.track()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        now = self.spot(self.value())
-        for color, right in ((palette["line"], area.right()), (palette["focus"], now)):
-            painter.setBrush(QColor(color))
-            painter.drawRoundedRect(QRectF(area.left(), area.top(), max(0, right - area.left()), area.height()), 2, 2)
+    def paint_marks(self, painter, palette, area):
         last = None
         for moment, _, failed, _ in self.chapters:
             x = self.spot(moment * self.pace)
@@ -231,32 +209,10 @@ class Timeline(QSlider):
             painter.setBrush(QColor(palette["error" if failed else "muted"]))
             high = scaled(14) if failed else scaled(8)
             painter.drawRoundedRect(QRectF(x - (1.5 if failed else 1), area.center().y() - high / 2, 3 if failed else 2, high), 1, 1)
-        size = scaled(7) if self.isSliderDown() or self.hovered is not None else scaled(6)
-        painter.setBrush(QColor(palette["text"]))
-        painter.drawEllipse(QPointF(now, area.center().y()), size, size)
-        painter.end()
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.setSliderDown(True)
-            self.setSliderPosition(self.value_at(event.position().x()))
-
-    def mouseMoveEvent(self, event):
-        self.hovered = self.value_at(event.position().x())
-        if self.isSliderDown():
-            self.setSliderPosition(self.hovered)
-        found = self.chapter(self.hovered)
-        QToolTip.showText(event.globalPosition().toPoint(), "  ·  ".join(filter(None, (clock(self.hovered / self.pace), found[1] if found else ""))), self)
-        self.update()
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.isSliderDown():
-            self.setSliderDown(False)
-            self.update()
-
-    def leaveEvent(self, event):
-        self.hovered = None
-        self.update()
+    def told(self, value):
+        found = self.chapter(value)
+        return "  ·  ".join(filter(None, (clock(value / self.pace), found[1] if found else "")))
 
 
 class FilmBox(Curtain):
@@ -278,8 +234,8 @@ class FilmBox(Curtain):
         self.next_btn = glyph_button("forward", tr("{} saniye ileri (Sağ ok)", JUMP), lambda: self.jump(JUMP))
         self.voice = FilmVoice(path)
         self.voice.loaded.connect(self.show_voice)
-        self.voice_btn = glyph_button("audio", tr("Sesi kapat"), self.toggle_voice)
-        self.voice_btn.hide()
+        self.volume = VolumeControl(self.voice.player)
+        self.volume.hide()
         self.speed_btn = button("1×", self.change_speed, quiet=True)
         self.speed_btn.setToolTip(tr("Oynatma hızı"))
         self.speed_btn.setAccessibleName(tr("Oynatma hızı"))
@@ -293,19 +249,19 @@ class FilmBox(Curtain):
             row.addWidget(control)
         row.addWidget(self.line, 1)
         row.addWidget(self.time)
-        row.addWidget(self.voice_btn)
+        row.addWidget(self.volume)
         row.addWidget(self.speed_btn)
-        for control in (self.play_btn, self.back_btn, self.next_btn, self.voice_btn, self.speed_btn, self.erase_btn, self.former_btn, self.later_btn):
+        for control in (self.play_btn, self.back_btn, self.next_btn, self.volume.mute_btn, self.volume.line, self.speed_btn, self.erase_btn, self.former_btn, self.later_btn):
             control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.layout().addLayout(row)
         told = QHBoxLayout()
         told.setSpacing(scaled(10))
+        self.layout().addLayout(told)
         told.addStretch()
         for control in (self.former_btn, self.place, self.later_btn):
-            control.setVisible(bool(self.line.chapters))
             told.addWidget(control)
+            control.setVisible(bool(self.line.chapters))
         told.addStretch()
-        self.layout().addLayout(told)
         self.place.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.controls = (self.play_btn, self.back_btn, self.next_btn, self.speed_btn, self.former_btn, self.later_btn, self.line)
         for control in self.controls:
@@ -371,17 +327,9 @@ class FilmBox(Curtain):
         self.voice.stop()
 
     def show_voice(self, present):
-        self.voice_btn.setVisible(present)
+        self.volume.setVisible(present)
         if present and self.playing:
             self.resume()
-
-    def toggle_voice(self):
-        self.voice.wanted = not self.voice.wanted
-        text = tr("Sesi kapat") if self.voice.wanted else tr("Sesi aç")
-        set_glyph(self.voice_btn, "audio" if self.voice.wanted else "mute")
-        self.voice_btn.setToolTip(text)
-        self.voice_btn.setAccessibleName(text)
-        self.resume()
 
     def tick(self):
         wanted = self.from_frame + int(self.since.elapsed() / 1000 * self.pace * self.speed)

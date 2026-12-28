@@ -74,8 +74,9 @@ class CaseHeader(QWidget):
         self.settings_label = tr("Test ayarları")
         self.settings_btn = button(self.settings_label, settings or menu, glyph="settings")
         self.settings_btn.setAccessibleName(self.settings_label)
-        self.settings_btn.setVisible(settings is not None)
         row.addWidget(self.settings_btn)
+        if settings is None:
+            self.settings_btn.hide()
         self.menu_btn = glyph_button("more", tr("Test seçenekleri"), menu)
         self.menu_btn.setProperty("tool", True)
         row.addWidget(self.menu_btn)

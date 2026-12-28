@@ -74,6 +74,8 @@ class CatalogTree(DropTree):
             if item is None:
                 item = self.nodes[node["id"]] = QTreeWidgetItem()
                 item.setData(0, NODE, node["id"])
+                if node.get("kind") == "family":
+                    self.collapsed.add(node["id"])
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
             if parent.child(position) is not item:
                 self.detach(item)

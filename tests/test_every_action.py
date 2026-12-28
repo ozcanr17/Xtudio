@@ -32,6 +32,8 @@ PAGE = """<!doctype html><html lang="tr"><meta charset="utf-8"><title>Deneme Ala
 <div id="hedef" ondragover="event.preventDefault()" ondrop="this.textContent='bırakıldı'"></div><div id="tasi"></div>
 <button id="sor" onclick="son.textContent=prompt('Adın?')">Sor</button><div role="tab" id="sekme" aria-selected="true">Sekme</div>
 <button id="gec" onclick="setTimeout(()=>{gizli.style.display='block'},300);setTimeout(()=>{gizli.remove()},1300)">Geç</button><p id="gizli" style="display:none">Geldi</p>
+<ul id="tasitlar"><li data-id="1" style="color:#c62828" onclick="son.textContent='araç 1'">Kamyon</li><li data-id="2" style="color:#1565c0" onclick="son.textContent='araç 2'">Araba</li></ul>
+<ul id="toplam_tasit"><li data-id="4" style="color:#1565c0">Araba</li><li data-id="3" style="color:#c62828">Kamyon</li></ul><button id="yankapak" onclick="this.textContent=this.textContent==='Paneli gizle'?'Paneli göster':'Paneli gizle'">Paneli gizle</button>
 <video id="film" src="ses.wav" loop></video>
 <script>let b=null;tasi.onmousedown=e=>{b=[e.clientX,e.clientY]};onmousemove=e=>{if(b)tasi.style.transform=`translate(${e.clientX-b[0]}px,${e.clientY-b[1]}px)`};onmouseup=()=>{b=null}</script></body></html>"""
 
@@ -64,6 +66,8 @@ class EveryActionTests(unittest.TestCase):
         cls.project.path("libraries/araclar.py").write_text("def topla(a, b=2, *, kat=1):\n    return (a + b) * kat\n", encoding="utf-8")
         cls.project.path("resources").mkdir(exist_ok=True)
         cls.project.path("resources/yukle.txt").write_text("x", encoding="utf-8")
+        for key in ("tasitlar", "toplam_tasit"):
+            cls.project.save(f"objects/web/{key}.json", {"id": key, "key": key, "engine": "web", "locator": {"kind": "css", "value": f"#{key} > li", "many": True}, "alternatives": []})
         cls.runtime = Runtime(cls.project, headless=True)
         cls.runtime.timeout = 5
         cls.addClassCleanup(cls.runtime.close)
@@ -146,6 +150,17 @@ class EveryActionTests(unittest.TestCase):
         self.assertEqual(do("rengi_oku", "#baslik"), "#FF0000")
         do("rengi_kontrol_et", "#baslik", beklenen="#FF0000")
         refused("rengi_kontrol_et", "#baslik", beklenen="#00FF00")
+        self.assertEqual((do("kac_tane_oku", "@tasitlar"), do("kac_tane_oku", "@tasitlar", neyi="renkler")), (2, "1 kırmızı, 1 mavi"))
+        do("tarife_tikla", "@tasitlar", yazi="Araba", renk="mavi")
+        self.said("araç 2")
+        refused("tarife_tikla", "@tasitlar", yazi="Araba", renk="kırmızı")
+        do("grubu_kontrol_et", "@tasitlar", beklenen="tam", sayi=2)
+        do("grubu_kontrol_et", "@tasitlar", beklenen="yok", yazi="Uçak")
+        refused("grubu_kontrol_et", "@tasitlar", beklenen="yok", yazi="Araba")
+        do("renk_sayisini_kontrol_et", "@tasitlar", beklenen="1 kırmızı, 1 mavi")
+        refused("renk_sayisini_kontrol_et", "@tasitlar", beklenen="2 kırmızı")
+        do("grubu_karsilastir", "@tasitlar", diger="toplam_tasit", neye_gore="yazi")
+        self.assertEqual([do("ac_kapat", "#yankapak", durum=state) for state in ("acik", "kapali", "kapali", "acik")], [False, True, False, True])
         self.assertEqual((do("satir_sayisini_oku", "#tablo"), do("hucreyi_oku", "#tablo", satir=1, sutun=1)), (2, "7"))
         do("satir_sayisini_dogrula", "#tablo", beklenen_deger=2)
         do("hucre_metnini_dogrula", "#tablo", satir=1, sutun=1, beklenen_deger="7")

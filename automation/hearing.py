@@ -317,12 +317,12 @@ def bounds(samples):
     return max(0, int(loud[0]) - spare) / RATE, min(len(samples), int(loud[-1]) + spare) / RATE
 
 
-def write_sound(path, samples, lift=True):
+def write_sound(path, samples, lift=True, level=1, start=0):
     peak = float(np.abs(samples).max()) if len(samples) else 0
     lifted = samples * min(30, .7 / peak) if lift and 0 < peak < .7 else samples
     with wave.open(str(path), "wb") as file:
         file.setparams((1, 2, RATE, 0, "NONE", ""))
-        file.writeframes((np.clip(lifted, -1, 1) * 32767).astype("<i2").tobytes())
+        file.writeframes((np.clip(lifted[start:], -1, 1) * level * 32767).astype("<i2").tobytes())
 
 
 def read_sound(path):

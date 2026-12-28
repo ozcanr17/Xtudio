@@ -354,7 +354,7 @@ class ScheduleTests(StudioCase):
             page.form.windows.setChecked(True)
             page.save_btn.click()
             self.assertEqual(told[-1][0], "/Create")
-            self.studio.test_list.on_plan(self.studio.test_list.plans.items()[0], switch_plan)
+            self.studio.test_list.on_plan(self.studio.test_list.plans.items()[0].data(0, IDENTITY), switch_plan)
             self.assertEqual(told[-1][0], "/Delete")
         self.assertFalse(schedules.load(self.project)[0]["enabled"])
         self.assertFalse(page.form.enabled.isChecked())

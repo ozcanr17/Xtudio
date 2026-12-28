@@ -21,8 +21,8 @@ BRIEF = ("object.", "assert.", "vision.")
 
 
 def reach_of(source):
-    found = source.get("reach") or (source.get("metadata") or {}).get("reach")
-    return {"reach": found} if found else {}
+    metadata = source.get("metadata") or {}
+    return {key: found for key in ("reach", "look") if (found := source.get(key) or metadata.get(key))}
 
 
 def loop_name(action, params):

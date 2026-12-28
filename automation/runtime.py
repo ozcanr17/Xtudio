@@ -23,6 +23,7 @@ from .privacy import HIDDEN, secret_header, secret_name, secret_object, string_v
 from .reporting import lasted
 from .run_profile import browser_config
 from .screen_text import contains, folded, squeezed
+from .listing import COMPARED, counted_text, counts, differing, fits, listed, missing_note, parsed_counts, tallied, told, unmatched, wanted_name
 from .steps import CONDITIONS, SHARED, VERDICT, finding, loop_name, patience, reach_of
 from app.language import tr
 
@@ -33,11 +34,11 @@ MEASURES = {"seconds", "threshold", "index", "width", "height", "percent", "x", 
 COUNTS = {"index", "width", "height", "amount", "frames", "stride", "x", "y", "to_x", "to_y", "status"}
 MEASURED = {("object.scroll", "value"), ("assert.response", "expected"), ("assert.table_rows", "expected"), ("assert.similarity", "expected"), ("assert.screenshot", "expected"),
             ("assert.object_image", "minimum"), ("assert.object_color", "minimum"), ("assert.color", "minimum")}
-WATCHED = {"exists", "visible", "enabled", "checked", "selected", "wait_visible", "wait_hidden", "wait_exists", "wait_detached"}
+WATCHED = {"exists", "visible", "enabled", "checked", "selected", "wait_visible", "wait_hidden", "wait_exists", "wait_detached", "list_items"}
 EXACT = {"exists", "not_exists", "visible", "hidden"}
-STIRRING = {"click", "click_if_visible", "click_row", "double_click", "right_click", "middle_click", "hold", "press", "select", "check", "uncheck", "drag", "drag_by", "open", "navigate", "history", "recorded_page",
+STIRRING = {"click", "list_click", "set_open", "click_if_visible", "click_row", "double_click", "right_click", "middle_click", "hold", "press", "select", "check", "uncheck", "drag", "drag_by", "open", "navigate", "history", "recorded_page",
             "upload", "download", "open_tab", "keyboard", "mouse", "click_text", "type"}
-STILL = ("read", "wait", "exists", "visible", "enabled", "checked", "selected", "find", "compare", "similarity", "screenshot", "highlight", "url", "title", "bounds", "row_count", "media_state", "media_signal", "dialog_text", "color", "ocr")
+STILL = ("read", "wait", "exists", "visible", "enabled", "checked", "selected", "find", "compare", "similarity", "screenshot", "highlight", "url", "title", "bounds", "row_count", "list_count", "media_state", "media_signal", "dialog_text", "color", "ocr")
 WEB_ENGINES = {"web", "object", "assert", "audio", "flow"}
 RESPONSE_LIMIT, STOP_LIMIT, SAVING_LIMIT, GUARD_BEAT, LONGEST_LIST = 20, 3, 120, .25, 1000
 SEALED_ENGINES, LONG_PASSWORD = {"web", "windows"}, 8
@@ -417,6 +418,8 @@ class Runtime:
         return folded(self.operate("caption" if self.resolve(target)["engine"] == "web" else "read_text", target, stay=True))
 
     def operate(self, name, target, *, timeout=None, stay=False, exact=False, **params):
+        if name == "list_count":
+            return self.list_count(target, timeout=timeout, **params)
         if name == "click_if_visible":
             return self.click_if_visible(target, timeout=timeout, **params)
         definition, stay = self.resolve(target), stay or self.staying
@@ -433,7 +436,8 @@ class Runtime:
             raise StepError(f"Unknown object engine: {engine}")
         binding = self.web if engine == "web" else self.windows
         if engine == "web":
-            binding.spot, binding.reach = definition.get("place"), reach_of(definition).get("reach", [])
+            ways = reach_of(definition)
+            binding.spot, binding.reach, binding.look = definition.get("place"), ways.get("reach", []), ways.get("look")
             self.healing, binding.lenient, binding.renamed = None, not exact, None
             params["secret"] = secret_object(definition) if name in {"write", "append"} else None
             params = {key: value for key, value in params.items() if key != "secret" or value}
@@ -571,6 +575,8 @@ class Runtime:
             return self._object_color(target, timeout, expected, soft, **params)
         elif name == "object_image":
             return self._object_image(target, timeout, soft, **params)
+        elif name in {"list", "list_colors", "list_same"}:
+            return getattr(self, f"_{name}")(target, timeout, expected, soft, **params)
         elif name == "color":
             matches = color_test(expected, params.get("tolerance"), params.get("minimum"))
             actual = self._until(timeout, lambda _: self.vision.color(params.get("region")), matches)
@@ -696,6 +702,56 @@ class Runtime:
         if matches(actual):
             return {"expected": expected, "actual": actual, "passed": True, "soft": soft}
         return self.assertion(expected, actual, soft=soft)
+
+    def _items(self, target, timeout=None):
+        return self.operate("list_items", target, timeout=timeout)
+
+    def list_count(self, target, *, timeout=None, value="count", text="", color=""):
+        items = [item for item in self._items(target, timeout) if fits(item, text, color)]
+        return {"count": lambda: len(items), "colors": lambda: counted_text(counts(items)), "texts": lambda: [item["text"] for item in items]}[value]()
+
+    def _settled(self, timeout, observe, matches, firm):
+        former = []
+
+        def twice(found):
+            former.append(matches(found))
+            return former[-1] and (not firm or former[-2:] == [True, True])
+        found = self._until(timeout, observe, twice)
+        return found, former[-1]
+
+    def _list(self, target, timeout, expected, soft, text="", color="", compare="some"):
+        if compare not in COMPARED:
+            raise StepError(tr("Şunlardan birini kullan: {}", ", ".join(COMPARED)))
+        wanted = {"some": 1, "none": 0}.get(compare)
+        wanted = int(number(expected)) if wanted is None else wanted
+        matches = lambda items: COMPARED[compare](sum(fits(item, text, color) for item in items), wanted)
+        items, passed = self._settled(timeout, lambda remaining: self._items(target, remaining), matches, compare not in {"some", "least"})
+        total, name = sum(fits(item, text, color) for item in items), wanted_name(text, color)
+        asked = {"some": tr("“{}” var", name), "none": tr("“{}” yok", name), "exact": tr("{} tane “{}”", wanted, name), "least": tr("en az {} tane “{}”", wanted, name), "most": tr("en çok {} tane “{}”", wanted, name)}[compare]
+        found = tr("{} tane “{}”", total, name) if total else tr("“{}” yok", name)
+        if passed:
+            return {"expected": asked, "actual": found, "passed": True, "soft": soft}
+        return self.assertion(asked, found, soft=soft, note=missing_note(items, text, color) if not total else tr("Listede {} tane “{}” var: {}.", total, name, listed(told(item) for item in items if fits(item, text, color))))
+
+    def _list_colors(self, target, timeout, expected, soft):
+        wanted = parsed_counts(expected)
+        items, passed = self._settled(timeout, lambda remaining: self._items(target, remaining), lambda items: tallied(items, wanted) == wanted, True)
+        found = tallied(items, wanted)
+        if passed:
+            return {"expected": counted_text(wanted), "actual": counted_text(found), "passed": True, "soft": soft}
+        return self.assertion(counted_text(wanted), counted_text(found), soft=soft, note=tr("Renk sayıları tutmuyor: {}.", differing(wanted, found)))
+
+    def _list_same(self, target, timeout, expected, soft, destination=None, by="color"):
+        if by not in {"count", "color", "text"}:
+            raise StepError(tr("Şunlardan birini kullan: {}", "count, color, text"))
+        pair = lambda remaining: (self._items(target, remaining), self._items(destination, remaining))
+        (here, there), passed = self._settled(timeout, pair, lambda found: unmatched(*found, by) == ([], []), True)
+        shown = lambda items: tr("{} tane", len(items)) if by == "count" else counted_text(counts(items)) if by == "color" else listed(map(told, items)) or "0"
+        if passed:
+            return {"expected": shown(there), "actual": shown(here), "passed": True, "soft": soft}
+        spare, lacking = unmatched(here, there, by)
+        note = " ".join(filter(None, (tr("Yalnız bu grupta olan: {}.", listed(map(told, spare))) if spare else "", tr("Yalnız öbür grupta olan: {}.", listed(map(told, lacking))) if lacking else "")))
+        return self.assertion(shown(there), shown(here) + (tr(" (sayılar aynı, öğeler farklı)") if shown(there) == shown(here) else ""), soft=soft, note=note)
 
     def _object_image(self, target, timeout, soft, reference, minimum=95):
         import tempfile

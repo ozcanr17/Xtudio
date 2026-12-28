@@ -6,7 +6,7 @@ from app.language import folded, tr
 from app.ui.components.delegates import SelectionDelegate, paint_selection
 from app.ui.components.theme import RADIUS, STRONG, WEIGHT, colors, draw_icon, scaled
 from app.ui.components.widgets import clearable
-from automation.operations import KEYWORDS, SECTIONS, section_of
+from automation.operations import KEYWORDS, SECTIONS, section_of, shelves
 
 ROLE = Qt.ItemDataRole.UserRole
 CAPTION, OPERATION, SECTION, BACK, EMPTY = range(5)
@@ -130,7 +130,7 @@ class OperationPicker(QWidget):
     def mark(self, name):
         self.current = name
         shown = {item.name for _, items in self.groups for item in items}
-        self.opened = "" if name in shown else next((key for key, _, _, items in self.sections if name in {item.name for item in items}), "")
+        self.opened = "" if name in shown else next((key for key, _, _, items in self.sections if len(items) > 1 and name in {item.name for item in items}), "")
         self.fill()
 
     def entries(self):
@@ -143,14 +143,17 @@ class OperationPicker(QWidget):
             return [operation_row(item, places.get(item.name, "")) for item in found] or [Row(EMPTY, text=tr("Böyle bir işlem yok"))]
         if self.opened:
             title, glyph, items = next((title, glyph, items) for key, title, glyph, items in self.sections if key == self.opened)
-            return [Row(BACK, text=title, glyph=glyph, side=tr("Tüm işlemler")), *(operation_row(item) for item in items)]
+            rows = [Row(BACK, text=title, glyph=glyph, side=tr("Tüm işlemler"))]
+            for caption, inside in shelves(items):
+                rows += [*([Row(CAPTION, text=caption)] if caption else ()), *(operation_row(item) for item in inside)]
+            return rows
         rows = []
         for title, items in self.groups:
             if items:
                 rows += [Row(CAPTION, text=title), *(operation_row(item) for item in items)]
         if self.sections:
             rows.append(Row(CAPTION, text=tr("Tüm işlemler") if len(self.groups) < 2 else tr("Diğer işlemler")))
-            rows += [Row(SECTION, key, title, glyph, str(len(items))) for key, title, glyph, items in self.sections]
+            rows += [Row(SECTION, key, title, glyph, str(len(items))) if len(items) > 1 else operation_row(items[0]) for key, title, glyph, items in self.sections]
         return rows
 
     def fill(self):

@@ -2,10 +2,12 @@ import re
 from difflib import SequenceMatcher
 
 from .inspection import WebInspector
+from .kin import marks_of
 from .screen_text import folded
 from .wording import shared, worded
 
 LIMIT, TRIED, SHOWN, ENOUGH, BESIDE = 4000, 12, 3, .6, .15
+PRESSED = {"button", "tab", "menuitem", "switch"}
 SCAN = "args => globalThis.__studioInspector.scan(...args)"
 SAME = {"a": "link", "input": "textbox", "textarea": "textbox", "select": "combobox", "img": "image"}
 NAMED = re.compile(r"(?:id|name|placeholder|title|alt|aria-label|data-testid)\s*=\s*[\"']([^\"']{3,})[\"']")
@@ -49,11 +51,11 @@ def score(entry, texts, roles):
 
 
 def places(web, specs):
-    found = set()
+    found, marks = set(), marks_of(specs)
     for spec in filter(lambda item: isinstance(item, dict) and item.get("fragile"), specs):
         try:
             locator = web.locator(spec)
-            if locator.count() == 1:
+            if locator.count() == 1 and not web._stray(marks, spec, locator):
                 found.add(locator.evaluate("el => globalThis.__studioInspector?.objectId(el)", timeout=750))
         except Exception:
             continue
@@ -85,12 +87,15 @@ def similar(web, specs):
             except Exception:
                 continue
             here = places(web, specs)
-            ranked += [(min(1, value + BESIDE * (entry.get("token") in here)), entry, scope) for entry in entries if entry.get("visible") and (value := score(entry, texts, roles)) >= ENOUGH]
-        for value, entry, scope in sorted(ranked, key=lambda item: -item[0])[:TRIED]:
+            for entry in filter(lambda item: item.get("visible"), entries):
+                value, still = score(entry, texts, roles), entry.get("token") in here
+                if value >= ENOUGH or still and entry.get("role") in PRESSED & roles:
+                    ranked.append((min(1, max(value, ENOUGH) + BESIDE * still), entry, scope, still and value < ENOUGH))
+        for value, entry, scope, still in sorted(ranked, key=lambda item: -item[0])[:TRIED]:
             name = " ".join(str(entry.get("name") or entry.get("text") or "").split())[:80]
             if not name or any(name == item["name"] for item in found) or not inspector._resolve(entry, scope)["locators"]:
                 continue
-            found.append({"name": name, "role": entry.get("role") or entry.get("tag"), "locators": [*entry["locators"][:3], *lasting(web, specs, entry, name)], "score": round(value * 100)})
+            found.append({"name": name, "role": entry.get("role") or entry.get("tag"), "locators": [*entry["locators"][:3], *lasting(web, specs, entry, name)], "score": round(value * 100), **({"place": True} if still else {})})
             if len(found) == SHOWN:
                 break
     finally:

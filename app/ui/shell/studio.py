@@ -24,6 +24,7 @@ from app.projects.project import ProjectError, FOLDERS, Project, new_step, place
 from app.projects.run_history import delete_run, films_folder, films_weight, forget_case, runs_of, runs_of_set, size_text, weight
 from app.projects.uses import used_steps, without_steps
 
+from automation.errors import AutomationError
 from automation.steps import SHARED
 from automation.messages import explain, is_bug
 from automation.reporting import recover_all
@@ -63,7 +64,7 @@ ROLE = Qt.ItemDataRole.UserRole
 PAGES = ("objects", "images", "recording", "tests", "results", "help", "settings")
 SIDE_PAGES = {"help", "settings"}
 KEPT_EDITORS, SAVE_AGAIN = 6, 5000
-INVALID_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
+INVALID_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, AutomationError)
 
 
 def startup_screen():
@@ -813,6 +814,15 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if answer == "go":
             bring_forward(window)
         return claim if answer == "stay" else None
+
+    def open_last(self):
+        root = next(iter(self.settings.value("recent", [], type=list)), "")
+        if choice(self.settings, "start_with") != "last" or not root or not (Path(root) / "project.json").is_file():
+            return
+        claim = Claim(root)
+        if claim.take(self.winId()) is None:
+            claim.release()
+            self.open_project(root)
 
     def open_project(self, root, adopt=False):
         candidate = self.call(lambda: Project(root))

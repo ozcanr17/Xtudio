@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.0
+
+- **Benzerler grubu**: kameradaki işaretler veya listedeki satırlar gibi birbirine benzeyen nesneler **Benzerleriyle grupla** ile tek satırda toplanır. İçindekiler ayrı ayrı durur, hiçbiri silinmez. Sonradan gelen benzerleri gruba kendiliğinden girer.
+- **Tarife uyana tıkla**: "yazısı Kamyon, rengi kırmızı olan" gibi seçilir. Uyan yoksa benzerine tıklanmaz, neler olduğu söylenir.
+- **Sayma ve karşılaştırma**: grupta kaç öğe olduğu, her renkten kaç tane olduğu (`2 kırmızı, 1 yeşil, 4 mavi`) ve iki grubun birbirini tutup tutmadığı kontrol edilir.
+- **Yanlış nesneye tıklama** giderildi: canlı listede silinen satırın yerine kayan komşusu artık onun yerine kullanılmaz.
+- **Dil değişince düğmeler**: İngilizce alınan simge düğmesi sayfa Türkçeye geçince de bulunur. Yazısı panelin ters hâlde olduğunu söylüyorsa kendiliğinden kullanılmaz, önerilir.
+- **Hâllerini birleştir**: aynı düğmenin açık, kapalı, Türkçe ve İngilizce hâlleri tek tıkla tek nesne olur. Altı nesneye kadar elle de birleştirilir.
+- **Aç veya kapat**: paneli istenen hâle getirir, zaten o hâldeyse tıklamaz.
+- **Görsel grubu**: birden çok görsel tek adımda birlikte aranır, hangisi bulunursa işlem onunla yapılır. Depo ekranında ve adımın içinde **Görsel ekle** ile oluşturulur, oklarla gezilir (`2 / 3`). Her görselin kendi tıklama noktası vardır.
+- **Aynı adlı nesneler** adımlarda ve sonuçlarda yerleriyle yazılır: `Kaydet · Kargo`, `Kaydet · Teslimat adresi`. Ağaçta grubun adı değişince yazı da değişir.
+- **Adım paneli** üç bölüm oldu: **Neyin üzerinde?**, **Ne yapılacak?**, **Ayrıntılar**. Nesne gerektirmeyen işlemde ilk bölüm çıkmaz. Kalabalık işlem listeleri ara başlıklarla bölündü.
+- **Adım listesi** aynı sırayla okunur: tür, neyin üzerinde, ne yapılacak, sonuç, görüntü. İşlem ile seçeneği arasında ok vardır, bekleme süresi açık sarı yazılır.
+- **Alırken ad verme**: görsel veya bölge çizildiğinde yanında ad kutusu çıkar. Yazmaya başlamak yeter, Enter kaydeder.
+- **Dinleme sesi**: ses kaydını ve videoyu dinlerken ses kısılıp açılır. Kayıt değişmez.
+- **Açılışta son proje**: Xtudio en son çalışılan projeyle açılır. **Ayarlar > Genel** içinden projesiz açılacak şekilde değiştirilir.
+- **Giderilen hatalar**: proje açık değilken zamanlı testlerdeki **+** hata veriyordu. Testler arasında gezerken bir an küçük pencereler beliriyordu. Açık menü başka programın önünde kalabiliyordu. Zamanlama menüsü açıkken liste yenilenirse veya bölge alınacak pencere kapanırsa hata çıkıyordu.
+
 ## 0.7.2
 
 - **Yazısı değişen düğme ve sekmeler**: yalnız sayısı değişen nesne (`3 dakika` → `6 dakika`) ve yanındaki değer değişen sekme kendiliğinden bulunur.

@@ -128,7 +128,10 @@ def bring_image(origin, project, item):
         if isinstance(value, str) and value:
             copied[key] = copy_file(origin, project, value)
         elif isinstance(value, list):
-            copied[key] = [copy_file(origin, project, file) for file in value]
+            moved = {file: copy_file(origin, project, file) for file in value}
+            copied[key] = [*moved.values()]
+            if item.get("offsets"):
+                copied["offsets"] = {moved[file]: point for file, point in item["offsets"].items() if file in moved}
     if isinstance(item.get("region"), str) and not monitor_number(item["region"]):
         copied["region"] = bring_region(origin, project, item["region"])
     broken = next((relative for relative, held in records(project, "images") if held["id"] == item["id"]), "")

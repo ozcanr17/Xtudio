@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QLabel
 
 from app.language import tr
 from app.ui.components.placement import explain_with
-from app.ui.components.theme import colors
+from app.ui.components.theme import RADIUS, colors
 
 
 def read_pixmap(path):
@@ -50,6 +50,36 @@ class ImagePreview(QLabel):
         if self.path:
             from app.ui.components.picture_view import show_image
             show_image(self, self.path, tr("Görsel önizleme"))
+
+
+class PictureStage(ImagePreview):
+    HEIGHT, ROOM, LARGEST = 118, 12, 3
+
+    def __init__(self):
+        super().__init__()
+        self.image = QPixmap()
+        self.setFixedHeight(self.HEIGHT)
+        self.setMinimumWidth(120)
+
+    def show_path(self, path):
+        self.path = path or ""
+        self.image = read_pixmap(path) if path else QPixmap()
+        self.setVisible(not self.image.isNull())
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setPen(QPen(QColor(colors()["line"]), 1))
+        painter.setBrush(QColor(colors()["input"]))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), RADIUS, RADIUS)
+        if self.image.isNull():
+            return
+        room = self.rect().adjusted(self.ROOM, self.ROOM, -self.ROOM, -self.ROOM)
+        factor = min(self.LARGEST, room.width() / self.image.width(), room.height() / self.image.height())
+        box = QRectF(0, 0, self.image.width() * factor, self.image.height() * factor)
+        box.moveCenter(QRectF(room).center())
+        painter.drawPixmap(box, self.image, QRectF(self.image.rect()))
 
 
 def framed(image, radius=3):

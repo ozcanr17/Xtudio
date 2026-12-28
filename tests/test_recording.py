@@ -16,6 +16,7 @@ from app.projects.project import Project, new_step, read_json
 from app.browser.web_catalog import WebCatalog
 from app.browser.web_recording import BrowserRecording, python_script
 from app.ui.steps.step_view import value_text
+from app.ui.steps.step_table import CELL, Cell
 from automation.runner import Runner
 from automation.runtime import Runtime
 from automation.steps import bounded_wait
@@ -294,12 +295,12 @@ class RecordingPageTests(unittest.TestCase):
         QTest.mouseClick(page.up_btn, Qt.MouseButton.LeftButton)
         self.assertEqual(page.steps[2]["action"], "runtime.wait")
         self.assertTrue(page.steps[2]["params"]["until_next"])
-        self.assertEqual(page.grid.item(2, 3).text(), "En çok 2,4 saniye")
+        self.assertEqual(Cell(*page.grid.item(2, 3).data(CELL)).wait, "En çok 2,4 saniye")
         page.editor.form.fields["sonraki_nesneyi_bekle"].editor.click()
         self.assertTrue(page.steps[2]["params"]["until_next"])
         QTest.mouseClick(page.editor.save_btn, Qt.MouseButton.LeftButton)
         self.assertFalse(page.steps[2]["params"]["until_next"])
-        self.assertEqual(page.grid.item(2, 3).text(), "2,4 saniye")
+        self.assertEqual(Cell(*page.grid.item(2, 3).data(CELL)).wait, "2,4 saniye")
         page.grid.drop(2, 4)
         self.assertEqual(page.steps[3]["action"], "runtime.wait")
         page.delete()

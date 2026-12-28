@@ -116,6 +116,8 @@ for name, label, parameters, retryable in (
     ("wait_visible", "Wait for visibility", (), True), ("wait_hidden", "Wait for disappearance", (), True),
     ("wait_detached", "Wait for removal", (), True), ("highlight", "Highlight", (), True),
     ("row_count", "Read table row count", (), True), ("cell", "Read table cell", ("row", "column"), True), ("click_row", "Click in table row", ("row", "part"), False),
+    ("set_open", "Open or close", ("open",), True), ("list_click", "Click matching item", ("text", "color", "which", "part", "absent", "seconds"), False),
+    ("list_count", "Count matching items", ("value", "text", "color"), True),
 ):
     ACTIONS[f"object.{name}"] = Action(label, "object", parameters, retryable)
 
@@ -131,6 +133,8 @@ for name, label, parameters in (
     ("checked", "Assert checked", ("expected",)), ("selected", "Assert selected", ("expected",)),
     ("table_rows", "Assert table row count", ("expected",)),
     ("table_cell", "Assert table cell", ("row", "column", "expected")),
+    ("list", "Assert matching items", ("compare", "expected", "text", "color")), ("list_colors", "Assert color counts", ("expected",)),
+    ("list_same", "Assert two lists match", ("destination", "by")),
 ):
     ACTIONS[f"assert.{name}"] = Action(label, "object", (*parameters, "soft"))
 

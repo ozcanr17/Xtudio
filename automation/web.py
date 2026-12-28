@@ -16,13 +16,15 @@ from . import browser_host, highlight as marker
 from .aim import container_of
 from .geometry import offset
 from .hush import owner_of
+from .kin import LOOK, OTHER, marks_of, names_of, other_language, same_place, strayed
 from .keys import lone_letter, page_keys, unknown_keys
 from .errors import AmbiguousTarget, AssertionFailure, ComputerError, Mismatch, MissingTarget, NoPage, shifting, StepError, StillThere, TargetError
 from .fields import fitting, kept, refused
+from .listing import click_list, is_list, painted_box, read_list
 from .passwords import Sealed
 from .screen_text import folded
 from .trail import Trail
-from .wording import counted, worded
+from .wording import counted, opened, worded
 from app.language import tr
 
 LOCATOR_KEYS = {"css", "xpath", "role", "testid", "label", "text", "id", "name", "placeholder"}
@@ -33,7 +35,7 @@ TAB_WORDS = {"last", "first", "previous"}
 DOWNLOAD_GRACE, DOWNLOAD_LIMIT, STEADY_LIMIT, SMALLEST_VIEW, LAST_TRY = 250, 120, 5, 50, .6
 FIELD = """el => ({kind: el instanceof HTMLInputElement ? el.type : el instanceof HTMLTextAreaElement ? 'textarea' : 'other',
     value: el.value ?? el.innerText ?? '', known: 'value' in el || el.isContentEditable})"""
-DEPARTING = {"click", "click_row", "double_click", "press", "write", "select", "check", "uncheck"}
+DEPARTING = {"click", "list_click", "set_open", "click_row", "double_click", "press", "write", "select", "check", "uncheck"}
 PERMISSION_SETTINGS = {"allow": "granted", "deny": "denied", "ask": "prompt"}
 BROWSER_CHANNELS = {"chrome", "chrome-beta", "chrome-dev", "msedge", "msedge-beta", "msedge-dev", "chromium"}
 COOKIE_NOTICES, QUIET_PAGE, PASSWORD_GUARD = (Path(__file__).with_name(name) for name in ("cookie_notices.js", "quiet_page.js", "password_guard.js"))
@@ -113,6 +115,13 @@ _ADDRESS = """el => {
     }
     const path = parts.join(' > '), found = document.querySelectorAll(path);
     return found.length === 1 && found[0] === el ? path : '';
+}"""
+_OPEN = """el => {
+    for (const name of ['aria-expanded', 'aria-pressed', 'aria-checked']) {
+        const value = el.getAttribute(name);
+        if (value === 'true' || value === 'false') return value === 'true';
+    }
+    return el.localName === 'summary' && el.parentElement?.localName === 'details' ? el.parentElement.open : null;
 }"""
 CLICKS = {"click", "double_click", "right_click", "middle_click"}
 ROWS = "tbody tr, table > tr:has(> td), [role=row]:has([role=gridcell], [role=cell])"
@@ -291,7 +300,7 @@ class Web:
         self.timeout = timeout
         self.config = config or {}
         self.healed, self.moved, self.trail = False, None, Trail()
-        self.lenient, self.renamed, self.recounted = True, None, set()
+        self.lenient, self.stateful, self.renamed, self.recounted = True, False, None, set()
         self.checkpoint = checkpoint
         self.driver = self.browser = self.context = self.page = None
         self.dialog_policy = self.config.get("dialogs", "dismiss")
@@ -302,7 +311,7 @@ class Web:
         self.processes, self.heard, self.door = [], 0, {}
         self.tell = lambda message: None
         self.departure = ""
-        self.walks = {}
+        self.walks, self.paints = {}, {}
         self.filming, self.frames = False, {}
         self._policy = None
         self._owner = {}
@@ -316,7 +325,7 @@ class Web:
         self.forget_aim()
 
     def forget_aim(self):
-        self.touched = self.sought = self.spot = None
+        self.touched = self.sought = self.spot = self.look = None
         self.reach, self.pointed = [], False
 
     def open(self, browser=None, *, endpoint=None, profile=None, executable=None, offline=None,
@@ -1428,6 +1437,9 @@ class Web:
 
     def validate(self, spec):
         locator = self.locator(spec)
+        if is_list(spec):
+            count = len(read_list(self, [spec], CONTROLS)[0])
+            return {"count": count, "unique": count > 0, "visible": count > 0, "status": "unique" if count else "missing"}
         count = locator.count()
         valid = count == 1 and self._matches_evidence(spec, locator)
         status = "unique" if valid else "changed" if count == 1 else "ambiguous" if count > 1 else "missing"
@@ -1437,6 +1449,8 @@ class Web:
     def highlight(self, spec, *, alternatives=(), timeout=None):
         timeout = self.timeout if timeout is None else timeout
         deadline = time.monotonic() + timeout
+        if is_list(spec):
+            return painted_box(self, spec, CONTROLS, lambda item: self._outline(item, round(marker.seconds() * 1000)))
         locator = self._locate([spec, *alternatives], timeout)
         locator = self._present(locator, deadline)
         return locator.bounding_box(timeout=max(1, (deadline - time.monotonic()) * 1000))
@@ -1479,6 +1493,56 @@ class Web:
             return True
         return locator.evaluate(_PROOF, spec, timeout=750)
 
+    def _stray(self, marks, spec, locator, sure=True):
+        return bool(marks and strayed(marks, spec) and locator.evaluate(OTHER, [marks, sure], timeout=750))
+
+    def _apart(self, specs, marks, spec, locator):
+        return isinstance(spec, dict) and (spec is not specs[0] or bool(spec.get("fragile"))) and self._stray(marks, spec, locator, bool(spec.get("fragile")))
+
+    def _place(self, specs):
+        spec = self.look and next((item for item in specs if isinstance(item, dict) and item.get("fragile") and item.get("value") == self.look["path"]), None)
+        found = self.locator(spec) if spec else None
+        if found is None or found.count() != 1 or self._stray(marks_of(specs), spec, found):
+            return None
+        now = found.evaluate(LOOK, timeout=750)
+        return (found, now, found.evaluate(_CAPTION, timeout=750)) if same_place(self.look, now) else None
+
+    def _known_place(self, specs):
+        names = names_of(specs)
+        if len(names) < 2 or len(set(map(opened, names))) < 2 or not (place := self._place(specs)):
+            return None
+        return place[0] if place[2] in names else None
+
+    def _turned(self, specs, spec, locator):
+        former = opened(spec.get("name") if spec.get("kind") == "role" else spec.get("value")) if isinstance(spec, dict) and not spec.get("fragile") else None
+        if former is None or not (place := self._place(specs)) or opened(place[2]) in {None, former}:
+            return False
+        return not locator.evaluate("(el, place) => el === place", place[0].element_handle(timeout=750))
+
+    def _translated(self, specs):
+        if not (place := self._place(specs)):
+            return None
+        found, now, caption = place
+        former = next(iter(names_of(specs)), "")
+        before, after = opened(former), opened(caption)
+        if self.stateful and None not in {before, after}:
+            pass
+        elif before != after or not other_language(self.look, now) or self.look["icon"] != now["icon"]:
+            return None
+        self.renamed = former, caption
+        self.recounted.add(json.dumps(specs[0], sort_keys=True))
+        return found
+
+    def _healed(self, specs):
+        marks = marks_of(specs)
+        for find in (self._moved, self._recounted):
+            if (found := find(specs)) is not None:
+                if not self._stray(marks, {} if find == self._recounted else self.linked, found):
+                    return found
+                self.healed, self.moved, self.renamed = False, None, None
+                self.recounted.discard(json.dumps(specs[0], sort_keys=True))
+        return self._translated(specs)
+
     def _moved(self, specs):
         for spec in specs:
             if not isinstance(spec, dict) or not spec.get("fragile"):
@@ -1490,7 +1554,7 @@ class Web:
                 found = self.locator({"kind": "css", "value": f"{scope} {spec['expectedTag']}", "frames": spec.get("frames", [])})
                 alike = found.evaluate_all(_ALIKE, spec)
                 if len(alike) == 1 or alike and linked and found.evaluate_all(SAME_ADDRESS, alike):
-                    self.healed, moved = True, found.nth(alike[0])
+                    self.healed, self.linked, moved = True, spec, found.nth(alike[0])
                     place = moved.evaluate(_ADDRESS)
                     self.moved = {**spec, "kind": "css", "value": place} if place else None
                     return moved
@@ -1616,9 +1680,12 @@ class Web:
         if not alternatives:
             raise MissingTarget("No locator is available.")
         deadline = time.monotonic() + timeout
-        known = json.dumps(specs[0], sort_keys=True) in self.recounted
+        known, marks = json.dumps(specs[0], sort_keys=True) in self.recounted, marks_of(specs)
+        apart = partial(self._apart, specs, marks)
         while True:
             self.checkpoint()
+            if (placed := self._known_place(specs)) is not None:
+                return placed
             crowded = []
             for spec, locator in zip(specs, alternatives):
                 count = locator.count()
@@ -1626,21 +1693,21 @@ class Web:
                     if isinstance(spec, dict) and spec.get("parts"):
                         continue
                     crowded.append((count, spec, locator))
-                elif count == 1 and self._matches_evidence(spec, locator):
+                elif count == 1 and self._matches_evidence(spec, locator) and not apart(spec, locator) and not self._turned(specs, spec, locator):
                     return locator
             for _, spec, locator in crowded:
                 shown = locator.filter(visible=True)
-                if shown.count() == 1 and self._matches_evidence(spec, shown):
+                if shown.count() == 1 and self._matches_evidence(spec, shown) and not apart(spec, shown):
                     return shown
                 if isinstance(spec, dict) and (spec.get("expectedText") or spec.get("expectedName")):
                     alike = locator.evaluate_all(_ALIKE, spec)
-                    if len(alike) == 1:
+                    if len(alike) == 1 and not apart(spec, locator.nth(alike[0])):
                         return locator.nth(alike[0])
             if crowded and time.monotonic() >= min(deadline, deadline - timeout + SETTLE):
-                if moved := self._moved(specs) or self._recounted(specs):
+                if moved := self._healed(specs):
                     return moved
                 raise AmbiguousTarget(f"Locator matched {crowded[0][0]} elements: {crowded[0][2]}")
-            if not crowded and (known or time.monotonic() >= min(deadline, deadline - timeout + HEAL)) and (moved := self._moved(specs) or self._recounted(specs)):
+            if not crowded and (known or time.monotonic() >= min(deadline, deadline - timeout + HEAL)) and (moved := self._healed(specs)):
                 return moved
             delay = deadline - time.monotonic()
             if delay <= 0:
@@ -1662,11 +1729,17 @@ class Web:
             self.pulse(.08)
 
     def _remains(self, specs, seen):
+        marks = marks_of(specs)
         for spec in specs:
             locator = self.locator(spec)
             found = locator.filter(visible=True) if seen else locator
             count = found.count()
-            if count and (not isinstance(spec, dict) or not spec.get("fragile") or any(found.evaluate_all(f"(els, proof) => els.map(el => ({_PROOF})(el, proof))", spec))):
+            if not count:
+                continue
+            if not isinstance(spec, dict):
+                return True
+            proven = found.evaluate_all(f"(els, proof) => els.flatMap((el, index) => ({_PROOF})(el, proof) ? [index] : [])", spec) if spec.get("fragile") else range(count)
+            if any(not self._apart(specs, marks, spec, found.nth(index)) for index in proven):
                 return True
         return False
 
@@ -1722,6 +1795,39 @@ class Web:
             if not kept(kind, wanted, field["value"]):
                 raise refused(kind, text, field["value"], secret)
 
+    def is_open(self, element):
+        state = element.evaluate(_OPEN)
+        return opened(element.evaluate(_CAPTION)) if state is None else state
+
+    def set_open(self, specs, wanted, deadline):
+        from playwright.sync_api import Error as PlaywrightError
+
+        left = lambda: max(.1, deadline - time.monotonic())
+        self.pointed = self.stateful = True
+        try:
+            locator = self._reachable(specs, left())
+            element = locator.element_handle(timeout=left() * 1000)
+            now = self.is_open(element)
+            if now is None:
+                raise TargetError(tr("“{}” açık mı kapalı mı anlaşılamadı. Yazısında aç, kapat, göster veya gizle geçen düğmelerde kullan.", element.evaluate(_CAPTION)))
+            if now == wanted:
+                return False
+            self.steered = self.active()
+            self._ready(locator, deadline)
+            locator.click(timeout=left() * 1000)
+            while True:
+                self.checkpoint()
+                try:
+                    if self.is_open(element if element.evaluate("el => el.isConnected") else self._look(specs, 0).element_handle(timeout=500)) == wanted:
+                        return True
+                except (PlaywrightError, MissingTarget, AmbiguousTarget):
+                    pass
+                if time.monotonic() >= deadline:
+                    raise TargetError(tr("Düğmeye tıklandı ama panel açılmadı.") if wanted else tr("Düğmeye tıklandı ama panel kapanmadı."))
+                self.pulse(.08)
+        finally:
+            self.pointed = self.stateful = False
+
     def wait_change(self, deadline):
         while self.trail.silent(self):
             self.checkpoint()
@@ -1776,6 +1882,15 @@ class Web:
             if operation == "selected":
                 return locator.evaluate("el => !!el.selected || el.getAttribute('aria-selected') === 'true'")
             return getattr(locator, f"is_{operation}")()
+        if operation == "list_items":
+            return read_list(self, specs, CONTROLS)[0]
+        if operation == "list_click":
+            self.steered = self.active()
+            return click_list(self, specs, CONTROLS, deadline, **options)
+        if operation == "info" and is_list(specs[0]):
+            return {"list": read_list(self, specs, CONTROLS)[0]}
+        if operation == "set_open":
+            return self.set_open(specs, options["open"], deadline)
         if operation == "caption":
             return self._locate(specs, timeout).evaluate(_CAPTION)
         if operation in {"wait_hidden", "wait_detached"}:

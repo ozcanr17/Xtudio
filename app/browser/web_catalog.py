@@ -1,6 +1,7 @@
 import copy
 import json
 import re
+from collections import Counter
 from functools import lru_cache
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -9,7 +10,7 @@ from app.projects.sites import site_of
 from automation.inspection import ascii_key, brief, spoken
 from automation.names import reserved_names
 from automation.wording import both, same_words
-from app.language import tr
+from app.language import folded, tr
 
 VERSION = 2
 NAME_LIMIT, KEY_LIMIT = 44, 24
@@ -20,9 +21,11 @@ CONTAINERS = {"site": "site", "page": "page", "frame": "frame", "scope": "dialog
 TRANSIENT = {"token", "page_id", "time", "index", "type", "pressed", "selectedValues", "value"}
 LAYOUT = ("parent", "order", "custom_name")
 SWITCHES, STANDING = {"button", "tab", "menuitem", "switch"}, ("token", "page_id", "visible", "present", "enabled")
+FAMILY = "family"
 OPTIONAL_VARIABLE = {"site", "group", "frame"}
 LANGUAGES = "tr|en|de|fr|es|it|pt|nl|ru|ar|az|bg|cs|da|el|fa|fi|he|hu|id|ja|ko|no|pl|ro|sk|sv|uk|us|gb|zh"
 LOCALE = re.compile(rf"(?:{LANGUAGES})(?:[-_][a-z]{{2}})?")
+NEAR = re.compile(r'//h[1-6]\[normalize-space\(\)="([^"]+)"\]/following::')
 SEPARATOR = re.compile(r"\s+[|·–—-]\s+|\s*[|:]\s+")
 
 
@@ -90,6 +93,12 @@ def short_text(name, limit=NAME_LIMIT):
 def display_name(record):
     return record.get("custom_name") or short_text(record.get("name") or record.get("label") or record.get("technical_name")
                                                    or record.get("tag") or tr("Nesne"))
+
+
+def heading_above(entry):
+    first = next(iter(entry.get("locators") or ()), {})
+    found = NEAR.match(str(first.get("value", ""))) if first.get("kind") == "xpath" and str(first.get("value", "")).count("/following::") == 1 else None
+    return [short_text(found[1], NAME_LIMIT)] if found else []
 
 
 def site_word(url):
@@ -277,14 +286,61 @@ class WebCatalog:
             previous.update(frozen)
             entry = keep_own(previous)
         else:
-            parent = self._place(entry, group_path(entry))
+            home = self.home_of(entry)
+            parent = home["id"] if home else self._place(entry, group_path(entry))
             entry.update(id=new_id(), parent=parent, order=self._next_order(parent))
             entry["variable"] = self._variable(parent, entry)
             self.items.append(entry)
         self._known[key] = entry
         if token[2]:
             self._tokens[token] = entry
+        if home := entry.get("kin") and self.home_of(entry):
+            home["kin"] = {**home["kin"], "count": entry["kin"]["count"]}
         return entry
+
+    @staticmethod
+    def is_family(node):
+        return node.get("role") == FAMILY
+
+    def home_of(self, entry):
+        kin = (entry.get("kin") or {}).get("css")
+        return next((item for item in self.items if self.is_family(item) and item["kin"]["css"] == kin and item.get("page_url") == entry.get("page_url")
+                     and item.get("frames", []) == entry.get("frames", [])), None) if kin else None
+
+    def states(self, entry):
+        place = (entry.get("look") or {}).get("path")
+        if not place or (entry.get("kin") or {}).get("count", 0) > 1:
+            return []
+        known, found = {entry.get("name"), *(look["name"] for look in entry.get("also") or ())}, []
+        for item in self.items:
+            if item is not entry and (item.get("look") or {}).get("path") == place and item.get("role") == entry.get("role") and item.get("name") not in known \
+                    and site_of(item.get("page_url") or "") == site_of(entry.get("page_url") or "") and item.get("frames", []) == entry.get("frames", []):
+                known.add(item["name"])
+                found.append(item)
+        return found[:3]
+
+    def alike(self, entry):
+        kin = (entry.get("kin") or {}).get("css")
+        return [item for item in self.items if not self.is_family(item) and (item.get("kin") or {}).get("css") == kin and item.get("page_url") == entry.get("page_url")
+                and item.get("frames", []) == entry.get("frames", [])] if kin else []
+
+    def gather_alike(self, entry, name):
+        nodes = self.alike(entry)
+        first = min(nodes, key=lambda node: (node.get("parent") != entry.get("parent"), node["order"]))
+        parent, order = first.get("parent"), first["order"]
+        self._remember()
+        frames = {"frames": entry["frames"]} if entry.get("frames") else {}
+        spec = {"kind": "css", "value": entry["kin"]["css"], "many": True, **frames}
+        home = {**{key: copy.deepcopy(entry[key]) for key in ("page_url", "page_title", "site_key", "site_url", "site_title") if key in entry}, **frames, "id": new_id(), "role": FAMILY, "kind": FAMILY, "tag": "",
+                "name": name, "attributes": {}, "kin": dict(entry["kin"]), "locators": [spec], "candidates": [{**spec, "health": {"count": entry["kin"]["count"], "unique": True}}],
+                "visible": True, "present": True, "enabled": True, "seen_visible": True, "parent": parent, "order": order}
+        home["variable"] = self._variable(parent, home)
+        self.items.append(home)
+        self._insert(home, parent, order)
+        self._arrange([*nodes], home["id"])
+        self._arrange(self.children(parent), parent)
+        self._index()
+        return home
 
     def _place(self, entry, path):
         parent = None
@@ -408,14 +464,32 @@ class WebCatalog:
 
     def ancestors(self, identifier):
         chain = []
-        while identifier in self.groups:
-            group = self.groups[identifier]
+        while group := self.groups.get(identifier) or identifier and next((item for item in self.items if item["id"] == identifier), None):
             chain.insert(0, group)
             identifier = group.get("parent")
         return chain
 
     def path_of(self, node):
         return self.ancestors(node.get("parent"))
+
+    def told_apart(self, paged=False):
+        same, names = {}, {}
+        for item in self.items:
+            same.setdefault((folded(display_name(item)), item.get("page_url") if paged else ""), []).append(item)
+        for items in same.values():
+            if len(items) < 2:
+                continue
+            routes = {item["id"]: self.path_of(item) for item in items}
+            words = {}
+            for item in items:
+                near, far = ([display_name(group) for group in reversed(routes[item["id"]]) if (group.get("kind") in {"page", "site"}) is wide] for wide in (False, True))
+                words[item["id"]] = dict.fromkeys(word for word in (*near, *heading_above(item), *far) if not same_name(word, display_name(item)))
+            shared = Counter(word for found in words.values() for word in found)
+            items.sort(key=lambda item: [node["order"] for node in (*routes[item["id"]], item)])
+            for number, item in enumerate(items, 1):
+                word = next((word for word in words[item["id"]] if shared[word] == 1), "")
+                names[item["id"]] = f"{display_name(item)} · {word}" if word else f"{display_name(item)} {number}"
+        return names
 
     def descendants(self, node):
         branches, stack, found = self.tree(), [node["id"]], []
@@ -478,7 +552,9 @@ class WebCatalog:
         index = siblings.index(group)
         self._remember()
         self._arrange([*siblings[:index], *self.children(group["id"]), *siblings[index + 1:]], parent)
-        del self.groups[group["id"]]
+        if self.groups.pop(group["id"], None) is None:
+            self.items = [item for item in self.items if item is not group]
+            self._index()
 
     def sort(self, parent=None):
         siblings = self.children(parent)
@@ -503,7 +579,7 @@ class WebCatalog:
         self._remember()
         looks = [{"name": node.get("name") or "", "locators": [spec for spec in node.get("locators") or () if not spec.get("fragile")][:2] or list(node.get("locators") or ())[:1]}
                  for node in nodes]
-        title = both([display_name(node) for node in nodes])
+        title = both([display_name(node) for node in nodes[:2]])
         fresh = {node["id"]: keep_own({**copy.deepcopy(node), "also": [look for place, look in enumerate(looks) if place != index]}) for index, node in enumerate(nodes)}
         fresh[nodes[0]["id"]]["custom_name"] = title
         gone = {node["id"] for node in nodes[1:]} - {node["id"] for node in kept}
@@ -530,7 +606,7 @@ class WebCatalog:
     def can_move(self, node, target, where):
         if target is None:
             return where == "into"
-        if node is target or where == "into" and not self.is_group(target):
+        if node is target or where == "into" and not self.is_group(target) and not self.is_family(target):
             return False
         destination = target["id"] if where == "into" else target.get("parent")
         return all(group["id"] != node["id"] for group in self.ancestors(destination))
@@ -593,7 +669,7 @@ class WebCatalog:
 
     def _restore(self, state):
         known = {item["id"] for item in state["items"]}
-        scanned = [] if state.get("whole") else [item for item in self.items if item["id"] not in known and fingerprint(item) not in state["deleted"]]
+        scanned = [] if state.get("whole") else [item for item in self.items if item["id"] not in known and not self.is_family(item) and fingerprint(item) not in state["deleted"]]
         variables = {node["id"]: node.get("variable") or "" for node in self.groups.values()}
         current = self.groups
         self.groups = {key: dict(group) for key, group in state["groups"].items()}
@@ -614,6 +690,11 @@ class WebCatalog:
             item.update(state["layout"][item["id"]])
         self.items = [*state["items"], *scanned]
         self.deleted = set(state["deleted"])
+        known = {*self.groups, *(item["id"] for item in self.items)}
+        for item in self.items:
+            if item.get("parent") and item["parent"] not in known:
+                item["parent"] = self._place(item, group_path(item))
+                item["order"] = self._next_order(item["parent"])
         self._index()
 
     def undo(self):
@@ -662,7 +743,7 @@ class WebCatalog:
         return [change for change in changes if change[1] != change[2]]
 
     def _prefix(self, parent):
-        return next((group["variable"] + "." for group in reversed(self.ancestors(parent)) if group.get("variable")), "")
+        return next((group["variable"] + "." for group in reversed(self.ancestors(parent)) if group.get("variable") and self.is_group(group)), "")
 
     def _without_variable(self, node):
         old = node.get("variable")
@@ -678,7 +759,7 @@ class WebCatalog:
         return [(node, old, ""), *inner]
 
     def follows_name(self, node):
-        return self.is_group(node) and (bool(node.get("variable")) or node.get("kind") == "site")
+        return self.is_family(node) or self.is_group(node) and (bool(node.get("variable")) or node.get("kind") == "site")
 
     def variable_from_name(self, node):
         base = self._prefix(node.get("parent"))
@@ -761,8 +842,9 @@ class WebCatalog:
             if parent is not None:
                 group["parent"] = None
         self.items = [map_routes(entry, convert_url) for entry in entries]
+        homes = {*self.groups, *(item["id"] for item in self.items if self.is_family(item) and isinstance(item.get("kin"), dict))}
         for index, node in enumerate(self._nodes()):
-            if node.get("parent") not in self.groups:
+            if node.get("parent") not in homes or node.get("parent") == node["id"]:
                 node["parent"] = None
             if type(node.get("order")) is not int:
                 node["order"] = index

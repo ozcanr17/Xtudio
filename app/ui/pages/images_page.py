@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
-from app.projects.image_store import (checked_name, delete_image, delete_region, is_dynamic, picture_path, records, region_choices, region_place, region_text,
+from app.projects.image_store import (checked_name, delete_image, delete_region, is_dynamic, looks_of, offsets_of, picture_path, records, region_choices, region_place, region_text,
                                       search_screen, show_region, usages)
 from app.projects.sound_store import SOUNDS, delete_sound, samples_of
 from app.language import folded, tr
@@ -22,12 +22,14 @@ from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT, 
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
+from app.ui.steps.look_row import LookRow
 from app.ui.steps.operation_form import FlowLayout
 from app.ui.components.placement import explain_with
 from app.ui.components.preview import framed, paint_plus, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
 from app.ui.components.sheet import ask, choose
 from app.ui.components.player import Player
+from app.ui.components.slide import VolumeControl
 from app.ui.components.sound_view import SoundWave
 from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import GlideRow, Menu, Splitter, blank_page, button, combo, glyph_button, heading, muted, set_flag
@@ -290,7 +292,8 @@ class ImagesPage(QWidget):
         visual.setSpacing(8)
         self.picture = OffsetPicture()
         self.picture.changed.connect(self.offset_picked)
-        visual.addWidget(self.picture, 1)
+        self.looks = LookRow(lambda: self.studio, self.picture, self.announce, lambda: self.show_picture(False), self.apply)
+        visual.addWidget(self.looks, 1)
         aim = QHBoxLayout()
         aim.setSpacing(8)
         aim.addWidget(muted(tr("Tıklama noktası")))
@@ -478,7 +481,8 @@ class ImagesPage(QWidget):
         layout.setSpacing(12)
         self.sound_title = ElidedLabel("")
         self.play_btn = button(tr("Dinle"), self.play, outline=True, glyph="run")
-        self.head(layout, self.sound_title, (self.play_btn, button(tr("Yeniden kaydet"), self.retake, glyph="audio"), glyph_button("trash", tr("Sesi sil"), self.delete)))
+        self.volume = VolumeControl(self.player)
+        self.head(layout, self.sound_title, (self.volume, self.play_btn, button(tr("Yeniden kaydet"), self.retake, glyph="audio"), glyph_button("trash", tr("Sesi sil"), self.delete)))
         self.sound_note = muted("")
         self.sound_note.setWordWrap(True)
         layout.addWidget(self.sound_note)
@@ -561,6 +565,8 @@ class ImagesPage(QWidget):
                     row.setIcon(icon("audio", colors()["muted"], size=scaled(18)))
                 else:
                     row.setSizeHint(QSize(0, scaled(50)))
+                    if len(looks_of(item)) > 1:
+                        row.setText(f"{name} ({len(looks_of(item))})")
                     if path := picture_path(self.project, item):
                         row.setIcon(QIcon(framed(thumbnail(path, 64, 40))))
                 self.list.addItem(row)
@@ -636,8 +642,9 @@ class ImagesPage(QWidget):
         record = {**self.record, **self.edits}
         self.title.set_text(record.get("name") or record.get("key", ""))
         self.usage.set_text(self.used_text())
-        offset = record.get("offset") or (0, 0)
-        self.picture.show_image(picture_path(self.project, record), offset)
+        self.looks.show_looks(self.relative)
+        offset = offsets_of(record).get(self.looks.chosen, (0, 0))
+        self.picture.show_image(self.looks.path(), offset)
         controls = (self.match, self.region, self.ambiguity, self.strategy, self.scales, *self.offsets)
         blockers = [QSignalBlocker(control) for control in controls]
         self.name.setText(self.title.full)
@@ -792,7 +799,10 @@ class ImagesPage(QWidget):
         offset = [field.value() for field in self.offsets]
         self.picture.offset = tuple(offset)
         self.picture.update()
-        self.edit(offset=offset)
+        if self.looks.place:
+            self.edit(offsets={**(self.edits.get("offsets") or self.record.get("offsets") or {}), self.looks.chosen: offset})
+        else:
+            self.edit(offset=offset)
 
     def take(self):
         if self.folder == REGIONS:
@@ -831,7 +841,9 @@ class ImagesPage(QWidget):
         self.apply()
         self.quiet()
         relative, record = self.relative, self.record
-        if record and self.studio.retake(relative, record):
+        if record and self.folder == IMAGES:
+            self.looks.take(self.looks.chosen)
+        elif record and self.studio.retake(relative, record):
             self.studio.inspector.resources_changed.emit()
             self.refresh(relative)
 

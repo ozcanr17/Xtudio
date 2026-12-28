@@ -23,8 +23,8 @@ Bu maddeler `tests/test_project_format.py` ile her sürümde denenir. Test, `tes
 | `objects/web/` | Testlerde kullanılan web nesneleri |
 | `objects/windows/` | Testlerde kullanılan Windows nesneleri |
 | `objects/vision/` | Eski görsel nesneler. Yeni görseller `images/` içindedir |
-| `configuration/web_catalog.json` | Nesneler ekranındaki ağaç: siteler, sayfalar, gruplar, değişken adları ve sayfa bilgileri |
-| `images/` | Görseller: her görselin resmi ve ayarları (`.json`) |
+| `configuration/web_catalog.json` | Nesneler ekranındaki ağaç: siteler, sayfalar, gruplar, değişken adları ve sayfa bilgileri. Benzerler grubu `role: family` olan bir nesnedir, seçicisinde `many: true` bulunur. `look` düğmenin sayfadaki yerini ve simgesini, `kin` benzerlerini bulan seçiciyi tutar |
+| `images/` | Görseller: her görselin resmi ve ayarları (`.json`). Görsel grubunun öbür görselleri `alternatives` listesinde, onların tıklama noktaları `offsets` içindedir |
 | `regions/` | Ekranda aranacak bölgeler |
 | `sounds/` | Bilgisayardan kaydedilen sesler: her sesin `.wav` dosyası ve ayarları (`.json`). Eski projelerde ilk ses kaydedilince oluşur |
 | `variables/` | `variables/global.json` ortak değişkenler, `variables/environments/` ortamlara göre değişkenler |

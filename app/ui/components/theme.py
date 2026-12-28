@@ -222,6 +222,7 @@ def stylesheet(chosen=""):
     QFrame[divider="true"] {{ background: {c['line']}; border: 0; }}
     QFrame[sheet="true"] {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 14px; }}
     QFrame[sheet="true"] QColorDialog {{ background: {c['panel']}; }}
+    QFrame[naming="true"] {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 12px; }}
     QFrame[group="plain"] {{ background: {c['bg']}; border: 0; border-radius: 10px; }}
     QFrame[group="error"] {{ background: {c['error_bg']}; border: 0; border-radius: 10px; }}
     QFrame[group="success"] {{ background: {c['success_bg']}; border: 0; border-radius: 10px; }}
@@ -294,6 +295,8 @@ def stylesheet(chosen=""):
     QPushButton[quiet="true"]:disabled {{ background: transparent; border-color: transparent; }}
     QPushButton:focus {{ border-color: {c['focus']}; }}
     QPushButton[glyph="true"] {{ min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0; }}
+    QPushButton[side="true"] {{ background: {c['surface']}; min-width: 34px; max-width: 34px; min-height: 44px; max-height: 2000px; }}
+    QPushButton[side="true"]:hover {{ background: {c['hover']}; }}
     QPushButton[tool="true"] {{ background: {c['surface']}; min-width: 28px; max-width: 28px; }}
     QPushButton[tool="true"]:hover {{ background: {c['hover']}; }}
     QPushButton[tool="true"]:disabled {{ background: transparent; border-color: transparent; }}

@@ -34,9 +34,9 @@ class ElidedLabel(Tipped, QLabel):
         else:
             super().mousePressEvent(event)
 
-    def __init__(self, text=""):
+    def __init__(self, text="", cut=Qt.TextElideMode.ElideRight):
         super().__init__()
-        self.full = ""
+        self.full, self.cut = "", cut
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         self.set_text(text)
@@ -49,7 +49,7 @@ class ElidedLabel(Tipped, QLabel):
         self.fit()
 
     def fit(self):
-        self.setText(self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideRight, max(24, self.width())))
+        self.setText(self.fontMetrics().elidedText(self.full, self.cut, max(24, self.width())))
 
     def sizeHint(self):
         size = super().sizeHint()

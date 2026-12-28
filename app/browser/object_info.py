@@ -1,5 +1,6 @@
 from urllib.parse import urlsplit
 
+from automation.listing import counted_text, counts, listed, told
 from automation.operations import element_type
 from app.language import tr
 
@@ -35,7 +36,11 @@ def rows(entry, info=None):
         value = data.get("value")
         value = tr("Boş") if value == "" else "" if value is None else str(value)
     options = data.get("options") or []
-    if media:
+    if kind == "benzerler":
+        items = data.get("list")
+        result = [(tr("Şu an sayfada"), tr("{} tane", (entry.get("kin") or {}).get("count", 0) if items is None else len(items))),
+                  (tr("Renklere göre"), counted_text(counts(items)) if items else ""), (tr("Yazıları"), listed(map(told, items)) if items else "")]
+    elif media:
         state = tr("Bitti") if media["ended"] else tr("Duraklatıldı") if media["paused"] else tr("Oynatılıyor")
         result = [(tr("Oynatma"), state), (tr("Konum"), tr("{} / {} saniye", seconds(media['time']), seconds(media['duration']))),
                   (tr("Ses düzeyi"), f"%{round(media['volume'] * 100)}" + (tr(" · sessize alındı") if media["muted"] else "")),

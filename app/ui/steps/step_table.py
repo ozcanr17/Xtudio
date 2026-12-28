@@ -26,17 +26,41 @@ FOLDS = {"open": "expand", "closed": "right"}
 
 
 class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold", "marks", "aside")
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold", "marks", "aside", "lead", "wait")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold="", marks=(), aside=""):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold="", marks=(), aside="", lead="", wait=""):
         self.text, self.glyph, self.color, self.strong = " ".join(str(text).splitlines()), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
         self.tone, self.dim, self.level, self.guide, self.fold, self.marks = tone, dim, level, guide, fold, marks
-        self.aside = aside
+        self.aside, self.lead, self.wait = aside, lead, wait
 
     def data(self):
         return tuple(getattr(self, name) for name in self.__slots__)
+
+
+def strong_font(font):
+    result = QFont(font)
+    result.setWeight(STRONG)
+    return result
+
+
+def wait_font(font):
+    result = QFont(font)
+    result.setWeight(QFont.Weight.Normal)
+    return result
+
+
+def points_on(cell):
+    return bool(cell.lead) and bool(cell.swatch or cell.picture or cell.text and not cell.text.startswith("→"))
+
+
+def lead_width(font, cell):
+    return QFontMetrics(strong_font(font)).horizontalAdvance(cell.lead) + scaled(28 if points_on(cell) else 10) if cell.lead else 0
+
+
+def wait_width(font, cell):
+    return QFontMetrics(wait_font(font)).horizontalAdvance(cell.wait) + scaled(12) if cell.wait else 0
 
 
 def note_text(note):
@@ -140,6 +164,28 @@ class StepDelegate(SelectionDelegate):
             if cell.fold in FOLDS:
                 draw_icon(painter, FOLDS[cell.fold], palette["text"], inner.left() - scaled(2), inner, scaled(16))
             inner.setLeft(inner.left() + scaled(FOLD))
+        if cell.lead:
+            painter.setFont(strong_font(font) if cell.strong else font)
+            painter.setPen(QColor(palette[cell.color]))
+            painter.drawText(inner, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, painter.fontMetrics().elidedText(cell.lead, Qt.TextElideMode.ElideRight, inner.width()))
+            painter.setFont(font)
+            start = inner.left() + lead_width(font, cell)
+            if points_on(cell) and start < inner.right():
+                draw_icon(painter, "right", palette["muted"], start - scaled(20), inner, scaled(12))
+            inner.setLeft(start)
+            if inner.width() < scaled(18):
+                return
+        if cell.wait:
+            width, used = wait_width(font, cell), QFontMetrics(strong_font(font) if cell.strong and not cell.lead else font).horizontalAdvance(cell.text)
+            left = min(inner.left() + (used + scaled(12) if cell.text else 0), max(inner.left(), inner.right() - width + scaled(12)))
+            painter.setFont(wait_font(font))
+            painter.setPen(QColor(palette["next"]))
+            painter.drawText(QRect(left, inner.top(), inner.right() - left, inner.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                             painter.fontMetrics().elidedText(cell.wait, Qt.TextElideMode.ElideRight, max(0, inner.right() - left)))
+            painter.setFont(font)
+            inner.setRight(left - (scaled(8) if cell.text else 0))
+            if not cell.text and not cell.swatch and not cell.picture:
+                return
         if cell.swatch:
             width, height = scaled(34), scaled(18)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -167,7 +213,7 @@ class StepDelegate(SelectionDelegate):
             size = scaled(15)
             draw_icon(painter, mark, palette["muted"], inner.right() - size - scaled(4), inner, size)
             inner.setRight(inner.right() - size - scaled(12))
-        lines = [(cell.text, cell.color, cell.strong)] + ([(cell.sub, "muted", False)] if cell.sub else [])
+        lines = [(cell.text, cell.color, cell.strong and not cell.lead)] + ([(cell.sub, "muted", False)] if cell.sub else [])
         height = painter.fontMetrics().height() + 2
         y = inner.center().y() - height * len(lines) // 2 + 1
         for text, color, strong in lines:
@@ -327,6 +373,8 @@ class StepTable(QTableWidget):
 
     def picture_at(self, point):
         cell, inner = self.cell_at(point)
+        if cell:
+            inner.setLeft(inner.left() + lead_width(self.font(), cell))
         return cell.picture if cell and cell.picture and cell_picture(cell.picture, inner)[1].contains(point) else ""
 
     def cell_at(self, point):
@@ -525,12 +573,12 @@ class StepTable(QTableWidget):
         self.fit_rows()
 
     def need(self, cell, column):
-        if cell.badge or cell.swatch or not (cell.text or cell.glyph):
+        if cell.badge or cell.swatch or not (cell.text or cell.glyph or cell.lead or cell.wait):
             return 0
         cell = self.placed(cell, column)
         font = QFont(self.font())
         font.setWeight(STRONG if cell.strong else WEIGHT)
-        width = QFontMetrics(font).horizontalAdvance(cell.text) + scaled(8 if column else self.gutter) + scaled(10)
+        width = QFontMetrics(font).horizontalAdvance(cell.text) + lead_width(font, cell) + wait_width(font, cell) + scaled(8 if column else self.gutter) + scaled(10)
         width += cell.level * scaled(LEVEL) + (scaled(FOLD) if cell.fold else 0) + (scaled(26) if cell.glyph else 0)
         return width + (scaled(44) if cell.picture and cell.beside else 0)
 
@@ -623,7 +671,7 @@ class StepTable(QTableWidget):
     def fill_row(self, row, cells, note):
         for column, cell in enumerate(cells):
             item, data = self.item(row, column), cell.data()
-            text = "\n".join(part for part in (cell.swatch, cell.text, cell.sub) if part)
+            text = "\n".join(part for part in (cell.lead, cell.swatch, cell.text, cell.wait, cell.sub) if part)
             if item is None:
                 item = table_cell(cell.text)
                 self.setItem(row, column, item)

@@ -150,6 +150,7 @@ class StudioPreferences(SidePage):
         sizes = [(size, tr("{} (normal)", size) if size == FONT_SIZE else str(size)) for size in FONT_SIZES]
         self.size_of_text = self.select(column, tr("Yazı boyutu"), sizes, font_size())
         self.size_of_text.setToolTip(tr("Yeni boyut, Xtudio yeniden açılınca görünür."))
+        self.choice(column, "start_with", tr("Xtudio nasıl açılsın?"))
         self.autosave = QCheckBox(tr("Test ve belge değişikliklerini otomatik kaydet"))
         self.autosave.setChecked(self.settings.value("autosave", True, type=bool))
         column.addWidget(self.autosave)

@@ -14,7 +14,7 @@ from automation.actions import ACTIONS
 from app.language import tr
 from app.ui.components.buttons import Button
 from app.ui.components.delegates import SelectionDelegate
-from app.ui.components.placement import Tipped, keep_inside, offer_tip
+from app.ui.components.placement import Tipped, guard_popup, keep_inside, offer_tip
 from app.ui.components.keys import key_text
 from app.ui.components.theme import MONO_FAMILIES, colors, font_size, icon, scaled, smooth_font
 
@@ -41,6 +41,7 @@ class Menu(QMenu):
         super().showEvent(event)
         if self.parentWidget():
             keep_inside(self, self.parentWidget())
+        guard_popup()
 
     def event(self, event):
         if event.type() == QEvent.Type.ToolTip and self.toolTipsVisible():
@@ -278,6 +279,7 @@ class Combo(Tipped, QComboBox):
         if self.count():
             super().showPopup()
             keep_inside(self.view().window(), self)
+            guard_popup()
 
     def eventFilter(self, watched, event):
         field = self.lineEdit()

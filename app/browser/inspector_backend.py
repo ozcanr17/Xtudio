@@ -142,7 +142,7 @@ class InspectorWorker:
                 self.scratch = tempfile.TemporaryDirectory(prefix="rpa-inspect-")
                 Project.create(self.scratch.name, tr("Deneme"))
             project = Project(self.scratch.name)
-        definition = {key: payload[key] for key in ("engine", "locator", "alternatives", "reach") if key in payload}
+        definition = {key: payload[key] for key in ("engine", "locator", "alternatives", "reach", "look") if key in payload}
         web = payload["engine"] == "web"
         runtime = Runtime(project, web_session=self.web.web if web and self.web else None)
         action, params, config = payload["action"], dict(payload["params"]), None

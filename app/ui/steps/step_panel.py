@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from app.projects.image_store import looks_of
 from app.projects.project import new_step, read_json
 from app.browser.web_catalog import display_name
 from app.projects.sites import current_site, filled, page_at, site_of, values_of
@@ -30,7 +31,8 @@ from app.ui.steps.step_clipboard import embedded
 from app.ui.steps.step_dialog import called, target_options
 from app.ui.components.passwords import home_of
 from app.ui.components.placement import explain_with, keep_inside
-from app.ui.components.preview import ImagePreview
+from app.ui.components.preview import ImagePreview, PictureStage
+from app.ui.steps.look_row import LookRow
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
 from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import GlideRow, button, combo, glyph_button, heading, muted, set_flag, way_button
@@ -54,11 +56,11 @@ Place = namedtuple("Place", "url near tested")
 
 
 class Choice:
-    __slots__ = ("key", "label", "kind", "engine", "entry", "target", "url")
+    __slots__ = ("key", "label", "kind", "engine", "entry", "target", "url", "shown")
 
-    def __init__(self, key, label, kind, engine="", entry=None, target="", url=""):
+    def __init__(self, key, label, kind, engine="", entry=None, target="", url="", shown=""):
         self.key, self.label, self.kind, self.engine = key, label, kind, engine
-        self.entry, self.target, self.url = entry, target, url
+        self.entry, self.target, self.url, self.shown = entry, target, url, shown or label
 
 
 def cleaned(name):
@@ -74,6 +76,11 @@ def section(title):
     top.addWidget(heading(title), 1)
     layout.addLayout(top)
     return box, layout, top
+
+
+def pressable(label, control):
+    label.setCursor(Qt.CursorShape.PointingHandCursor)
+    label.clicked.connect(control.click)
 
 
 def change_button(callback, hint):
@@ -170,6 +177,8 @@ class StepPanel(QFrame):
         around = QVBoxLayout(self.object_box)
         around.setContentsMargins(0, 0, 0, 0)
         around.setSpacing(0)
+        around.addWidget(caption := heading(tr("Neyin üzerinde?")))
+        caption.setContentsMargins(16, 13, 16, 0)
         self.ways = QWidget()
         ways = QHBoxLayout(self.ways)
         ways.setContentsMargins(12, 10, 12, 10)
@@ -179,11 +188,12 @@ class StepPanel(QFrame):
         self.capture_btn = way_button("capture", tr("Ekrandan"), tr("Ekrandan görsel al: ekran donar, aranacak parçayı çerçevelersin."), lambda: self.use_image(self.inspector.studio.take_pattern(*self.lost_image())))
         self.file_btn = way_button("open", tr("Dosyadan"), tr("Dosyadan seç: bilgisayarındaki bir görseli kullan. Adım onu ekranda arar."), lambda: self.use_image(self.inspector.studio.choose_pattern(*self.lost_image())))
         for control in (self.pick_btn, self.list_btn, self.capture_btn, self.file_btn):
-            control.setVisible(control is self.list_btn or self.inspector is not None)
             ways.addWidget(control)
+            if control is not self.list_btn and self.inspector is None:
+                control.hide()
         self.chosen_box = QWidget()
         content = QVBoxLayout(self.chosen_box)
-        content.setContentsMargins(16, 12, 16, 12)
+        content.setContentsMargins(16, 10, 16, 13)
         content.setSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(9)
@@ -198,16 +208,21 @@ class StepPanel(QFrame):
         self.object_btn = change_button(lambda: self.show_ways(not self.changing_object), tr("Bu adımın nesnesini veya görselini değiştir"))
         row.addWidget(self.object_btn)
         content.addLayout(row)
-        self.picture = ImagePreview()
+        pressable(self.chosen, self.object_btn)
+        self.picture = PictureStage()
         shown = QVBoxLayout()
         shown.setSpacing(4)
-        shown.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignLeft)
         self.image_btn = button(tr("Görsel ayarları"), lambda: self.settings_requested.emit(self.choice.target), quiet=True, glyph="settings")
         self.image_btn.setToolTip(tr("Görünen adı, tıklama noktasını ve eşleşme yüzdesini Depo ekranında değiştir."))
+        self.looks = LookRow(lambda: self.inspector.studio, self.picture, self.show_chosen_looks, self.show_chosen_looks)
+        shown.addWidget(self.looks)
         content.addLayout(shown)
         self.drop_btn = button("", self.clear_step, quiet=True, glyph="close")
         self.drop_btn.setToolTip(tr("Adımı boşaltır, bütün işlemler yeniden seçilebilir. Vazgeç dersen eski hâline döner."))
-        shown.addWidget(self.image_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.looks.tools.insertWidget(1, self.image_btn)
+        self.looks.remove_btn.setText("")
+        self.looks.remove_btn.setToolTip(tr("Gruptan çıkar"))
+        self.looks.remove_btn.setAccessibleName(tr("Gruptan çıkar"))
         self.drop_box = QWidget()
         dropping = QHBoxLayout(self.drop_box)
         dropping.setContentsMargins(8, 0, 16, 10)
@@ -267,7 +282,8 @@ class StepPanel(QFrame):
         capture.setToolTip(tr("Ekran donar, aranacak parçayı çerçevelersin. Adım o görseli ekranda bulur ve işlemi üzerinde yapar."))
         row.addWidget(capture, 1)
         row.addWidget(button(tr("Dosyadan seç"), lambda: use(self.inspector.studio.choose_pattern()), glyph="open"), 1)
-        holder.setVisible(self.inspector is not None)
+        if self.inspector is None:
+            holder.hide()
         return holder
 
     def adopt(self, relative):
@@ -323,6 +339,7 @@ class StepPanel(QFrame):
         row.addWidget(self.current, 1)
         self.current_btn = change_button(lambda: self.unfold(not self.choosing), tr("Bu adımda yapılacak işlemi değiştir"))
         row.addWidget(self.current_btn)
+        pressable(self.current, self.current_btn)
         content.addWidget(self.current_box)
         self.picker = OperationPicker()
         self.picker.chosen.connect(self.choose)
@@ -336,7 +353,7 @@ class StepPanel(QFrame):
         layout.addWidget(line())
 
     def build_parameters(self, layout):
-        self.settings_box, content, _ = section(tr("Değerler"))
+        self.settings_box, content, _ = section(tr("Ayrıntılar"))
         box = self.settings_box
         self.target_box = QWidget()
         target = QVBoxLayout(self.target_box)
@@ -571,19 +588,20 @@ class StepPanel(QFrame):
             images = self.catalog("images")
         except ValueError:
             objects = images = []
-        entries = []
+        entries, apart = [], catalog.told_apart() if catalog else {}
+        apart.update({entry["project_id"]: apart[entry["id"]] for entry in (catalog.items if catalog else ()) if entry["id"] in apart and entry.get("project_id")})
         for _, item in objects:
             if item["engine"] in {"web", "windows"}:
                 entry = item.get("metadata") or {}
                 saved.add(item["id"])
                 entries.append(Choice(item["id"], entry.get("name") or item.get("name") or item["key"], type_label(entry),
-                                      item["engine"], entry, item["id"]))
+                                      item["engine"], entry, item["id"], shown=apart.get(item["id"], "")))
         for entry in catalog.items if catalog else ():
             if entry.get("locators") and entry.get("project_id") not in saved:
-                entries.append(Choice(entry["id"], display_name(entry), type_label(entry), "web", entry))
-        entries += [Choice(f'images.{item["key"]}', item.get("name") or item["key"], tr("Görsel deseni"), "vision", {}, f'images.{item["key"]}')
+                entries.append(Choice(entry["id"], display_name(entry), type_label(entry), "web", entry, shown=apart.get(entry["id"], "")))
+        entries += [Choice(f'images.{item["key"]}', item.get("name") or item["key"], tr("Görsel grubu") if len(looks_of(item)) > 1 else tr("Görsel"), "vision", {}, f'images.{item["key"]}')
                     for _, item in images]
-        return result + sorted(entries, key=lambda choice: alphabetic(choice.label))
+        return result + sorted(entries, key=lambda choice: alphabetic(choice.shown))
 
     def refresh(self):
         try:
@@ -598,9 +616,9 @@ class StepPanel(QFrame):
             self.choices = {choice.key: choice for choice in choices}
             self.items = {}
             for choice in choices:
-                item = QTreeWidgetItem([choice.label, choice.kind])
+                item = QTreeWidgetItem([choice.shown, choice.kind])
                 item.setData(0, ROLE, choice.key)
-                item.setToolTip(0, choice.label)
+                item.setToolTip(0, choice.shown)
                 self.items[choice.key] = item
             self.captions = []
             for title, keys in self.by_site(choices):
@@ -638,7 +656,7 @@ class StepPanel(QFrame):
         found = 0
         for key, item in self.items.items():
             choice = self.choices[key]
-            text = folded(f"{choice.label} {choice.kind} {(choice.entry or {}).get('variable', '')} {self.site(choice)}")
+            text = folded(f"{choice.shown} {choice.kind} {(choice.entry or {}).get('variable', '')} {self.site(choice)}")
             visible = all(word in text for word in words)
             item.setHidden(not visible)
             found += visible
@@ -683,7 +701,7 @@ class StepPanel(QFrame):
             self.list.setCurrentItem(item)
             if item:
                 self.list.scrollToItem(item)
-        label, kind = (self.choice.label, self.choice.kind) if self.choice and self.choice.key else (tr("Nesne seçilmedi"), "")
+        label, kind = (self.choice.shown, self.choice.kind) if self.choice and self.choice.key else (tr("Nesne seçilmedi"), "")
         self.chosen.set_text(label)
         self.chosen_kind.setText(kind)
         image = bool(self.choice) and self.choice.engine == "vision"
@@ -691,8 +709,20 @@ class StepPanel(QFrame):
         self.drop_btn.setText(tr("Görseli kaldır") if image else tr("Nesneyi kaldır"))
         self.image_btn.setVisible(bool(self.choice) and self.choice.engine == "vision" and self.choice.key != "missing" and self.inspector is not None)
         self.picture.show_path(picture_of({"target": self.choice.target, SOURCE: (self.saved or {}).get(SOURCE)}, self.project) if self.choice and self.choice.engine == "vision" else "")
+        self.show_chosen_looks()
         name = "page" if self.choice and self.choice.url else TYPES[element_type(self.choice.entry or {})][1] if kind else "target"
         self.chosen_icon.setPixmap(icon_pixmap(name, colors()["focus" if kind else "faint"], 17))
+
+    def show_chosen_looks(self):
+        relative = ""
+        if self.inspector and self.project and self.choice and self.choice.engine == "vision" and self.choice.key != "missing":
+            try:
+                relative = self.project.lookup("images", self.choice.target.removeprefix("images."))[0]
+            except (OSError, ValueError):
+                relative = ""
+        self.looks.show_looks(relative)
+        if relative:
+            self.picture.show_path(self.looks.path())
 
     def resolve(self, step):
         target = step.get("target")

@@ -1,14 +1,55 @@
+import ctypes
+import os
+import sys
+from ctypes import wintypes
 from functools import lru_cache
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QFontMetricsF, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import QLabel, QMenu
+from PySide6.QtWidgets import QApplication, QLabel, QMenu
 from shiboken6 import isValid
 
 from app.ui.components.theme import colors
 
 TIP_WIDTH, TIP_LINES, MARGIN = 380, 6, 6
+POPUP_BEAT, GUARDS = 150, []
 TIP_WAIT, TIP_LIFE, TIP_SLACK = 1300, 15000, 6
+
+
+class PopupGuard(QObject):
+    def __init__(self):
+        super().__init__(QGuiApplication.instance())
+        self.ours, self.timer = False, QTimer(self, interval=POPUP_BEAT, timeout=self.look)
+
+    def begin(self):
+        self.ours = in_front()
+        self.timer.start()
+
+    def look(self):
+        popup = QApplication.activePopupWidget()
+        if popup is None:
+            self.timer.stop()
+        elif in_front():
+            self.ours = True
+        elif self.ours:
+            while popup is not None:
+                popup.close()
+                popup = following if (following := QApplication.activePopupWidget()) is not popup else None
+
+
+def in_front():
+    if sys.platform != "win32":
+        return QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive
+    owner, user = wintypes.DWORD(), ctypes.windll.user32
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetWindowThreadProcessId(wintypes.HWND(user.GetForegroundWindow()), ctypes.byref(owner))
+    return owner.value == os.getpid()
+
+
+def guard_popup():
+    if not GUARDS or not isValid(GUARDS[0]):
+        GUARDS[:] = [PopupGuard()]
+    GUARDS[0].begin()
 
 
 def owner_window(widget):

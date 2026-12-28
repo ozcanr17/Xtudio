@@ -140,8 +140,12 @@ def record_name(item):
 
 
 def catalog_names(project):
+    from app.browser.web_catalog import WebCatalog
+    found = {}
     try:
         document = read_json(project.path("configuration/web_catalog.json"))
-        return {entry["id"]: entry["custom_name"] for entry in document["entries"] if entry.get("custom_name")}
+        found.update((entry["id"], entry["custom_name"]) for entry in document["entries"] if entry.get("custom_name"))
+        found.update(WebCatalog.from_document(document).told_apart(True))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
+        pass
+    return found

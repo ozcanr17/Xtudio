@@ -208,6 +208,7 @@
         if (style.clip !== 'auto' && /rect\(\s*0px,\s*0px,\s*0px,\s*0px\)/.test(style.clip)) return false;
         return el.getClientRects().length > 0 && style.visibility === 'visible';
     }
+    const pageLook = __PAGE_LOOK__;
     const custom = new WeakMap();
     function roots() {
         const found = [document];
@@ -579,6 +580,45 @@
         });
         return known.get(text) > 1 ? 2 : undefined;
     }
+    const naming = /^(?:id|data-(?:[\w-]*-)?(?:id|testid|key|sku|asin|code))$/;
+    const tinted = /(?:^|[-_])(?:red|green|blue|yellow|orange|purple|pink|gray|grey|kirmizi|mavi|yesil|sari|turuncu|mor|danger|success|warning|info|primary|secondary|error|critical|normal|alarm|alert|new|unread|even|odd|first|last)(?:$|[-_\d])/i;
+    const stemOf = value => value.replace(/\d+/g, '#');
+    function serialOf(node) {
+        const mark = Array.from(node.attributes).find(item => naming.test(item.name) && /\d/.test(item.value));
+        return mark && {name:mark.name, stem:stemOf(mark.value), lead:/^\D*/.exec(mark.value)[0]};
+    }
+    function peersOf(parent) {
+        return noted(parent, 'kin', () => {
+            const known = {serial:new Map(), named:new Map(), bare:new Map()};
+            const count = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+            for (const child of parent.children) {
+                const serial = serialOf(child), names = lastingClasses(child).filter(name => !tinted.test(name));
+                if (serial) count(known.serial, child.localName + serial.name + serial.stem);
+                for (const name of names) count(known.named, child.localName + '.' + name);
+                if (!child.classList.length) count(known.bare, child.localName);
+            }
+            return known;
+        });
+    }
+    function kinOf(el) {
+        let best = null, lone = null;
+        for (let node = el, depth = 0; node.parentElement && node !== document.body && depth < 8; node = node.parentElement, depth++) {
+            const known = peersOf(node.parentElement), serial = serialOf(node);
+            const over = () => exactPath(node.parentElement) + ' > ' + node.localName;
+            if (serial) {
+                const total = known.serial.get(node.localName + serial.name + serial.stem);
+                const css = () => over() + '[' + serial.name + (serial.lead ? '^=' + JSON.stringify(serial.lead) : '') + ']';
+                if (total > 1) return {css:css(), count:total};
+                lone = lone || {css, count:1};
+            }
+            const ranked = lastingClasses(node).filter(name => !tinted.test(name)).map(name => ({name, total:known.named.get(node.localName + '.' + name)}));
+            const top = ranked.reduce((one, two) => !one || two.total > one.total ? two : one, null);
+            const total = top ? top.total : node.classList.length ? 0 : known.bare.get(node.localName);
+            if (total > 2 && (!best || total > best.count)) best = {css:() => over() + (top ? '.' + CSS.escape(top.name) : ''), count:total};
+        }
+        const found = best || lone;
+        return found && {css:found.css(), count:found.count};
+    }
     function describe(el, rootList, immediate = false, cache = new Map(), geometry) {
         notes = kept(cache, '\0notes', () => new WeakMap());
         const tag = el.localName;
@@ -714,6 +754,9 @@
                 if (!expectedText && !destination && !label && !Object.keys(evidence).length) spec.expectedClasses = lastingClasses(el);
             }
         }
+        const kin = kinOf(el);
+        const ground = !sensitive && !destination && /^(?:button|tab|menuitem|switch|link)$/.test(role)
+            && target.findLast(spec => spec.kind === 'css' && spec.fragile && !spec.steady && !spec.expectedPath);
         const visible = geometry?.visible ?? rendered(el, bounds);
         const attributes = Object.fromEntries(Array.from(el.attributes).filter(a =>
             /^(?:id|type|name|role|class|title|alt|placeholder|aria-[\w-]+|data-testid|data-test-id|data-automation-id|download|multiple|readonly|required|min|max|step|contenteditable)$/.test(a.name)
@@ -729,7 +772,8 @@
             value:sensitive ? null : (el.value ?? (el.isContentEditable ? clean(el.innerText) : null)),
             checked:el.checked ?? el.getAttribute('aria-checked'),
             selected:el.selected ?? el.getAttribute('aria-selected'),
-            expanded:el.getAttribute('aria-expanded'), candidates:target
+            expanded:el.getAttribute('aria-expanded'), candidates:target,
+            ...(kin ? {kin} : {}), ...(ground ? {look:{...pageLook(el), path:ground.value}} : {})
         };
     }
     let revision = 0, count = 0, unseen = 0;

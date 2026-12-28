@@ -137,7 +137,7 @@ class BrowserRecording:
             else:
                 locators = entry["locators"]
                 target = {"engine":"web","locator":copy.deepcopy(locators[0]),
-                          "alternatives":copy.deepcopy(locators[1:]), **{key: copy.deepcopy(entry[key]) for key in ("place", "reach") if entry.get(key)}}
+                          "alternatives":copy.deepcopy(locators[1:]), **{key: copy.deepcopy(entry[key]) for key in ("place", "reach", "look") if entry.get(key)}}
                 if kind in TEXT_EVENTS:
                     if "selectedValues" in entry:
                         value = entry["selectedValues"]
@@ -241,7 +241,7 @@ def python_script(steps, catalog):
             commands.extend("    " * level + f"# {line}" for line in step.get("description", tr("Not")).splitlines())
             continue
         if isinstance(target, dict):
-            argument = ", " + variable(step.get("catalog_id") or step["id"], {key: value for key, value in target.items() if key != "place"}, step.get("object_name"))
+            argument = ", " + variable(step.get("catalog_id") or step["id"], {key: value for key, value in target.items() if key not in {"place", "look"}}, step.get("object_name"))
         else:
             argument = f", {target!r}" if target else ""
         if step.get("timeout") is not None:
@@ -253,7 +253,7 @@ def python_script(steps, catalog):
             params.pop("until_next", None)
             if isinstance(until, dict):
                 owner = next(item for item in steps[index + 1:] if item.get("target") == until)
-                until = variable(owner.get("catalog_id") or owner["id"], {key: value for key, value in until.items() if key != "place"}, owner.get("object_name"))
+                until = variable(owner.get("catalog_id") or owner["id"], {key: value for key, value in until.items() if key not in {"place", "look"}}, owner.get("object_name"))
             elif until:
                 until = repr(until)
             argument += f", until={until}" if until else ""

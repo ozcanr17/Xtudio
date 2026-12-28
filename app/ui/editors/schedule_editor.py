@@ -25,6 +25,8 @@ MISSING = tr("Test artık projede yok")
 
 
 def targets(project):
+    if project is None:
+        return {}
     tests = {relative: data["name"] for relative, data in project.catalog(TESTS)}
     return {**({TESTS: tr("Tüm testler")} if tests else {}), **{relative: tr("Set: {}", data["name"]) for relative, data in project.catalog("test_suites")}, **tests}
 

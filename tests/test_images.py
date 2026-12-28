@@ -21,6 +21,7 @@ from automation.inspection import ascii_key
 from automation.names import CodeNames
 from automation.script import generate, parse, reconcile
 from automation.vision import SCALES, Pattern, Vision, locate_all, read_image
+from app.ui.steps.step_table import CELL, Cell
 
 
 def drawing(path, mark="#F3C875"):
@@ -143,6 +144,27 @@ class SizeSearchTests(unittest.TestCase):
         scene[20:55, 500:618] = scene[163:198, 215:333]
         self.assertEqual(len(search()), 2)
 
+    def test_any_look_is_found_and_the_first_one_wins(self):
+        import numpy as np
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        project = Project.create(Path(folder.name) / "p", "p")
+        files = "images/tr.png", "images/en.png"
+        for file, mark in zip(files, ("#F3C875", "#3060E0")):
+            drawing(project.path(file), mark)
+        vision, pattern = Vision(project), Pattern(files[0], .95, alternatives=files[1:])
+        self.addCleanup(vision.close)
+        looks = [read_image(project.path(file))[:, :, :3] for file in files]
+
+        def seen(*shown):
+            scene = np.full((60, 400, 3), 255, np.uint8)
+            for place, look in enumerate(shown):
+                scene[10:40, 20 + 120 * place:80 + 120 * place] = looks[look]
+            return [hit.file for hit in vision.first_look(pattern, vision.find_all(pattern, scene=scene, limit=2), scene=scene)]
+
+        self.assertEqual([seen(1), seen(0), seen(1, 0), seen(0, 1), seen()], [[files[1]], [files[0]], [files[0]], [files[0]], []])
+        self.assertEqual((len(seen(0, 0, 1)), seen(1, 1, 0)), (2, [files[0]]))
+
     def test_a_missing_button_is_not_invented(self):
         scene, sample = self.scene(1.25), self.scene(1)[87:134, 77:234].copy()
         scene[100:180, 80:310] = (45, 35, 32)
@@ -192,7 +214,7 @@ class ImagesPageTests(unittest.TestCase):
     def test_capture_edit_and_use_an_image(self):
         page, picture = self.page, drawing(self.folder / "a.png")
         self.assertEqual(page.pages.currentIndex(), 0)
-        with patch("app.ui.pages.captures.choose_pattern", return_value=((0, 0, 60, 30), picture, (20, 3))):
+        with patch("app.ui.pages.captures.choose_pattern", return_value=((0, 0, 60, 30), picture, (20, 3), "image_1")):
             QTest.mouseClick(page.take_btn, Qt.MouseButton.LeftButton)
         self.assertEqual((page.list.count(), page.name.text(), page.match.value(), page.timeout.value()), (1, "image_1", 95, 2))
         self.assertEqual([field.value() for field in page.offsets], [20, 3])
@@ -226,12 +248,45 @@ class ImagesPageTests(unittest.TestCase):
         page.add_to_test()
         self.assertIs(self.studio.pages.currentWidget(), self.studio.tests_page)
         self.assertEqual(case.steps.grid.item(0, 2).text(), "Sepet simgesi")
+        self.assertTrue(Cell(*case.steps.grid.item(0, 2).data(CELL)).picture)
+        self.assertEqual(Cell(*case.steps.grid.item(0, 3).data(CELL)).lead, "Görsel ekranda var mı")
         case.show_view(1)
         self.assertIn("gorsel.image_1.gorseli_kontrol_et(eslesme=88)", case.code.editor.toPlainText())
         with patch("app.ui.pages.images_page.choose", return_value=None) as asked:
             page.delete()
         self.assertEqual((asked.call_count, page.list.count()), (1, 1))
         self.studio.recording_page.clear()
+
+    def test_images_in_a_group_are_equal(self):
+        page, pictures = self.page, []
+        for name in "abc":
+            drawing(self.folder / f"{name}.png").save(str(self.folder / f"{name}.png"))
+            pictures.append(drawing(self.folder / f"{name}2.png"))
+        other = self.project.import_image(self.folder / "b.png", "Eski simge")
+        relative = self.project.import_image(self.folder / "a.png", "Simge")
+        page.refresh(relative)
+        with patch("app.ui.pages.captures.choose_pattern", return_value=((0, 0, 60, 30), pictures[0], (9, 9), "")):
+            page.looks.take()
+        page.looks.join(read_json(self.project.path(other)))
+        stored = read_json(self.project.path(relative))
+        self.assertEqual((len(stored["alternatives"]), stored.get("offset") or [0, 0]), (2, [0, 0]))
+        self.assertEqual(stored["offsets"][stored["alternatives"][0]], [9, 9])
+        seen = []
+        for _ in range(3):
+            seen.append((page.looks.name.full, page.looks.count.text(), Path(page.looks.path()).relative_to(self.project.root).as_posix()))
+            page.looks.next_btn.click()
+        files = [stored["file"], *stored["alternatives"]]
+        self.assertEqual(seen, [(f"Simge {place}", f"{place} / 3", files[place - 1]) for place in (3, 1, 2)])
+        page.offset_picked(4, -3)
+        page.apply()
+        stored = read_json(self.project.path(relative))
+        self.assertEqual([look.offset for look in Vision(self.project).pattern(f"images.{stored['key']}").looks()], [(0, 0), (9, 9), (4, -3)])
+        self.assertEqual(Vision(self.project).pattern(f"images.{stored['key']}").alternatives, tuple(stored["alternatives"]))
+        with patch("app.ui.steps.look_row.ask", return_value=True):
+            page.looks.remove_btn.click()
+            page.looks.remove_btn.click()
+        self.assertEqual([self.project.path(file).is_file() for file in stored["alternatives"]], [False, True])
+        self.assertEqual((page.looks.files, page.looks.chosen, page.looks.next_btn.isHidden()), ([stored["file"]], stored["file"], True))
 
     def test_regions_follow_the_window_and_screens_stay_selectable(self):
         from types import SimpleNamespace
@@ -256,7 +311,7 @@ class ImagesPageTests(unittest.TestCase):
         with patch.object(self.studio, "prompt", return_value="Yeni ad"):
             page.rename_here()
         self.assertEqual(read_json(self.project.path(page.relative))["name"], "Yeni ad")
-        with patch("app.ui.pages.captures.choose_area", return_value=((5, 6, 70, 80), None)):
+        with patch("app.ui.pages.captures.choose_area", return_value=((5, 6, 70, 80), None, "region_1")):
             QTest.mouseClick(page.fixed_btn, Qt.MouseButton.LeftButton)
         self.assertEqual({key: read_json(self.project.path(page.relative))[key] for key in ("type", "rect")}, {"type": "screen", "rect": [5, 6, 70, 80]})
 

@@ -1005,7 +1005,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         def hide_empty(item):
             if item.childCount():
                 visible = [hide_empty(item.child(index)) for index in range(item.childCount())]
-                item.setHidden(not any(visible))
+                item.setHidden(not any(visible) and (bool(item.data(1, NODE)) or item.isHidden()))
             elif item.data(1, NODE):
                 item.setHidden(bool(query or chosen_type))
             return not item.isHidden()

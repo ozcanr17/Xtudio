@@ -17,8 +17,9 @@ from PySide6.QtWidgets import QApplication
 
 from app.browser.browser_targets import browsers
 from app.projects.project import Project, new_step, read_json
-from app.ui.steps.operation_picker import ROLE
+from app.ui.steps.operation_picker import CAPTION, ROLE
 from app.ui.components.widgets import Menu
+from app.ui.steps.step_table import CELL, Cell
 
 SHOP = ROOT / "examples/demo_web_app/shop.html"
 
@@ -117,6 +118,11 @@ class TestPageTests(unittest.TestCase):
         QTest.mouseClick(picker.list.viewport(), Qt.MouseButton.LeftButton, pos=picker.list.visualItemRect(picker.item("browser")).center())
         self.assertIsNotNone(picker.item("tarayiciyi_kapat"))
         QTest.keyClick(picker.finder, Qt.Key.Key_Escape)
+        self.assertIsNotNone(picker.item("ortak_adimlar"))
+        QTest.mouseClick(picker.list.viewport(), Qt.MouseButton.LeftButton, pos=picker.list.visualItemRect(picker.item("check")).center())
+        rows = [picker.list.item(place).data(ROLE) for place in range(picker.list.count())]
+        self.assertEqual({row.text for row in rows if row.kind == CAPTION}, {"Sayfa", "Nesne", "Dosya ve servis", "Ekran, görsel ve ses", "Değişken ve değer"})
+        QTest.keyClick(picker.finder, Qt.Key.Key_Escape)
         QTest.keyClicks(picker.finder, "bekle")
         QTest.keyClick(picker.finder, Qt.Key.Key_Return)
         self.assertEqual((self.panel.operation.name, picker.isHidden()), ("bekle", True))
@@ -129,6 +135,12 @@ class TestPageTests(unittest.TestCase):
         self.assertTrue(panel.details.isHidden() and not panel.picker.isHidden())
         QTest.keyClick(panel.picker.finder, Qt.Key.Key_Escape)
         self.assertTrue(panel.picker.isHidden() and not panel.details.isHidden())
+        QTest.mouseClick(panel.current, Qt.MouseButton.LeftButton)
+        self.assertFalse(panel.picker.isHidden())
+        QTest.mouseClick(panel.current, Qt.MouseButton.LeftButton)
+        self.assertTrue(panel.picker.isHidden())
+        order = panel.body.layout()
+        self.assertLess(order.indexOf(panel.object_box), next(row for row in range(order.count()) if order.itemAt(row).widget() and order.itemAt(row).widget().isAncestorOf(panel.current)))
         panel.object_btn.click()
         self.assertFalse(panel.ways.isHidden() or panel.drop_box.isHidden())
         panel.object_btn.click()
@@ -342,6 +354,7 @@ class TestPageTests(unittest.TestCase):
         self.panel.save()
         self.assertEqual(self.steps.steps[2]["timeout"], 7)
         self.assertEqual(self.steps.grid.item(2, 3).text(), "“bardak”")
+        self.assertEqual(Cell(*self.steps.grid.item(2, 3).data(CELL)).wait, "en çok 7 sn")
         identifier = self.steps.steps[2]["id"]
         self.choose("durumu_kontrol_et")
         self.assertEqual(self.steps.steps[2]["action"], "object.write")

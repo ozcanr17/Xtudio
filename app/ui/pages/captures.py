@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog, QLineEdit
 
-from app.projects.image_store import is_dynamic, open_windows, region_source, save_region, usages
+from app.projects.image_store import drop_pictures, grouped, is_dynamic, looks_of, offsets_of, open_windows, region_source, save_region
 from app.projects.project import read_json
 from app.projects.sound_store import SOUNDS, replace_sound, save_sound
 from app.language import tr
@@ -72,13 +72,13 @@ class Captures:
     def take_pattern(self, name="", key=""):
         if not self.ensure_project_for_objects():
             return ""
-        chosen = choose_pattern(self, FRAME)
+        chosen = choose_pattern(self, FRAME, name or self.free_name("images", "image_{}"))
         if not chosen:
             return ""
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "image.png")
             chosen[1].save(path)
-            return self.stored_image(path, name or self.free_name("images", "image_{}"), chosen[2], key)
+            return self.stored_image(path, chosen[3], chosen[2], key)
 
     def record_sound(self):
         sheet = self.call(lambda: RecordSheet(self))
@@ -94,7 +94,7 @@ class Captures:
             self.refresh_project()
         return (relative, name) if relative else None
 
-    def retake(self, relative, record):
+    def retake(self, relative, record, former=None):
         if relative.startswith(f"{SOUNDS}/"):
             samples = self.record_sound()
             return samples is not None and self.call(lambda: replace_sound(self.project, relative, record, samples) or True)
@@ -113,9 +113,10 @@ class Captures:
             file = self.project.allocate("images", record["key"], ".png")
             if not chosen[1].save(str(self.project.path(file))):
                 raise ValueError(tr("Görsel kaydedilemedi."))
-            self.project.save(relative, {**record, "file": file, "offset": list(chosen[2])})
-            if record.get("file") and not usages(self.project, record["file"]):
-                self.project.path(record["file"]).unlink(missing_ok=True)
+            files, taken = looks_of(record), {**offsets_of(record), file: list(chosen[2])}
+            replaced = files[0] if former is None and files else former
+            self.project.save(relative, grouped(record, [file if held == replaced else held for held in files] if replaced else [*files, file], taken))
+            drop_pictures(self.project, [replaced] if replaced else [])
             return True
 
         return self.call(persist)
@@ -136,10 +137,10 @@ class Captures:
         return relative
 
     def take_region(self):
-        chosen = self.ensure_project_for_objects() and choose_area(self, REGION)
+        chosen = self.ensure_project_for_objects() and choose_area(self, REGION, name=self.free_name("regions", "region_{}"))
         if not chosen:
             return None
-        name = self.free_name("regions", "region_{}")
+        name = chosen[2]
         relative = self.call(lambda: save_region(self.project, name, chosen[0]))
         if relative:
             self.refresh_project()
@@ -161,7 +162,7 @@ class Captures:
         self.images_page.show_record(relative)
         self.pages.setCurrentWidget(self.images_page)
 
-    def window_region(self, record=None):
+    def window_region(self, record=None, name=""):
         titles = self.call(open_windows)
         if titles is None:
             return None
@@ -176,20 +177,22 @@ class Captures:
         if sheet.whole:
             return region_source(**source)
         target = Windows().window(title, exact=title == chosen)
-        area = self.call(lambda: choose_area(self, INSIDE, target.raise_up, target.frame) or ())
+        area = self.call(lambda: choose_area(self, INSIDE, target.raise_up, target.frame, name) or ())
         if not area:
             return None
         frame, rect = self.call(target.frame), area[0]
-        return region_source((rect[0] - frame.x, rect[1] - frame.y, *rect[2:]), **source) if frame else None
+        return {**region_source((rect[0] - frame.x, rect[1] - frame.y, *rect[2:]), **source), **({"name": area[2]} if name else {})} if frame else None
 
     def new_sound(self):
         if chosen := self.take_sound():
             self.show_resource(chosen[0])
 
     def new_region(self):
-        source = self.ensure_project_for_objects() and self.window_region()
+        free = self.ensure_project_for_objects() and self.free_name("regions", "region_{}")
+        source = free and self.window_region(name=free)
         if not source:
             return
-        if relative := self.call(lambda: save_region(self.project, self.free_name("regions", "region_{}"), **source)):
+        name = source.pop("name", free)
+        if relative := self.call(lambda: save_region(self.project, name, **source)):
             self.refresh_project()
             self.show_resource(relative)

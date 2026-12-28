@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from automation.cameras import allowed, cameras
 from automation.colors import hex_color
+from automation.listing import is_list
 from app.language import tr
 from app.projects.image_store import region_choices, screen_label
 from automation.operations import NUMBERS
@@ -39,11 +40,11 @@ POINTS = {"windows.window": {"x": "y"}, "windows.mouse": {"x": "y", "to_x": "to_
 SIGNED = {"x", "y", "to_x", "to_y", "minimum", "maximum", "value"}
 BROWSER_KEYS = {"Control+T", "Control+W", "Control+N", "Control+Shift+N", "Control+L", "Control+D", "Control+R", "Control+Tab", "Control+H", "Control+J",
                 "Control+P", "Control+F", "Control+S", "F1", "F3", "F5", "F6", "F11", "F12", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+F4"}
-CATALOGS = {"region": ("regions", "path"), "sound": ("sounds", "path"), "destination": ("objects", "id"), "image": ("images", "key"), "shared": ("shared_steps", "case_id")}
+CATALOGS = {"region": ("regions", "path"), "sound": ("sounds", "path"), "destination": ("objects", "id"), "family": ("objects", "id"), "image": ("images", "key"), "shared": ("shared_steps", "case_id")}
 
 
 def catalog_of(field):
-    return "image" if field.kind == "image" else field.param
+    return field.kind if field.kind in {"image", "family"} else field.param
 
 
 def read_timeout(text):
@@ -81,7 +82,7 @@ def resource_choices(field, project):
     folder, key = CATALOGS[catalog_of(field)]
     try:
         return [(relative if key == "path" else "images." + item["key"] if key == "key" else item[key], item.get("name") or item.get("key") or relative)
-                for relative, item in project.catalog(folder)]
+                for relative, item in project.catalog(folder) if field.kind != "family" or is_list(item.get("locator"))]
     except ValueError:
         return []
 

@@ -480,9 +480,9 @@ class TestList(QWidget):
             studio.call(lambda: studio.project.arrange([key for folder in FOLDERS for key in rows[folder]]))
             self.refresh()
 
-    def on_plan(self, item, act):
-        if self.studio.save_all():
-            if plan := next((plan for plan in schedules.load(self.studio.project) if plan["id"] == item.data(0, IDENTITY)), None):
+    def on_plan(self, identifier, act):
+        if self.studio.project and self.studio.save_all():
+            if plan := next((plan for plan in schedules.load(self.studio.project) if plan["id"] == identifier), None):
                 act(self.studio, plan)
 
     def plan_key(self, key):
@@ -490,7 +490,7 @@ class TestList(QWidget):
         if key == Qt.Key.Key_F2:
             self.studio.open_editor(item.data(0, ROLE)).form.name.setFocus()
         else:
-            self.on_plan(item, remove_plan)
+            self.on_plan(item.data(0, IDENTITY), remove_plan)
 
     def plan_menu(self, position):
         item, menu = self.plans.itemAt(position), Menu(parent=self)
@@ -498,7 +498,7 @@ class TestList(QWidget):
             identifier = item.data(0, IDENTITY)
             for label, act in ((tr("Sürdür") if item.text(1) == tr("Durdu") else tr("Durdur"), switch_plan),
                                (tr("Şimdi çalıştır"), lambda studio, plan: studio.scheduler.current(studio.project) == identifier or studio.scheduler.start(plan)), (tr("Sil"), remove_plan)):
-                menu.addAction(label, lambda act=act: self.on_plan(item, act))
+                menu.addAction(label, lambda act=act: self.on_plan(identifier, act))
             menu.addSeparator()
         self.add_plan(menu)
         menu.exec(self.plans.viewport().mapToGlobal(position))

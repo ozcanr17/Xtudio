@@ -48,8 +48,10 @@ def main(argv=None):
     sys.excepthook = studio.unexpected
     if options.project:
         studio.open_project(options.project)
-    if options.demo:
+    elif options.demo:
         studio.demo_project()
+    elif not options.smoke:
+        studio.open_last()
     studio.show()
     studio.scheduler.show_missed()
     if options.smoke:

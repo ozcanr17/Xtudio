@@ -38,7 +38,10 @@ EXTRA = """<button class="ikiz">Bir</button><button class="ikiz">İki</button>
 <table id="bos"><tbody></tbody></table><table id="ikizler"><tbody><tr><td>elma</td><td>1</td></tr><tr><td>elma</td><td>2</td></tr></tbody></table>
 <div role="tab" id="sekme2" aria-selected="false">Sekme 2</div><iframe id="cerceve" srcdoc="<button id='ic' onclick=&quot;this.textContent='basıldı'&quot;>İç düğme</button>"></iframe>
 <div id="golge"></div><button id="uzakta" style="position:absolute;top:2600px" onclick="son.textContent='uzakta'">Uzakta</button>
-<script>setTimeout(()=>{gecikmeli.disabled=false},700);golge.attachShadow({mode:'open'}).innerHTML='<button id="ici" onclick="this.textContent=\\'gölge\\'">Gölge</button>'</script></body>"""
+<script>setTimeout(()=>{gecikmeli.disabled=false},700);golge.attachShadow({mode:'open'}).innerHTML='<button id="ici" onclick="this.textContent=\\'gölge\\'">Gölge</button>'</script>
+<ul id="araclar"><li data-id="1" style="color:#c62828" onclick="son.textContent='araç 1'">Kamyon</li><li data-id="2" style="color:#1565c0" onclick="son.textContent='araç 2'">Araba</li><li data-id="3" style="color:#c62828" onclick="son.textContent='araç 3'">Araba</li></ul>
+<ul id="ozet"><li data-id="8" style="color:#c62828">Araba</li><li data-id="7" style="color:#c62828">Kamyon</li><li data-id="9" style="color:#1565c0">Araba</li></ul>
+<button id="yanpanel" onclick="this.textContent=this.textContent==='Paneli gizle'?'Paneli göster':'Paneli gizle'">Paneli gizle</button></body>"""
 
 
 class Refused:

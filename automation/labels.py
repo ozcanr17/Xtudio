@@ -42,6 +42,7 @@ ACTION_NAMES = {
     "assert.table_rows": "Satır sayısını doğrula", "assert.table_cell": "Hücre metnini doğrula",
     "assert.window_exists": "Pencerenin açık olduğunu doğrula", "assert.similarity": "Görsel benzerliğini doğrula",
     "assert.ocr": "Ekrandaki yazıyı doğrula", "assert.screenshot": "Ekran görüntüsünü karşılaştır",
+    "assert.list": "Var mı, kaç tane kontrol et", "assert.list_colors": "Renklere göre sayısını kontrol et", "assert.list_same": "Başka bir grupla karşılaştır",
     "assert.response": "Sunucu yanıtını doğrula", "assert.request": "API yanıtını doğrula",
 }
 
@@ -60,7 +61,7 @@ OBJECT_OPERATIONS = {
     "checked": "İşaretli mi kontrol et", "selected": "Seçili mi kontrol et",
     "wait_exists": "Öğenin bulunmasını bekle", "wait_visible": "Görünmesini bekle",
     "wait_hidden": "Gizlenmesini bekle", "wait_detached": "Kaldırılmasını bekle",
-    "highlight": "Öğeyi göster", "row_count": "Satır sayısını oku", "cell": "Hücreyi oku", "click_row": "Tablo satırında tıkla",
+    "highlight": "Öğeyi göster", "row_count": "Satır sayısını oku", "cell": "Hücreyi oku", "click_row": "Tablo satırında tıkla", "set_open": "Aç veya kapat", "list_click": "Tarife uyana tıkla", "list_count": "Kaç tane olduğunu oku",
     "media_play": "Oynat", "media_pause": "Duraklat", "media_state": "Oynatma durumunu oku",
     "media_signal": "Ses sinyalini ölç", "media_seek": "Süreye git", "media_volume": "Ses düzeyini ayarla",
     "read_color": "Rengi oku",
@@ -102,7 +103,7 @@ FIELD_NAMES = {
     "name": "Değişken adı", "args": "Sıralı argümanlar", "kwargs": "Adlı argümanlar",
     "width": "Genişlik", "height": "Yükseklik", "lang": "Dil",
     "index": "Sekme sırası", "point": "Konum (x, y)", "direction": "Yön", "percent": "Yüzde",
-    "state": "Pencere durumu", "policy": "Uyarı davranışı", "area": "Depolama alanı", "key": "Anahtar", "x": "Yatay", "y": "Dikey",
+    "state": "Pencere durumu", "policy": "Uyarı davranışı", "open": "Açık olsun", "color": "Renk", "which": "Hangisi", "absent": "Bulunamazsa", "area": "Depolama alanı", "key": "Anahtar", "x": "Yatay", "y": "Dikey",
     "full_page": "Tüm sayfa", "match": "Sekme adı veya adresi", "follow": "Kendiliğinden açılmasını bekle",
 }
 

@@ -4,7 +4,7 @@ from .actions import ACTIONS
 from .app_sound import BROWSER, CODED
 from .meanings import MEANINGS
 from .capabilities import object_actions
-from .colors import SIMILARITY
+from .colors import COLOR_NAMES, SIMILARITY
 from .inspection import ascii_key
 from .keys import shown_keys
 from .labels import action_label, action_name, field_label, field_name
@@ -59,7 +59,7 @@ READING = tr("Oku")
 READS = {**dict.fromkeys(("web.url", "web.title", "web.dialog_text", "vision.color", "vision.ocr", "vision.find", "vision.find_all", "vision.find_text", "vision.compare",
                           "vision.video_find", "audio.signal", "audio.web_signal", "library.call", "object.read_attribute", "object.read_css",
                           "object.bounds", "object.media_state", "object.media_signal", "object.exists", "object.visible", "object.enabled",
-                          "object.checked", "object.selected", "object.row_count")),
+                          "object.checked", "object.selected", "object.row_count", "object.list_count")),
          **dict.fromkeys(("data.part", "data.calculate", "data.make", "data.pdf_text", "data.request")), "windows.window": ("islem", ("bounds", "exists")), "windows.clipboard": ("islem", ("read",)),
          "web.tab": ("islem", ("list",)), "web.storage": ("islem", ("read",))}
 SHORTCUTS = tuple((name, shown_keys(name)) for name in (
@@ -269,6 +269,8 @@ ASKED = (Field("adres", tr("Adres"), "url", required=True, hint="https://"),
          Field("veri", tr("Gönderilecek veri"), "body", "lines", hint='{"ad": "${ad}"}', when={"yontem": ("POST", "PUT", "PATCH", "DELETE")}))
 ASKED_MORE = (Field("basliklar", tr("Başlıklar (her satıra bir tane)"), "headers", "lines", hint="Authorization: Bearer ${env:API_KEY}"),
               Field("kod", tr("Beklenen yanıt kodu"), "status", "number", hint=tr("Boş bırakırsan 200 ile 299 arası")))
+DESCRIBED = Field("yazi", tr("Üzerinde yazan"), "text", hint=tr("Boşsa fark etmez. Örnek: Kamyon"))
+TINTED = Field("renk", tr("Rengi"), "color", "editable", choices=tuple(COLOR_NAMES.items()), hint=tr("Boşsa fark etmez. Seç veya #E02020 yaz"))
 SPECIFIC = (
     Operation("gorunuyorsa", tr("Nesne veya görsel görünüyorsa"), USE, "flow.if_visible", (
         SEEN, Field("saniye", APPEAR_LABEL, "seconds", "number", 2)), topic=tr("Koşul"), description=IF_VISIBLE),
@@ -490,6 +492,32 @@ SPECIFIC = (
         Field("satir", tr("Hangi satır?"), "row", "auto", required=True, hint=tr("Satırda geçen bir yazı veya sırası. İlk satır 0.")),
         Field("neye", tr("Satırda neye tıklansın?"), "part", hint=tr("Düğmenin yazısı veya sütunun başlığı. Boşsa satırın kendisi."))), topic=tr("Kullan"),
         description=tr("Tablonun bir satırındaki düğmeye, kutuya veya hücreye tıklar. Örnek: “Ayşe” satırındaki “Sil” düğmesi.")),
+    Operation("ac_kapat", tr("Aç veya kapat"), USE, "object.set_open", (
+        Field("durum", tr("Hangi hâle gelsin?"), "open", "choice", "acik", choices=(("acik", tr("Açık"), True), ("kapali", tr("Kapalı"), False))),), topic=tr("Kullan"),
+        description=tr("Paneli veya menüyü istediğin hâle getirir. Zaten o hâldeyse tıklamaz. Yazısı “göster” ve “gizle” diye değişen düğmelerde kullan.")),
+    Operation("tarife_tikla", tr("Tarife uyana tıkla"), USE, "object.list_click", (
+        DESCRIBED, TINTED,
+        Field("hangisi", tr("Birden çoksa"), "which", "choice", "ilk", choices=(("ilk", tr("İlk sıradaki"), "first"), ("son", tr("Son sıradaki"), "last"),
+              ("en_yeni", tr("En yeni, numarası en büyük olan"), "newest"), ("hepsi", tr("Hepsi, sırayla"), "all"))),
+        Field("neye", tr("İçinde neye tıklansın?"), "part", hint=tr("Düğmenin yazısı. Boşsa öğenin kendisi.")),
+        Field("yoksa", tr("Bulunamazsa"), "absent", "choice", "hata", choices=(("hata", tr("Hata ver"), "fail"), ("bekle", tr("Gelene kadar bekle"), "wait"), ("atla", tr("Tıklama, devam et"), "skip"))),
+        Field("saniye", tr("En çok kaç saniye beklensin?"), "seconds", "number", 60, when={"yoksa": ("bekle",)})), topic=tr("Kullan"),
+        description=tr("Gruptan yazısı ve rengi uyan öğeye tıklar. Uyan yoksa benzerine tıklamaz, neler olduğunu söyler.")),
+    Operation("kac_tane_oku", tr("Kaç tane olduğunu oku"), USE, "object.list_count", (
+        Field("neyi", tr("Ne okunsun?"), "value", "choice", "sayi", choices=(("sayi", tr("Kaç tane"), "count"), ("renkler", tr("Renklere göre sayısı"), "colors"), ("yazilar", tr("Yazıları"), "texts"))),
+        DESCRIBED, TINTED), topic=READING, description=tr("Grupta şu an kaç öğe olduğunu veya renklere göre dağılımını okur.")),
+    Operation("grubu_kontrol_et", tr("Var mı, kaç tane"), CHECK, "assert.list", (
+        Field("beklenen", tr("Beklenen"), "compare", "choice", "var", choices=(("var", tr("Var"), "some"), ("yok", tr("Yok"), "none"), ("tam", tr("Tam şu kadar"), "exact"),
+              ("en_az", tr("En az şu kadar"), "least"), ("en_cok", tr("En çok şu kadar"), "most"))),
+        Field("sayi", tr("Kaç tane?"), "expected", "number", 1, required=True, when={"beklenen": ("tam", "en_az", "en_cok")}),
+        DESCRIBED, TINTED), topic=tr("Kontrol"), description=tr("Yazısı ve rengi uyan öğe var mı, yok mu, kaç tane diye bakar. Süre dolana kadar gelmesini veya gitmesini bekler.")),
+    Operation("renk_sayisini_kontrol_et", tr("Renklere göre sayısı"), CHECK, "assert.list_colors", (
+        Field("beklenen", tr("Beklenen sayılar"), "expected", required=True, hint=tr("Örnek: 2 kırmızı, 1 yeşil, 4 mavi")),), topic=tr("Kontrol"),
+        description=tr("Her renkten tam olarak yazdığın kadar olmalı. Yazmadığın bir renk varsa adım başarısız olur.")),
+    Operation("grubu_karsilastir", tr("Başka bir grupla karşılaştır"), CHECK, "assert.list_same", (
+        Field("diger", tr("Hangi grupla?"), "destination", "family", required=True),
+        Field("neye_gore", tr("Ne aynı olmalı?"), "by", "choice", "renk", choices=(("sayi", tr("Yalnız sayısı"), "count"), ("renk", tr("Her renkten sayısı"), "color"), ("yazi", tr("Yazısı ve rengi"), "text")))),
+        topic=tr("Kontrol"), description=tr("İki grubu yan yana koyar. Örneğin kameradaki her işaret listede aynı renkle var mı diye bakar, eksik ve fazla olanı söyler.")),
     Operation("dosyaya_yaz", tr("Dosyaya satır ekle"), USE, "data.line", (
         Field("yazi", tr("Yazılacak satır"), "text", required=True, blank=True, hint="${ad};${fiyat}"),
         Field("dosya", tr("Dosya"), "path", "save", "resources/sonuclar.csv", required=True),
@@ -598,8 +626,14 @@ FAMILIES = {
     "wait": ("web.wait_", "object.wait_", "vision.wait_", "runtime.wait"), "check": ("assert.",),
     "write": ("object.write", "object.append", "object.clear", "object.press", "web.press", "web.type"),
     "media": ("assert.file", "assert.pdf_text", "data.pdf_text", "data.line", "web.pdf", "object.upload", "object.download", "object.media_", "audio."), "screen": ("object.screenshot", "object.highlight", "web.screenshot", "vision."),
-    "value": ("object.exists", "object.visible", "object.enabled", "object.checked", "object.selected", "web.dialog_text", "object.read", "object.options", "object.cell", "object.bounds", "object.row_count", "vision.ocr", "vision.color", "web.url", "web.title", "runtime.", "data."),
+    "value": ("object.exists", "object.visible", "object.enabled", "object.checked", "object.selected", "web.dialog_text", "object.read", "object.options", "object.cell", "object.bounds", "object.row_count", "object.list_count", "vision.ocr", "vision.color", "web.url", "web.title", "runtime.", "data."),
     "click": ("object.", "vision.click_text"), "shared": ("flow.shared",), "logic": ("flow.",), "page": ("web.",), "windows": ("windows.",), "library": ("library.",),
+}
+CROWDED = 20
+SHELVES = {
+    tr("Sayfa"): ("web.", "assert.url", "assert.title", "assert.page_text", "assert.dialog"),
+    tr("Dosya ve servis"): ("assert.file", "assert.pdf_text", "assert.request", "assert.response", "data.request"),
+    tr("Ekran, görsel ve ses"): ("vision.", "assert.color", "assert.audio", "assert.window", "assert.image", "assert.similarity", "assert.ocr", "assert.screenshot"),
 }
 KEYWORDS = {
     "tikla": "bas dokun dugme buton klik click", "gorsele_tikla": "bas dokun resim ikon click", "gorunurse_tikla": "varsa tikla cerez reklam", "yaz": "doldur gir form metin parola sifre type input",
@@ -614,7 +648,7 @@ KEYWORDS = {
     "gorunuyorsa": "eger varsa yoksa if", "gorsel_gorunuyorsa": "eger varsa yoksa if", "sayfada_yazi_varsa": "eger yoksa if", "degisken_varsa": "eger varsa yoksa tanimli bos dolu if", "deger_uyuyorsa": "eger esitse buyukse kucukse degisken if",
     "degilse": "yoksa olmazsa else", "ilk_uygun_olani_yap": "secenek alternatif hangisi varsa birinden biri veya ya da eger any alter", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop data", "listedeki_her_deger_icin": "dongu loop",
     "metni_oku": "yazi al kopyala cek sakla degisken get", "degeri_oku": "al kopyala cek sakla degisken get", "secili_degeri_oku": "liste sakla get", "hucreyi_oku": "tablo sakla get", "sayfa_adresini_oku": "url sakla", "degisken_ata": "sakla kaydet tanimla variable set",
-    "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih saat random eposta e-posta mail isim", "kutuphane_islevini_calistir": "python kod fonksiyon script javascript sql veritabani", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
+    "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "ac_kapat": "panel menu goster gizle daralt genislet open close show hide toggle switch", "tarife_tikla": "benzer liste kamera renk yazi satir isaret", "kac_tane_oku": "say sayi adet renk liste kamera count", "grubu_kontrol_et": "say sayi adet renk liste kamera bekle", "renk_sayisini_kontrol_et": "say adet liste kamera", "grubu_karsilastir": "liste kamera ayni esit renk sayi", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih saat random eposta e-posta mail isim", "kutuphane_islevini_calistir": "python kod fonksiyon script javascript sql veritabani", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
     "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",
     "gizlenmesini_bekle": "kaybolmasini yukleniyor bitmesini hidden wait", "hucre_metnini_dogrula": "tablo satir sutun assert", "tarayici_gorunumunu_boyutlandir": "mobil telefon tablet responsive ekran",
     "tarayici_ac": "chrome edge baslat", "tarayiciyi_kapat": "bitir cik", "windows_uygulamasini_ac": "program exe baslat", "klavye_kisayolu_gonder": "ctrl alt tus",
@@ -634,7 +668,7 @@ TYPES = {
     "liste": (tr("Açılır liste"), "combobox"), "gorsel": (tr("Görsel"), "image"), "video": (tr("Video"), "video"), "ses": (tr("Ses"), "audio"),
     "metin": (tr("Metin"), "text"), "onay": (tr("Onay kutusu"), "checkbox"), "secenek": (tr("Seçenek"), "radio"), "tablo": (tr("Tablo"), "table"),
     "dosya": (tr("Dosya alanı"), "upload"), "sekme": (tr("Sekme"), "tab"), "kaydirici": (tr("Kaydırıcı"), "slider"),
-    "grup": (tr("Liste"), "list"), "cerceve": (tr("Çerçeve"), "frame"), "pencere": (tr("Pencere"), "dialog"), "nesne": (tr("Nesne"), "object"),
+    "grup": (tr("Liste"), "list"), "benzerler": (tr("Benzerler grubu"), "list"), "cerceve": (tr("Çerçeve"), "frame"), "pencere": (tr("Pencere"), "dialog"), "nesne": (tr("Nesne"), "object"),
 }
 ROLES = {
     "textbox": "metin_alani", "searchbox": "metin_alani", "edit": "metin_alani", "password": "metin_alani", "date": "metin_alani",
@@ -643,7 +677,7 @@ ROLES = {
     "combobox": "liste", "select": "liste", "listbox": "liste", "img": "gorsel", "image": "gorsel", "svg": "gorsel", "canvas": "gorsel",
     "video": "video", "audio": "ses", "checkbox": "onay", "switch": "onay", "radio": "secenek", "radiobutton": "secenek",
     "table": "tablo", "grid": "tablo", "file": "dosya", "tab": "sekme", "tabitem": "sekme", "slider": "kaydirici",
-    "list": "grup", "tree": "grup", "ul": "grup", "ol": "grup", "menu": "grup", "iframe": "cerceve", "dialog": "pencere", "window": "pencere",
+    "family": "benzerler", "list": "grup", "tree": "grup", "ul": "grup", "ol": "grup", "menu": "grup", "iframe": "cerceve", "dialog": "pencere", "window": "pencere",
     "heading": "metin", "text": "metin", "status": "metin", "paragraph": "metin", "label": "metin", "output": "metin", "alert": "metin",
 }
 STATE, TEXT, VALUE, COLOR, IMAGE = ("durumu_kontrol_et", "metni_kontrol_et", "degeri_kontrol_et", "rengi_kontrol_et",
@@ -653,7 +687,8 @@ COMMON_CHECKS = (STATE, TEXT, COLOR, IMAGE)
 MEDIA = (("oynat", "duraklat", "sureye_git", "ses_duzeyini_ayarla"), (STATE, "sesi_kontrol_et", IMAGE))
 FREQUENT = {
     "metin_alani": (("yaz", "temizle", "degeri_oku", "tus_gonder", "odaklan"), (STATE, VALUE, COLOR, IMAGE)),
-    "dugme": (CLICKABLE, COMMON_CHECKS), "baglanti": (("tikla", "gorunurse_tikla", "yeni_sekmede_ac", "uzerine_gel", "metni_oku", "adresi_oku"), COMMON_CHECKS),
+    "dugme": ((*CLICKABLE, "ac_kapat"), COMMON_CHECKS), "benzerler": (("tarife_tikla", "kac_tane_oku"), ("grubu_kontrol_et", "renk_sayisini_kontrol_et", "grubu_karsilastir")),
+    "baglanti": (("tikla", "gorunurse_tikla", "yeni_sekmede_ac", "uzerine_gel", "metni_oku", "adresi_oku"), COMMON_CHECKS),
     "liste": (("sec", "secili_degeri_oku", "secenekleri_oku"), (STATE, VALUE, COLOR, IMAGE)),
     "gorsel": (("tikla", "uzerine_gel", "gorseli_kaydet"), (IMAGE, STATE)),
     "video": MEDIA, "ses": MEDIA, "metin": (("metni_oku",), COMMON_CHECKS),
@@ -800,6 +835,15 @@ def sections(operations):
         items.sort(key=lambda item: order.get(item.name, len(order)))
     found["page"].sort(key=lambda item: PAGE_ORDER.index(item.name) if item.name in PAGE_ORDER else len(PAGE_ORDER))
     return [(key, *SECTIONS[key], items) for key, items in found.items() if items]
+
+
+def shelves(items):
+    found = {}
+    for item in items:
+        action = next(iter(item.actions.values()))
+        known = next((title for title, prefixes in SHELVES.items() if action.startswith(prefixes)), tr("Değişken ve değer"))
+        found.setdefault(tr("Nesne") if item.target_kind == "object" else known, []).append(item)
+    return [*found.items()] if len(items) > CROWDED and len(found) > 1 else [("", items)]
 
 
 def is_image(target):

@@ -28,10 +28,30 @@ def picture_path(project, record):
 
 def delete_image(project, relative, record):
     project.delete(relative, used=True)
-    file = record.get("file")
-    shared = any(file in (item.get("file"), *(item.get("alternatives") or ())) for _, item in project.catalog("images") if isinstance(item, dict))
-    if file and not shared and Path(file).parent.parts[:1] == ("images",) and not usages(project, file):
-        project.path(file).unlink(missing_ok=True)
+    drop_pictures(project, looks_of(record))
+
+
+def looks_of(record):
+    return [file for file in (record.get("file"), *(record.get("alternatives") or ())) if file]
+
+
+def offsets_of(record):
+    point = list(record.get("offset") or (0, 0))
+    return {**dict.fromkeys(looks_of(record), point), **(record.get("offsets") or {})}
+
+
+def grouped(record, files, offsets):
+    first, *others = files
+    kept = {key: value for key, value in record.items() if key not in {"alternatives", "offsets"}}
+    group = {"alternatives": others, "offsets": {file: list(offsets.get(file, (0, 0))) for file in others}} if others else {}
+    return {**kept, "file": first, "offset": list(offsets.get(first, (0, 0))), **group}
+
+
+def drop_pictures(project, files):
+    kept = {file for _, item in project.catalog("images") if isinstance(item, dict) for file in looks_of(item)}
+    for file in files:
+        if file not in kept and Path(file).parent.parts[:1] == ("images",) and not usages(project, file):
+            project.path(file).unlink(missing_ok=True)
 
 
 def delete_region(project, relative):

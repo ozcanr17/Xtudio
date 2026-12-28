@@ -13,9 +13,30 @@
 - **Yalnız sayısı değişiyorsa** (`Oturum süresi 3 dakika` → `6 dakika`, `Sepet (2)` → `Sepet (7)`) bir şey yapmanız gerekmez. Nesne yeni yazısıyla da bulunur, sonuç ayrıntısında eski ve yeni yazı görünür. Sayfada aynı kalıba uyan birden çok nesne varsa veya yazı `Sayfa 3` gibi bir sıra numarasıysa tahmin yapılmaz.
 - **Sekmenin yanındaki değer değişiyorsa** (`Dil Türkçe` → `Dil English`) sekme sabit kalan bölümünden bulunur.
 - **Yazısı tersine dönüyorsa** (`Paneli göster` ↔ `Paneli gizle`) iki hâlini de ayrı ayrı alabilirsiniz: ilkini tarayın, düğmeye basın, yeniden tarayın. İkincisi yeni nesne olur, ilki ve onu kullanan adımlar değişmez. Düğmenin sabit bir kimliği varsa tek nesne kalır ve adı `Paneli gizle / göster` olur; iki hâlinde de çalışır.
-- **Hangi hâlde olursa olsun basılsın** istiyorsanız iki nesneyi Ctrl ile seçip sağ tıkta **Aynı düğme olarak birleştir** deyin.
-- **Panel mutlaka açık olsun** istiyorsanız **Görünürse tıkla** kullanın ve **Yalnız üzerinde şu yazı varken** alanına `göster` yazın. Panel zaten açıksa adım tıklamadan geçer.
+- **Hangi hâlde olursa olsun basılsın** istiyorsanız iki nesneyi Ctrl ile seçip sağ tıkta **Tek nesne olarak birleştir** deyin. Aynı yerde duran düğmenin başka hâlleri de alınmışsa nesnenin üstünde **Hâllerini birleştir** düğmesi çıkar. Açık, kapalı, Türkçe ve İngilizce hâlleri (en çok altı nesne) birleşebilir. Birkaçı birden sayfadaysa ilk sıradaki kullanılır.
+- **Sayfanın dili değişiyorsa** yalnız simgesi olan düğme, sayfadaki yeri ve simgesi aynı kaldığı sürece öbür dilde de bulunur. Yazısı panelin ters hâlde olduğunu söylüyorsa kendiliğinden basılmaz. En sağlam yol, iki dildeki hâlleri birleştirmektir.
+- **Panel mutlaka açık olsun** istiyorsanız **Aç veya kapat** kullanın. Panel zaten açıksa adım tıklamadan geçer. Düğmenin yazısında aç, kapat, göster, gizle gibi bir söz geçmelidir. Geçmiyorsa **Görünürse tıkla** adımında **Yalnız üzerinde şu yazı varken** alanını kullanın.
 - Adım yine de nesneyi bulamazsa sonuç ayrıntısı benzerini önerir. **Bunu kullan** dediğinizde nesne iki yazısıyla da tanınır.
+
+### Aynı adı taşıyan nesneler
+
+Adımlar nesneyi adıyla değil kendi kimliğiyle tutar, bu yüzden aynı adlı nesneler karışmaz. Hangisi olduğu görünsün diye adın yanına yeri yazılır: önce ağaçtaki grubu, yoksa sayfadaki başlığı, o da yoksa sıra numarası (`Kaydet · Kargo`, `Kaydet 3`). Grubun adını değiştirince bu yazı da değişir. Koddaki adları da ayrıdır: `siparis.kaydet`, `siparis.kaydet_2`.
+
+### Benzer nesneler: kameradaki işaretler, listedeki satırlar
+
+1. Birini seçip üstteki **Benzerleriyle grupla (7)** düğmesine basın ve gruba ad verin: `Kameradaki işaretler`. Nesneler tek satırın içine girer; satırı açınca hepsi eskisi gibi tek tek kullanılır. Dağıtmak için sağ tıkta **Grubu dağıt** vardır.
+2. Grubu seçince şu işlemler çıkar:
+   - **Tarife uyana tıkla**: yazısını, rengini veya ikisini yazın. Birkaçı uyarsa ilk, son, en yeni veya hepsi seçilir. Uyan yoksa hata verir, gelmesini bekler veya adımı atlar. Benzerine hiçbir zaman kendiliğinden tıklamaz: `“kırmızı Kamyon” yok. Benzerleri: kırmızı Otobüs, yeşil Kamyon.`
+   - **Var mı, kaç tane**: gelmesini veya gitmesini de bekler.
+   - **Renklere göre sayısı**: `2 kırmızı, 1 yeşil, 4 mavi`. Yazmadığınız bir renk varsa adım başarısız olur.
+   - **Başka bir grupla karşılaştır**: kameradaki her işaret listede aynı renkle var mı diye bakar, eksik ve fazla olanı söyler.
+   - **Kaç tane olduğunu oku**: sayıyı veya renk dağılımını değişkene saklar.
+
+Kesin sayı isteyen kontroller, sayfa o sırada değişiyorsa yanılmamak için peş peşe iki aynı okuma ister.
+
+**Alarm örneği**: önce **Tarife uyana tıkla** veya **Var mı, kaç tane** ile kırmızı işaretin gelmesini bekleyin, ardından **Windows sesini kontrol et** adımıyla alarmı dinleyin.
+
+**Sınırlar**: yalnız sayfada o an çizilmiş satırlar sayılır. Kaydırdıkça yüklenen uzun listede ekranda olmayan satırlar sayılmaz. İşaretler video veya canvas içine çizilmişse nesne olarak görünmezler, onlar için görsel arama kullanın.
 
 ### Site taranamıyorsa
 
@@ -83,7 +104,9 @@ Test listesinde birkaç test seçip sağ tıklayın ve **Seçilenlerden set olu�
 
 Ekrandan aldığınız **görseller** ve **bölgeler** ile bilgisayardan kaydettiğiniz **sesler** Depo ekranındadır. Üstteki üç düğme aralarında geçiş yapar; hepsi buradan denenir, yeniden adlandırılır, teste eklenir ve silinir.
 
-Sol tuşla sürükleyerek alanı çizin. **Sağ tık** tıklanacak noktayı belirler, seçimin **dışına** sürüklemek yeniden seçer, **Enter** veya **Boşluk** kaydeder, **Esc** vazgeçer. Görselin koddaki adı projeden gelir: `magaza.image_1`. Eski `gorseller.` ile başlayan kod çalışmaya devam eder.
+Sol tuşla sürükleyerek alanı çizin. **Sağ tık** tıklanacak noktayı belirler, seçimin **dışına** sürüklemek yeniden seçer, **Enter** veya **Boşluk** kaydeder, **Esc** vazgeçer. Çizince seçimin yanında hazır adıyla bir ad kutusu çıkar: yazmaya başlarsanız ad değişir, **Enter** veya ✓ kaydeder. Görselin koddaki adı projeden gelir: `magaza.image_1`. Eski `gorseller.` ile başlayan kod çalışmaya devam eder.
+
+**Görsel ekle** birkaç görseli bir **görsel grubu** yapar: aynı düğmenin başka dildeki, başka renkteki veya basılı görünüşü gibi. Gruptaki görseller eşittir. Adım hepsini arar, hangisini bulursa onunla işlem yapar; birkaçı birden ekrandaysa numarası küçük olanı kullanır. Görseller yandaki oklarla gezilir, altında adı ve sırası yazar (`Sepet simgesi 2`, `2 / 3`). Her görselin kendi tıklama noktası vardır. Düğme Depo ekranında ve görsel kullanan adımın içindedir.
 
 **Statik** bölge ekranın sabit bir alanıdır. **Dinamik** bölge bir pencereye bağlıdır: pencerenin tamamı veya içinde çizilen alan seçilir, konum pencerenin sol üst köşesine göre saklanır ve pencere taşınınca bölge de taşınır. Adımlarda **Tüm ekranlar** ve tek tek her ekran da seçilebilir. Dinamik bölgede pencere açık olmalı, simge durumunda olmamalıdır.
 
@@ -99,6 +122,7 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 - Bir testin seçili adımlarla veya durdurularak yapılan denemeleri gün içinde tek satırda toplanır, tıklayınca açılır. **Denemeler hariç** süzgeci yalnız tam çalıştırmaları gösterir.
 - Ctrl, Shift veya Ctrl+A ile birden çok sonuç seçilir; Delete tuşu veya çöp kutusu düğmesi hepsini siler.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
+- Xtudio en son çalışılan projeyle açılır. **Ayarlar → Genel → Xtudio nasıl açılsın?** ile projesiz açılması seçilebilir.
 - Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
 - **Ekran videosu:** test çalışırken bulunduğu ekran çekilir. Testin tarayıcısından ve kullandığı programdan çıkan ses de videoya girer; başka programların sesi ve mikrofon girmez. Tarayıcı gizliyse ses yalnız ses kontrolü olan testlerde bulunur. Bütün test tek bir MP4 dosyasıdır (H.264, saniyede 8 kare); sakin sayfalarda dakikası yaklaşık 1 MB, sürekli hareket eden sayfada en çok 2–3 MB tutar. Görüntünün altındaki şeritte o anki adım yazar: `Adım 3 / 12 · Bekle`. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.
 - Başlangıçta test geçerse video silinir, geçmezse saklanır. **Ayarlar → Çalıştırma → Ekran videosu al** ile her testte saklanabilir veya kapatılabilir.
@@ -155,7 +179,7 @@ Xtudio tek koyu temayla çalışır. Yazı tipi ve yazı boyutu (10–18, normal
 
 1. **Depo → Sesler → Ses kaydet** düğmesine basın. Yalnız bilgisayardan çıkan ses kaydedilir, mikrofon dinlenmez.
 2. Beklediğiniz sesi çalın ve **Bitir** düğmesine basın. Kayıt en çok 5 dakika sürer. Baştaki ve sondaki sessizlik kendiliğinden dışarıda bırakılır; aranacak bölümü iki çizgiyi sürükleyerek değiştirebilirsiniz.
-3. **Dinlemeyi başlat** ile denemek için sesi yeniden çalın; kayda yüzde kaç benzediği yazar.
+3. **Dinlemeyi başlat** ile denemek için sesi yeniden çalın; kayda yüzde kaç benzediği yazar. **Dinle** düğmesinin yanındaki çubuk yalnız dinlerken duyduğunuz sesi kısar, kaydı değiştirmez.
 4. **Teste ekle** düğmesine basın. Aynı şey adım panelinde **Windows sesini kontrol et → Kaydettiğim ses çaldı** ile de yapılır, ses oradan da kaydedilebilir.
 
 | Ayar | Ne işe yarar |

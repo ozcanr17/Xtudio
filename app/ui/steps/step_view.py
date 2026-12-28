@@ -214,15 +214,49 @@ def picture_of(step, project):
         return ""
 
 
-def value_cell(step, text, project=None, **style):
-    swatch, picture = color_of(step), picture_of(step, project)
+TOLD = {"", *HEADERS, *PAGES, "web.wait_text", "assert.page_text", "assert.page_text_absent", "web.wait_load"}
+
+
+def action_and_detail(step, detail):
+    if step.get("action", "") in TOLD or step.get("condition"):
+        return "", detail
+    label = step_label(step)
+    rest = detail[len(label):].lstrip(" ,:") if detail.startswith(label) else detail
+    said = short_text(step.get("description") or "", 90) if not step.get("target") else ""
+    return said or (tr("Not") if step["action"] == "comment" else label), rest
+
+
+def target_cell(step, names, project=None, **style):
+    target = step.get("target")
+    if step.get("action") == "web.open":
+        return Cell(value_text(step), **style)
+    if target or step.get("action") in {*PAGES, SHARED}:
+        picture = picture_of(step, project) if is_image(target) else ""
+        return Cell(names.object(step), picture=picture, beside=True, **style)
+    operation = describe_step(step)[0] if step.get("action") else None
+    return Cell(tr("Henüz seçilmedi") if operation and operation.target_kind == "object" else "", **style)
+
+
+def timed(step, text, default):
+    if step.get("action") == "runtime.wait":
+        return "", text
+    waited = longest(step, patience(step, default) if step.get("condition") else default)
+    if text.endswith(f", {waited}"):
+        return text[:-len(waited) - 2], waited
+    return text, waited if step.get("timeout") and step.get("action") not in UNTIMED else ""
+
+
+def value_cell(step, text, project=None, default=10, **style):
+    swatch, picture = color_of(step), "" if is_image(step.get("target")) else picture_of(step, project)
     if swatch and ", " in text:
         text = text.partition(", ")[2]
     elif swatch:
         text = ""
-    if picture and not is_image(step.get("target")):
+    if picture:
         text = text.replace(str((step.get("params") or {}).get("reference", "")), Path(picture).name)
-    return Cell(text, swatch=swatch, picture=picture, beside=is_image(step.get("target")), **style)
+    text, wait = timed(step, "" if step.get("action") == "web.open" else text, default)
+    lead, text = action_and_detail(step, text)
+    return Cell(text, lead=lead, swatch=swatch, picture=picture, wait=wait, **style)
 
 
 RESULTS = {status: (label, glyph, color, False, "", background) for status, label, glyph, color, background in (
@@ -317,7 +351,7 @@ class StepNames:
         self.objects = {item["id"]: item for item in catalog.items}
         self.pages = {inspector.replay_url(group["url"]): group.get("custom_name") or step_page(display_name(group), group["url"]) for group in catalog.groups.values()
                       if group.get("kind") == "page" and group.get("url")}
-        self.catalog = catalog
+        self.catalog, self.apart = catalog, catalog.told_apart(True)
 
     def object(self, step):
         action = step.get("action", "")
@@ -338,7 +372,7 @@ class StepNames:
         if isinstance(target, str) and target.startswith("images."):
             return step.get("object_name") or target.removeprefix("images.").replace("_", " ").capitalize()
         item = self.objects.get(step.get("catalog_id"))
-        return display_name(item) if item else short_text(step.get("object_name") or "") or step.get("description") or action_label(action)
+        return self.apart.get(item["id"]) or display_name(item) if item else short_text(step.get("object_name") or "") or step.get("description") or action_label(action)
 
     def page(self, steps, index):
         item = self.objects.get(steps[index].get("catalog_id"))
@@ -374,11 +408,12 @@ class TestNames(StepNames):
         if inspector:
             super().__init__(inspector)
         else:
-            self.objects, self.pages, self.catalog = {}, {}, None
+            self.objects, self.pages, self.catalog, self.apart = {}, {}, None, {}
         self.saved, self.private, self.shared = {}, set(), shared_names(project)
         self.default_timeout = default_timeout(project)
+        apart = {item["project_id"]: self.apart[key] for key, item in self.objects.items() if key in self.apart and item.get("project_id")}
         for _, item in project.catalog("objects"):
-            name = short_text(record_name(item))
+            name = apart.get(item["id"]) or short_text(record_name(item))
             secret = secret_object({**item, "name": name})
             for key in (item["id"], f'{item["engine"]}.{item["key"]}'):
                 self.saved[key] = (name, item)

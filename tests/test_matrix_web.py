@@ -27,6 +27,13 @@ def framed(value):
     return {"engine": "web", "locator": {"kind": "css", "value": value, "frames": ["#cerceve"]}}
 
 
+def many(value):
+    return {"engine": "web", "locator": {"kind": "css", "value": value, "many": True}}
+
+
+VEHICLES, SUMMARY, NOTHING = many("#araclar > li"), many("#ozet > li"), many("#hic > li")
+
+
 def closed(bench):
     bench.runtime.web.close()
 
@@ -299,6 +306,25 @@ edge("object.highlight", "ekran dışındaki nesne", "#uzakta")
 yes("object.row_count", "satır sayısı", "#tablo", wanted=2)
 no("object.row_count", "olmayan tablo", "#hic", said=MISSING)
 edge("object.row_count", "boş tablo", "#bos", wanted=0)
+yes("object.list_count", "renklere göre", VEHICLES, {"value": "colors"}, "2 kırmızı, 1 mavi")
+no("object.list_count", "tek nesne benzerler grubu değildir", "#dugme", said="benzerler grubu")
+edge("object.list_count", "hiç yokken sıfırdır", NOTHING, wanted=0)
+yes("object.list_click", "yazısı ve rengi uyana tıklar", VEHICLES, {"text": "Araba", "color": "kırmızı"}, said("araç 3"))
+no("object.list_click", "benzerine tıklamaz", VEHICLES, {"text": "Kamyon", "color": "mavi"}, said="Benzerleri", timeout=1)
+edge("object.list_click", "yoksa atlar", VEHICLES, {"text": "Uçak", "absent": "skip"}, 0, timeout=1)
+edge("object.list_click", "en yenisi numarası en büyük olandır", VEHICLES, {"which": "newest"}, said("araç 3"))
+yes("object.set_open", "açık paneli kapatır", "#yanpanel", {"open": False}, js("yanpanel.textContent", "Paneli göster"))
+no("object.set_open", "açık mı kapalı mı belli olmayan düğme", "#dugme", {"open": True}, said="anlaşılamadı")
+edge("object.set_open", "zaten açıkken tıklamaz", "#yanpanel", {"open": True}, js("yanpanel.textContent", "Paneli gizle"))
+yes("assert.list", "yazısı ve rengiyle sayar", VEHICLES, {"compare": "exact", "expected": 2, "color": "kırmızı"})
+no("assert.list", "sayı tutmaz", VEHICLES, {"compare": "exact", "expected": 5}, said="3", timeout=1)
+edge("assert.list", "boş listede yok denebilir", NOTHING, {"compare": "none"})
+yes("assert.list_colors", "renk sayıları tutar", VEHICLES, {"expected": "2 kırmızı, 1 mavi"})
+no("assert.list_colors", "yazılmayan renk de sayılır", VEHICLES, {"expected": "2 kırmızı"}, said="mavi 0 olmalıydı, 1 var", timeout=1)
+edge("assert.list_colors", "İngilizce yazılan sayılar", VEHICLES, {"expected": "1 blue and 2 red"})
+yes("assert.list_same", "iki liste renk renk aynı", VEHICLES, {"destination": SUMMARY, "by": "color"})
+no("assert.list_same", "öbür liste boş", VEHICLES, {"destination": NOTHING}, said="Yalnız bu grupta", timeout=1)
+edge("assert.list_same", "sırası farklı ama öğeleri aynı", VEHICLES, {"destination": SUMMARY, "by": "text"})
 yes("object.cell", "satır ve sütun", "#tablo", {"row": 1, "column": 1}, "7")
 no("object.cell", "olmayan sütun", "#tablo", {"row": 0, "column": 9}, said="")
 edge("object.cell", "satırdaki yazıyla", "#tablo", {"row": "armut", "column": 1}, "7")

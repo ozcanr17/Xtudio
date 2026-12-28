@@ -32,6 +32,7 @@ FLAGS = {"web_clean_session": True, "web_keep_open": True, "web_one_tab": False,
 CHOICES = {"web_dialogs": (DIALOGS, "dismiss"), "web_permissions": (PERMISSIONS, "deny"), "web_downloads": (DOWNLOADS, "project"),
            "web_zoom": (ZOOMS, "100"), "web_locale": (LOCALES, ""), "web_color_scheme": (SCHEMES, ""),
            "run_shots": (SHOTS, "failure"), "run_video": (VIDEOS, "failure"), "run_pace": (PACES, "0"), "run_failure": (FAILURES, "stop"), "run_shot_area": (AREAS, "step"), "run_keep": (KEEPS, "0"),
+           "start_with": ((("last", tr("En son çalıştığım projeyle")), ("none", tr("Proje açmadan"))), "last"),
            "highlight_color": (HIGHLIGHTS, "yellow"), "highlight_seconds": (LENGTHS, "1"),
            "web_connect": (CONNECTIONS, "own"), "draft_failure": (FAILURES, "stop"),
            "web_scan_area": ((("page", tr("Tüm sayfa")), ("view", tr("Yalnızca görünen bölüm"))), "page")}

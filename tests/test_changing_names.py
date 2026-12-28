@@ -162,8 +162,8 @@ class JoinMenuTests(CatalogTreeTests):
         link = self.panel.add_catalog_target(first)["id"]
         self.panel.select_nodes([first["id"], second["id"]])
         labels = {action.text(): action for action in self.panel.build_catalog_menu().actions()}
-        self.assertTrue(labels["Aynı düğme olarak birleştir"].isEnabled())
-        labels["Aynı düğme olarak birleştir"].trigger()
+        self.assertTrue(labels["Tek nesne olarak birleştir"].isEnabled())
+        labels["Tek nesne olarak birleştir"].trigger()
         stored = self.panel.project.lookup("objects", link)[1]
         self.assertEqual([spec["name"] for spec in (stored["locator"], *stored["alternatives"])], ["Menüyü aç", "Menüyü kapat"])
         self.assertIn("Menüyü aç / kapat", [display_name(item) for item in catalog.items])

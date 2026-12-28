@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from .errors import AutomationError, MissingTarget, StepError
 from app.language import tr
+from .kin import LOOK
 from .site_facts import SiteFacts, brief as outlined
 from .web import beside
 
@@ -91,7 +92,7 @@ class WebInspector:
         self.web = web
         self.stopped = stopped
         self.guest = False
-        self.script = INSPECT_JS.read_text(encoding="utf-8")
+        self.script = INSPECT_JS.read_text(encoding="utf-8").replace("__PAGE_LOOK__", LOOK)
         self.seen = {}
         self.active_mode = ""
         self.frame_scopes = {}

@@ -5,6 +5,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from app.projects.project import ProjectError, read_json, set_aside, write_json
+from app.projects.sites import site_of
 from app.projects.references import affected_tests, rename_in_code
 from app.browser.web_catalog import WebCatalog, display_name
 from automation.operations import TYPES, element_type
@@ -17,6 +18,7 @@ from automation.messages import explain
 KINDS = {"site": tr("Site"), "page": tr("Sayfa"), "frame": tr("Çerçeve"), "dialog": tr("Site içi pencere"), "window": tr("Pencere"), "group": tr("Grup")}
 GLYPHS = {"site": "site", "page": "page", "frame": "frame", "dialog": "dialog", "window": "dialog"}
 SHIFTS = {"up": ("shift", -1), "down": ("shift", 1), "indent": ("indent",), "outdent": ("outdent",)}
+PRESSABLE = {"button", "link", "tab", "menuitem", "switch", "generic"}
 
 
 class CatalogEditing:
@@ -121,7 +123,7 @@ class CatalogEditing:
         add(tr("Yeni grup"), self.create_group)
         if len(nodes) > 1:
             add(tr("Seçilenleri grupla"), self.group_chosen)
-            add(tr("Aynı düğme olarak birleştir"), self.join_chosen, self.joinable(nodes))
+            add(tr("Tek nesne olarak birleştir"), lambda: self.join_chosen(), self.joinable(nodes))
         add(tr("Yeniden adlandır"), self.navigation.rename_current, single, "F2")
         moving = menu.addMenu(tr("Taşı"))
         moving.setEnabled(bool(nodes))
@@ -132,11 +134,13 @@ class CatalogEditing:
         moving.aboutToShow.connect(lambda: self.fill_groups(moving, nodes))
         parent = node["id"] if node and self.catalog.is_group(node) else node.get("parent") if node else None
         add(tr("Ada göre sırala"), lambda: self.sort_nodes(parent), len(nodes) < 2 and self.catalog.children(parent))
-        if single and self.catalog.is_group(node):
+        if entry and self.groupable(entry):
+            add(tr("Benzerleriyle grupla ({})", entry["kin"]["count"]), self.group_alike)
+        if single and (self.catalog.is_group(node) or self.catalog.is_family(node)):
             add(tr("Grubu dağıt, içindekiler kalsın"), lambda: self.dissolve_group(node))
         add(tr("{} nesneyi sil", len(nodes)) if len(nodes) > 1 else tr("Sil"), self.remove_object, nodes, "Delete")
         menu.addSeparator()
-        if entry:
+        if entry and not self.catalog.is_family(entry):
             add(tr("Sayfada yeniden seç") if self.engine == "web" else tr("Pencerede yeniden seç"), self.pick_again, not self.busy())
         if single and self.project:
             used = menu.addMenu(tr("Kullanan testler"))
@@ -195,11 +199,29 @@ class CatalogEditing:
         self.navigation.rename_current()
 
     def joinable(self, nodes):
-        return self.engine == "web" and 1 < len(nodes) < 5 and not any(self.catalog.is_group(node) or not node.get("locators") for node in nodes) and \
-            len({(node.get("page_url"), node.get("role")) for node in nodes}) == 1
+        return self.engine == "web" and 1 < len(nodes) < 7 and not any(self.catalog.is_group(node) or self.catalog.is_family(node) or not node.get("locators") for node in nodes) and \
+            len({(site_of(node.get("page_url") or ""), "" if node.get("role") in PRESSABLE else node.get("role")) for node in nodes}) == 1
 
-    def join_chosen(self):
-        nodes = self.nodes()
+    def groupable(self, entry):
+        return self.engine == "web" and (entry.get("kin") or {}).get("count", 0) > 1 and not self.catalog.is_family(entry) and self.catalog.home_of(entry) is None
+
+    def group_alike(self):
+        entry = self.entry()
+        if not entry or not self.groupable(entry):
+            return
+        home = self.catalog.gather_alike(entry, tr("Benzerler"))
+        if self.project:
+            self.add_catalog_target(home)
+        self.catalog_edited(home["id"])
+        self.status.setText(tr("Benzerleri tek satırda toplandı. İçindekiler yerinde, satırı açınca görürsün · Ctrl+Z ile geri al"))
+        self.navigation.rename_current()
+
+    def join_states(self):
+        if entry := self.entry():
+            self.join_chosen([entry, *self.catalog.states(entry)])
+
+    def join_chosen(self, nodes=None):
+        nodes = nodes or self.nodes()
         if not self.joinable(nodes):
             return
         if self.project:
@@ -208,7 +230,8 @@ class CatalogEditing:
         fresh = self.catalog.join(nodes, used)
         self.renew_stored(fresh)
         self.catalog_edited(fresh[0]["id"])
-        self.status.setText(tr("“{}” artık iki görünümüyle de tanınıyor · Ctrl+Z ile geri al", display_name(fresh[0])))
+        self.status.setText(tr("Birleşti. “{}” {} hâliyle de tanınıyor. Kısa bir ad yazabilirsin · Ctrl+Z ile geri al", display_name(fresh[0]), len(nodes)))
+        self.navigation.rename_current()
 
     def dissolve_group(self, group):
         self.catalog.dissolve(group)
@@ -351,7 +374,7 @@ class CatalogEditing:
         if self.catalog.is_group(node):
             kind = self.catalog.carrier(node)["kind"]
             return self.catalog.shown_name(node), KINDS.get(kind, tr("Grup")), node.get("variable") or "", GLYPHS.get(kind, "group"), True
-        return display_name(node), self.item_type(node), node["variable"], TYPES[element_type(node)][1], False
+        return display_name(node), self.item_type(node) + (f' ({node["kin"]["count"]})' if self.catalog.is_family(node) else ""), node["variable"], TYPES[element_type(node)][1], False
 
     def branches(self):
         return [item for item in self.navigation.nodes.values() if item.childCount()]
@@ -388,7 +411,7 @@ class CatalogEditing:
             names = {key: self.catalog.shown_name(group) for key, group in self.catalog.groups.items()}
             for row, entry in enumerate(self.entries):
                 self.items_by_id[entry["id"]].setData(0, NODE + 2, row)
-                path = " › ".join(names[group["id"]] for group in self.catalog.shown_path(entry))
+                path = " › ".join(names.get(group["id"]) or display_name(group) for group in self.catalog.shown_path(entry))
                 for column, value in enumerate((display_name(entry), self.item_type(entry), self.item_state(entry), path)):
                     cell = self.results.item(row, column)
                     if cell is None:

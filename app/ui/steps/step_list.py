@@ -17,10 +17,10 @@ from app.ui.components.picture_view import show_image
 from app.ui.components.sheet import choose
 from app.ui.steps.result_sheet import page_info, show_result, told
 from app.ui.steps.step_table import Cell, StepTable, badge_width
-from app.ui.steps.step_view import RESULTS, compared, kind, read_value, shown_status, step_label, value_cell
+from app.ui.steps.step_view import RESULTS, compared, kind, read_value, shown_status, step_label, target_cell, value_cell
 from app.ui.components.widgets import GlideRow, Menu, button, glyph_button, heading, least_width, muted, set_flag
 
-HEADERS = (tr("Sıra"), tr("Tür"), tr("Nesne veya sayfa"), tr("Ne yapılacak"), tr("Sonuç"), tr("Görüntü"))
+HEADERS = (tr("Sıra"), tr("Tür"), tr("Neyin üzerinde"), tr("Ne yapılacak"), tr("Sonuç"), tr("Görüntü"))
 WIDTHS = (70, 142, 0, 0, badge_width({look[0] for look in RESULTS.values()}), 92)
 RESULT, SHOT = 4, 5
 MARKS = {
@@ -35,7 +35,8 @@ def step_cells(step, index, names, project, status="", shot="", off=False, found
     color, dim = "faint" if empty else "text", off or not step.get("enabled", True)
     level = min(level_of(step), 5)
     return (Cell(index + 1, color="muted", dim=dim), Cell(label, glyph, "muted", dim=dim, level=level),
-            Cell(names.object(step), color=color, strong=not empty and step.get("action") != OTHERWISE, dim=dim, level=level), value_cell(step, f"→  {found}" if found else names.value(step), project, color=color, dim=dim),
+            target_cell(step, names, project, color=color, dim=dim, level=level),
+            value_cell(step, f"→  {found}" if found else names.value(step), project, names.default_timeout, color=color, strong=not empty and step.get("action") != OTHERWISE, dim=dim),
             Cell(*RESULTS[status]) if status and status != "NOT_RUN" else Cell(""), Cell("", picture=shot))
 
 

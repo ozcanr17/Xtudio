@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.browser.object_info import rows
+from automation.listing import is_list
 from automation.operations import CHECK, USE, object_operations, sections, type_label
 from app.language import tr
 from app.ui.components.delegates import SelectionDelegate, paint_brackets
@@ -193,7 +194,13 @@ class ObjectPanel(QFrame):
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.title.setWordWrap(True)
         self.highlight_btn = button(tr("Göster"), self.inspector.highlight, outline=True, glyph="target")
+        self.alike_btn = button("", self.inspector.group_alike, quiet=True, glyph="group")
+        self.alike_btn.setToolTip(tr("Bu nesnenin benzerlerini tek satırda toplar. İçindekiler ayrı ayrı durur, hiçbiri silinmez. Sonra kaç tane olduğunu sayabilir, yazısına ve rengine göre seçebilirsin."))
+        self.states_btn = button("", self.inspector.join_states, quiet=True, glyph="link")
+        self.states_btn.setToolTip(tr("Aynı yerde duran bu düğme birkaç yazıyla görülmüş, örneğin açıkken ve kapalıyken ya da iki dilde. Birleştirirsen hepsinde tek nesne olarak bulunur."))
         top.addWidget(self.title, 1)
+        top.addWidget(self.states_btn, 0, Qt.AlignmentFlag.AlignTop)
+        top.addWidget(self.alike_btn, 0, Qt.AlignmentFlag.AlignTop)
         top.addWidget(self.highlight_btn, 0, Qt.AlignmentFlag.AlignTop)
         header.addLayout(top)
         facts = QHBoxLayout()
@@ -425,6 +432,11 @@ class ObjectPanel(QFrame):
         self.show_page_name(node, entry)
         self.badge.setVisible(entry is not None)
         self.highlight_btn.setVisible(entry is not None)
+        states = self.inspector.catalog.states(entry) if entry and self.inspector.engine == "web" else ()
+        self.states_btn.setVisible(bool(states))
+        self.states_btn.setText(tr("Hâllerini birleştir ({})", len(states) + 1))
+        self.alike_btn.setVisible(entry is not None and self.inspector.groupable(entry))
+        self.alike_btn.setText(tr("Benzerleriyle grupla ({})", (entry or {}).get("kin", {}).get("count", 0)))
         works = entry is not None or node.get("kind") in {"site", "page"}
         self.tabs.button(0).setVisible(works)
         self.tabs.button(2).setVisible(entry is not None)
@@ -467,7 +479,7 @@ class ObjectPanel(QFrame):
                     kind, value = candidate.get("kind", ""), locator_value(candidate)
                     health = candidate.get("health") or {}
                     count = health.get("count")
-                    badge = tr("Tek eşleşme") if health.get("unique") else tr("Denenmedi") if count is None else tr("Bulunamadı") if not count else tr("{} eşleşme", count)
+                    badge = tr("Tek eşleşme") if health.get("unique") and not candidate.get("many") else tr("Denenmedi") if count is None else tr("Bulunamadı") if not count else tr("{} eşleşme", count)
                     self.locators.addItem(f"{KINDS.get(kind, kind or tr('Pencere öğesi'))}:  {value}   ({badge})")
                     self.locators.item(self.locators.count() - 1).setToolTip(value)
                 rows_shown = min(6, max(1, self.locators.count()))
@@ -475,7 +487,7 @@ class ObjectPanel(QFrame):
                 row = next((index for index, candidate in enumerate(entry.get("candidates", []))
                             if candidate.get("health", {}).get("unique")), 0)
                 self.locators.setCurrentRow(row)
-        self.own_box.setVisible(self.inspector.engine == "web")
+        self.own_box.setVisible(self.inspector.engine == "web" and not is_list(next(iter(entry.get("locators") or ()), None)))
         if changed:
             self.own_value.clear()
         self.show_match()

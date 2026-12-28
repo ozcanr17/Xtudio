@@ -48,6 +48,8 @@ VISION_ACTIONS = ("flow.if_visible", "object.click", "object.click_if_visible", 
 def operations(engine, entry):
     role, tag = entry.get("role", ""), entry.get("tag", "")
     if engine == "web":
+        if role == "family":
+            return "list_click", "list_count", "highlight"
         specific = WEB_TYPES.get(role, ())
         input_type = entry.get("attributes", {}).get("type", "")
         if tag in {"input", "textarea"} and not specific:
@@ -67,7 +69,7 @@ def operations(engine, entry):
         if tag in {"audio", "video"}:
             specific = ("media_play", "media_pause", "media_seek", "media_volume", "media_state", "media_signal")
         extra = ("download",) if "download" in entry.get("attributes", {}) else ()
-        return tuple(dict.fromkeys((*specific, *extra, "click", "click_if_visible", "double_click", "right_click", "middle_click", "hold", "hover",
+        return tuple(dict.fromkeys((*specific, *extra, "click", "click_if_visible", "set_open", "double_click", "right_click", "middle_click", "hold", "hover",
                 "focus", "read_text", "read_attribute", "read_css", "read_color", "scroll_into_view", "drag", "drag_by",
                 "screenshot", "wait_detached", *COMMON)))
     specific = WINDOWS_TYPES.get(role or tag, ())
@@ -85,7 +87,7 @@ def object_actions(engine, entry):
         "exists": ("exists", "not_exists"), "visible": ("visible", "hidden"), "enabled": ("enabled", "disabled"),
         "read_text": ("text", "text_contains"), "read_value": ("value", "value_contains"), "read_attribute": ("attribute",),
         "read_css": ("css",), "read_color": ("object_color",), "screenshot": ("object_image",), "checked": ("checked",), "selected": ("selected",),
-        "row_count": ("table_rows",), "cell": ("table_cell",), "media_signal": ("web_audio",),
+        "row_count": ("table_rows",), "cell": ("table_cell",), "media_signal": ("web_audio",), "list_count": ("list", "list_colors", "list_same"),
     }
-    return ["flow.if_visible", *(f"object.{name}" for name in supported),
+    return [*(() if entry.get("role") == "family" else ("flow.if_visible",)), *(f"object.{name}" for name in supported),
             *(f"assert.{check}" for name in supported for check in assertions.get(name, ()))]

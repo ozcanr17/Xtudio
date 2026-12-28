@@ -294,7 +294,7 @@ class ResultSheet(Sheet):
         self.wanted = left + 12 + width + edges + 42, 0
 
     def repair_row(self, item, adopt):
-        row, name = QHBoxLayout(), text_label(f"“{item['name']}”  ·  {type_name(item['role'])}")
+        row, name = QHBoxLayout(), text_label(f"“{item['name']}”  ·  {type_name(item['role'])}" + (tr(", aynı yerde, yazısı değişmiş") if item.get("place") else ""))
         control = quiet_default(button(tr("Bunu kullan"), lambda: (self.accept(), adopt(item["locators"]))))
         control.setAccessibleName(tr("Bunu kullan: {}", item["name"]))
         row.setSpacing(8)

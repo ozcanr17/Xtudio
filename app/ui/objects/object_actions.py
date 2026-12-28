@@ -328,7 +328,7 @@ class ObjectActions:
             return
         try:
             page = {"metadata": {"page_url": self.replay_url(entry.get("page_url") or self.connected_url)}}
-            step = self.built_step({**{key: payload[key] for key in ("engine", "locator", "alternatives", "reach") if key in payload}, **page},
+            step = self.built_step({**{key: payload[key] for key in ("engine", "locator", "alternatives", "reach", "look") if key in payload}, **page},
                                    catalog_id=entry["id"], object_name=display_name(entry))
             self.studio.recording_page.append_step(step)
             self.panel.show_result(tr("Taslağa eklendi. Kayıt ekranında görebilirsin."))

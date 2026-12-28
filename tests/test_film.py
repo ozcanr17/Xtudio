@@ -366,22 +366,21 @@ class PlayerTests(StudioCase):
     def test_the_sound_follows_the_picture_and_can_be_muted(self):
         played = []
         with patch("app.ui.components.film_view.sound_of", return_value=np.full(20 * 24000, .1, np.float32)), \
-                patch("app.ui.components.player.Player.play", lambda player, samples, lift=True: played.append(20 - len(samples) / 24000)):
+                patch("app.ui.components.player.Player.play", lambda player, samples, lift=True, start=0: played.append(20 - len(samples) / 24000)):
             box = self.player(5)
-            self.until(lambda: not box.voice_btn.isHidden() and played, "ses gelmedi")
+            self.until(lambda: not box.volume.isHidden() and played, "ses gelmedi")
             self.assertAlmostEqual(played[-1], box.line.value() / box.pace, delta=1)
-            box.voice_btn.click()
-            count = len(played)
-            box.toggle()
-            box.toggle()
-            self.assertEqual((len(played), box.voice_btn.toolTip()), (count, "Sesi aç"))
-            box.voice_btn.click()
-            self.assertEqual(len(played), count + 1)
+            box.volume.mute_btn.click()
+            self.assertEqual((box.volume.level(), box.volume.mute_btn.toolTip()), (0, "Sesi aç"))
+            box.volume.line.setValue(40)
+            self.assertEqual((round(box.volume.level(), 2), box.volume.mute_btn.toolTip()), (.16, "Sesi kapat"))
+            self.until(lambda: box.voice.player.level < .2, "ses kısılmadı")
+            box.volume.line.setValue(100)
 
     def test_a_silent_video_has_no_sound_button(self):
         box = self.player()
         QTest.qWait(200)
-        self.assertTrue(box.voice_btn.isHidden())
+        self.assertTrue(box.volume.isHidden())
 
     def test_a_broken_file_is_told(self):
         self.file.write_bytes(b"bozuk")

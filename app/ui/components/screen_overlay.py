@@ -4,14 +4,16 @@ import sys
 
 from PySide6.QtCore import QEventLoop, QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLineEdit, QWidget
 
 from app.language import tr
 from app.ui.components.preview import paint_plus
-from app.ui.components.theme import colors
+from app.ui.components.theme import colors, scaled
+from app.ui.components.widgets import button
 
 HIDDEN, SHOWN, SETTLE, SMALLEST = 0x11, 0, 90, 5
 CHOSEN_HINT = tr("Enter veya Boşluk: kaydet · Dışına sürükle: yeniden seç · Esc: vazgeç")
+NAMED_HINT = tr("Yazmaya başla: ad ver")
 AIMED_HINT = tr("Sağ tık: tıklanacak nokta · Enter veya Boşluk: kaydet · Dışına sürükle: yeniden seç · Esc: vazgeç")
 
 
@@ -73,14 +75,57 @@ class Overlay(QWidget):
             self.picked.emit(None)
 
 
+class NameBar(QFrame):
+    def __init__(self, parent, name, finish):
+        super().__init__(parent)
+        self.setProperty("naming", True)
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(6, 6, 6, 6)
+        row.setSpacing(6)
+        self.field = QLineEdit(name)
+        self.field.setAccessibleName(tr("Görünen ad"))
+        self.field.setPlaceholderText(name)
+        self.field.setMaxLength(80)
+        self.field.setFixedWidth(scaled(220))
+        self.field.returnPressed.connect(finish)
+        self.save_btn = button("", finish, primary=True, glyph="check")
+        self.save_btn.setAccessibleName(tr("Bu adla kaydet"))
+        self.save_btn.setToolTip(tr("Bu adla kaydet"))
+        self.save_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        row.addWidget(self.field)
+        row.addWidget(self.save_btn)
+        self.hide()
+
+    def name(self):
+        return " ".join(self.field.text().split()) or self.field.placeholderText()
+
+    def stand(self, area, room):
+        self.adjustSize()
+        gap, below = 10, area.bottom() + 10
+        top = below if below + self.height() <= room.bottom() - gap else area.top() - self.height() - gap
+        top = area.bottom() - self.height() - gap if top < room.top() + gap else top
+        self.move(min(max(room.left() + gap, area.center().x() - self.width() // 2), room.right() - self.width() - gap), top)
+        self.show()
+        self.raise_()
+
+    def write(self, text):
+        if not self.field.isModified():
+            self.field.clear()
+        self.field.setFocus()
+        self.field.insert(text)
+        self.field.setModified(True)
+
+
 class AreaOverlay(Overlay):
     begun = Signal()
 
-    def __init__(self, screen, hint, aimed=False, within=None):
+    def __init__(self, screen, hint, aimed=False, within=None, name=""):
         super().__init__(screen, tr("Alan seçilecek ekran"))
         self.hint, self.aimed, self.start = hint, aimed, None
         self.chosen, self.aim = QRect(), None
         self.origin = screen.geometry().topLeft()
+        self.naming = NameBar(self, name, self.finish) if name else None
         self.limit = self.rect()
         if within is not None:
             ratio = self.ratio()
@@ -132,12 +177,15 @@ class AreaOverlay(Overlay):
         painter.drawRect(area)
         size = self.area(area).size()
         below = area.bottom() + 10 if area.bottom() + 50 < self.height() else area.top() + 10
+        if self.naming and self.naming.isVisible():
+            below = area.top() - 44 if self.naming.y() > area.top() and area.top() > 54 else area.top() + 10
         self.pill(painter, f"{size.width()} × {size.height()}", area.center(), below)
         if not drawing.isEmpty():
             return
         if self.aimed:
             self.paint_aim(painter)
-        self.pill(painter, AIMED_HINT if self.aimed else CHOSEN_HINT, self.rect().center(), 26 if area.top() > 80 else self.height() - 70)
+        hint = AIMED_HINT if self.aimed else CHOSEN_HINT
+        self.pill(painter, f"{NAMED_HINT} · {hint}" if self.naming else hint, self.rect().center(), 26 if area.top() > 80 else self.height() - 70)
 
     def paint_aim(self, painter):
         paint_plus(painter, self.aim)
@@ -148,7 +196,12 @@ class AreaOverlay(Overlay):
 
     def forget(self):
         self.chosen, self.aim = QRect(), None
+        self.hide_name()
         self.update()
+
+    def hide_name(self):
+        if self.naming:
+            self.naming.hide()
 
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
@@ -164,6 +217,7 @@ class AreaOverlay(Overlay):
                 self.aim = point
         elif event.button() == Qt.MouseButton.LeftButton and not self.chosen.contains(point):
             self.start = self.point = point
+            self.hide_name()
         self.update()
 
     def mouseReleaseEvent(self, event):
@@ -174,6 +228,9 @@ class AreaOverlay(Overlay):
         self.start = None
         if not drawing.isEmpty():
             self.chosen, self.aim = drawing, drawing.center()
+        if self.naming and not self.chosen.isEmpty():
+            self.naming.stand(self.chosen, self.rect())
+        if not drawing.isEmpty():
             self.begun.emit()
         self.update()
 
@@ -185,6 +242,9 @@ class AreaOverlay(Overlay):
 
     def keyPressEvent(self, event):
         if event.key() not in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space}:
+            if self.naming and self.naming.isVisible() and event.text().isprintable() and event.text().strip():
+                self.naming.write(event.text())
+                return
             super().keyPressEvent(event)
         elif not self.chosen.isEmpty():
             self.finish()
@@ -195,7 +255,7 @@ class AreaOverlay(Overlay):
         if self.aimed:
             aim, center = self.pixel(self.aim), self.pixel(self.chosen.center())
             result = *result, (aim.x() - center.x(), aim.y() - center.y())
-        self.picked.emit(result)
+        self.picked.emit((*result, self.naming.name() if self.naming else ""))
 
 
 def pause(milliseconds):
@@ -240,9 +300,9 @@ def choose_on_screen(window, create, before=None):
     return chosen[0] if chosen else None
 
 
-def choose_area(window, hint, before=None, within=lambda: None):
-    return choose_on_screen(window, lambda screen: AreaOverlay(screen, hint, within=within()), before)
+def choose_area(window, hint, before=None, within=lambda: None, name=""):
+    return choose_on_screen(window, lambda screen: AreaOverlay(screen, hint, within=within(), name=name), before)
 
 
-def choose_pattern(window, hint):
-    return choose_on_screen(window, lambda screen: AreaOverlay(screen, hint, True))
+def choose_pattern(window, hint, name=""):
+    return choose_on_screen(window, lambda screen: AreaOverlay(screen, hint, True, name=name))

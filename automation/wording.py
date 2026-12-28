@@ -8,6 +8,16 @@ IDENTIFIER = re.compile(r"\d{5,}")
 ORDINAL = re.compile(r"[^\W\d_]+\s+\d+|\d+\s*\.\s*[^\W\d_]+")
 
 
+CLOSES = re.compile(r"\b(?:close|hide|collapse|minimi[sz]e|fold|kapat(?:mak|ın)?|gizle(?:mek|yin)?|daralt(?:mak|ın)?|küçült(?:mek|ün)?|topla)\b")
+OPENS = re.compile(r"\b(?:open|show|expand|unfold|reveal|maximi[sz]e|aç(?:mak|ın)?|göster(?:mek|in)?|genişlet(?:mek|in)?|büyüt(?:mek|ün)?)\b")
+
+
+def opened(name):
+    said = str(name or "").replace("I", "i").replace("İ", "i").lower()
+    closes, opens = bool(CLOSES.search(said)), bool(OPENS.search(said))
+    return None if closes == opens else closes
+
+
 def escaped(text):
     return r"\s+".join(re.sub(r"([.*+?^${}()|\[\]\\/])", r"\\\1", word) for word in text.split())
 

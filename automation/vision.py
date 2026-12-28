@@ -37,6 +37,7 @@ class Pattern:
     ambiguity: str = "unique"
     region: str | None = None
     strategy: str = "color"
+    offsets: tuple = ()
 
     def __post_init__(self):
         if not 0 < self.similarity <= 1:
@@ -56,7 +57,11 @@ class Pattern:
         return replace(self, scales=(value,))
 
     def target_offset(self, dx, dy):
-        return replace(self, offset=(dx, dy))
+        return replace(self, offset=(dx, dy), offsets=())
+
+    def looks(self):
+        own = dict(self.offsets)
+        return [replace(self, file=file, alternatives=(), offsets=(), offset=own.get(file, self.offset), mask=self.mask if file == self.file else None) for file in (self.file, *self.alternatives)]
 
     @classmethod
     def from_record(cls, record):
@@ -65,7 +70,7 @@ class Pattern:
                    tuple(record.get("offset") or (0, 0)), tuple(record.get("alternatives") or ()),
                    record.get("mask"), record.get("grayscale", False),
                    record.get("ambiguity", "unique"), record.get("region"),
-                   record.get("strategy", "color"))
+                   record.get("strategy", "color"), tuple((file, tuple(point)) for file, point in (record.get("offsets") or {}).items()))
 
 
 @dataclass(frozen=True)
@@ -578,17 +583,21 @@ class Vision:
                   else Region(*(region or [0, 0, scene.shape[1], scene.shape[0]]))
                   if not isinstance(region, Region) else region)
         scene = self.screenshot(region=bounds) if scene is None else scene
-        mask = cv2.cvtColor(_bgr(self._load(pattern.mask)), cv2.COLOR_BGR2GRAY) if pattern.mask else None
         hits = []
-        for file in (pattern.file, *pattern.alternatives):
+        for look in pattern.looks():
             self.checkpoint()
-            hits.extend(locate_all(scene, self._load(file), pattern=replace(pattern, file=file),
-                                   origin=(bounds.x, bounds.y), mask=mask, limit=limit, every=every))
+            mask = cv2.cvtColor(_bgr(self._load(look.mask)), cv2.COLOR_BGR2GRAY) if look.mask else None
+            hits.extend(locate_all(scene, self._load(look.file), pattern=look, origin=(bounds.x, bounds.y), mask=mask, limit=limit, every=every))
         result = []
         for hit in sorted(hits, key=lambda match: -match.confidence):
             if all(_intersection_ratio(hit.region, existing.region) < 0.55 for existing in result):
                 result.append(hit)
         return result[:limit]
+
+    def first_look(self, pattern, hits, region=None, scene=None):
+        if len(hits) < 2 or pattern.ambiguity != "unique" or not pattern.alternatives:
+            return hits
+        return next(filter(None, (self.find_all(look, region, scene=scene, limit=2) for look in pattern.looks())), hits)
 
     def _said(self, image):
         import cv2
@@ -630,15 +639,15 @@ class Vision:
             return []
         bounds = self.region(region or pattern.region)
         scene = self.screenshot(region=bounds)
-        mark = (pattern.file, bounds, zlib.crc32(scene.tobytes()))
+        mark = (pattern.file, pattern.alternatives, bounds, zlib.crc32(scene.tobytes()))
         if self._seen and self._seen[0] == mark:
             return self._seen[1]
         hits = []
-        for file in (pattern.file, *pattern.alternatives):
-            wording = self._wording(file)
+        for look in pattern.looks():
+            file, wording = look.file, self._wording(look.file)
             if len(wording[0]) < 2:
                 continue
-            loose = replace(pattern, file=file, similarity=READ_NEAR)
+            loose = replace(look, similarity=READ_NEAR)
             for near in locate_all(scene, self._load(file), pattern=loose, origin=(bounds.x, bounds.y), limit=READ_LIMIT):
                 self.checkpoint()
                 x, y, area = near.region.x - bounds.x, near.region.y - bounds.y, near.region
@@ -655,7 +664,7 @@ class Vision:
         last, count = None, 0
         for pixels, region in captures:
             self.checkpoint()
-            hits = self.find_all(pattern, region, scene=pixels, limit=2)
+            hits = self.first_look(pattern, self.find_all(pattern, region, scene=pixels, limit=2), region, pixels)
             if len(hits) > 1 and pattern.ambiguity == "unique":
                 hits = []
             if not hits:
@@ -752,6 +761,7 @@ class Vision:
                     raise MissingTarget(f"Image is still on the screen: {pattern.file}")
                 raise MissingTarget(f"Image did not reach the requested state: {pattern.file}.{self.nearest(pattern, region)}")
             time.sleep(0.12)
+        hits = hits if operation == "similarity" else self.first_look(pattern, hits, region)
         if len(hits) > 1 and pattern.ambiguity == "unique" and operation != "similarity":
             raise AmbiguousTarget(f"Image matched {len(hits)} places: {pattern.file}.")
         hit = hits[0]
