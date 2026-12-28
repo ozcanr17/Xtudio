@@ -12,6 +12,7 @@ from app.language import tr
 from app.ui.objects.catalog_tree import NODE
 from app.ui.components.sheet import ask, choose, prompt_text
 from app.ui.components.widgets import Menu, show_fold, table_cell
+from automation.messages import explain
 
 KINDS = {"site": tr("Site"), "page": tr("Sayfa"), "frame": tr("Çerçeve"), "dialog": tr("Site içi pencere"), "window": tr("Pencere"), "group": tr("Grup")}
 GLYPHS = {"site": "site", "page": "page", "frame": "frame", "dialog": "dialog", "window": "dialog"}
@@ -248,7 +249,7 @@ class CatalogEditing:
         try:
             self.catalog.rename_item(node, name)
         except ProjectError as exc:
-            self.status.setText(str(exc))
+            self.status.setText(explain(exc))
         else:
             if self.catalog.follows_name(node):
                 self.change_variable(node, self.catalog.variable_from_name(node))
@@ -276,8 +277,8 @@ class CatalogEditing:
                     self.project.rename_object_key(link, name)
             files = rename_in_code(self.project, [change[1:] for change in changes if change[1] and change[2]]) if changes and self.project else []
         except (OSError, ValueError) as exc:
-            self.panel.show_result(str(exc), True)
-            self.status.setText(str(exc), True)
+            self.panel.show_result(explain(exc), True)
+            self.status.setText(explain(exc), True)
             return
         self.catalog.apply_variables(changes)
         self.catalog_edited(node["id"])

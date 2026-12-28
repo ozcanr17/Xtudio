@@ -10,6 +10,7 @@ from app.ui.components.sheet import Sheet, ask, text_label
 from app.ui.components.widgets import button, combo, glyph_button, muted, set_flag
 from automation import passwords
 from automation.windows import Windows, running_programs
+from automation.messages import explain
 
 SAFE = tr("Parola bu bilgisayarda, Windows hesabınla şifrelenir. Xtudio onu bir daha göstermez, yalnız kayıtlı olduğu site veya programdaki parola alanına yazar.")
 
@@ -84,7 +85,7 @@ class PasswordSheet(Sheet):
                 return
             self.saved = passwords.keep(name, place if place.casefold().endswith(".exe") else typed_address(place), self.password.text())
         except (OSError, ValueError) as exc:
-            self.error.setText(str(exc))
+            self.error.setText(explain(exc))
             self.error.show()
             self.fit()
             return

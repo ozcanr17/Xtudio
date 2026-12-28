@@ -1,7 +1,7 @@
 import copy
 
 from app.language import tr
-from app.projects.project import holds, new_id, new_step, read_json, write_json
+from app.projects.project import holds, new_id, read_json, write_json
 from automation.steps import inserted, level_after, moved, replaced, settled, shifted, tidied, without
 
 LIMIT = 100
@@ -12,6 +12,13 @@ def copies(steps):
     for step in result:
         step["id"] = new_id()
     return result
+
+OPENING = {"web.open", "web.navigate", "web.recorded_page"}
+
+
+def on_page(step):
+    target = step.get("target")
+    return step["action"] in OPENING or isinstance(target, dict) and target.get("engine") == "web"
 
 
 class StepList:
@@ -88,10 +95,8 @@ class Draft(StepList):
         self.transferred = self.transferred and not restored
         return restored
 
-    def append(self, step, browser, url):
+    def append(self, step):
         self.remember()
-        if not self.steps:
-            self.steps.extend([new_step("web.open", params={"browser": browser}), new_step("web.navigate", params={"url": url})])
         self.steps.append(step)
 
     def clear(self):
@@ -104,7 +109,8 @@ class Draft(StepList):
                      if step["action"] in {"web.navigate", "web.recorded_page"}), "")
 
     def continuation(self, at=None):
-        if not self.steps[:at] or self.steps[:at][-1]["action"] == "web.close":
+        before = self.steps[:at]
+        if not any(map(on_page, before)) or before[-1]["action"] == "web.close":
             return {}
         return {"continued": True, "tabs": self.tabs, "tab": self.tab, "last_url": self.last_url(at)}
 

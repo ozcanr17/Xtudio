@@ -279,20 +279,21 @@ class ResultsPage(QWidget):
             return Cell(name, glyph, tone=color, aside=duration(took), level=1)
         _, glyph, color, _, _, _ = RESULTS.get(record["status"], RESULTS[""])
         plan = tr("Zamanlama: {}", record["plan"]) if record["plan"] else tr("zamanlanmış") if record["source"] == "schedule" else ""
+        marks = (*(["video"] if any(item["films"] for item in members or [record]) else []), *(["clock"] if plan else []))
         if str(key).startswith("set:"):
             sub = tr("{} test, {} başarısız", len(record["names"]), record["failed"]) if record["failed"] else tr("{} test", len(record["names"]))
             sub = " · ".join((sub, *self.look_parts(record)))
-            return Cell(record["name"], glyph, strong=True, tone=color, sub=sub, fold="open" if key in self.expanded else "closed", mark="clock" if plan else "",
+            return Cell(record["name"], glyph, strong=True, tone=color, sub=sub, fold="open" if key in self.expanded else "closed", marks=marks,
                         aside=self.moment_of(record))
         if key is not None:
             failed = sum(item["status"] in FAILED for item in members)
             parts = [tr("{} deneme", len(members)), *([tr("{} başarısız", failed)] if failed else []), *self.look_parts(*members)]
-            return Cell(record["name"], glyph, strong=True, tone=color, sub=" · ".join(parts), fold="open" if key in self.expanded else "closed", aside=self.moment_of(record))
+            return Cell(record["name"], glyph, strong=True, tone=color, sub=" · ".join(parts), fold="open" if key in self.expanded else "closed", marks=marks, aside=self.moment_of(record))
         if level:
-            return Cell(self.moment_of(record), glyph, tone=color, level=1, mark="clock" if plan else "", aside=duration(record["duration"]))
+            return Cell(self.moment_of(record), glyph, tone=color, level=1, marks=marks, aside=duration(record["duration"]))
         parts = [duration(record["duration"]), *([tr("deneme")] if record["trial"] else []),
                  *([tr("set, {} test", record["cases"])] if record["suite"] else []), *([tr("testi silinmiş")] if self.gone(record) else []), *self.look_parts(record)]
-        return Cell(record["name"], glyph, strong=True, tone=color, sub=" · ".join(parts), mark="clock" if plan else "", aside=self.moment_of(record))
+        return Cell(record["name"], glyph, strong=True, tone=color, sub=" · ".join(parts), marks=marks, aside=self.moment_of(record))
 
     @staticmethod
     def look_parts(*records):
@@ -411,6 +412,9 @@ class ResultsPage(QWidget):
 
     def shown_cases(self):
         return [(number, case) for number, case in enumerate(self.report["cases"]) if self.case is None or number == self.case]
+
+    def unchecked(self):
+        return bool(self.report) and any(case.get("unchecked") for _, case in self.shown_cases())
 
     def show_steps(self, current=None):
         rows, self.places, cases = [], [], self.shown_cases()

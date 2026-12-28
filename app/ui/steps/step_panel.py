@@ -34,6 +34,7 @@ from app.ui.components.preview import ImagePreview
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
 from app.ui.components.theme import colors, icon_pixmap, scaled
 from app.ui.components.widgets import GlideRow, button, combo, glyph_button, heading, muted, set_flag, way_button
+from automation.messages import explain
 
 ROLE = Qt.ItemDataRole.UserRole
 FREE = ("tikla", "yaz", "sayfaya_git", "sayfanin_acilmasini_bekle", "bekle", "sayfada_yaziyi_kontrol_et", "durumu_kontrol_et", "metni_oku", "tarayici_ac")
@@ -921,7 +922,11 @@ class StepPanel(QFrame):
 
     def show_store(self):
         self.show_usage()
-        self.store_box.setVisible(self.operation is not None and self.operation.reads({**self.form.extra, **self.form.chosen()}))
+        self.store_box.setVisible(self.operation is not None and (self.operation.reads({**self.form.extra, **self.form.chosen()}) or self.holds_name()))
+
+    def holds_name(self):
+        step = self.step or {}
+        return bool(step.get("store")) and step.get("action") in self.operation.actions.values()
 
     def show_arguments(self, *_, params=None):
         if self.operation and self.operation.target_kind == "function":
@@ -1071,7 +1076,10 @@ class StepPanel(QFrame):
             step["condition"] = True
         if timeout is not None:
             step["timeout"] = timeout
-        if not self.store_box.isHidden():
+        if self.store_box.isHidden():
+            if self.step and self.step.get("action") != action:
+                step.pop("store", None)
+        else:
             step.pop("store", None)
             if name := cleaned(self.store.text()):
                 if not name.isidentifier():
@@ -1097,7 +1105,7 @@ class StepPanel(QFrame):
         except (OSError, ValueError) as exc:
             shown = any(not editor.error.isHidden() for editor in self.form.fields.values())
             self.invalid = True
-            self.show_error("" if shown or isinstance(exc, Missing) else str(exc))
+            self.show_error("" if shown or isinstance(exc, Missing) else explain(exc))
             self.show_changes()
             return
         self.invalid = False
@@ -1114,7 +1122,7 @@ class StepPanel(QFrame):
             step = self.built(focus=True)
         except (OSError, ValueError) as exc:
             shown = any(not editor.error.isHidden() for editor in self.form.fields.values())
-            self.show_error("" if shown else str(exc))
+            self.show_error("" if shown else explain(exc))
             return
         self.show_error("")
         self.created.emit(step)

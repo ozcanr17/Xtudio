@@ -187,7 +187,7 @@ def film_of(project, case):
 
 
 def outcome_of(case):
-    return {key: case.get(key) for key in ("status", "message", "tried", "size", "video", "band", *(("steps",) if case.get("video") else ()))}
+    return {key: case.get(key) for key in ("status", "message", "tried", "unchecked", "size", "video", "band", *(("steps",) if case.get("video") else ()))}
 
 
 def screenshots(project, report):

@@ -81,7 +81,7 @@ class ScreenTests(StudioCase):
             self.studio.new_case()
             self.studio.new_case(folder="shared_steps")
             self.studio.new_suite()
-        self.assertEqual(asked, [("Yeni test", "Test adı"), ("Yeni ortak adımlar", "Ortak adımların adı"), ("Yeni set", "Set adı")])
+        self.assertEqual(asked, [("Yeni test", "Test adı"), ("Yeni adım seti", "Adım setinin adı"), ("Yeni set", "Set adı")])
 
     def test_a_missing_password_is_not_called_a_missing_picture(self):
         self.write(new_step("object.write", params={"value": "${env:RPA_YOK}"}))

@@ -12,6 +12,8 @@ OTHERWISE = "flow.else"
 SHARED = "flow.shared"
 FIRST = "flow.first"
 HEADERS = {*CONDITIONS, *LOOPS, OTHERWISE, FIRST}
+VERDICT = {"expected", "actual", "passed"}
+PROOFS, PAUSES = {"python", "library.call"}, {"runtime.wait", "web.wait_load"}
 PLAIN = {*LOOPS, OTHERWISE, FIRST, "comment"}
 CONDITION_SECONDS, OPTION_SECONDS = 5, 2
 ABSENT = {"assert.not_exists", "assert.hidden", "object.wait_hidden", "object.wait_detached"}
@@ -109,6 +111,37 @@ def owner_of(steps, index):
     level = level_of(steps[index])
     row = next((row for row in range(index - 1, -1, -1) if level_of(steps[row]) <= level), None)
     return row if row is not None and level_of(steps[row]) == level and is_condition(steps[row]) else None
+
+
+def unfolded(project, steps, seen=()):
+    for step in steps or ():
+        if not step.get("enabled", True):
+            continue
+        yield step
+        key = (step.get("params") or {}).get("shared")
+        if step.get("action") == SHARED and key not in seen:
+            try:
+                inner = project.lookup("shared_steps", str(key))[1].get("steps")
+            except (OSError, ValueError):
+                continue
+            yield from unfolded(project, inner, (*seen, key))
+
+
+def finding(output):
+    return output["actual"] if isinstance(output, dict) and VERDICT <= output.keys() else output
+
+
+def proves(step):
+    action = str(step.get("action"))
+    return not is_condition(step) and (action.startswith("assert.") or action in PROOFS or "wait" in action and action not in PAUSES)
+
+
+def unchecked(project, case):
+    hooks = [case.get(name) or [] for name in ("setup", "teardown")]
+    if case.get("mode", "steps") != "steps" or any(isinstance(hook, str) for hook in hooks):
+        return False
+    steps = list(unfolded(project, [*hooks[0], *(case.get("steps") or ()), *hooks[1]]))
+    return bool(steps) and not any(map(proves, steps))
 
 
 def orphans(steps):

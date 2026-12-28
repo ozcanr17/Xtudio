@@ -83,6 +83,18 @@ class SetTests(StudioCase):
         self.studio.close_editor(self.studio.tabs.indexOf(editor))
         self.assertEqual(self.studio.open_editor(editor.relative).bar.states, ["PASS", "FAIL"])
 
+    def test_every_test_runs_once_wherever_else_it_is_listed(self):
+        self.make_set()
+        self.project.create_case("Hazırlık", folder="shared_steps")
+        schedules.save(self.project, [schedules.fresh(self.case, "Gece koşusu")])
+        self.studio.refresh_project()
+        self.studio.test_list.every_btn.click()
+        self.assertFalse(self.studio.test_list.every_btn.isEnabled())
+        self.wait()
+        record = runs(self.project)[0]
+        self.assertEqual((record["name"], [name for name, *_ in record["names"]]), ("Tüm testler", ["Arama", "Fiyat kontrolü"]))
+        self.assertTrue(self.studio.test_list.every_btn.isEnabled())
+
     def test_partial_runs_share_one_line_and_many_are_deleted_together(self):
         for step in (0, 1, 1):
             Runner(self.project).run(cases=[self.case], selection=[step])
@@ -143,7 +155,7 @@ class SetTests(StudioCase):
         def cases(relative):
             return read_json(self.project.path(relative))["cases"]
 
-        self.assertEqual([group.text(0) for group in listed.groups.values()], ["Test setleri", "Testler", "Ortak adımlar"])
+        self.assertEqual([group.text(0) for group in listed.groups.values()], ["Test setleri", "Testler", "Adım setleri"])
         self.assertEqual((names("test_cases"), [plan.text(0) for plan in listed.plans.items()]), (["Arama", "Fiyat kontrolü"], ["Gece koşusu"]))
         self.assertTrue(drop(item("test_cases", 1), item("test_cases", 0), .1))
         self.assertEqual(names("test_cases"), ["Fiyat kontrolü", "Arama"])
@@ -165,7 +177,7 @@ class SetTests(StudioCase):
         with patch.object(Menu, "exec", lambda menu, *_: shown.append([action.text() for action in menu.actions()])):
             listed.menu(QPoint(20, tree.viewport().height() - 3))
             listed.plan_menu(listed.plans.visualItemRect(listed.plans.items()[0]).center())
-        self.assertEqual(shown[0], ["Yeni test", "Yeni Python testi", "Yeni ortak adımlar", "Yeni test seti", "Yeni zamanlama"])
+        self.assertEqual(shown[0], ["Tüm testleri çalıştır", "", "Yeni test", "Yeni Python testi", "Yeni adım seti", "Yeni test seti", "Yeni zamanlama"])
         self.assertEqual(shown[1][:3], ["Durdur", "Şimdi çalıştır", "Sil"])
         listed.plans.setCurrentItem(listed.plans.items()[0])
         with patch("app.ui.editors.schedule_editor.ask", return_value=True):
@@ -209,6 +221,18 @@ class ScheduleTests(StudioCase):
         schedules.save(self.project, list(plans))
         self.studio.refresh_project()
         return self.studio.test_list
+
+    def test_every_test_can_be_scheduled(self):
+        added = self.project.create_case("Sonradan eklenen")
+        self.project.save(added, {**read_json(self.project.path(added)), "steps": [new_step("runtime.log", params={"message": "a"})]})
+        page = self.studio.open_schedules(new=True) or self.studio.current_editor()
+        page.form.target.setCurrentIndex(page.form.target.findText("Tüm testler"))
+        self.assertTrue(page.store())
+        plan = schedules.load(self.project)[0]
+        self.assertEqual((plan["target"], plan["name"]), ("test_cases", "Tüm testler"))
+        with patch.dict("os.environ"), patch("sys.stdout"), patch("sys.stderr"):
+            self.assertEqual(scheduled.main(str(self.project.root), plan["id"]), 0)
+        self.assertEqual(sorted(name for name, *_ in runs(self.project)[0]["names"]), ["Arama", "Sonradan eklenen"])
 
     def test_a_schedule_opens_with_its_settings_when_it_is_clicked(self):
         listed = self.open_plans(self.plan(), self.plan(id="iki", name="Sabah", time="07:30", days=schedules.WEEKDAYS))

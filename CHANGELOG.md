@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0
+## 0.7.2
 
 - **Yazısı değişen düğme ve sekmeler**: yalnız sayısı değişen nesne (`3 dakika` → `6 dakika`) ve yanındaki değer değişen sekme kendiliğinden bulunur.
 - **Göster / gizle düğmeleri**: iki hâli de ayrı nesne olarak alınır, ikincisini almak ilkini ve onu kullanan adımları değiştirmez. **Aynı düğme olarak birleştir** ikisini tek nesne yapar.
@@ -8,8 +8,18 @@
 - **İlk uygun olanı yap**: içindeki seçeneklerden ilk yapılabileni yapar, kalanları atlar.
 - **Bunu kullan** ile seçilen benzer nesne artık iki yazısıyla da tanınır. Aynı yerde duran nesne önce önerilir.
 - **Ses kaydı**: bilgisayardan çıkan ses kaydedilir (mikrofon dinlenmez), testte aynı sesin çalıp çalmadığı kontrol edilir. Dalga üzerinde kırpılır, dinlenir ve denenir.
+- **Tek uygulamayı dinleme**: ses kontrolü ve ses kaydı bütün bilgisayarı, yalnız testin tarayıcısını veya seçilen bir uygulamayı dinler.
+- **Hangi uygulama?** alanında listeden seçilen uygulama kaydedilmiyor, adım bütün bilgisayarı dinliyordu. Düzeltildi. Bu alanı daha önce listeden seçtiysen adımı açıp yeniden seç.
+- **Kalan değişken adı**: değer okuyan bir adım başka bir işleme çevrilince değişken adı adımda kalıyor, sonuçta uzun bir metin görünüyordu. Artık ad silinir. Eski adımlarda alan görünür ve temizlenebilir.
+- **Kontrolü olmayan test**: hiçbir şeyi kontrol etmeden geçen testte bunu söyleyen bir uyarı çıkar.
 - **Windows sesini kontrol et**: sesin en az kaç saniye süreceği seçilebilir. Sonuçta sesin hangi uygulamadan ve kaç saniye sonra geldiği yazar.
 - Ses kontrolü olan testler tarayıcı gizliyken de sesi duyar.
+- **Tüm testleri çalıştır**: listedeki her test bir kez çalışır. Setler ve zamanlamalar ayrıca çalışmaz. Zamanlamada da **Tüm testler** seçilebilir. Komut satırında `--all`.
+- **Ortak adımlar** adı **Adım setleri** oldu. Teste eklemek için **Adım ekle** menüsünde **Adım seti ekle** var.
+- **Boş teste adım eklemek** artık tarayıcı açma adımlarını kendiliğinden eklemez.
+- **Videoda ses**: testin tarayıcısından ve kullandığı programdan çıkan ses ekran videosuna girer. Başka programların sesi girmez.
+- **Videoyu izle** test sayfasında yazılı düğme oldu. Koşum listesinde videosu olan çalıştırma video simgesiyle görünür.
+- **Hata iletileri**: Python'un ham hata yazıları gösterilmez. Xtudio'dan kaynaklanan hata açıkça söylenir ve hata raporuna yazılır.
 - **Görseller** sekmesinin adı **Depo** oldu: görseller, bölgeler ve sesler bir arada.
 - Ekran videosu açıkken kodla yazılmış testin nadiren `list.remove(x)` hatasıyla bitmesi giderildi.
 - Adım sürüklerken liste üst ve alt kenarda kendiliğinden kayar.

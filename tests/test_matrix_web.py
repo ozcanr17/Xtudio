@@ -54,7 +54,7 @@ edge("web.open", "zaten açıkken ikinci kez", params={"browser": "chromium"}, s
 edge("web.open", "çevrimdışı açılır", params={"browser": "chromium", "offline": True}, before=closed, wanted=lambda bench, _: (bench.see("navigator.onLine"), closed(bench))[0] is False)
 yes("web.close", "tarayıcı kapanır", wanted=lambda bench, _: bench.runtime.web.context is None)
 edge("web.close", "açık değilken hata vermez", before=closed)
-no("web.close", "kapandıktan sonraki adım nedenini söyler", run=lambda bench: (bench.act("web.close"), bench.act("object.click", bench.goal("#dugme"))), said="Önce bir web sayfası aç")
+no("web.close", "kapandıktan sonraki adım nedenini söyler", run=lambda bench: (bench.act("web.close"), bench.act("object.click", bench.goal("#dugme"))), said="Açık bir web sayfası yok")
 
 yes("web.navigate", "sayfaya gider", params={"url": second}, wanted=js("document.title", "İkinci"))
 no("web.navigate", "olmayan sunucu", params={"url": "http://127.0.0.1:1/"}, said="aç", timeout=2)

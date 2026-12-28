@@ -27,11 +27,11 @@ def execute(label, spec, target):
         if spec.get("condition"):
             met, result, _ = runtime.meets(spec["action"], target, spec["params"], spec.get("timeout"))
             if met and "store" in spec:
-                runtime.variables[spec["store"]] = result
+                runtime.keep(spec["store"], result)
             return met
         result = runtime.action(spec["action"], target, spec["params"], spec.get("timeout"))
         if "store" in spec:
-            runtime.variables[spec["store"]] = result
+            runtime.keep(spec["store"], result)
         return runtime.looping(spec["action"], spec["params"], result) if spec["action"] in LOOPS else result
 
     if runtime.python_step is None:

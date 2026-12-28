@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from app.language import tr
+from automation.reporting import NOTHING_CHECKED
 
 
 @dataclass(slots=True)
@@ -18,6 +19,7 @@ class WorkState:
     empty: int = 0
     failed: bool = False
     outcome: str = ""
+    unchecked: bool = False
     draft: int = 0
     moved: bool = False
     replaying: bool = False
@@ -142,6 +144,8 @@ def status(state):
         return tr("Tarayıcı açık, {} nesne listede", state.objects) if state.objects else tr("Tarayıcı açık"), "success"
     if state.page == "tests" and state.outcome in {"FAIL", "ERROR"}:
         return tr("Çalıştırma bitti, sonuçlar listede"), "muted"
+    if state.unchecked:
+        return NOTHING_CHECKED, "warning"
     if state.page == "tests" and state.outcome == "PASS":
         return tr("Son çalıştırma başarılı"), "success"
     return "", "muted"

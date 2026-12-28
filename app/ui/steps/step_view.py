@@ -44,7 +44,7 @@ KINDS = {
     "web.type": (tr("Yazma"), "textbox"), "web.wheel": (tr("Kaydırma"), "down"), "web.wait_load": (tr("Bekleme"), "clock"), "web.wait_text": (tr("Bekleme"), "clock"),
     "web.pdf": (tr("Dosya"), "download"), "web.dialog_text": (tr("Okuma"), "text"), "windows.type_text": (tr("Yazma"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
-    SHARED: (tr("Ortak adımlar"), "group"), **{action: (tr("Değişken"), "variable") for action in ("runtime.set", "data.part", "data.calculate", "data.make")}, "runtime.log": (tr("Günlük"), "text"),
+    SHARED: (tr("Adım seti"), "group"), **{action: (tr("Değişken"), "variable") for action in ("runtime.set", "data.part", "data.calculate", "data.make")}, "runtime.log": (tr("Günlük"), "text"),
     **{action: (tr("Eğer"), "tree") for action in CONDITIONS}, OTHERWISE: (tr("Eğer değilse"), "tree"), FIRST: (tr("Seçenekler"), "tree"), **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
 FAMILIES = (("assert.", (tr("Kontrol"), "check")), ("vision.click_text", (tr("Tıklama"), "pick")), ("vision.", (tr("Görsel"), "image")), ("audio.", (tr("Ses"), "audio")),

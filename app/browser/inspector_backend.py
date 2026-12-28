@@ -63,8 +63,8 @@ class InspectorWorker:
         ready = self.prepare_replay(payload)
         self.replay_runtime.checkpoint = self.replay_runtime.web.checkpoint = self.check
         self.replay_runtime.halted = self.cancelled.is_set
-        if payload.get("matched"):
-            self.replay_runtime.listen()
+        for place in payload.get("places", ()):
+            self.replay_runtime.listen(place)
         return ready
 
     def prepare_replay(self, payload):

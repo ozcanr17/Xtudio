@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QCheckBox, QDateEdit, QFrame, QHBoxLayout, QLineEd
 from app.browser.browser_session import run_options
 from app.language import tr
 from app.projects import schedules, windows_tasks
+from app.projects.project import TESTS
 from app.ui.components.placement import explain_with
 from app.ui.components.sheet import ask
 from app.ui.components.waiting import waited
@@ -24,8 +25,8 @@ MISSING = tr("Test artık projede yok")
 
 
 def targets(project):
-    return {**{relative: tr("Set: {}", data["name"]) for relative, data in project.catalog("test_suites")},
-            **{relative: data["name"] for relative, data in project.catalog("test_cases")}}
+    tests = {relative: data["name"] for relative, data in project.catalog(TESTS)}
+    return {**({TESTS: tr("Tüm testler")} if tests else {}), **{relative: tr("Set: {}", data["name"]) for relative, data in project.catalog("test_suites")}, **tests}
 
 
 def store_plan(studio, plans, plan, former=None):

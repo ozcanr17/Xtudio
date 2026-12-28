@@ -7,12 +7,13 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.bootstrap import prepare
 prepare()
 
 import cv2
+import numpy as np
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton
@@ -21,7 +22,7 @@ from app.projects.project import Project
 from app.projects.run_history import delete_run, export_run, film_of, runs
 from app.ui.components.film_view import FilmBox, watch
 from app.ui.components.theme import colors
-from automation import film, video_writer
+from automation import film, film_sound, video_writer
 from automation.reporting import chapters
 from automation.runner import Runner
 from test_feedback import StudioCase
@@ -202,6 +203,53 @@ class ScreenTests(FilmCase):
         self.assertLessEqual({"red", "blue"}, tones(frames(self.film_of(case))))
 
 
+class SoundTests(unittest.TestCase):
+    def written(self, heard):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "Sesli çalıştırma.mp4"
+        writer = video_writer.open_writer(path, 640, 360, sound=True)
+        for index in range(4 * video_writer.FPS):
+            writer.write(video_writer.planes_of(np.full((360, 640, 4), index, np.uint8), (640, 360)))
+            if heard is not None:
+                writer.hear(heard[index * 3000:(index + 1) * 3000])
+        writer.close()
+        video = cv2.VideoCapture(str(path))
+        self.addCleanup(video.release)
+        self.assertEqual(video.get(cv2.CAP_PROP_FRAME_COUNT), 4 * video_writer.FPS)
+        return video_writer.sound_of(path)
+
+    def test_the_sound_is_kept_at_its_moment(self):
+        clock = np.arange(4 * 24000) / 24000
+        back = self.written((np.sin(2 * np.pi * 440 * clock) * (clock >= 2) * .2).astype(np.float32))
+        self.assertAlmostEqual(np.flatnonzero(abs(back) > .05)[0] / 24000, 2, delta=.05)
+        self.assertAlmostEqual(float(abs(back).max()), .2, delta=.03)
+
+    def test_a_run_nobody_heard_still_has_its_video(self):
+        back = self.written(None)
+        self.assertTrue(back is None or not len(back) or not abs(back).any())
+
+    def test_paused_time_is_left_out_and_a_lost_device_is_survived(self):
+        ear = Mock(count=0, read=lambda start, end: list(range(start, end)))
+        ear.index = lambda: ear.count
+        with patch("automation.hearing.Ear", return_value=ear):
+            sound = film_sound.opened(list)
+        kept, writer = [], Mock()
+        writer.hear = kept.extend
+        ear.count = 5
+        sound.begin()
+        for count, act in ((10, sound.rest), (14, sound.rest), (20, sound.resume), (25, None)):
+            ear.count = count
+            if act:
+                act()
+            sound.feed(writer)
+        self.assertEqual(kept, [*range(5, 10), *range(20, 25)])
+        ear.count, ear.read = 30, Mock(side_effect=OSError("aygit yok"))
+        sound.feed(writer)
+        sound.feed(writer)
+        self.assertEqual((len(kept), ear.read.call_count), (10, 1))
+
+
 class PlayerTests(StudioCase):
     SECONDS = 20
 
@@ -314,6 +362,26 @@ class PlayerTests(StudioCase):
         self.assertFalse(box.isVisible())
         self.assertFalse(box.reader.worker.is_alive())
         self.file.unlink()
+
+    def test_the_sound_follows_the_picture_and_can_be_muted(self):
+        played = []
+        with patch("app.ui.components.film_view.sound_of", return_value=np.full(20 * 24000, .1, np.float32)), \
+                patch("app.ui.components.player.Player.play", lambda player, samples, lift=True: played.append(20 - len(samples) / 24000)):
+            box = self.player(5)
+            self.until(lambda: not box.voice_btn.isHidden() and played, "ses gelmedi")
+            self.assertAlmostEqual(played[-1], box.line.value() / box.pace, delta=1)
+            box.voice_btn.click()
+            count = len(played)
+            box.toggle()
+            box.toggle()
+            self.assertEqual((len(played), box.voice_btn.toolTip()), (count, "Sesi aç"))
+            box.voice_btn.click()
+            self.assertEqual(len(played), count + 1)
+
+    def test_a_silent_video_has_no_sound_button(self):
+        box = self.player()
+        QTest.qWait(200)
+        self.assertTrue(box.voice_btn.isHidden())
 
     def test_a_broken_file_is_told(self):
         self.file.write_bytes(b"bozuk")

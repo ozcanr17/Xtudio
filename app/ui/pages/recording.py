@@ -14,7 +14,7 @@ from app.browser.web_recording import python_script
 from automation.hearing import listening
 from automation.messages import explain
 from automation.survival import pointless, worth_going_on
-from automation.steps import NOT_NOW, Walk, following_target, idle, is_condition, merged_status, orphans, running, settled
+from automation.steps import NOT_NOW, Walk, finding, following_target, idle, is_condition, merged_status, orphans, running, settled
 from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
@@ -407,10 +407,10 @@ class RecordingPage(StepCommands, QWidget):
         self.draft.steps = steps
         self.mutate(0)
 
-    def append_step(self, step, browser, url):
+    def append_step(self, step):
         if not self.settle():
             return
-        self.draft.append(step, browser, url)
+        self.draft.append(step)
         self.mutate(len(self.steps) - 1)
 
     def edited(self, step):
@@ -424,11 +424,7 @@ class RecordingPage(StepCommands, QWidget):
         self.mutate(self.grid.currentRow())
 
     def insert_steps(self, steps, index=None, level=None):
-        inspector = self.studio.inspector
         if not steps or not self.editable or not self.settle():
-            return
-        if not self.steps and inspector.engine == "web" and inspector.connected and steps[0]["action"] != "web.open":
-            self.append_step(steps[0], inspector.browser_channel or inspector.browser.currentData(), inspector.replay_url(inspector.connected_url))
             return
         index = self.insertion_row() if index is None else index
         self.draft.insert_all(index, steps, level)
@@ -553,8 +549,8 @@ class RecordingPage(StepCommands, QWidget):
         self.refresh()
         browser = next((step.get("params", {}).get("browser") for step in self.snapshot
                         if step["action"] == "web.open"), None)
-        audible, matched = listening(self.studio.project, {"steps": self.snapshot}) if self.studio.project else (False, False)
-        inspector.send("replay_begin", {"audible": audible, "matched": matched, "project": str(self.studio.project.root) if self.studio.project else "",
+        audible, places = listening(self.studio.project, {"steps": self.snapshot}) if self.studio.project else (False, ())
+        inspector.send("replay_begin", {"audible": audible, "places": list(places), "project": str(self.studio.project.root) if self.studio.project else "",
                                        "browser": browser or inspector.browser.currentData(),
                                        "session": browser_session_options(self.studio, "taslak")})
         inspector.update_buttons()
@@ -643,7 +639,7 @@ class RecordingPage(StepCommands, QWidget):
         if self.option and not output:
             self.raw[step["id"]] = NOT_NOW
         if step.get("store") and not is_condition(step) and not self.option:
-            self.reads[step["id"]] = output
+            self.reads[step["id"]] = finding(output)
         self.times[step["id"]] = time.monotonic() - self.step_started
         self.reply, self.ended = (output, ""), bool(step.get("finish")) and (bool(output) or not self.option)
         self.collect_shot(step)

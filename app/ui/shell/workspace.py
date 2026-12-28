@@ -2,11 +2,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDrag
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QHeaderView, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QBoxLayout, QHBoxLayout, QHeaderView, QLineEdit, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from app.projects import schedules
 from app.projects.project import ProjectError, placed, read_json
-from app.language import alphabetic, folded, tr
+from app.language import folded, tr
 from app.ui.components.delegates import DropTree, TreeDelegate
 from app.ui.editors.schedule_editor import SCHEDULES, remove_plan, switch_plan, targets
 from app.ui.steps.operation_form import FlowLayout
@@ -18,10 +18,13 @@ IDENTITY = ROLE + 1
 SUITES, TESTS, SHARED_STEPS = FOLDERS = ("test_suites", "test_cases", "shared_steps")
 GROUPS = {SUITES: (tr("Test setleri"), "set", tr("Sırayla birlikte çalışan testler. Testleri buraya sürükleyerek ekle ve sırala.")),
           TESTS: (tr("Testler"), "page", tr("Tek başına çalışan testler. Bir sete eklemek için setin üstüne sürükle.")),
-          SHARED_STEPS: (tr("Ortak adımlar"), "group", tr("Birçok testte yinelenen adımlar. Açık testin adımları arasına sürükle. Listedeki bir testin üstüne bırakırsan başına eklenir."))}
-COUNTS = {TESTS: tr("{} test"), SHARED_STEPS: tr("{} grup"), SUITES: tr("{} set")}
+          SHARED_STEPS: (tr("Adım setleri"), "group", tr("Birçok testte yinelenen adımlar. Açık testin adımları arasına sürükle. Listedeki bir testin üstüne bırakırsan başına eklenir."))}
+COUNTS = {TESTS: tr("{} test"), SHARED_STEPS: tr("{} set"), SUITES: tr("{} set")}
 STATES = {"PASS": ("check", "success"), "FAIL": ("close", "error"), "ERROR": ("close", "error"), "BLOCKED": ("close", "error"),
           "CANCELLED": ("stop", "muted"), "RUNNING": ("run", "focus"), "PAUSED": ("pause", "next")}
+
+
+RUN_ALL = tr("Tüm testleri çalıştır")
 
 
 def folder_of(item):
@@ -124,7 +127,7 @@ class TestTree(SideTree):
         self.setSelectionMode(self.SelectionMode.ExtendedSelection)
         self.setDragEnabled(True)
         self.setDragDropMode(self.DragDropMode.DragDrop)
-        self.setAccessibleName(tr("Test setleri, testler ve ortak adımlar"))
+        self.setAccessibleName(tr("Test setleri, testler ve adım setleri"))
 
     def shared_keys(self):
         return [self.keys[key] for item in self.sources if (key := item.data(0, IDENTITY)) in self.keys] if self.sources and folder_of(self.sources[0]) == SHARED_STEPS else []
@@ -225,8 +228,10 @@ class TestList(QWidget):
         layout = QVBoxLayout(self.tests_area)
         layout.setContentsMargins(1, 1, 1, 6)
         layout.setSpacing(4)
+        self.top = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.top.setContentsMargins(10, 9, 8, 3)
+        self.top.setSpacing(6)
         row = QHBoxLayout()
-        row.setContentsMargins(10, 9, 8, 3)
         row.setSpacing(6)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText(tr("Test ara"))
@@ -234,14 +239,20 @@ class TestList(QWidget):
         self.filter.setClearButtonEnabled(True)
         self.filter.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.filter.textChanged.connect(self.sift)
-        self.add_btn = glyph_button("add", tr("Yeni test, ortak adım veya set"), self.open_add)
+        self.add_btn = glyph_button("add", tr("Yeni test, adım seti veya test seti"), self.open_add)
         self.add_btn.setProperty("tool", True)
+        self.every_btn = glyph_button("run", RUN_ALL, lambda: self.studio.run(cases=(TESTS,)))
+        self.every_btn.setProperty("tool", True)
+        self.every_btn.setToolTip(tr("Testler listesindeki her testi bir kez çalıştırır. Setler ve zamanlamalar ayrıca çalışmaz."))
         self.fold_btn = glyph_button("close_all", tr("Hepsini kapat"), self.fold_all)
         self.fold_btn.setProperty("tool", True)
-        row.addWidget(self.filter, 1)
+        row.addWidget(self.every_btn)
         row.addWidget(self.fold_btn)
+        row.addStretch()
         row.addWidget(self.add_btn)
-        layout.addLayout(row)
+        self.top.addWidget(self.filter, 1)
+        self.top.addLayout(row)
+        layout.addLayout(self.top)
         self.tree, self.plans, self.groups = TestTree(), PlanTree(), {}
         layout.addWidget(self.tree, 1)
         self.current, self.closed = "", set()
@@ -303,6 +314,7 @@ class TestList(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.top.setDirection(QBoxLayout.Direction.TopToBottom if self.width() < scaled(230) else QBoxLayout.Direction.LeftToRight)
         self.fit_plans()
 
     def folded(self, item, closed):
@@ -347,8 +359,7 @@ class TestList(QWidget):
             if isinstance(data, dict):
                 relative = project.relative(path)
                 rows.append((data.get("name") or path.stem, relative, data, data.get("id") or relative))
-        places = {key: place for place, key in enumerate(project.metadata.get("order", []))}
-        return sorted(rows, key=lambda row: (places.get(row[3], len(places)), alphabetic(row[0])))
+        return project.placed(rows, lambda row: row[3], lambda row: row[0])
 
     def refresh(self):
         project, scrolled = self.studio.project, self.tree.verticalScrollBar().value()
@@ -376,11 +387,15 @@ class TestList(QWidget):
                             if identifier in known:
                                 self.add_item(item, *known[identifier], identifier)
             self.fill_plans(project)
+            self.allow_every()
         self.sift()
         self.show_states()
         self.select(self.current)
         self.refreshed.emit()
         self.tree.verticalScrollBar().setValue(scrolled)
+
+    def allow_every(self):
+        self.every_btn.setEnabled(bool(self.groups and self.groups[TESTS].childCount()) and not self.studio.is_running())
 
     def fill_plans(self, project):
         last, active, known = schedules.outcomes(project), self.studio.scheduler.current(project), targets(project)
@@ -507,7 +522,7 @@ class TestList(QWidget):
     def fill_add(self, menu):
         studio = self.studio
         for label, glyph, act in ((tr("Yeni test"), "page", lambda: studio.new_case()), (tr("Yeni Python testi"), "text", lambda: studio.new_case(mode="python")),
-                                  (tr("Yeni ortak adımlar"), "group", lambda: studio.new_case(folder=SHARED_STEPS)), (tr("Yeni test seti"), "set", lambda: studio.new_suite())):
+                                  (tr("Yeni adım seti"), "group", lambda: studio.new_case(folder=SHARED_STEPS)), (tr("Yeni test seti"), "set", lambda: studio.new_suite())):
             menu.addAction(icon(glyph, colors()["muted"], size=scaled(17)), label, act).setEnabled(not studio.is_running())
         self.add_plan(menu)
 
@@ -520,6 +535,9 @@ class TestList(QWidget):
         item = self.tree.itemAt(position)
         studio, menu, free = self.studio, Menu(parent=self), not self.studio.is_running()
         if not item or not item.parent():
+            if not item or folder_of(item) == TESTS:
+                menu.addAction(icon("run", colors()["muted"], size=scaled(17)), RUN_ALL, lambda: studio.run(cases=(TESTS,))).setEnabled(self.every_btn.isEnabled())
+                menu.addSeparator()
             self.fill_add(menu)
             menu.exec(self.tree.viewport().mapToGlobal(position))
             return
@@ -546,7 +564,7 @@ class TestList(QWidget):
             for path, name in suites:
                 into.addAction(name, lambda path=path: studio.add_to_suite(path, cases))
             if shared := self.read(SHARED_STEPS):
-                start = menu.addMenu(tr("Başına ortak adım ekle"))
+                start = menu.addMenu(tr("Başına adım seti ekle"))
                 start.setEnabled(free)
                 for name, _, data, _ in shared:
                     start.addAction(name, lambda key=data.get("case_id"): studio.prepend_shared(cases, key))

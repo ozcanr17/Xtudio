@@ -286,7 +286,6 @@ class ObjectPanel(QFrame):
         self.form.changed.connect(self.clear_result)
         card.addWidget(self.form)
         self.start_page = QCheckBox(tr("Test başında bu sayfayı aç"))
-        self.start_page.setChecked(True)
         card.addWidget(self.start_page)
         holder, actions = QWidget(), FlowLayout()
         holder.setLayout(actions)

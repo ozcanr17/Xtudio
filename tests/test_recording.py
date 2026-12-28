@@ -234,7 +234,8 @@ class RecordingPageTests(unittest.TestCase):
 
     def test_play_waits_for_running_work_and_empty_steps_are_refused(self):
         page, inspector, sent = self.page, self.studio.inspector, []
-        page.append_step(new_step("object.click", target("q")), "chrome", "https://a.test/")
+        page.insert_steps([new_step("web.open", params={"browser": "chrome"}), new_step("web.navigate", params={"url": "https://a.test/"})])
+        page.append_step(new_step("object.click", target("q")))
         inspector.send = lambda command, payload=None: sent.append(command)
         inspector.mode = "live"
         page.play()
@@ -253,7 +254,8 @@ class RecordingPageTests(unittest.TestCase):
     def test_draft_can_go_on_after_a_failed_step(self):
         page = self.page
         for name in ("a", "b"):
-            page.append_step(new_step("object.click", target(name)), "chrome", "https://a.test/")
+            page.insert_steps([new_step("web.open", params={"browser": "chrome"}), new_step("web.navigate", params={"url": "https://a.test/"})])
+            page.append_step(new_step("object.click", target(name)))
         self.studio.inspector.send = lambda command, payload=None: None
         first, second = page.steps[-2]["id"], page.steps[-1]["id"]
         for choice, reached in (("continue", True), ("stop", False)):
@@ -274,7 +276,8 @@ class RecordingPageTests(unittest.TestCase):
 
     def test_inline_editor_order_undo_and_restore(self):
         page = self.page
-        page.append_step(new_step("object.write", target("q"), {"value": "eski"}), "chrome", "https://a.test/")
+        page.insert_steps([new_step("web.open", params={"browser": "chrome"}), new_step("web.navigate", params={"url": "https://a.test/"})])
+        page.append_step(new_step("object.write", target("q"), {"value": "eski"}))
         self.studio.pages.setCurrentWidget(page)
         self.assertEqual(self.inspector.record_btn.text(), "Kayda devam et")
         self.fill("deger", "seramik kupa")

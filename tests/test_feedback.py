@@ -218,6 +218,13 @@ class MessageTests(unittest.TestCase):
         self.assertNotIn("object is not", explain("TypeError: 'x' object is not callable"))
         self.assertEqual(describe("Dosya yok").detail, "")
 
+    def test_our_own_faults_are_named_as_ours_and_never_shown_raw(self):
+        for work in (lambda: None.fields, lambda: {}["yok"], lambda: [][3], lambda: len(5), lambda: 1 / 0):
+            with self.assertRaises(Exception) as caught:
+                work()
+            self.assertIn("Xtudio'dan kaynaklanan bir hata", explain(caught.exception))
+        self.assertEqual(explain(ValueError("Dosya adı boş olamaz.")), "Dosya adı boş olamaz.")
+
 
 if __name__ == "__main__":
     unittest.main()

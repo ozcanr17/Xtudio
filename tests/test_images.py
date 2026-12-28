@@ -323,7 +323,7 @@ class ImagesPageTests(unittest.TestCase):
         studio, draft = self.studio, self.studio.recording_page
         studio.pages.setCurrentWidget(draft)
         self.assertFalse(studio.caption.undo.isEnabled())
-        draft.append_step(new_step("object.click", {"engine": "web", "locator": {"kind": "id", "value": "a"}, "alternatives": []}), "chrome", "https://a.test/")
+        draft.append_step(new_step("object.click", {"engine": "web", "locator": {"kind": "id", "value": "a"}, "alternatives": []}))
         self.assertTrue(studio.caption.undo.isEnabled())
         QTest.mouseClick(studio.caption.undo, Qt.MouseButton.LeftButton)
         self.assertEqual((draft.steps, studio.caption.undo.isEnabled(), studio.caption.redo.isEnabled()), ([], False, True))

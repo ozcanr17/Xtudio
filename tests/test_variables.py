@@ -72,9 +72,38 @@ class VariableRunTests(ConditionRunTests):
         result = self.run_steps([step(0, "web.open"), step(0, "web.navigate", url=self.url), read("#ad", "sifre"), note(0, "gelen ${sifre}")])
         self.assertEqual((result["status"], result["steps"][2]["actual"], self.logs), ("PASS", "***", ["gelen ***"]))
 
+    def test_a_check_keeps_only_what_it_found(self):
+        check = {**step(0, "assert.equal", expected="a", actual="a"), "store": "sonuc"}
+        self.run_steps([check, note(0, "${sonuc} ${sonuc.passed} ${sonuc.expected}")])
+        self.assertEqual(self.logs, ["a True a"])
+
 
 class VariablePageTests(StudioCase):
     opened = FlowPageTests.opened
+
+    def test_a_name_kept_for_reading_goes_away_with_the_reading(self):
+        editor = self.opened(new_step("web.open", params={"browser": "chrome"}), new_step(""))
+        grid, panel = editor.steps.grid, editor.panel
+        grid.selectRow(1)
+        panel.choose("ekrandaki_yaziyi_oku")
+        panel.store.setText("lang")
+        self.assertTrue(panel.save())
+        self.assertEqual(editor.steps.steps[1]["store"], "lang")
+        panel.choose("bekle")
+        self.assertTrue(panel.store_box.isHidden())
+        self.assertTrue(panel.save())
+        self.assertNotIn("store", editor.steps.steps[1])
+
+    def test_a_name_left_on_an_old_step_can_be_cleared(self):
+        editor = self.opened(new_step("web.open", params={"browser": "chrome"}), {**new_step("runtime.wait", params={"seconds": 1}), "store": "lang"})
+        panel = editor.panel
+        editor.steps.grid.selectRow(1)
+        self.assertFalse(panel.store_box.isHidden())
+        self.assertEqual(panel.store.text(), "lang")
+        panel.store.clear()
+        panel.commit()
+        self.assertTrue(panel.save())
+        self.assertNotIn("store", editor.steps.steps[1])
 
     def test_reading_asks_for_a_name_and_offers_it_later(self):
         editor = self.opened(new_step("web.open", params={"browser": "chrome"}), new_step(""), new_step("runtime.log", params={"message": "x"}))

@@ -55,7 +55,7 @@ def lost(root, identifier, problem):
 def main(root, identifier, *flags):
     from app.language import tr
     from app.projects import schedules
-    from app.projects.project import Project
+    from app.projects.project import TESTS, Project
 
     try:
         project = Project(root)
@@ -75,8 +75,8 @@ def main(root, identifier, *flags):
         os.environ["RPA_STUDIO_WEB_SESSION"] = json.dumps(usable(session, session.get("open_folder"), "--asked" in flags))
     if plan.get("options") and not live:
         os.environ["RPA_STUDIO_RUN_OPTIONS"] = json.dumps({**plan["options"], "background": False})
-    kind = "--suite" if plan["target"].startswith("test_suites/") else "--test-case"
-    arguments = ["run", "--project", str(project.root), kind, plan["target"], *(["--headless"] if plan.get("hidden") or "--headless" in flags else []), *(["--events"] if live else [])]
+    target = ["--all"] if plan["target"] == TESTS else ["--suite" if plan["target"].startswith("test_suites/") else "--test-case", plan["target"]]
+    arguments = ["run", "--project", str(project.root), *target, *(["--headless"] if plan.get("hidden") or "--headless" in flags else []), *(["--events"] if live else [])]
     from automation.__main__ import main as automation
     said, complaint = (Tee(sys.stdout), Tee(sys.stderr)) if live else (io.StringIO(), io.StringIO())
     with contextlib.redirect_stdout(said), contextlib.redirect_stderr(complaint):

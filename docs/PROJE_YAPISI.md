@@ -19,7 +19,7 @@ Bu maddeler `tests/test_project_format.py` ile her sürümde denenir. Test, `tes
 | `project.json` | Projenin adı, kimliği, biçim numarası ve test sırası |
 | `test_cases/` | Testler. Her test bir `.json` dosyası, kodla yazılan testin yanında aynı adlı `.py` dosyası |
 | `test_suites/` | Setler: hangi testler, hangi sırayla, kaç kez |
-| `shared_steps/` | Ortak adımlar |
+| `shared_steps/` | Adım setleri |
 | `objects/web/` | Testlerde kullanılan web nesneleri |
 | `objects/windows/` | Testlerde kullanılan Windows nesneleri |
 | `objects/vision/` | Eski görsel nesneler. Yeni görseller `images/` içindedir |
@@ -51,8 +51,8 @@ Silinirlerse testlerin çalışmasına engel olmaz.
 
 ## Kayıtların ortak kuralı
 
-- Her kayıtta değişmeyen bir `id` vardır. Test, nesne, görsel ve ortak adım birbirine bu kimlikle bağlanır; adı değişince bağ kopmaz.
-- Test ve ortak adım: `id`, `case_id`, `name`, `mode` (`steps` veya `python`), `steps`, istenirse `description`, `tags`, `timeout`, `data`, `script`.
+- Her kayıtta değişmeyen bir `id` vardır. Test, nesne, görsel ve adım seti birbirine bu kimlikle bağlanır; adı değişince bağ kopmaz.
+- Test ve adım seti: `id`, `case_id`, `name`, `mode` (`steps` veya `python`), `steps`, istenirse `description`, `tags`, `timeout`, `data`, `script`.
 - Adım: `id`, `action`, `target`, `params`, `enabled`, istenirse `name`, `level`, `store`, `retries`, `timeout`.
 - Set: `id`, `name`, `cases`, `repeat`, `stop_on_failure`.
 - Nesne: `id`, `key`, `name`, `engine`, `locator`, `alternatives`, `metadata`.

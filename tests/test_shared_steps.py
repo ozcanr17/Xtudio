@@ -43,7 +43,7 @@ class SharedRunTests(test_flow.FlowRunTests):
         case, events = self.play(note(0, "ilk"), shared(key), note(0, "${ad}"))
         self.assertEqual(case["status"], "PASS")
         self.assertEqual([item["index"] for item in case["steps"]], [1, 2, 3])
-        self.assertEqual(case["steps"][1]["description"], "Ortak adımlar: Ortak hazırlık")
+        self.assertEqual(case["steps"][1]["description"], "Adım seti: Ortak hazırlık")
         self.assertEqual([item["index"] for item in all_steps(case)], [1, 2, "2.1", "2.2", "2.3", "2.3", 3])
         self.assertIn("6", tally(all_steps(case)))
         self.assertEqual(len([event for event in events if event["type"] == "step_end"]), 3)

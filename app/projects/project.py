@@ -8,7 +8,9 @@ import uuid
 import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
-from app.language import folded, tr
+from app.language import alphabetic, folded, tr
+
+TESTS = "test_cases"
 
 VERSION, UPGRADES = 1, {}
 FOLDERS = {
@@ -268,6 +270,13 @@ class Project:
     def documents(self, folder):
         for relative, text, _ in self._stored(folder):
             yield relative, json.loads(text)
+
+    def placed(self, rows, key, name):
+        places = {identifier: place for place, identifier in enumerate(self.metadata.get("order", []))}
+        return sorted(rows, key=lambda row: (places.get(key(row), len(places)), alphabetic(name(row))))
+
+    def every_test(self):
+        return [data["id"] for _, data in self.placed(self.catalog(TESTS), lambda row: row[1]["id"], lambda row: row[1].get("name") or row[0])]
 
     def catalog(self, folder):
         return [(relative, json.loads(text)) for relative, text, data in self._stored(folder) if isinstance(data, dict) and "id" in data]

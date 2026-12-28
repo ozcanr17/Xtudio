@@ -27,7 +27,8 @@ from app.ui.components.placement import explain_with
 from app.ui.components.preview import framed, paint_plus, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
 from app.ui.components.sheet import ask, choose
-from app.ui.components.sound_view import Player, SoundWave
+from app.ui.components.player import Player
+from app.ui.components.sound_view import SoundWave
 from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import GlideRow, Menu, Splitter, blank_page, button, combo, glyph_button, heading, muted, set_flag
 
@@ -772,7 +773,7 @@ class ImagesPage(QWidget):
             name = checked_name(field.text())
         except ValueError as exc:
             field.setText(self.record.get("name", ""))
-            self.studio.footer.message(str(exc), 6000, True)
+            self.studio.footer.message(explain(exc), 6000, True)
             return
         if self.store(name=name):
             self.announce()

@@ -1,6 +1,7 @@
 from functools import lru_cache
 
 from .actions import ACTIONS
+from .app_sound import BROWSER, CODED
 from .meanings import MEANINGS
 from .capabilities import object_actions
 from .colors import SIMILARITY
@@ -73,6 +74,7 @@ STYLES = tuple((name, f"{name} · {label}") for name, label in (
     ("font-family", tr("yazı tipi")), ("text-align", tr("hizalama")), ("text-decoration-line", tr("altı veya üstü çizili")), ("display", tr("görünme biçimi")),
     ("visibility", tr("görünürlük")), ("opacity", tr("saydamlık")), ("width", tr("genişlik")), ("height", tr("yükseklik")),
     ("border-color", tr("kenarlık rengi")), ("cursor", tr("fare imleci"))))
+HEARD_IN = ((CODED, tr("Testin tarayıcısı"), BROWSER),)
 ANY_SOUND, OWN_SOUND = ("caliyor", "sessiz"), ("kayitli", "kayitsiz")
 HEARD = (("caliyor", tr("Herhangi bir ses var"), True), ("sessiz", tr("Hiç ses yok"), False), ("kayitli", tr("Kaydettiğim ses çaldı"), "match"), ("kayitsiz", tr("Kaydettiğim ses çalmadı"), "no_match"))
 SINCE = (("son_islem", tr("Son işlemden beri (tıklama, yazma…)"), "acted"), ("bu_adim", tr("Bu adım başlayınca"), "now"), ("test_basi", tr("Testin başından beri"), "test"))
@@ -110,7 +112,7 @@ DETAILS = {
     ("web.dialog", "text"): {"label": tr("Kutuya yazılacak metin"), "hint": tr("Kutu yazı istemiyorsa boş bırak"), "when": {"uyari_davranisi": ("accept",)}},
     ("web.viewport", "width"): {"label": tr("Genişlik (piksel)"), "default": 1280}, ("web.viewport", "height"): {"label": tr("Yükseklik (piksel)"), "default": 720},
     ("web.history", "direction"): {"default": "back"},
-    ("audio.signal", "process"): {"label": tr("Hangi uygulama?"), "kind": "process", "hint": tr("Boş bırakırsan bilgisayardaki bütün sesler")},
+    ("audio.signal", "process"): {"label": tr("Hangi uygulama?"), "kind": "process", "choices": HEARD_IN, "hint": tr("Boş bırakırsan bilgisayardaki bütün sesler")},
     ("assert.similarity", "expected"): ALIKE, ("assert.screenshot", "expected"): ALIKE,
     ("assert.screenshot", "actual"): {"label": tr("Karşılaştırılacak görsel"), "kind": "reference", "hint": tr("Boş bırakırsan ekranın o anki hâli")},
     ("vision.compare", "actual"): {"label": tr("Karşılaştırılacak görsel"), "kind": "reference", "hint": tr("Boş bırakırsan ekranın o anki hâli")},
@@ -335,9 +337,9 @@ SPECIFIC = (
         Field("kac_kez", tr("Kaç kez"), "count", "number", 2, required=True), ROUND_ERROR,
         Field("ad", tr("Sıranın adı"), "name", "advanced", "sira")), topic=tr("Tekrar"),
         description=tr("İçindeki adımları yazdığın sayı kadar çalıştırır.")),
-    Operation("ortak_adimlar", tr("Ortak adımları çalıştır"), USE, "flow.shared", (
-        Field("ad", tr("Hangi ortak adımlar?"), "shared", required=True, hint=tr("Listeden seç")),), topic=tr("Ortak adımlar"),
-        description=tr("Bir kez yazdığın ortak adımları bu testte çalıştırır. Onları değiştirince kullanan bütün testler değişir.")),
+    Operation("ortak_adimlar", tr("Adım setini çalıştır"), USE, "flow.shared", (
+        Field("ad", tr("Hangi adım seti?"), "shared", required=True, hint=tr("Listeden seç")),), topic=tr("Adım setleri"),
+        description=tr("Bir kez yazdığın adım setini bu testte çalıştırır. Seti değiştirince onu kullanan bütün testler değişir.")),
     Operation("yaz", tr("Yaz"), USE, {True: "object.write", False: "object.append"}, (
         Field("deger", tr("Yeni değer"), "value", required=True, blank=True),
         Field("once_temizle", tr("Önce alanı temizle"), kind="choice", default=True, choices=YES_NO)),
@@ -539,7 +541,7 @@ SPECIFIC = (
         Field("esik", LOUDNESS_LABEL, "threshold", "advanced", "normal", choices=LOUDNESS, hint=LOUDNESS_HINT)), topic=tr("Ses"),
         description=tr("Medyanın ses çıkarıp çıkarmadığını doğrular.")),
     Operation("windows_sesini_dogrula", tr("Windows sesini kontrol et"), CHECK, "assert.audio", (
-        Field("surec_adi_veya_pid", tr("Hangi uygulama?"), "process", "process", hint=tr("Boş bırakırsan bilgisayardaki bütün sesler"), when={"beklenen_deger": ANY_SOUND}),
+        Field("surec_adi_veya_pid", tr("Hangi uygulama?"), "process", "process", choices=HEARD_IN, hint=tr("Boş bırakırsan bilgisayardaki bütün sesler"), when={"beklenen_deger": (*ANY_SOUND, *OWN_SOUND)}),
         Field("sure", tr("Kaç saniye dinlensin?"), "seconds", "number", 2, when={"beklenen_deger": ANY_SOUND}),
         Field("sinyal_esigi", LOUDNESS_LABEL, "threshold", "editable", "normal", LOUDNESS, hint=LOUDNESS_HINT, when={"beklenen_deger": ANY_SOUND}),
         Field("beklenen_deger", tr("Beklenen ses"), "expected", "choice", "caliyor", choices=HEARD),
@@ -590,7 +592,7 @@ SECTIONS = {
     "click": (tr("Tıkla ve seç"), "pick"), "write": (tr("Yaz ve tuşa bas"), "textbox"), "check": (tr("Kontrol et"), "check"), "wait": (tr("Bekle"), "clock"),
     "logic": (tr("Koşul ve tekrar"), "tree"), "value": (tr("Oku, sakla ve hesapla"), "variable"), "page": (tr("Sayfa ve sekme"), "page"), "browser": (tr("Tarayıcı"), "browser"),
     "screen": (tr("Görsel ve ekran"), "image"), "media": (tr("Dosya, video ve ses"), "video"), "windows": (tr("Windows uygulaması"), "windows"),
-    "shared": (tr("Ortak adımlar"), "group"), "library": (tr("Kütüphane"), "group"),
+    "shared": (tr("Adım setleri"), "group"), "library": (tr("Kütüphane"), "group"),
 }
 FAMILIES = {
     "wait": ("web.wait_", "object.wait_", "vision.wait_", "runtime.wait"), "check": ("assert.",),

@@ -26,13 +26,13 @@ FOLDS = {"open": "expand", "closed": "right"}
 
 
 class Cell:
-    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold", "mark", "aside")
+    __slots__ = ("text", "glyph", "color", "strong", "sub", "badge", "right", "swatch", "picture", "beside", "tone", "dim", "level", "guide", "fold", "marks", "aside")
 
-    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold="", mark="", aside=""):
+    def __init__(self, text, glyph=None, color="text", strong=False, sub="", badge="", right=False, swatch="", picture="", beside=False, tone="", dim=False, level=0, guide="", fold="", marks=(), aside=""):
         self.text, self.glyph, self.color, self.strong = " ".join(str(text).splitlines()), glyph, color, strong
         self.sub, self.badge, self.right = sub, badge, right
         self.swatch, self.picture, self.beside = swatch, picture, beside
-        self.tone, self.dim, self.level, self.guide, self.fold, self.mark = tone, dim, level, guide, fold, mark
+        self.tone, self.dim, self.level, self.guide, self.fold, self.marks = tone, dim, level, guide, fold, marks
         self.aside = aside
 
     def data(self):
@@ -163,9 +163,9 @@ class StepDelegate(SelectionDelegate):
             painter.setPen(QColor(palette["faint"]))
             painter.drawText(inner.adjusted(0, 0, -scaled(6), 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, cell.aside)
             inner.setRight(inner.right() - width - scaled(14))
-        if cell.mark:
+        for mark in cell.marks:
             size = scaled(15)
-            draw_icon(painter, cell.mark, palette["muted"], inner.right() - size - scaled(4), inner, size)
+            draw_icon(painter, mark, palette["muted"], inner.right() - size - scaled(4), inner, size)
             inner.setRight(inner.right() - size - scaled(12))
         lines = [(cell.text, cell.color, cell.strong)] + ([(cell.sub, "muted", False)] if cell.sub else [])
         height = painter.fontMetrics().height() + 2

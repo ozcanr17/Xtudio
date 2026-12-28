@@ -18,6 +18,7 @@ from app.ui.components.sheet import prompt_text
 from app.ui.components.widgets import muted
 from automation.names import relocated
 from automation.steps import OTHERWISE, SHARED, expanded, idle, level_after, level_of, merged_status, settled, shifted
+from automation.messages import explain
 
 
 class StepsView(StepCommands, QWidget):
@@ -129,7 +130,7 @@ class StepsView(StepCommands, QWidget):
     def result_actions(self, row, event):
         found = film_choice(self, self.project, self.film, self.test_name(), event)
         key = (self.steps[row].get("params") or {}).get("shared") if self.steps[row].get("action") == SHARED and event.get("status") in {"FAIL", "ERROR"} else ""
-        return (*found, *([(tr("Ortak adımları aç"), lambda: self.shared_opened.emit(key), "open")] if key in self.names.shared else ()))
+        return (*found, *([(tr("Adım setini aç"), lambda: self.shared_opened.emit(key), "open")] if key in self.names.shared else ()))
 
     def refresh_shared(self):
         if shared_names(self.project) != self.names.shared:
@@ -142,7 +143,8 @@ class StepsView(StepCommands, QWidget):
         for key, (name, *_) in sorted(self.names.shared.items(), key=lambda item: alphabetic(item[1][0])):
             branch.addAction(name, lambda key=key: self.put(new_step(SHARED, params={"shared": key})))
         if not self.names.shared:
-            branch.addAction(tr("Henüz ortak adım yok")).setEnabled(False)
+            branch.addAction(tr("Henüz adım seti yok")).setEnabled(False)
+        return branch
 
     def steps_inside(self, step):
         return self.names.shared.get((step.get("params") or {}).get("shared"), ("", 0, ()))[2] if step.get("action") == SHARED else ()
@@ -160,7 +162,7 @@ class StepsView(StepCommands, QWidget):
 
     def bring_shared(self, keys, row):
         if self.own in keys:
-            self.notify(tr("Ortak adımlar kendi içine eklenemez."))
+            self.notify(tr("Adım seti kendi içine eklenemez."))
             return
         self.refresh_targets()
         steps = [new_step(SHARED, params={"shared": key}) for key in keys]
@@ -172,9 +174,9 @@ class StepsView(StepCommands, QWidget):
         if not rows or not self.settle():
             return
         if rows != list(range(rows[0], rows[-1] + 1)) or self.steps[rows[0]].get("action") == OTHERWISE:
-            self.notify(tr("Yalnız art arda duran adımlar ortak adım olabilir."))
+            self.notify(tr("Yalnız art arda duran adımlar adım setine dönüşebilir."))
             return
-        name, accepted = prompt_text(self, tr("Ortak adıma dönüştür"), tr("Bu adımların ortak adı"), "")
+        name, accepted = prompt_text(self, tr("Adım setine dönüştür"), tr("Adım setinin adı"), "")
         if not accepted or not name.strip():
             return
         block, level = self.steps[rows[0]:rows[-1] + 1], level_of(self.steps[rows[0]])
@@ -183,14 +185,14 @@ class StepsView(StepCommands, QWidget):
             data = read_json(self.project.path(relative))
             self.project.save(relative, {**data, "steps": copies(shifted(block, 0))})
         except (OSError, ValueError) as exc:
-            self.notify(str(exc))
+            self.notify(explain(exc))
             return
         call = {**new_step(SHARED, params={"shared": data["case_id"]}), **({"level": level} if level else {})}
         self.refresh_targets()
         self.replace(settled([*self.steps[:rows[0]], call, *self.steps[rows[-1] + 1:]]))
         self.grid.selectRow(rows[0])
         self.shared_made.emit(relative)
-        self.notify(tr("“{}” ortak adımlara eklendi. Artık her testte kullanabilirsin.", name.strip()), call["id"])
+        self.notify(tr("“{}” adım setlerine eklendi. Başka bir teste eklemek için o testte Adım ekle’nin yanındaki oka bas.", name.strip()), call["id"])
 
     def adopt_place(self, row, new, *more):
         step = self.steps[row]
@@ -207,7 +209,7 @@ class StepsView(StepCommands, QWidget):
                     if other.get("target") == target and other["id"] in self.results:
                         self.results[other["id"]] = {key: value for key, value in self.results[other["id"]].items() if key != "healed"}
         except (OSError, ValueError) as exc:
-            self.notify(str(exc), step["id"])
+            self.notify(explain(exc), step["id"])
             return
         self.refresh()
         self.notify(tr("Nesne güncellendi. Eski görünümüyle de tanınır.") if more else tr("Nesnenin yeni yeri kaydedildi. Eskisi yedek olarak duruyor."), step["id"])
@@ -342,8 +344,8 @@ class StepsView(StepCommands, QWidget):
     def extra_commands(self):
         row = self.current()
         key = (self.steps[row].get("params") or {}).get("shared") if row is not None and self.steps[row].get("action") == SHARED else ""
-        shared = [(tr("Ortak adımları aç"), lambda: self.shared_opened.emit(key), key in self.names.shared)] if key else [
-            (tr("Ortak adıma dönüştür…"), self.make_shared, row is not None and self.editable)]
+        shared = [(tr("Adım setini aç"), lambda: self.shared_opened.emit(key), key in self.names.shared)] if key else [
+            (tr("Adım setine dönüştür…"), self.make_shared, row is not None and self.editable)]
         return [*self.result_commands(), *shared, (tr("Tüm ayarlar…"), self.edit_selected, row is not None and self.editable and self.steps[row].get("action"))]
 
     def mark(self, event):

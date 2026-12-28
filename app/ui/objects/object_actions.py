@@ -12,6 +12,7 @@ from automation.steps import reach_of
 from automation.errors import difference
 from app.language import tr
 from app.ui.components.widgets import text_value
+from automation.messages import explain
 
 TRANSIENT = {"also", "candidates", "locators", "token", "page_id", "value", "type", "pressed", "selected", "checked",
              "parent", "order", "custom_name", "variable", "own", "draft", "project_id", "seen_visible"}
@@ -134,7 +135,7 @@ class ObjectActions:
                     relative, stored = self.project.lookup("objects", link)
                     self.project.save(relative, {**stored, "locator": entry["locators"][0], "alternatives": entry["locators"][1:], "metadata": self.details(entry)})
                 except (KeyError, OSError, ValueError) as exc:
-                    self.status.setText(str(exc), True)
+                    self.status.setText(explain(exc), True)
                 else:
                     self.resources_changed.emit()
 
@@ -149,7 +150,7 @@ class ObjectActions:
             try:
                 payload["timeout"] = self.timeout_seconds()
             except ValueError as exc:
-                self.panel.show_result(str(exc), True)
+                self.panel.show_result(explain(exc), True)
                 return
             self.send("act", {**payload, "operation": operation, "params": params or {}})
             self.update_buttons()
@@ -184,7 +185,7 @@ class ObjectActions:
             action, params = self.panel.form.build()
             timeout = self.timeout_seconds()
         except ValueError as exc:
-            self.panel.show_result(str(exc), True)
+            self.panel.show_result(explain(exc), True)
             return
         self.run_action(action, params, timeout)
 
@@ -292,7 +293,7 @@ class ObjectActions:
             try:
                 self._save(self.entry(), self.selection())
             except (OSError, ValueError) as exc:
-                self.panel.show_result(str(exc), True)
+                self.panel.show_result(explain(exc), True)
                 return
             self.status.setText(tr("Nesne projeye kaydedildi."))
             self.resources_changed.emit()
@@ -319,20 +320,20 @@ class ObjectActions:
             if self.studio.add_steps([step], source):
                 self.panel.show_result(tr("Adım eklendi: {}", self.test_name))
         except (OSError, ValueError) as exc:
-            self.panel.show_result(str(exc), True)
+            self.panel.show_result(explain(exc), True)
 
     def add_to_draft(self):
         entry, payload = self.entry(), self.target_payload()
         if not payload or self.engine != "web":
             return
         try:
-            step = self.built_step({key: payload[key] for key in ("engine", "locator", "alternatives", "reach") if key in payload},
+            page = {"metadata": {"page_url": self.replay_url(entry.get("page_url") or self.connected_url)}}
+            step = self.built_step({**{key: payload[key] for key in ("engine", "locator", "alternatives", "reach") if key in payload}, **page},
                                    catalog_id=entry["id"], object_name=display_name(entry))
-            url = self.replay_url(entry.get("page_url") or self.connected_url)
-            self.studio.recording_page.append_step(step, self.browser_channel or self.browser.currentData(), url)
+            self.studio.recording_page.append_step(step)
             self.panel.show_result(tr("Taslağa eklendi. Kayıt ekranında görebilirsin."))
         except (KeyError, ValueError) as exc:
-            self.panel.show_result(str(exc), True)
+            self.panel.show_result(explain(exc), True)
 
     def pick_for(self, panel):
         active = self.picking_for == panel

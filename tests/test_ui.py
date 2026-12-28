@@ -279,6 +279,8 @@ class StudioTests(unittest.TestCase):
             inspector.panel.scroll.ensureWidgetVisible(inspector.panel.add_btn)
             QTest.qWait(30)
             self.assertTrue(inspector.panel.start_page.isVisible())
+            self.assertFalse(inspector.panel.start_page.isChecked())
+            inspector.panel.start_page.setChecked(True)
             QTest.keyClicks(inspector.panel.form.fields["deger"].editor, "operator")
             QTest.mouseClick(inspector.panel.add_btn, Qt.MouseButton.LeftButton)
             self.assertEqual([item["action"] for item in editor.steps.steps],

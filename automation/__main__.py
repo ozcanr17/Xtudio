@@ -19,6 +19,7 @@ def parser():
     targets = run.add_mutually_exclusive_group(required=True)
     targets.add_argument("--test-case", action="append", default=[])
     targets.add_argument("--suite")
+    targets.add_argument("--all", action="store_true", help="Run every test case once")
     targets.add_argument("--rerun", metavar="REPORT")
     run.add_argument("--environment")
     run.add_argument("--variables", type=json.loads, default={})
@@ -92,7 +93,7 @@ def main(argv=None):
             clock.daemon = True
             clock.start()
         with redirect_stdout(sys.stderr):
-            report, location = runner.run(cases=cases, suite_key=args.suite, repeat=args.repeat,
+            report, location = runner.run(cases=cases, suite_key=args.suite, every=args.all, repeat=args.repeat,
                                           selection=[step - 1 for step in args.step],
                                           from_step=None if args.from_step is None else args.from_step - 1)
         if not args.events:

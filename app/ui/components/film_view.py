@@ -7,14 +7,17 @@ from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSlider, QToolTip, QWidg
 from app.language import tr
 from app.projects.run_history import drop_films, film_of
 from app.ui.components.picture_view import Curtain, ElidedCaption
+from app.ui.components.player import Player
 from app.ui.components.sheet import ask, notify
 from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button, glyph_button, muted, set_glyph
+from automation.hearing import RATE
 from automation.messages import explain
 from automation.reporting import chapters
+from automation.video_writer import sound_of
 
 JUMP, BEAT, NEAR, SPEEDS = 5, 25, 24, (1, 2, 4, .5)
-LEAD = 1
+LEAD, FAINT = 1, 1e-3
 
 
 def whole(seconds):
@@ -90,6 +93,31 @@ class FilmReader(QObject):
                     self.shown.emit(last, QImage(image.data, width, height, image.strides[0], QImage.Format.Format_BGR888).copy())
         finally:
             reader.release()
+
+
+class FilmVoice(QObject):
+    loaded = Signal(bool)
+
+    def __init__(self, path):
+        super().__init__()
+        self.player, self.samples, self.wanted = Player(), None, True
+        threading.Thread(target=self.load, args=(path,), daemon=True).start()
+
+    def load(self, path):
+        samples = sound_of(path)
+        self.samples = samples if samples is not None and len(samples) and float(abs(samples).max()) > FAINT else None
+        try:
+            self.loaded.emit(self.samples is not None)
+        except RuntimeError:
+            return
+
+    def play(self, seconds):
+        self.stop()
+        if self.samples is not None and self.wanted and (rest := self.samples[int(seconds * RATE):]).size:
+            self.player.play(rest, lift=False)
+
+    def stop(self):
+        self.player.stop()
 
 
 class FilmScreen(QWidget):
@@ -248,6 +276,10 @@ class FilmBox(Curtain):
         self.play_btn = glyph_button("run", tr("Oynat (Boşluk)"), self.toggle)
         self.back_btn = glyph_button("rewind", tr("{} saniye geri (Sol ok)", JUMP), lambda: self.jump(-JUMP))
         self.next_btn = glyph_button("forward", tr("{} saniye ileri (Sağ ok)", JUMP), lambda: self.jump(JUMP))
+        self.voice = FilmVoice(path)
+        self.voice.loaded.connect(self.show_voice)
+        self.voice_btn = glyph_button("audio", tr("Sesi kapat"), self.toggle_voice)
+        self.voice_btn.hide()
         self.speed_btn = button("1×", self.change_speed, quiet=True)
         self.speed_btn.setToolTip(tr("Oynatma hızı"))
         self.speed_btn.setAccessibleName(tr("Oynatma hızı"))
@@ -261,8 +293,9 @@ class FilmBox(Curtain):
             row.addWidget(control)
         row.addWidget(self.line, 1)
         row.addWidget(self.time)
+        row.addWidget(self.voice_btn)
         row.addWidget(self.speed_btn)
-        for control in (self.play_btn, self.back_btn, self.next_btn, self.speed_btn, self.erase_btn, self.former_btn, self.later_btn):
+        for control in (self.play_btn, self.back_btn, self.next_btn, self.voice_btn, self.speed_btn, self.erase_btn, self.former_btn, self.later_btn):
             control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.layout().addLayout(row)
         told = QHBoxLayout()
@@ -279,7 +312,7 @@ class FilmBox(Curtain):
             control.setEnabled(False)
         self.picture.pressed.connect(self.toggle)
         self.picture.left_empty.connect(self.reject)
-        self.line.sliderPressed.connect(self.beat.stop)
+        self.line.sliderPressed.connect(self.hold)
         self.line.sliderReleased.connect(self.resume)
         self.line.valueChanged.connect(self.moved)
         self.finished.connect(self.leave)
@@ -326,15 +359,36 @@ class FilmBox(Curtain):
 
     def resume(self):
         self.from_frame = self.line.value()
+        if self.playing and self.speed == 1:
+            self.voice.play(self.from_frame / self.pace)
+        else:
+            self.voice.stop()
         self.since.start()
         self.beat.start() if self.playing else self.beat.stop()
+
+    def hold(self):
+        self.beat.stop()
+        self.voice.stop()
+
+    def show_voice(self, present):
+        self.voice_btn.setVisible(present)
+        if present and self.playing:
+            self.resume()
+
+    def toggle_voice(self):
+        self.voice.wanted = not self.voice.wanted
+        text = tr("Sesi kapat") if self.voice.wanted else tr("Sesi aç")
+        set_glyph(self.voice_btn, "audio" if self.voice.wanted else "mute")
+        self.voice_btn.setToolTip(text)
+        self.voice_btn.setAccessibleName(text)
+        self.resume()
 
     def tick(self):
         wanted = self.from_frame + int(self.since.elapsed() / 1000 * self.pace * self.speed)
         self.line.setValue(wanted)
         if wanted >= self.count - 1:
             self.show_playing(False)
-            self.beat.stop()
+            self.hold()
 
     def go(self, value):
         if self.count:
@@ -362,7 +416,7 @@ class FilmBox(Curtain):
             self.accept()
 
     def leave(self):
-        self.beat.stop()
+        self.hold()
         self.reader.close()
 
     def keyPressEvent(self, event):

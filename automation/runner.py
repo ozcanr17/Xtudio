@@ -34,7 +34,7 @@ from .privacy import secret_name, string_values
 from .runtime import Runtime
 from .survival import engine_of, needs_browser, pointless, worth_going_on
 from .trail import object_state, plain, wanted_texts
-from .steps import FIRST, LOOPS, NOT_NOW, SHARED, Walk, is_condition, is_header, orphans, running, settled
+from .steps import FIRST, LOOPS, NOT_NOW, SHARED, Walk, is_condition, is_header, orphans, running, settled, unchecked, finding
 
 REPAIRABLE = {"site", "test", "unknown", "slow"}
 GRACE, CLOSE = 4, 85
@@ -257,7 +257,7 @@ class Runner:
             return definition["description"]
         operation, _ = describe_step(definition)
         if definition.get("action") == SHARED:
-            return tr("Ortak adımlar: {}", self._shared((definition.get("params") or {}).get("shared"))[1])
+            return tr("Adım seti: {}", self._shared((definition.get("params") or {}).get("shared"))[1])
         name, target = self.catalog_names.get(definition.get("catalog_id")) or definition.get("object_name", ""), definition.get("target")
         if not name and isinstance(target, str) and target:
             try:
@@ -296,7 +296,7 @@ class Runner:
         if runtime.filming:
             self.film_name = film_place(self.project, runtime.redact(self.case_result["name"]))
             self.film = Film(self.project.path(self.film_name), runtime._engines, runtime.headless, runtime.resting,
-                             lambda exc: runtime.warn(tr("Ekran videosu alınamadı: {}", exc)))
+                             lambda exc: runtime.warn(tr("Ekran videosu alınamadı: {}", exc)), sound=not runtime.headless or runtime.audible)
 
     def _on_film(self, definition, number, description):
         web, scene = self.runtime._engines.get("web"), self.film.scene
@@ -322,9 +322,9 @@ class Runner:
     def _include(self, key):
         data, name = self._shared(key)
         if data is None:
-            raise ProjectError(tr("Ortak adımlar bulunamadı: {}. Adımda listeden yenisini seç.", name))
+            raise ProjectError(tr("Adım seti bulunamadı: {}. Adımda listeden başka birini seç.", name))
         if data["id"] in self.nest or data["id"] == self.case_id:
-            raise ProjectError(tr("“{}” ortak adımları kendini çağırıyor. İçindeki bu adımı sil.", name))
+            raise ProjectError(tr("“{}” adım seti kendini çağırıyor. İçindeki bu adımı sil.", name))
         steps, before = settled(data.get("steps", [])), (self.case_steps, self.rounds, self.debug, self.prefix, self.number)
         walked = self.walked
         self.nest.append(data["id"])
@@ -430,7 +430,7 @@ class Runner:
                     result.update({"status": "PASS", "actual": output} if result.pop("met") else {"status": "SKIP", "message": NOT_NOW, **({"why": why} if why else {})})
                 else:
                     result.update(status="PASS", actual=tr("Koşul sağlandı") if result["met"] else tr("Koşul sağlanmadı"), **({"why": why} if why else {}))
-            elif isinstance(output, dict) and {"expected", "actual", "passed"} <= output.keys():
+            elif finding(output) is not output:
                 result.update(expected=output["expected"], actual=output["actual"],
                               status="PASS" if output["passed"] else "FAIL")
                 if result["status"] == "FAIL":
@@ -702,12 +702,12 @@ class Runner:
         waiting = []
         result["size"] = self.case_size = size = len(case.get("steps") or ()) if case.get("mode", "steps") == "steps" else 0
         self._event({"type": "case_start", "id": case["id"], "name": case["name"], "attempt": attempt, "order": self.order, "total": self.total, "size": size})
-        self._start_film()
         try:
             self.checkpoint()
-            runtime.audible, matched = listening(self.project, case)
-            if matched:
-                runtime.listen()
+            runtime.audible, places = listening(self.project, case)
+            self._start_film()
+            for place in places:
+                runtime.listen(place)
             self._hook(case.get("setup"))
             mode = case.get("mode", "steps")
             if mode == "python":
@@ -751,6 +751,8 @@ class Runner:
             result["status"] = _status([result, *self.case_steps])
             if result["status"] == "SKIP" and runtime.soft_failures:
                 result["status"] = "FAIL"
+            if result["status"] == "PASS" and not selection and from_step is None and unchecked(self.project, case):
+                result["unchecked"] = True
             if "message" not in result:
                 result["message"] = next((step["message"] for step in self.case_steps
                                           if step.get("message") and step["status"] in {"FAIL", "ERROR"}), "")
@@ -779,13 +781,13 @@ class Runner:
         return {"id": case["id"], "case_id": case.get("case_id") or case["id"], "name": case["name"], "data_index": None, "started": timestamp(), "ended": timestamp(),
                 "status": "ERROR", "duration": 0, "message": message, "steps": [], "remaining": []}
 
-    def run(self, *, cases=(), suite_key=None, selection=(), from_step=None, repeat=1):
+    def run(self, *, cases=(), suite_key=None, selection=(), from_step=None, repeat=1, every=False):
         if suite_key and cases:
             raise ProjectError("Choose a suite or case selection.")
         started = self.began = time.monotonic()
-        suite = self.project.lookup("test_suites", suite_key)[1] if suite_key else {}
+        suite = {"name": tr("Tüm testler"), "cases": self.project.every_test()} if every else self.project.lookup("test_suites", suite_key)[1] if suite_key else {}
         shared = {key for path, data in self.project.catalog("shared_steps") for key in (path, data["id"])}
-        selected = _suite_cases(self.project, suite) if suite_key else [
+        selected = _suite_cases(self.project, suite) if suite else [
             (self.project.lookup if len(cases) == 1 else partial(_found, self.project))("shared_steps" if case in shared else "test_cases", case) for case in cases]
         if not selected:
             raise ProjectError("No test cases are selected.")

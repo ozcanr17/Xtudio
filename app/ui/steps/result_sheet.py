@@ -169,7 +169,7 @@ class ResultSheet(Sheet):
         good = status in {"PASS", "MET", "FINE"}
         happened = self.group(tr("Ne oldu?"), "warning" if failed else "check" if good else "help", "error" if failed else "success" if good else "plain")
         if inside:
-            happened.addWidget(soft(tr("Ortak adımların içinde: {}", inside)))
+            happened.addWidget(soft(tr("Adım setinin içinde: {}", inside)))
         happened.addWidget(text_label(cause))
         if values:
             happened.addLayout(rows_of(values))
@@ -244,7 +244,7 @@ class ResultSheet(Sheet):
                 self.judged(*self.look.values())
                 self.changed = True
             except (OSError, ValueError, KeyError) as exc:
-                notify(self, tr("Yorum kaydedilemedi"), str(exc), error=True)
+                notify(self, tr("Yorum kaydedilemedi"), explain(exc), error=True)
                 return
         super().accept()
 

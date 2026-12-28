@@ -17,6 +17,7 @@ from automation.privacy import secret_object
 from automation.windows import Windows
 from app.ui.components.sheet import Sheet
 from app.ui.components.widgets import button, combo, heading, muted, scalar, text_value
+from automation.messages import explain
 
 FAMILIES = (
     (tr("Sık kullanılanlar"), ("object.click", "object.write", "assert.visible", "assert.text",
@@ -281,7 +282,7 @@ class StepDialog(Sheet):
                 values = self.form.values()
                 params = operation.build({**values, operation.selector: self.variant} if operation.selector else values)[1]
             except ValueError as exc:
-                self.feedback.setText(str(exc))
+                self.feedback.setText(explain(exc))
                 return
         soft = {"soft": True} if key.startswith("assert.") and ((self.original or {}).get("params") or {}).get("soft") else {}
         params = {**self.kept, **params, **soft}

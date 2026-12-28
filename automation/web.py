@@ -9,12 +9,13 @@ import time
 import uuid
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from app.browser.browser_targets import available, page_size, placement
 from . import browser_host, highlight as marker
 from .aim import container_of
 from .geometry import offset
+from .hush import owner_of
 from .keys import lone_letter, page_keys, unknown_keys
 from .errors import AmbiguousTarget, AssertionFailure, ComputerError, Mismatch, MissingTarget, NoPage, shifting, StepError, StillThere, TargetError
 from .fields import fitting, kept, refused
@@ -298,7 +299,7 @@ class Web:
         self.origins, self.others, self.base, self.channel = set(), set(), None, ""
         self.expecting_download = False
         self.saving, self.claimed, self.lost = 0, set(), []
-        self.processes, self.heard = [], 0
+        self.processes, self.heard, self.door = [], 0, {}
         self.tell = lambda message: None
         self.departure = ""
         self.walks = {}
@@ -576,6 +577,15 @@ class Web:
             return [*(item["id"] for item in listed if item["type"] == "browser"), *found]
         except PlaywrightError:
             return found
+
+    def owners(self):
+        found = list(self.processes)
+        if self.visiting:
+            address = browser_host.open_address(self.channel) if self.config.get("connect") == "running" else self.config.get("endpoint")
+            if address and address not in self.door:
+                self.door[address] = owner_of(urlsplit(address).port)
+            found.append(self.door.get(address))
+        return [owner for owner in found if owner]
 
     def break_free(self):
         for process in self.processes:

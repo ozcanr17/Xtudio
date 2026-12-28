@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,13 +13,17 @@ from app.projects.image_links import bring, lack
 from app.projects.project import Project, ProjectError, new_id, new_step, read_json
 from app.projects.sound_store import delete_sound, replace_sound, save_sound, sound_of
 from automation import hearing
+from automation.app_sound import BROWSER, Family
 from automation.errors import AssertionFailure, ComputerError
 from automation.hearing import RATE, Ear, Listener, Voice, bounds, listening, read_sound, write_sound
+from automation.messages import explain
 from automation.names import CodeNames
 from automation.operations import registry
 from automation.runtime import Runtime
 from automation.script import generate, parse, reconcile
-from app.ui.steps.step_clipboard import copy_steps, pasted_steps
+from PySide6.QtWidgets import QApplication
+from app.ui.steps.operation_form import FieldEditor
+from app.ui.steps.step_clipboard import embedded, linked
 from app.ui.steps.step_view import operation_text
 from test_feedback import StudioCase
 
@@ -41,9 +46,9 @@ def heard(*parts, behind=0):
     samples = np.concatenate(parts)
     with patch.object(Listener, "listen", lambda listener: listener):
         ear = Ear()
-    ear.listener.began -= len(samples) / RATE - behind
+    ear.began -= len(samples) / RATE - behind
     for start in range(0, len(samples), 4800):
-        ear.receive(samples[start:start + 4800])
+        ear.tracks[0].receive(samples[start:start + 4800])
     return ear
 
 
@@ -79,8 +84,9 @@ class ListeningTests(unittest.TestCase):
     def test_a_long_history_keeps_only_its_end(self):
         with patch.object(hearing, "KEPT", 2):
             ear = heard(BELL, silence(5))
-        self.assertGreater(ear.first, 0)
-        self.assertLessEqual(ear.count - ear.first, 2 * RATE + 4800)
+        kept = ear.tracks[0].blocks
+        self.assertGreater(kept[0][0], 0)
+        self.assertLessEqual(ear.count - kept[0][0], 2 * RATE + 4800)
 
     def test_edges_leave_the_silence_out(self):
         start, end = bounds(np.concatenate([silence(1), BELL, silence(1)]))
@@ -110,7 +116,7 @@ class SoundCheckTests(unittest.TestCase):
 
     def assertion(self, ear, **values):
         step = check(**{"ses": self.sound, "bekleme": .1, **values})
-        self.runtime.ear, self.runtime.acted = ear, ear.listener.began
+        self.runtime.ears[""], self.runtime.acted = ear, ear.began
         return self.runtime.action(step["action"], step["target"], step["params"])
 
     def test_the_recorded_sound_is_expected(self):
@@ -149,11 +155,11 @@ class SoundCheckTests(unittest.TestCase):
 
     def test_the_run_knows_when_to_listen(self):
         steps = [check(beklenen_deger="kayitli", ses=self.sound)]
-        self.assertEqual(listening(self.project, {"steps": steps}), (True, True))
-        self.assertEqual(listening(self.project, {"steps": [check()]}), (True, False))
-        self.assertEqual(listening(self.project, {"steps": [{**steps[0], "enabled": False}]}), (False, False))
+        self.assertEqual(listening(self.project, {"steps": steps}), (True, {""}))
+        self.assertEqual(listening(self.project, {"steps": [check()]}), (True, set()))
+        self.assertEqual(listening(self.project, {"steps": [{**steps[0], "enabled": False}]}), (False, set()))
         self.project.save("shared_steps/ortak.json", {"id": "ortak1", "key": "ortak", "name": "Ortak", "steps": steps})
-        self.assertEqual(listening(self.project, {"steps": [new_step("flow.shared", params={"shared": "ortak1"})]}), (True, True))
+        self.assertEqual(listening(self.project, {"steps": [new_step("flow.shared", params={"shared": "ortak1"})]}), (True, {""}))
 
     def test_files_follow_their_record(self):
         record = read_json(self.project.path(self.sound))
@@ -182,6 +188,67 @@ class SoundCheckTests(unittest.TestCase):
         record = read_json(other.path(moved["params"]["sound"]))
         self.assertTrue(other.path(record["file"]).is_file())
         self.assertEqual(bring(other, step, [str(self.project.root)])["params"]["sound"], moved["params"]["sound"])
+
+
+class ChosenAppTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.project = Project.create(folder.name, "Ses")
+
+    def test_children_are_heard_through_their_parent(self):
+        parents = {10: 1, 11: 10, 12: 10, 20: 1}
+        family = Family("chrome.exe")
+        with patch.object(Family, "matching", lambda _: set(parents)), patch.object(Family, "parent", lambda _, process: parents[process]):
+            self.assertEqual(family.heads(), {10, 20})
+
+    def test_the_browser_of_the_test_is_found_by_its_owners(self):
+        self.assertEqual(Family(BROWSER, lambda: [os.getpid(), 0, None]).heads(), {os.getpid()})
+        self.assertEqual(Family(BROWSER).heads(), set())
+
+    def test_two_parts_of_an_app_are_heard_together(self):
+        with patch.object(Listener, "listen", lambda listener: listener), patch.object(Family, "heads", lambda _: {1, 2}):
+            ear = Ear("oynatici.exe")
+        self.addCleanup(ear.close)
+        for track, samples in zip(ear.tracks, (np.concatenate([BELL, silence(1)]), np.concatenate([silence(.5), OTHER, silence(1)]))):
+            track.blocks.clear()
+            track.count = 0
+            track.receive(samples)
+        self.assertEqual(ear.count, min(track.count for track in ear.tracks))
+        self.assertAlmostEqual(float(np.abs(ear.read(0, RATE // 4) - BELL[:RATE // 4]).max()), 0, delta=.01)
+        self.assertGreater(float(np.abs(ear.read(0, len(BELL)) - BELL).max()), .1)
+
+    def test_an_app_that_is_not_open_never_passes(self):
+        sound = save_sound(self.project, "Zil", BELL)
+        runtime = Runtime(self.project)
+        self.addCleanup(runtime.close)
+        for place, words in (("boyle-bir-uygulama-yok.exe", "açık değil"), ("tarayici", "açtığı tarayıcı yok")):
+            for expected in ("kayitli", "kayitsiz"):
+                step = check(beklenen_deger=expected, ses=sound, bekleme=.1, surec_adi_veya_pid=place)
+                with self.assertRaises(ComputerError) as caught:
+                    runtime.action(step["action"], step["target"], step["params"])
+                self.assertIn(words, explain(caught.exception))
+
+    def test_the_chosen_app_is_kept(self):
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        operation = registry()[CHECK]
+        with patch("app.ui.steps.operation_form.running_programs", return_value=["chrome.exe", "zoom.exe"]):
+            field = FieldEditor(operation.field("surec_adi_veya_pid"), operation)
+            for text, value in (("chrome.exe", "chrome.exe"), ("Testin tarayıcısı", "tarayici"), ("Bütün bilgisayar", None)):
+                field.fill_programs()
+                field.editor.setCurrentIndex(field.editor.findText(text))
+                self.assertEqual(field.value(), value)
+                field.set(value)
+                field.fill_programs()
+                self.assertEqual(field.value(), value)
+            field.set("kapali.exe")
+            field.fill_programs()
+            self.assertEqual(field.value(), "kapali.exe")
+
+    def test_the_run_knows_whom_to_listen_to(self):
+        steps = [check(beklenen_deger="kayitli", ses="sounds/a.json", surec_adi_veya_pid=place) for place in ("tarayici", "zoom.exe", "${uygulama}")]
+        self.assertEqual(listening(self.project, {"steps": steps}), (True, {BROWSER, "zoom.exe"}))
 
 
 class SoundPageTests(StudioCase):
@@ -222,9 +289,7 @@ class SoundPageTests(StudioCase):
         self.record(BELL)
         other = Project.create(Path(self.config.name) / "öteki", "Öteki")
         save_sound(other, "ses_1", OTHER)
-        copy_steps([check(beklenen_deger="kayitli", ses=self.page.relative)], ["ses"], self.project)
-        self.addCleanup(self.app.clipboard().clear)
-        step = pasted_steps(other)[0]
+        step = linked(other, embedded(self.project, check(beklenen_deger="kayitli", ses=self.page.relative)))
         self.assertNotIn("heard_in", step)
         self.assertEqual(read_json(other.path(step["params"]["sound"]))["id"], self.page.record["id"])
 

@@ -71,7 +71,11 @@ Alt çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını enge
 
 ### Test setleri
 
-Soldaki listede **Test setleri**, **Testler** ve **Ortak adımlar** başlıkları açılıp kapanır; **Zamanlı testler** altta kendi alanında durur ve eklendikçe büyür. Boş yere veya bir satıra sağ tıklayınca yenisi eklenir. Satırlar sürüklenerek sıralanır; test bir setin üstüne bırakılınca sete girer, setten sete taşınır (Ctrl basılıyken kopyalanır), alttaki **Zamanlı testler** alanına bırakılınca zamanlanır. Ortak adım bir testin üstüne bırakılınca o testin başına eklenir.
+Soldaki listede **Test setleri**, **Testler** ve **Adım setleri** başlıkları açılıp kapanır; **Zamanlı testler** altta kendi alanında durur ve eklendikçe büyür. Boş yere veya bir satıra sağ tıklayınca yenisi eklenir. Satırlar sürüklenerek sıralanır; test bir setin üstüne bırakılınca sete girer, setten sete taşınır (Ctrl basılıyken kopyalanır), alttaki **Zamanlı testler** alanına bırakılınca zamanlanır. Adım seti bir testin üstüne bırakılınca o testin başına eklenir.
+
+- **Adım setini teste eklemek:** testi aç, **Adım ekle**’nin yanındaki oktan **Adım seti ekle**’yi seç. Set, seçili adımın altına girer. Soldaki listeden adımların arasına sürüklemek de olur.
+- **Hepsini çalıştırmak:** listenin üstündeki **Tüm testleri çalıştır** düğmesi **Testler** başlığı altındaki her testi bir kez çalıştırır. Test setleri, adım setleri ve zamanlamalar ayrıca çalışmaz; birkaç sette bulunan test de bir kez çalışır.
+- **Boş teste adım eklemek:** yalnız eklediğin adım girer. Tarayıcıyı ve sayfayı açan adımlar kayıtla veya nesne panelindeki **Test başında bu sayfayı aç** kutusuyla gelir.
 
 Test listesinde birkaç test seçip sağ tıklayın ve **Seçilenlerden set oluştur** deyin. Set ekranında testler sürüklenerek sıralanır, tıklanınca adımları açılır, çift tıklanınca testin kendisi açılır. Çalışırken biten test sayısı, süre ve şu anki adım görünür. **Ayarlar** sekmesinde tekrar sayısı, ortam ve ilk hatada durma seçilir.
 
@@ -96,11 +100,12 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 - Ctrl, Shift veya Ctrl+A ile birden çok sonuç seçilir; Delete tuşu veya çöp kutusu düğmesi hepsini siler.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
 - Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
-- **Ekran videosu:** test çalışırken bulunduğu ekran sessiz olarak çekilir. Bütün test tek bir MP4 dosyasıdır (H.264, saniyede 8 kare); sakin sayfalarda dakikası yaklaşık 1 MB, sürekli hareket eden sayfada en çok 2–3 MB tutar. Görüntünün altındaki şeritte o anki adım yazar: `Adım 3 / 12 · Bekle`. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.
+- **Ekran videosu:** test çalışırken bulunduğu ekran çekilir. Testin tarayıcısından ve kullandığı programdan çıkan ses de videoya girer; başka programların sesi ve mikrofon girmez. Tarayıcı gizliyse ses yalnız ses kontrolü olan testlerde bulunur. Bütün test tek bir MP4 dosyasıdır (H.264, saniyede 8 kare); sakin sayfalarda dakikası yaklaşık 1 MB, sürekli hareket eden sayfada en çok 2–3 MB tutar. Görüntünün altındaki şeritte o anki adım yazar: `Adım 3 / 12 · Bekle`. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.
 - Başlangıçta test geçerse video silinir, geçmezse saklanır. **Ayarlar → Çalıştırma → Ekran videosu al** ile her testte saklanabilir veya kapatılabilir.
-- Video **Koşum** ekranındaki **Videoyu izle** düğmesiyle, Testler ekranında sonucun yanındaki video düğmesiyle veya adımın sonuç penceresindeki **Videoda göster** ile açılır. Boşluk oynatır ve duraklatır, sol ve sağ ok 5 saniye atlar, yukarı ve aşağı ok önceki ve sonraki adıma geçer. Çubuktaki işaretler adımları, kırmızı işaret hatalı adımı gösterir.
+- Video **Koşum** ekranındaki **Videoyu izle** düğmesiyle, Testler ekranında sonucun yanındaki **Videoyu izle** ile veya adımın sonuç penceresindeki **Videoda göster** ile açılır. Koşum listesinde videosu olan satırda video simgesi durur. Hoparlör düğmesi sesi kapatır, ses yalnız 1× hızda çalar. Boşluk oynatır ve duraklatır, sol ve sağ ok 5 saniye atlar, yukarı ve aşağı ok önceki ve sonraki adıma geçer. Çubuktaki işaretler adımları, kırmızı işaret hatalı adımı gösterir.
 - **Dosyalar nerede:** sol üstteki menüde **Ekran videoları klasörü** (`screenshots/videos/2026-12-28 00.48.16 Deneme.mp4`). Yanında kapladığı yer yazar. Dosyalar Windows Media Player gibi her oynatıcıda açılır, silinebilir veya taşınabilir; sonuçlar etkilenmez.
 - **Silme:** izleme penceresindeki çöp kutusu yalnız videoyu, **Sonucu sil** sonucu görüntü ve videolarıyla siler. Test silinirken **Sonuçlarını ve videolarını da sil** kutusu çıkar; işaretlenmezse sonuçlar Koşum ekranında kalır.
+- Geçen testte hiç kontrol adımı yoksa altta ve raporda **Geçti ama hiçbir şey kontrol edilmedi** yazar. Böyle bir test sayfa yanlış bilgi gösterse de geçer; sonuna bir kontrol ekleyin. Bir nesneyi veya yazıyı bekleyen adım da kontrol sayılır.
 - **Hatada dur** testi ilk hatada bitirir, **Hatada devam et** ekran görüntüsünü alıp sonraki adıma geçer; test yine başarısız sayılır. Seçim Testler ekranının altında ve ayarlarda durur, adımın **Hata durumunda** ayarı varsa o geçerlidir.
 - Görseli projede olmayan adım listede işaretlenir ve sağ altta yazar. Görsel son açılan projelerden birinde duruyorsa aynı yerden **Eksik görselleri projeye getir** ile kopyalanır. Çalıştırmadan önce ayrıca sorulur.
 
@@ -108,7 +113,7 @@ Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screens
 
 Sol alttaki **Zamanlı testler** alanında bir satıra tıklayınca zamanlamalar ortada, seçilenin ayarları sağda açılır. Değişiklik **Kaydet** ile işlenir, başka yere geçince de kendiliğinden kaydedilir. **Şimdi çalıştır** seçili zamanlamayı hemen başlatır. Yenisi artı düğmesiyle, **Zamanla…** ile veya testi alana sürükleyerek eklenir ve kaydedilince geçerli olur.
 
-Zamanlama bir testi ya da seti her gün, hafta içi, seçilen günlerde veya bir kez çalıştırır. Normalde Xtudio açık ve proje yüklü olmalıdır; bir saatten çok geciken koşu atlanır. **Xtudio kapalıyken de çalıştır** seçilirse zamanlama Windows Görev Zamanlayıcı’ya eklenir, silinince veya durdurulunca oradan da kalkar. Zamanlama, kaydedildiği andaki tarayıcı ayarlarını kullanır.
+Zamanlama bir testi, bir seti ya da **Tüm testler**’i (sonradan eklenenler de girer) her gün, hafta içi, seçilen günlerde veya bir kez çalıştırır. Normalde Xtudio açık ve proje yüklü olmalıdır; bir saatten çok geciken koşu atlanır. **Xtudio kapalıyken de çalıştır** seçilirse zamanlama Windows Görev Zamanlayıcı’ya eklenir, silinince veya durdurulunca oradan da kalkar. Zamanlama, kaydedildiği andaki tarayıcı ayarlarını kullanır.
 
 ## Ayarlar
 
@@ -162,7 +167,8 @@ Xtudio tek koyu temayla çalışır. Yazı tipi ve yazı boyutu (10–18, normal
 | En az kaç saniye sürsün? | Yalnız **Herhangi bir ses var** için. Boşsa bir anlık ses, örneğin bir bildirim de yeter |
 
 - Adımın sonucunda sesin hangi uygulamadan ve kaç saniye sonra geldiği yazar. Adım beklediğinizden erken geçiyorsa buraya bakın.
-- Bilgisayarda çalan her şey birlikte dinlenir. O sırada çok daha yüksek bir müzik veya video çalıyorsa aranan ses bulunamayabilir; test çalışırken diğer sesleri kapatın.
+- **Hangi uygulama?** ile neyin dinleneceği seçilir: **Bütün bilgisayar**, **Testin tarayıcısı** veya açık bir uygulama. Tek uygulama seçilince diğer sesler karışmaz; **Testin tarayıcısı** sizin açık Chrome'unuzu da dışarıda bırakır. Bütün bilgisayar dinlenirken çok daha yüksek bir müzik çalıyorsa aranan ses bulunamayabilir. Seçilen uygulama açık değilse adım hata verir.
+- Ses kaydederken de aynı seçim yapılabilir.
 - Ses düzeyi önemli değildir; kısık çalan aynı ses de tanınır. Hızı veya tonu değiştirilmiş ses tanınmaz.
 - Tarayıcı gizli çalışırken de sesi duyulur; ses kontrolü olmayan gizli testler sessiz kalır.
 

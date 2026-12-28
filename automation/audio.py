@@ -3,6 +3,7 @@ import sys
 import time
 
 from app.language import tr
+from .app_sound import BROWSER, Family, shown_app
 from .errors import ComputerError
 
 DIP = .3
@@ -74,9 +75,22 @@ def loudest(utilities, meter):
     return name
 
 
-def measure(*, process=None, seconds=2, threshold=0.01, lasting=0, checkpoint=lambda: None):
+def sounding():
+    from pycaw.pycaw import AudioUtilities
+    names = set()
+    for session in AudioUtilities.GetAllSessions():
+        try:
+            if session.Process and session.ProcessId != os.getpid():
+                names.add(session.Process.name())
+        except Exception:
+            continue
+    return sorted(names, key=str.casefold)
+
+
+def measure(*, process=None, seconds=2, threshold=0.01, lasting=0, owners=tuple, checkpoint=lambda: None):
     if sys.platform != "win32":
         raise ComputerError("Audio endpoint measurement requires Windows.")
+    import psutil
     from comtypes import COMError
     from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
 
@@ -84,6 +98,8 @@ def measure(*, process=None, seconds=2, threshold=0.01, lasting=0, checkpoint=la
     lasting = float(lasting or 0)
     if not 0 <= lasting <= seconds:
         raise ValueError(tr("“En az kaç saniye sürsün?” dinleme süresinden uzun olamaz."))
+    family = Family(process, owners) if process else None
+    named = isinstance(process, str) and process != BROWSER
     try:
         device = AudioUtilities.GetSpeakers()
         if device is None:
@@ -97,23 +113,18 @@ def measure(*, process=None, seconds=2, threshold=0.01, lasting=0, checkpoint=la
     while True:
         now = time.monotonic()
         checkpoint()
-        if process is None:
+        if family is None:
             meters = [endpoint]
         elif now >= refresh:
-            meters = []
+            members, meters = set() if named else family.members(), []
             for session in AudioUtilities.GetAllSessions():
                 try:
-                    owner = session.Process
-                    matches = session.ProcessId == process if isinstance(process, int) else (
-                        owner is not None and owner.name().casefold() == str(process).casefold())
-                    if matches:
+                    owner = session.Process if named else None
+                    if owner.name().casefold() == process.casefold() if owner else session.ProcessId in members:
                         meters.append(session._ctl.QueryInterface(IAudioMeterInformation))
                         observed.add(session.ProcessId)
-                except (COMError, OSError):
+                except (COMError, OSError, psutil.Error):
                     continue
-                except Exception as exc:
-                    if type(exc).__name__ not in {"NoSuchProcess", "AccessDenied", "ZombieProcess"}:
-                        raise
             refresh = now + 0.25
         level = 0.0
         for meter in meters:
@@ -124,10 +135,10 @@ def measure(*, process=None, seconds=2, threshold=0.01, lasting=0, checkpoint=la
         peak = max(peak, level)
         if level >= threshold:
             if rising is None or now - latest > DIP:
-                rising, source = now, source or str(process or loudest(AudioUtilities, IAudioMeterInformation))
+                rising, source = now, source or (shown_app(process) if process else loudest(AudioUtilities, IAudioMeterInformation))
             latest, held = now, now - rising >= lasting
         if held or now >= deadline:
             break
         time.sleep(min(0.035, max(0, deadline - now)))
-    return {"active": held, "peak": peak, "threshold": threshold, "source": source, "after": round(rising - began, 2) if rising else None,
+    return {"active": held, "peak": peak, "threshold": threshold, "source": source, "after": round(rising - began, 2) if rising is not None else None,
             "endpoint": device.FriendlyName, "process": process, "sessions": sorted(observed)}

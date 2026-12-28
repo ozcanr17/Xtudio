@@ -25,7 +25,7 @@ from app.projects.run_history import delete_run, films_folder, films_weight, for
 from app.projects.uses import used_steps, without_steps
 
 from automation.steps import SHARED
-from automation.messages import explain
+from automation.messages import explain, is_bug
 from automation.reporting import recover_all
 from app.language import alphabetic, folded, tr
 from app.browser.web_catalog import display_name
@@ -349,6 +349,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             mode=inspector.mode, selected=bool(entry), images=self.images_page.list.count(), image=self.images_page.record is not None,
             results=len(self.results_page.records), result=self.results_page.record is not None, empty=len(shown.empty_steps()) if shown else 0, failed=bool(draft.notes),
             outcome=(getattr(editor, "outcome", None) or {}).get("status", "") if page == "tests" else "",
+            unchecked=bool((getattr(editor, "outcome", None) or {}).get("unchecked")) if page == "tests" else page == "results" and self.results_page.unchecked(),
             shelf=self.images_page.folder, draft=len(draft.steps), moved=draft.afresh, replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
             steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
@@ -530,7 +531,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.go_to("objects")
         return self.inspector.reveal(identifier)
 
-    def unexpected(self, kind, value, trace):
+    def trouble(self, kind, value, trace):
         self.console.appendPlainText("".join(traceback.format_exception(kind, value, trace)))
         where = traceback.extract_tb(trace)[-1:] if trace else []
         detail = f"{kind.__name__}: {value}" + "".join(f"\n{Path(frame.filename).name}:{frame.lineno}, {frame.name}" for frame in where)
@@ -538,8 +539,11 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             self.troubles[detail] = journal.report(work_folder("logs"), kind, value, trace, PAGES[self.pages.currentIndex()])
         if path := self.troubles[detail]:
             detail += "\n\n" + tr("Hata raporu kaydedildi: {}. Klasörü Yardım menüsünden açabilirsin.", path.name)
+        return detail
+
+    def unexpected(self, kind, value, trace):
         self.footer.message(tr("Uygulamada beklenmeyen bir sorun çıktı, son işlem tamamlanmadı. Ayrıntıyı görmek için tıkla."),
-                            0, True, place=lambda: False, detail=detail)
+                            0, True, place=lambda: False, detail=self.trouble(kind, value, trace))
 
     def nativeEvent(self, event_type, message):
         answer = native_frame(self, event_type, message)
@@ -712,9 +716,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
 
     def message(self, content, error=False):
         if error:
+            cause = content if isinstance(content, Exception) and is_bug(content) else None
             self.console.appendPlainText(str(content))
             raw, content = str(content), explain(content) if isinstance(content, Exception) else content
-            detail = raw if raw != str(content) else ""
+            detail = self.trouble(type(cause), cause, cause.__traceback__) if cause else raw if raw != str(content) else ""
             journal.LOG.warning("%s%s", content, f"  [{detail}]" if detail else "")
             self.footer.message(str(content).splitlines()[0], 8000, True, detail=detail)
             notify(self, tr("Bir sorun var"), str(content), error=True, detail=detail)
@@ -774,7 +779,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 title = name.text().strip()
                 project = Project.create(Path(directory.text().strip()) / slug(title), title)
             except INVALID_ERRORS as exc:
-                feedback.setText(str(exc))
+                feedback.setText(explain(exc))
                 return
             dialog.accept()
             self.open_project(project.root, alone)
@@ -1270,7 +1275,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def new_case(self, mode="steps", folder="test_cases"):
         if isinstance(mode, bool):
             mode = "steps"
-        title, label = (tr("Yeni ortak adımlar"), tr("Ortak adımların adı")) if folder == "shared_steps" else (tr("Yeni test"), tr("Test adı"))
+        title, label = (tr("Yeni adım seti"), tr("Adım setinin adı")) if folder == "shared_steps" else (tr("Yeni test"), tr("Test adı"))
         self._resource(title, label, lambda value: self.project.create_case(value, mode, folder))
 
     def new_suite(self, cases=()):
@@ -1568,6 +1573,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         self.finish_action.setVisible(running and self.run_state == "PAUSED")
         self.report_action.setVisible(self.last_report is not None)
         self.results_page.set_running(running)
+        self.test_list.allow_every()
         self.live_strip.setVisible(self.pages.currentWidget() in (self.tests_page, self.results_page))
         self.live_strip.run(running and self.run_state != "PAUSED")
         self.show_environment()

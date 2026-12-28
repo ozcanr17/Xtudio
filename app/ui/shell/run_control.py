@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QFileDialog
 from app.bootstrap import application_python
 from app.browser.browser_session import apply_highlight, choice, run_options
 from app.language import tr
-from app.projects.project import read_json
+from app.projects.project import TESTS, read_json
 from app.projects.run_history import outcome_of, prune
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.editors.case_editor import CaseEditor
@@ -52,6 +52,8 @@ class RunControl:
         arguments = ["-m", "automation", "run", "--events", "--project", str(self.project.root)]
         if report:
             arguments.extend(["--rerun", str(report)])
+        elif cases == (TESTS,):
+            arguments.append("--all")
         elif cases:
             for case in cases:
                 arguments.extend(["--test-case", case])

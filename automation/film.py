@@ -7,9 +7,9 @@ import time
 from ctypes import wintypes
 from itertools import count
 from pathlib import Path
-from urllib.parse import urlsplit
 
 LARGEST, SEEK, PATIENCE, CLOSING, HIDDEN = 1920, .5, 3, 8, .25
+TAIL = .2
 FILMS, PART = "screenshots/videos", ".part.mp4"
 ARROW = ((0, 0), (0, 16), (4, 12), (7, 19), (10, 18), (7, 11), (12, 11))
 KEPT = {"all": {"PASS", "FAIL", "ERROR", "BLOCKED", "CANCELLED"}, "failure": {"FAIL", "ERROR", "BLOCKED", "CANCELLED"}}
@@ -61,18 +61,11 @@ def fitted(width, height):
 
 class Scene:
     def __init__(self, engines):
-        self.engines, self.stage, self.door, self.covered = engines, "", {}, False
+        self.engines, self.stage, self.covered = engines, "", False
 
     def browser(self, web):
-        from .hush import owner_of, windows_of
-        from . import browser_host
-        owners = list(web.processes)
-        if web.visiting:
-            address = browser_host.open_address(web.channel) if web.config.get("connect") == "running" else web.config.get("endpoint")
-            if address and address not in self.door:
-                self.door[address] = owner_of(urlsplit(address).port)
-            owners.append(self.door.get(address))
-        shown = [handle for owner in owners if owner for handle in windows_of(owner)]
+        from .hush import windows_of
+        shown = [handle for owner in web.owners() for handle in windows_of(owner)]
         return next((handle for handle in shown if not ctypes.windll.user32.IsIconic(wintypes.HWND(handle))), shown[0] if shown else None)
 
     def uncover(self, handle):
@@ -89,6 +82,10 @@ class Scene:
                 "vision": lambda: spot and monitor_of(point=(spot.x + spot.width / 2, spot.y + spot.height / 2))}
         order = [self.stage, *(name for name in ways if name != self.stage)] if self.stage in ways else ways
         return next((area for name in order if (area := ways[name]())), None)
+
+    def owners(self):
+        web, windows = map(self.engines.get, ("web", "windows"))
+        return [*(web.owners() if web and web.context else ()), *([owner_of_window(windows.seen)] if windows and windows.seen else ())]
 
     def idle(self):
         return not self.engines
@@ -187,9 +184,10 @@ class PageSource:
 
 
 class Film:
-    def __init__(self, path, engines, hidden, resting, tell):
+    def __init__(self, path, engines, hidden, resting, tell, sound=False):
         self.path, self.part = Path(path), Path(path).with_suffix(PART)
         self.scene, self.source, self.resting, self.tell = Scene(engines), PageSource if hidden else ScreenSource, resting, tell
+        self.sound = sound
         self.lines, self.band, self.told, self.strip = [(0, "")], 0, None, None
         self.over, self.began, self.rested, self.count, self.fps, self.failed = threading.Event(), None, 0, 0, 1, False
         self.worker = threading.Thread(target=self._work, daemon=True)
@@ -220,29 +218,36 @@ class Film:
             self.tell(exc)
 
     def _shoot(self):
-        from . import video_writer
+        from . import film_sound, video_writer
         from .film_caption import band_of
         source, writer, planes, picture, size, fresh = self.source(self.scene), None, None, None, None, False
+        sound = film_sound.opened(self.scene.owners) if self.sound else None
         self.fps, pace = video_writer.FPS, 1 / video_writer.FPS
         try:
             while not self.over.is_set():
                 now = time.monotonic()
                 if self.resting():
+                    if sound and self.began:
+                        sound.rest()
                     self.over.wait(pace)
                     self.rested += time.monotonic() - now if self.began else 0
                     continue
+                if sound:
+                    sound.resume()
                 try:
                     image = source.frame()
                 except Exception:
                     image = None
                 if self.began is None and (image is not None or source.found()):
                     self.began = now
+                    if sound:
+                        sound.begin()
                 if image is not None:
                     if writer is None:
                         self.path.parent.mkdir(parents=True, exist_ok=True)
                         size = fitted(image.shape[1], image.shape[0])
                         self.band = band_of(size[0])
-                        writer = video_writer.open_writer(self.part, size[0], size[1] + self.band)
+                        writer = video_writer.open_writer(self.part, size[0], size[1] + self.band, sound is not None)
                     picture, fresh = video_writer.shaped(image, size), True
                 while writer and self.count <= (now - self.began - self.rested) * self.fps:
                     text = self.line(self.count / self.fps)
@@ -250,12 +255,19 @@ class Film:
                         planes, fresh = video_writer.planes_of(self._titled(picture, text), writer.size), False
                     writer.write(planes)
                     self.count += 1
+                if sound and writer:
+                    sound.feed(writer)
                 self.over.wait(max(.01, pace - (time.monotonic() - now)))
             if writer and (image := source.frame()) is not None:
                 writer.write(video_writer.planes_of(self._titled(video_writer.shaped(image, size), self.lines[-1][1]), writer.size))
                 self.count += 1
+            if sound and writer:
+                time.sleep(TAIL)
+                sound.feed(writer)
         finally:
             source.close()
+            if sound:
+                sound.close()
             if writer:
                 writer.close()
 

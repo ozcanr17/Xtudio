@@ -83,7 +83,7 @@ class RunViewTests(StudioCase):
         page.show_run(runs(self.project)[0]["id"])
         self.studio.go_to("results")
         cells = [page.line_cell(*line) for line in page.lines]
-        self.assertEqual([(cell.text, cell.mark, cell.fold) for cell in cells], [("Hepsi", "clock", "closed"), ("Bir", "", "")])
+        self.assertEqual([(cell.text, cell.marks, cell.fold) for cell in cells], [("Hepsi", ("clock",), "closed"), ("Bir", (), "")])
         page.clicked(0)
         self.assertEqual([page.line_cell(*line).text for line in page.lines], ["Hepsi", "Bir", "Kalan", "Bir"])
         page.list.selectRow(2)

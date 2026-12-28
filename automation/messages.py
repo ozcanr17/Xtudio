@@ -22,7 +22,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"element is not visible|to be visible", "Nesne görünür olmadı. Sayfadaki durumunu kontrol et."),
     (r"Timeout ([\d.]+)ms exceeded", "İşlem süresi doldu. Nesneyi kontrol et veya adımın en çok bekleme süresini artır."),
     (r"Unexpected browser dialog: (.*)", r"Sayfa bir uyarı penceresi açtı: \1"),
-    (r"Open a browser session first|No active page", "Önce bir web sayfası aç."),
+    (r"Open a browser session first|No active page", "Açık bir web sayfası yok. Bu adımdan önce tarayıcıyı ve sayfayı açan adımları ekle."),
     (r"Unknown objects reference: (.*)", r"Nesne projede bulunamadı: \1"),
     (r"Ambiguous objects reference: (.*)", r"Bu ada uyan birden fazla nesne var: \1"),
     (r"Unknown \w+ reference: (.*)", r"Kayıt projede bulunamadı: \1"),
@@ -127,6 +127,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Cannot move or resize this window", "Bu pencere taşınamıyor veya boyutlandırılamıyor."),
     (r"Sound file is unavailable|Unsupported sound file", "Adımın aradığı ses projede yok veya açılamıyor. Depo ekranında sesi yeniden kaydet veya adımda başka bir ses seç."),
     (r"recorded sound is silent", "Seçilen bölümde ses yok. Depo ekranında çizgileri sesin olduğu yere sürükle veya sesi yeniden kaydet."),
+    (r"Application sound", "Bu Windows sürümünde tek uygulamanın sesi dinlenemiyor. Adımda bütün bilgisayarı dinle."),
     (r"default render endpoint|Audio endpoint", "Ses çıkış aygıtı bulunamadı. Hoparlör veya kulaklığın bağlı ve açık olduğunu kontrol et."),
     (r"Could not open camera: (.*)", r"Kamera açılamadı (\1). Takılı olduğundan ve başka bir uygulamanın kullanmadığından emin ol."),
     (r"Could not open video source: (.*)", r"Video açılamadı: \1. Dosyanın yerini ve türünü kontrol et."),
@@ -143,6 +144,11 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Protocol error \(", "Tarayıcı bir komutu kabul etmedi. Açık test tarayıcısını kapatıp yeniden dene."),
     (r"\[Errno 28\]", "Diskte yer kalmadı. Yer açıp yeniden dene."),
     (r"\[Errno 2\]|\[WinError [23]\]", "Dosya veya klasör bulunamadı. Yerini kontrol et."),
+    (r"\[Errno 17\]|\[WinError 183\]", "Bu adda bir dosya veya klasör zaten var. Başka bir ad yaz."),
+    (r"\[Errno 10061\]|\[WinError 10061\]|Connection refused", "Bağlantı kurulamadı. Karşıdaki programın veya sitenin açık olduğunu kontrol et."),
+    (r"^timed out$|The read operation timed out", "Beklenen yanıt gelmedi. Bağlantını kontrol edip yeniden dene."),
+    (r"codec can't decode", "Dosyadaki yazı okunamadı. Dosyayı UTF-8 olarak kaydedip yeniden dene."),
+    (r"^(?:Expecting |Extra data|Unterminated string|Invalid control character)", "Dosyanın içi bozuk veya eksik, okunamadı."),
 ))
 
 
@@ -174,6 +180,17 @@ ADVICE = tuple((re.compile(pattern, re.DOTALL), lines) for pattern, lines in (
 PREFIX = re.compile(r"^(?:\w+(?:Error|Failure|Target|Exception)|Mismatch|NoPage|StillThere|Frozen|BrowserGone):\s*")
 CODE_ERROR = re.compile(r"^(?:TypeError|AttributeError|KeyError|IndexError|NameError|RuntimeError|UnboundLocalError|AssertionError)\b")
 
+BUGS = (AttributeError, TypeError, LookupError, NameError, ArithmeticError, ImportError, RecursionError)
+BUG_TEXT = re.compile(r"object has no attribute|NoneType|not subscriptable|object is not (?:callable|iterable)|positional argument|unexpected keyword argument|index out of range$"
+                      r"|values to unpack|has no len\(\)|unsupported operand|C\+\+ object")
+
+
+def is_bug(error):
+    return isinstance(error, BUGS) or bool(BUG_TEXT.search(str(error)))
+
+
+OURS = tr("Bu, Xtudio'dan kaynaklanan bir hata. Son işlem tamamlanmadı, kayıtlı çalışmaların duruyor. Yeniden dene.")
+
 
 class Story:
     __slots__ = ("cause", "advice", "detail")
@@ -191,8 +208,12 @@ def explain(error):
     for pattern, message in RULES:
         if match := pattern.search(text):
             return match.expand(tr(message)).splitlines()[0]
+    if isinstance(error, BUGS):
+        return OURS
     if CODE_ERROR.search(text):
         return tr("Adım çalışırken programda beklenmeyen bir sorun çıktı. Ayrıntısını sonuca tıklayarak görebilirsin.")
+    if is_bug(text):
+        return OURS
     line = text.splitlines()[0] if text else ""
     return bare(line) or tr("İşlem tamamlanamadı.")
 

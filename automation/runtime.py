@@ -23,7 +23,7 @@ from .privacy import HIDDEN, secret_header, secret_name, secret_object, string_v
 from .reporting import lasted
 from .run_profile import browser_config
 from .screen_text import contains, folded, squeezed
-from .steps import CONDITIONS, SHARED, loop_name, patience, reach_of
+from .steps import CONDITIONS, SHARED, VERDICT, finding, loop_name, patience, reach_of
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
@@ -74,7 +74,7 @@ class Runtime:
         if web_session is not None:
             self._engines["web"] = web_session
         self._libraries = {}
-        self.ear, self.audible, self.acted = None, False, time.perf_counter()
+        self.ears, self.audible, self.acted = {}, False, time.perf_counter()
         self.more = self.telling = False
         self.soft_failures = []
         self.python_step = None
@@ -115,16 +115,19 @@ class Runtime:
         if web and web.context is not None and not web.vanished():
             web.finish_downloads(self.checkpoint)
 
-    def listen(self):
-        if self.ear is None:
-            from .hearing import Ear
-            self.ear, self.acted = Ear(), time.perf_counter()
-        return self.ear
+    def listen(self, process=""):
+        from .hearing import Ear
+        if process not in self.ears:
+            self.ears[process] = Ear(process, self.browser_owners)
+        return self.ears[process]
+
+    def browser_owners(self):
+        web = self._engines.get("web")
+        return web.owners() if web and web.context else ()
 
     def deafen(self):
-        if self.ear:
-            self.ear.close()
-            self.ear = None
+        while self.ears:
+            self.ears.popitem()[1].close()
 
     def close(self):
         self.guarded = None
@@ -242,9 +245,15 @@ class Runtime:
             return f"<image {value.shape}>"
         return self.redact(str(value))
 
-    def keep(self, name, value):
+    def keep(self, name, output):
+        value = finding(output)
+        for part in VERDICT:
+            self.variables.pop(f"{name}.{part}", None)
+        if value is not output:
+            self.variables.update({f"{name}.{part}": output[part] for part in VERDICT})
         self.variables[name] = value
         if secret_name(name):
+            self.hide(output)
             self.hide(value)
 
     def hide(self, value):
@@ -552,8 +561,9 @@ class Runtime:
             return self._heard(expected == "match", soft, **params)
         elif name == "audio":
             heard = self._audio("signal", target, timeout, params)
-            told = tr("Ses var") if heard["active"] else tr("Ses yok") if not heard["source"] else tr("Kısa bir ses var")
-            actual = f"{told} ({heard['source']}, {tr('{} saniye sonra', lasted(heard['after']))})" if heard["source"] else told
+            told = tr("Ses var") if heard["active"] else tr("Ses yok") if heard["after"] is None else tr("Kısa bir ses var")
+            found = [heard["source"], tr("{} saniye sonra", lasted(heard["after"]))] if heard["after"] is not None else ()
+            actual = f"{told} ({', '.join(filter(None, found))})" if found else told
             return self.assertion(actual if heard["active"] == bool(expected) else tr("Ses var") if expected else tr("Ses yok"), actual, soft=soft)
         elif name == "web_audio":
             actual = self._audio("web_signal", target, timeout, params)["active"]
@@ -717,28 +727,29 @@ class Runtime:
     def _audio(self, name, target, timeout, params):
         from .audio import measure
         if name == "signal":
-            return measure(checkpoint=self.checkpoint, **params)
+            return measure(checkpoint=self.checkpoint, owners=self.browser_owners, **params)
         definition = self.resolve(target)
         if definition["engine"] != "web":
             raise ProjectError("Select a web media object.")
         return self.operate("media_signal", definition, timeout=timeout, **params)
 
-    def _heard(self, wanted, soft, sound, seconds=10, similarity=80, since="acted"):
-        from .hearing import recorded
+    def _heard(self, wanted, soft, sound, seconds=10, similarity=80, since="acted", process=None):
+        from .app_sound import shown_app
+        from .hearing import RATE, recorded
         record, voice = recorded(self.project, str(sound))
-        ear, minimum = self.listen(), percent(similarity)
+        ear, minimum = self.listen(process or ""), percent(similarity)
         if not 1 <= minimum <= 100:
             raise ValueError(tr("En az benzerlik 1 ile 100 arasında olmalı."))
         if self.guarded:
-            self.guarded["until"] += voice.length / ear.listener.RATE
-        start = {"now": None, "test": ear.listener.began}.get(since, self.acted)
+            self.guarded["until"] += voice.length / RATE
+        start = {"now": None, "test": ear.began}.get(since, self.acted)
         found = ear.hunt(voice, ear.index(start), float(seconds), minimum / 100, self.checkpoint)
         name, score = record.get("name") or record["key"], int(found["score"] * 100)
         played, matched = tr("“{}” çaldı", name), found["score"] >= minimum / 100
         result = tr("{}, benzerlik %{}", played, score) if matched else tr("“{}” çalmadı", name)
         if matched == wanted:
             return {"expected": played if wanted else result, "actual": result, "passed": True, "soft": soft}
-        note = tr("“{}” bu sürede çaldı, benzerlik %{}.", name, score) if matched else tr("“{}” çalmadı. En çok benzeyen ses %{}, istenen en az %{}.", name, score, format(minimum, "g")) if found["loud"] else tr("“{}” çalmadı. Bu sürede bilgisayardan hiç ses çıkmadı.", name)
+        note = tr("“{}” bu sürede çaldı, benzerlik %{}.", name, score) if matched else tr("“{}” çalmadı. En çok benzeyen ses %{}, istenen en az %{}.", name, score, format(minimum, "g")) if found["loud"] else tr("“{}” çalmadı. Bu sürede hiç ses duyulmadı: {}.", name, shown_app(process)) if process else tr("“{}” çalmadı. Bu sürede bilgisayardan hiç ses çıkmadı.", name)
         return self.assertion(played if wanted else tr("“{}” çalmadı", name), result, soft=soft, note=note)
 
     def compare_images(self, reference, actual=None, region=None):
@@ -926,7 +937,7 @@ class Runtime:
             return getattr(self.windows, name)(**params)
         if action == SHARED:
             if self.include is None:
-                raise StepError(tr("Ortak adımlar yalnız bir testin içinde çalışır."))
+                raise StepError(tr("Adım seti yalnız bir testin içinde çalışır."))
             return self.include(params["shared"])
         if domain == "flow":
             return self.decide(name, target, params)

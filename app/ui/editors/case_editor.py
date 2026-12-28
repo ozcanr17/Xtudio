@@ -63,8 +63,9 @@ class CaseHeader(QWidget):
         row.addWidget(self.panel_btn)
         self.badge = StatusBadge()
         row.addWidget(self.badge)
-        self.film_btn = glyph_button("video", tr("Son çalıştırmanın videosunu izle"), film)
-        self.film_btn.setProperty("tool", True)
+        self.film_btn = button(tr("Videoyu izle"), film, outline=True, glyph="video")
+        self.film_btn.setAccessibleName(tr("Son çalıştırmanın videosunu izle"))
+        self.film_btn.setToolTip(tr("Son çalıştırmanın videosunu izle"))
         self.film_btn.hide()
         row.addWidget(self.film_btn)
         self.views = QHBoxLayout()
@@ -95,11 +96,14 @@ class CaseHeader(QWidget):
     def arrange(self):
         row = self.layout()
         needed = lambda: row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180)) + (self.badge.sizeHint().width() + row.spacing() if self.badge.isHidden() else 0)
-        self.settings_btn.setText(self.settings_label)
-        if needed() > self.width():
-            self.settings_btn.setText("")
+        labels = ((self.settings_btn, self.settings_label), (self.film_btn, tr("Videoyu izle")))
+        for control, label in labels:
+            control.setText(label)
+        for control, _ in labels:
+            if needed() > self.width():
+                control.setText("")
         self.badge.setVisible(self.width() >= needed())
-        self.setMinimumWidth(least_width(row, {self.title: scaled(56), self.badge: 0, self.settings_btn: self.menu_btn.sizeHint().width()}))
+        self.setMinimumWidth(least_width(row, {self.title: scaled(56), self.badge: 0, self.settings_btn: self.menu_btn.sizeHint().width(), self.film_btn: self.menu_btn.sizeHint().width()}))
 
 
 class CaseEditor(Editor):
@@ -508,6 +512,7 @@ class CaseEditor(Editor):
         if tried := (self.outcome or {}).get("tried"):
             text += tr(" ({}. denemede)", len(tried) + 1)
         self.header.film_btn.setVisible(not self.running and bool(film_of(self.project, self.outcome)))
+        self.header.arrange()
         self.header.show_status(text, kind)
 
     def apply_colors(self):

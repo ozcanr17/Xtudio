@@ -501,6 +501,8 @@ class StepCommands:
         for label, callback, glyph, above in entries:
             if chosen or not above:
                 menu.addAction(self.action_icon(glyph), label, lambda callback=callback, above=above: callback(above)).setEnabled(free)
+        if branch := self.fill_shared_menu(menu, tr("Altına adım seti ekle") if chosen else tr("Adım seti ekle"), "group"):
+            branch.setEnabled(free)
         return menu
 
     def add_action_menu(self, menu, free=True):
@@ -534,7 +536,6 @@ class StepCommands:
     def fill_ready_menu(self, menu):
         for key, title, glyph, items in sections(free_operations()):
             if key == "shared":
-                self.fill_shared_menu(menu, title, glyph)
                 continue
             branch = menu.addMenu(title)
             branch.setIcon(self.action_icon(glyph))

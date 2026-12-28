@@ -24,6 +24,7 @@ from app.ui.components.path_field import PathCompleter, browse, into_project
 from app.ui.components.sheet import prompt_color
 from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import Menu, button, combo, glyph_button, muted, scalar, text_value
+from automation.messages import explain
 
 REFERENCE = re.compile(r"\$\{[^}]+\}")
 TEXT_OPERATIONS = {"yaz", "tus_gonder", "metni_kontrol_et", "ozniteligi_dogrula", "css_ozelligini_dogrula"}
@@ -197,6 +198,8 @@ class FieldEditor(QWidget):
         resources = resource_choices(field, project)
         listed = bool(resources) or catalog_of(field) in CATALOGS
         self.choices = self.choices or [(value, label, value) for value, label in resources]
+        if field.kind == "process":
+            self.choices.insert(0, (None, tr("Bütün bilgisayar"), None))
         if self.sealing:
             self.editor = combo(editable=True)
             self.editor.setCompleter(None)
@@ -333,9 +336,14 @@ class FieldEditor(QWidget):
         text = self.editor.currentText()
         with QSignalBlocker(self.editor):
             self.editor.clear()
-            self.editor.addItems(running_programs())
-            self.editor.setCurrentIndex(-1)
-            self.editor.setEditText(text)
+            for value, label, _ in self.choices:
+                self.editor.addItem(label, value)
+            for name in running_programs():
+                self.editor.addItem(name, name)
+            place = self.editor.findText(text) if text else 0
+            self.editor.setCurrentIndex(place)
+            if place < 0:
+                self.editor.setEditText(text)
 
     def show_cameras(self):
         menu, names = Menu(parent=self), cameras()
@@ -668,7 +676,7 @@ class OperationForm(QWidget):
                 editor.show_error("")
             except ValueError as exc:
                 editor.touched = editor.touched or focus
-                editor.show_error(str(exc) if editor.touched or not isinstance(exc, Missing) else "")
+                editor.show_error(explain(exc) if editor.touched or not isinstance(exc, Missing) else "")
                 failure = failure or (exc, editor)
                 continue
             if value is not None:

@@ -62,11 +62,11 @@ TOPICS = (
         ("table", tr("Satırdaki değeri kullan"), tr("Tekrarın içindeki adımda, kutunun yanındaki tablo düğmesine bas ve sütunu seç. Her turda o satırın değeri yazılır.")),
         ("right", tr("İçeri al, dışarı çıkar"), tr("Üstteki sol ve sağ oklarla adımı bir koşulun içine alır veya dışına çıkarırsın. Sürükleyerek de olur."))),
      tr("Excel dosyasını olduğu gibi kullanabilirsin. İlk sayfası okunur, ilk satırı sütun adlarıdır.")),
-    ("group", tr("Ortak adımlar"), tr("Siteyi açmak, giriş yapmak gibi her testte yinelenen adımları bir kez yaz."), "tests", (
-        ("add", tr("Oluştur"), tr("Adımları seç, sağ tıkla ve Ortak adıma dönüştür’ü seç. Yerlerine tek bir adım gelir.")),
-        ("tests", tr("Testlere ekle"), tr("Soldaki listeden açık testin adımları arasına sürükle. Birçok teste birden eklemek için testleri seçip sağ tıkla.")),
+    ("group", tr("Adım setleri"), tr("Siteyi açmak, giriş yapmak gibi her testte yinelenen adımları bir kez yaz."), "tests", (
+        ("add", tr("Oluştur"), tr("Adımları seç, sağ tıkla ve Adım setine dönüştür’ü seç. Yerlerine tek bir adım gelir.")),
+        ("tests", tr("Testlere ekle"), tr("Testi aç, Adım ekle’nin yanındaki oka basıp Adım seti ekle’yi seç. Soldaki listeden sürükleyebilirsin de. Birçok teste birden eklemek için testleri seçip sağ tıkla.")),
         ("right", tr("İçine bak"), tr("Adımın solundaki oka basınca içindeki adımlar altında açılır. Orada yalnız okunur.")),
-        ("pen", tr("Değiştir"), tr("Soldaki Ortak adımlar bölümünden aç. Değişiklik onu kullanan bütün testlere yansır."))), ""),
+        ("pen", tr("Değiştir"), tr("Soldaki Adım setleri bölümünden aç. Değişiklik onu kullanan bütün testlere yansır."))), ""),
     ("debug", tr("Çalıştırma ve hata bulma"), tr("Bir adım başarısız olursa satırı işaretlenir ve nedeni adım listesinin altında yazar. Metni oradan seçip kopyalayabilirsin."), "tests", (
         ("run", tr("Testi çalıştır"), tr("F5 bütün testi çalıştırır. Test seçeneklerinden seçili adımları veya bir adımdan sonrasını da çalıştırabilirsin.")),
         ("halt", tr("Durak"), tr("İki adımın arasına en soldan tıkla veya adımı seçip durak düğmesine bas. Test orada bekler, sayfaya rahatça bakarsın. Teste devam et ile sürdür veya Testi burada bitir ile kapat. Aynı yere tıklamak durağı kaldırır.")),

@@ -1,8 +1,6 @@
 import math
-import tempfile
 import time
 from collections import deque
-from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
@@ -13,8 +11,10 @@ from app.language import tr
 from app.ui.components.placement import explain_with
 from app.ui.components.sheet import Sheet
 from app.ui.components.theme import colors, scaled
-from app.ui.components.widgets import button, muted
-from automation.hearing import LONGEST, RATE, Listener, write_sound
+from app.ui.components.widgets import button, combo, muted
+from automation.audio import sounding
+from automation.hearing import LONGEST, RATE, Ear
+from automation.messages import explain
 
 BAR, GAP, EDGE, GRIP, BEAT, SHORTEST, HUSH = 3, 2, 14, 12, 60, .1, 3
 SPACE = 24
@@ -61,39 +61,52 @@ class RecordSheet(Sheet):
     def __init__(self, studio):
         super().__init__(None, tr("Bilgisayarın sesi kaydediliyor"), 380)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
-        self.studio, self.blocks, self.level, self.loud, self.listener = studio, [], 0.0, False, None
+        self.studio, self.loud, self.ear, self.place = studio, False, None, 0
+        self.app = combo()
+        self.app.setAccessibleName(tr("Hangi uygulama?"))
+        self.app.setToolTip(tr("Yalnız bir uygulamanın sesini kaydetmek için seç. Seçince kayıt baştan başlar."))
+        self.app.addItem(tr("Bütün bilgisayar"), "")
+        for name in sounding():
+            self.app.addItem(name, name)
+        self.app.activated.connect(self.restart)
         self.time = QLabel(clock(0))
         self.time.setProperty("title", True)
         self.meter = LevelMeter()
         self.note = muted(tr("Şimdi sesi çal, bitince Bitir düğmesine bas. Mikrofon dinlenmez."))
         self.note.setWordWrap(True)
-        for control in (self.time, self.meter, self.note):
+        for control in (self.time, self.meter, self.app, self.note):
             self.body.addWidget(control)
         self.stop_btn = button(tr("Bitir"), self.accept, primary=True, glyph="stop")
         self.buttons(button(tr("Vazgeç"), self.reject), self.stop_btn)
         self.timer = QTimer(self, interval=BEAT, timeout=self.beat)
 
-    def receive(self, samples):
-        self.blocks.append(samples)
-        self.level = max(self.level, float(np.abs(samples).max())) if len(samples) else self.level
+    def restart(self, *_):
+        if self.ear:
+            self.ear.close()
+        self.ear, self.place, self.loud = Ear(self.app.currentData()), 0, False
+        self.note.setText(tr("Şimdi sesi çal, bitince Bitir düğmesine bas. Mikrofon dinlenmez."))
 
     def record(self):
-        self.listener = Listener(self.receive).listen()
+        self.restart()
         self.timer.start()
         try:
             kept = self.exec() == self.DialogCode.Accepted
         finally:
             self.timer.stop()
-            self.listener.stop()
-        return np.concatenate(self.blocks) if kept and self.blocks else None
+            self.ear.close()
+        return self.ear.read(0, self.ear.count) if kept and self.ear.count else None
 
     def beat(self):
-        spent, level, self.level = time.perf_counter() - self.listener.began, self.level, 0.0
+        end = max(self.place, self.ear.count)
+        heard, self.place = self.ear.read(self.place, end), end
+        spent, level = time.perf_counter() - self.ear.began, float(np.abs(heard).max()) if len(heard) else 0.0
         self.time.setText(clock(spent))
         self.meter.add(level)
         if level > .001 and not self.loud:
             self.loud = True
             self.note.setText(tr("Ses geliyor. Bitince Bitir düğmesine bas."))
+        elif self.ear.trouble:
+            self.note.setText(explain(self.ear.trouble))
         elif not self.loud and spent > HUSH:
             self.note.setText(tr("Henüz ses gelmedi. Sesi çal, sayfanın veya uygulamanın sesi kapalı mı diye bak."))
         if spent >= LONGEST:
@@ -107,29 +120,6 @@ class RecordSheet(Sheet):
         super().showEvent(event)
         area = (self.studio.screen() or QGuiApplication.primaryScreen()).availableGeometry()
         self.move(area.right() - self.width() - SPACE, area.bottom() - self.height() - SPACE)
-
-
-class Player:
-    def __init__(self):
-        self.folder, self.began, self.length = None, None, 0
-
-    def play(self, samples):
-        import winsound
-        self.stop()
-        self.folder = self.folder or tempfile.TemporaryDirectory(prefix="rpa-sound-", ignore_cleanup_errors=True)
-        path = Path(self.folder.name) / "ses.wav"
-        write_sound(path, samples)
-        winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-        self.began, self.length = time.perf_counter(), len(samples) / RATE
-
-    def stop(self):
-        if self.began is not None:
-            import winsound
-            winsound.PlaySound(None, 0)
-            self.began = None
-
-    def place(self):
-        return None if self.began is None or time.perf_counter() - self.began >= self.length else time.perf_counter() - self.began
 
 
 class SoundWave(QWidget):

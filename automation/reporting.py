@@ -248,11 +248,15 @@ def step_row(report, directory, step, embed):
             f'<td>{lasted(step.get("duration"))}</td><td>{shot}</td></tr>')
 
 
+NOTHING_CHECKED = tr("Geçti ama hiçbir şey kontrol edilmedi. Teste bir kontrol adımı ekle.")
+
+
 def page(report, directory, embed=False, films=""):
     cases = []
     for case in report["cases"]:
         rows = "".join(step_row(report, directory, step, embed) for step in all_steps(case))
         message = f'<p class="facts note">{escape(case["message"])}</p>' if case.get("message") and not rows else ""
+        message += f'<p class="facts note">{escape(NOTHING_CHECKED)}</p>' if case.get("unchecked") else ""
         message += film(report, directory, case, films) if case.get("video") and (films or not embed) else ""
         cases.append(f'<section class="card"><div class="head"><div><h2>{escape(case["name"])}</h2><p class="muted">{escape(tally(all_steps(case)))}</p></div>{badge(case["status"])}</div>{message}<table><thead><tr>'
                      + "".join(f"<th>{escape(name)}</th>" for name in (tr("Sıra"), tr("Adım"), tr("Sonuç"), tr("Süre (sn)"), tr("Görüntü")))
