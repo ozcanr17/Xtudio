@@ -20,6 +20,11 @@ def region_key(step):
     return region if isinstance(region, str) and region and "${" not in region and not monitor_number(region) else ""
 
 
+def sound_key(step):
+    sound = (step.get("params") or {}).get("sound")
+    return sound if isinstance(sound, str) and "${" not in sound else ""
+
+
 def opened(root):
     try:
         return Project(root)
@@ -79,11 +84,13 @@ def lack(project, step):
             return tr("“{}” görseli bu projede yok, “{}” projesinde duruyor.", name, found[0].name) if found else tr("“{}” görseli projede bulunamadı.", name)
     if project and region_key(step) and not find(project, "regions", region_key(step)):
         return tr("“{}” bölgesi projede bulunamadı.", Path(region_key(step)).stem)
+    if project and sound_key(step) and not find(project, "sounds", sound_key(step)):
+        return tr("“{}” sesi projede bulunamadı.", Path(sound_key(step)).stem)
     return passwords.lacking(step)
 
 
-def copy_file(origin, project, file):
-    relative = project.allocate("images", Path(file).stem, Path(file).suffix)
+def copy_file(origin, project, file, folder="images"):
+    relative = project.allocate(folder, Path(file).stem, Path(file).suffix)
     project.path(relative).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(origin.path(file), project.path(relative))
     return relative
@@ -97,6 +104,17 @@ def bring_region(origin, project, key):
         return None
     relative = project.allocate("regions", Path(found[0]).stem)
     project.save(relative, {**found[1], "key": Path(relative).stem})
+    return relative
+
+
+def bring_sound(origin, project, key):
+    found = find(origin, "sounds", key)
+    if not found:
+        return None
+    if known := next((relative for relative, held in records(project, "sounds") if held["id"] == found[1]["id"]), None):
+        return known
+    relative = project.allocate("sounds", Path(found[0]).stem)
+    project.save(relative, {**found[1], "key": Path(relative).stem, "file": copy_file(origin, project, found[1]["file"], "sounds")})
     return relative
 
 
@@ -130,4 +148,8 @@ def bring(project, step, roots=()):
         origins = [found[0]] if found else filter(None, map(opened, roots))
         if copied := next(filter(None, (bring_region(origin, project, region) for origin in origins)), None):
             plain["params"] = {**step["params"], "region": copied}
+    sound = sound_key(step)
+    if sound and not find(project, "sounds", sound):
+        if copied := next(filter(None, (bring_sound(origin, project, sound) for origin in filter(None, map(opened, roots)))), None):
+            plain["params"] = {**step["params"], "sound": copied}
     return plain

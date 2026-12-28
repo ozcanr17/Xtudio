@@ -3,8 +3,8 @@ import ast
 from app.projects.project import new_id, read_json, write_text
 from app.projects.references import replace_in_code
 from automation.names import CodeNames
-from automation.script import HIDDEN_NAME, dotted
-from automation.steps import reach_of
+from automation.script import HIDDEN_NAME, dotted, generate, parse
+from automation.steps import FIRST, lowered, reach_of
 from app.language import tr
 
 HEADER = "from automation import *\n\n\n"
@@ -44,7 +44,16 @@ def python_source(source, project, names, save):
     return (HEADER[:-1] + prefix + "\n\n" if prefix else HEADER) + source.strip() + (f"\n\n\n{start}()\n" if start else "\n")
 
 
+def unrolled(source, names, title):
+    statements, issues = parse(source, names)
+    if issues or not any(item.spec["action"] == FIRST for item in statements):
+        return source
+    steps = [{**item.spec, "target": getattr(item.target, "target", item.target) or "", **({"level": item.level} if item.level else {})} for item in statements]
+    return generate(title, lowered(steps), names)
+
+
 def convert(project, data, source, names, save):
+    source = unrolled(source, names, data["name"])
     content = python_source(source, project, names, save)
     relative = project.create_case(f"{data['name']} (Python)", "python")
     created = read_json(project.path(relative))

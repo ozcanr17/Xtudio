@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 from app.projects.project import new_step
 from automation.passwords import UNSET
-from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, reach_of, tidied
+from automation.steps import CONDITIONS, LOOPS, OTHERWISE, bounded_wait, idle, is_condition, is_header, level_of, loop_name, lowered, reach_of, tidied
 from app.language import tr
 
 CLICKS = {"click": "object.click", "contextmenu": "object.right_click", "dblclick": "object.double_click"}
@@ -205,6 +205,7 @@ def repaired(step, entry, name):
 
 
 def python_script(steps, catalog):
+    steps = lowered(steps)
     aliases = {key: name.replace(".", "_") for key, name in catalog.aliases().items()}
     reserved = set(aliases.values()) | {"action"}
     variables = {}

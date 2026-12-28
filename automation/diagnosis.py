@@ -171,7 +171,7 @@ def test_error(message, former, page, step):
 
 def image(message, former, result):
     if re.search(r"Image file is unavailable|Could not read image|Invalid image", message):
-        return Verdict("test", tr("Adımın aradığı görselin dosyası projede yok veya açılamıyor. Siteyle ilgisi yok."), tr("Görseller ekranında görseli yeniden al veya adımda başka bir görsel seç."), sure=True)
+        return Verdict("test", tr("Adımın aradığı görselin dosyası projede yok veya açılamıyor. Siteyle ilgisi yok."), tr("Depo ekranında görseli yeniden al veya adımda başka bir görsel seç."), sure=True)
     if "Image is still" in message:
         return Verdict("site" if former else "unknown", tr("Görselin kaybolması bekleniyordu ama ekranda durmaya devam etti."), tr("Geç kayboluyorsa adımın en çok bekleme süresini artır."))
     if not re.search(r"(?:^|: )(?:Image (?:is|was|did|matched)\b|OCR text was not found)", message):
@@ -183,7 +183,7 @@ def image(message, former, result):
     percent = int(near[1]) if near else 0
     if percent >= 75:
         return Verdict("image", tr("Görsele çok benzeyen bir yer var, benzerlik %{}. Rengi, yazısı veya boyutu biraz değişmiş.", percent),
-                       tr("Yeni görünüm doğruysa görseli Görseller ekranında yeniden al."))
+                       tr("Yeni görünüm doğruysa görseli Depo ekranında yeniden al."))
     if "OCR" in message:
         return Verdict("site" if former else "unknown", tr("Beklenen yazı bu adımda ekranda okunamadı."), tr("Yazı ekran görüntüsünde görünüyorsa adımda daha dar bir ekran bölgesi seç."))
     return Verdict("absent", tr("Testin beklediği görsel bu adımda ekranda değildi.") + (tr(" Daha önce görünüyordu.") if former else ""),

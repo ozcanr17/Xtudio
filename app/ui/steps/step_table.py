@@ -1,6 +1,7 @@
 import json
+import math
 
-from PySide6.QtCore import (QEvent, QItemSelection, QItemSelectionModel, QPoint, QPointF, QRect, QRectF, QSize, QVariantAnimation, Qt,
+from PySide6.QtCore import (QEvent, QItemSelection, QItemSelectionModel, QPoint, QPointF, QRect, QRectF, QSize, QTimer, QVariantAnimation, Qt,
                             Signal)
 from PySide6.QtGui import QColor, QCursor, QDrag, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget
@@ -17,6 +18,7 @@ CELL, NOTE = Qt.ItemDataRole.UserRole + 20, Qt.ItemDataRole.UserRole + 21
 LEVEL, FOLD, NARROW, TYPE_LIMIT, CARD_SIDE, CARD_GAP, CARD_FOOT, CARD_ROUND = 22, 20, 56, 250, 8, 7, 5, 10
 STOP_ZONE, DIMMED, VEILED, FADE = 24, .38, .14, 170
 CARRIED, SEEN, GUIDE, STRIPE, BLUSH = .8, .8, 1.4, 3, 90
+EDGE, FASTEST, TICK = 56, 18, 16
 TONES = {"warning": "next", "empty": "next", "error": "error"}
 
 
@@ -277,6 +279,7 @@ class StepTable(QTableWidget):
         self.stoppable = True
         self.locked, self.gutter, self.inspectable, self.shot_column = False, 26, False, None
         self.source = self.drop_line = None
+        self.edge = QTimer(self, interval=TICK, timeout=self.roll)
         self.inner, self.cards, self.soft = {}, (), False
         self.pointed = -1
         self.stops, self.ends, self.stop_hover, self.waiting, self.pressed_stop = set(), set(), None, None, False
@@ -677,7 +680,9 @@ class StepTable(QTableWidget):
             drag.setMimeData(self.model().mimeData(self.selectedIndexes()))
             drag.setPixmap(self.carried(self.source))
             drag.setHotSpot(QPoint(round(max(0, min(place.x(), self.viewport().width())) * CARRIED), -scaled(4)))
+            self.edge.start()
             drag.exec(Qt.DropAction.MoveAction)
+            self.edge.stop()
             self.source = self.drop_line = None
             self.viewport().update()
 
@@ -715,6 +720,19 @@ class StepTable(QTableWidget):
                 row += 1
         return row
 
+    def pointer(self):
+        return self.viewport().mapFromGlobal(QCursor.pos())
+
+    def roll(self):
+        place, bar, height = self.pointer().y(), self.verticalScrollBar(), self.viewport().height()
+        zone, before = min(scaled(EDGE), height // 3), bar.value()
+        depth = max(0, place - height + zone) - max(0, zone - place)
+        if depth and zone:
+            bar.setValue(before + (math.ceil if depth > 0 else math.floor)(max(-1, min(1, depth / zone)) * scaled(FASTEST)))
+        if bar.value() != before and self.drop_line is not None:
+            self.drop_line = self.target_row(max(0, min(place, height - 1)))
+            self.viewport().update()
+
     def drop_indent(self):
         above = self.drop_line - 1
         if above < 0 or above in self.inner or self.isRowHidden(above) or self.fold_of(above) not in ("open", "empty"):
@@ -735,14 +753,19 @@ class StepTable(QTableWidget):
             event.ignore()
             return
         self.drop_line = self.target_row(event.position().toPoint().y())
+        if not self.edge.isActive():
+            self.edge.start()
         self.viewport().update()
         event.acceptProposedAction()
 
     def dragLeaveEvent(self, event):
         self.drop_line = None
+        if self.source is None:
+            self.edge.stop()
         self.viewport().update()
 
     def dropEvent(self, event):
+        self.edge.stop()
         if keys := self.guests(event):
             self.drop_line = None
             event.setDropAction(Qt.DropAction.CopyAction)

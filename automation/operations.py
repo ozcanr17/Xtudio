@@ -73,7 +73,9 @@ STYLES = tuple((name, f"{name} · {label}") for name, label in (
     ("font-family", tr("yazı tipi")), ("text-align", tr("hizalama")), ("text-decoration-line", tr("altı veya üstü çizili")), ("display", tr("görünme biçimi")),
     ("visibility", tr("görünürlük")), ("opacity", tr("saydamlık")), ("width", tr("genişlik")), ("height", tr("yükseklik")),
     ("border-color", tr("kenarlık rengi")), ("cursor", tr("fare imleci"))))
-HEARD = (("caliyor", tr("Ses var"), True), ("sessiz", tr("Ses yok"), False))
+ANY_SOUND, OWN_SOUND = ("caliyor", "sessiz"), ("kayitli", "kayitsiz")
+HEARD = (("caliyor", tr("Herhangi bir ses var"), True), ("sessiz", tr("Hiç ses yok"), False), ("kayitli", tr("Kaydettiğim ses çaldı"), "match"), ("kayitsiz", tr("Kaydettiğim ses çalmadı"), "no_match"))
+SINCE = (("son_islem", tr("Son işlemden beri (tıklama, yazma…)"), "acted"), ("bu_adim", tr("Bu adım başlayınca"), "now"), ("test_basi", tr("Testin başından beri"), "test"))
 ALIKE = {"label": tr("En az benzerlik (%)"), "kind": "number", "default": 95}
 NEAR = {"label": tr("En az eşleşme (%)"), "kind": "number", "hint": tr("Boş bırakırsan görselin kendi yüzdesi")}
 PLACE_HINT = tr("Örnek: 0, 600")
@@ -109,8 +111,6 @@ DETAILS = {
     ("web.viewport", "width"): {"label": tr("Genişlik (piksel)"), "default": 1280}, ("web.viewport", "height"): {"label": tr("Yükseklik (piksel)"), "default": 720},
     ("web.history", "direction"): {"default": "back"},
     ("audio.signal", "process"): {"label": tr("Hangi uygulama?"), "kind": "process", "hint": tr("Boş bırakırsan bilgisayardaki bütün sesler")},
-    ("assert.audio", "process"): {"label": tr("Hangi uygulama?"), "kind": "process", "hint": tr("Boş bırakırsan bilgisayardaki bütün sesler")},
-    ("assert.audio", "expected"): {"label": tr("Beklenen ses"), "kind": "choice", "default": "caliyor", "choices": HEARD},
     ("assert.similarity", "expected"): ALIKE, ("assert.screenshot", "expected"): ALIKE,
     ("assert.screenshot", "actual"): {"label": tr("Karşılaştırılacak görsel"), "kind": "reference", "hint": tr("Boş bırakırsan ekranın o anki hâli")},
     ("vision.compare", "actual"): {"label": tr("Karşılaştırılacak görsel"), "kind": "reference", "hint": tr("Boş bırakırsan ekranın o anki hâli")},
@@ -228,6 +228,8 @@ class Operation:
                 values[field.name] = field.from_param(params[field.param])
         if action == "windows.clipboard":
             values.setdefault("islem", "write" if "text" in params else "read")
+        doubled = [field for field in self.fields if field.name in values and sum(other.param == field.param for other in self.fields) > 1]
+        values = {name: value for name, value in values.items() if not any(field.name == name and not self.active(field, values) for field in doubled)}
         known = {field.param for field in self.fields} | set(self.fixed) | {"soft"}
         return values if not set(params) - known else None
 
@@ -282,6 +284,10 @@ SPECIFIC = (
         description=tr("Değişkene daha önce bir değer verilmiş mi diye bakar. Hiç oluşmamış veya boş kalmış değişken yok sayılır.")),
     Operation("degilse", tr("Eğer değilse"), USE, "flow.else", topic=tr("Koşul"),
               description=tr("Üstündeki koşul sağlanmazsa içindeki adımlar çalışır.")),
+    Operation("ilk_uygun_olani_yap", tr("İlk uygun olanı yap"), USE, "flow.first", (
+        Field("saniye", tr("Birinin hazır olması için en çok kaç saniye?"), "seconds", "number", 5),
+        Field("hicbiri", tr("Hiçbiri yapılamazsa"), "on_none", "choice", "hata", choices=(("hata", tr("Hata ver"), "fail"), ("gec", tr("Hata verme, sonraki adıma geç"), "next")))), topic=tr("Koşul"),
+        description=tr("İçindeki seçenekleri yukarıdan aşağı dener. İlk yapılabileni yapar, kalanları atlar.")),
     Operation("yazinin_bir_bolumunu_al", tr("Yazının bir bölümünü al"), USE, "data.part", (
         Field("yazi", tr("Hangi yazıdan?"), "text", required=True, blank=True, hint="${yazi}"),
         Field("alinacak", tr("Ne alınsın?"), "how", "choice", "sayi", choices=(
@@ -353,7 +359,9 @@ SPECIFIC = (
         Field("saniye", tr("Kaç saniye?"), "seconds", "number", 1, required=True),), topic=tr("Kullan"),
         description=tr("Farenin sol tuşunu nesnenin üzerinde basılı tutar, süre dolunca bırakır.")),
     Operation("gorunurse_tikla", tr("Görünürse tıkla"), USE, "object.click_if_visible", (
-        Field("saniye", APPEAR_LABEL, "seconds", "number", 2),), topic=tr("Kullan"), description=OPTIONAL_CLICK),
+        Field("saniye", APPEAR_LABEL, "seconds", "number", 2),
+        Field("yazi", tr("Yalnız üzerinde şu yazı varken"), "caption", hint=tr("Boşsa her zaman. Örnek: göster"))), topic=tr("Kullan"),
+        description=tr("Görünürse tıklar, görünmezse hata vermeden sonraki adıma geçer. Yazısı değişen bir düğmede, örneğin yalnız “göster” yazarken tıklar.")),
     Operation("ekrandaki_yaziya_tikla", tr("Ekrandaki yazıya tıkla"), USE, "vision.click_text", (
         Field("yazi", tr("Tıklanacak yazı"), "value", required=True),
         Field("tur", tr("Tıklama türü"), "operation", "choice", "tek", choices=(
@@ -530,6 +538,17 @@ SPECIFIC = (
         Field("dinleme_suresi", tr("Dinleme süresi (sn)"), "seconds", "number", 2),
         Field("esik", LOUDNESS_LABEL, "threshold", "advanced", "normal", choices=LOUDNESS, hint=LOUDNESS_HINT)), topic=tr("Ses"),
         description=tr("Medyanın ses çıkarıp çıkarmadığını doğrular.")),
+    Operation("windows_sesini_dogrula", tr("Windows sesini kontrol et"), CHECK, "assert.audio", (
+        Field("surec_adi_veya_pid", tr("Hangi uygulama?"), "process", "process", hint=tr("Boş bırakırsan bilgisayardaki bütün sesler"), when={"beklenen_deger": ANY_SOUND}),
+        Field("sure", tr("Kaç saniye dinlensin?"), "seconds", "number", 2, when={"beklenen_deger": ANY_SOUND}),
+        Field("sinyal_esigi", LOUDNESS_LABEL, "threshold", "editable", "normal", LOUDNESS, hint=LOUDNESS_HINT, when={"beklenen_deger": ANY_SOUND}),
+        Field("beklenen_deger", tr("Beklenen ses"), "expected", "choice", "caliyor", choices=HEARD),
+        Field("en_az_sure", tr("En az kaç saniye sürsün?"), "lasting", "number", hint=tr("Boşsa bir anlık ses de yeter. Örnek: 0,5"), when={"beklenen_deger": ("caliyor",)}),
+        Field("ses", tr("Hangi ses?"), "sound", "sound", required=True, when={"beklenen_deger": OWN_SOUND}),
+        Field("bekleme", tr("En çok kaç saniye beklensin?"), "seconds", "number", 10, when={"beklenen_deger": OWN_SOUND}),
+        Field("benzerlik", tr("En az benzerlik (%)"), "similarity", "number", 80, when={"beklenen_deger": OWN_SOUND}),
+        Field("ne_zamandan", tr("Ne zamandan beri?"), "since", "choice", "son_islem", choices=SINCE, when={"beklenen_deger": OWN_SOUND})),
+        topic=tr("Kontrol"), description=tr("Bilgisayardan ses geliyor mu, kaydettiğin ses çaldı mı diye bakar. Mikrofonu dinlemez. Beklediğin gibi değilse adım başarısız olur.")),
     Operation("isareti_kontrol_et", tr("İşareti kontrol et"), CHECK, "assert.checked", (
         Field("beklenen", tr("Beklenen durum"), "expected", "choice", "isaretli", choices=(
             ("isaretli", tr("İşaretli"), True), ("bos", tr("İşaretsiz"), False))),), topic="Durum", description=tr("Kutunun işaretli olup olmadığını doğrular.")),
@@ -591,7 +610,7 @@ KEYWORDS = {
     "api_istegi_gonder": "rest json servis http get post istek at web servisi", "api_yanitini_kontrol_et": "rest json servis http get post istek dogrula web servisi",
     "sayfada_yaziyi_kontrol_et": "dogrula metin assert text", "durumu_kontrol_et": "dogrula gorunur var yok etkin assert", "metni_kontrol_et": "dogrula yazi esit assert", "degeri_kontrol_et": "dogrula esit assert",
     "gorunuyorsa": "eger varsa yoksa if", "gorsel_gorunuyorsa": "eger varsa yoksa if", "sayfada_yazi_varsa": "eger yoksa if", "degisken_varsa": "eger varsa yoksa tanimli bos dolu if", "deger_uyuyorsa": "eger esitse buyukse kucukse degisken if",
-    "degilse": "yoksa olmazsa else", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop data", "listedeki_her_deger_icin": "dongu loop",
+    "degilse": "yoksa olmazsa else", "ilk_uygun_olani_yap": "secenek alternatif hangisi varsa birinden biri veya ya da eger any alter", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop data", "listedeki_her_deger_icin": "dongu loop",
     "metni_oku": "yazi al kopyala cek sakla degisken get", "degeri_oku": "al kopyala cek sakla degisken get", "secili_degeri_oku": "liste sakla get", "hucreyi_oku": "tablo sakla get", "sayfa_adresini_oku": "url sakla", "degisken_ata": "sakla kaydet tanimla variable set",
     "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih saat random eposta e-posta mail isim", "kutuphane_islevini_calistir": "python kod fonksiyon script javascript sql veritabani", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
     "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",

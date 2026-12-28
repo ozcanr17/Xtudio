@@ -2,6 +2,7 @@ import base64
 import json
 import math
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -20,6 +21,7 @@ from .fields import fitting, kept, refused
 from .passwords import Sealed
 from .screen_text import folded
 from .trail import Trail
+from .wording import counted, worded
 from app.language import tr
 
 LOCATOR_KEYS = {"css", "xpath", "role", "testid", "label", "text", "id", "name", "placeholder"}
@@ -79,16 +81,24 @@ _PROOF = r"""(el, proof) => {
     const under = proof.expectedUnder;
     const above = under ? Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,legend,dt')).filter(head =>
         !head.contains(el) && head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-under.back) : null;
+    const bare = value => String(value ?? '').replace(/\d+(?:[.,:]\d+)*/g, '#');
+    const same = (found, wanted) => proof.loose ? bare(found) === bare(wanted) : found === wanted;
     return (!proof.expectedTag || el.localName === proof.expectedTag) &&
         (!under || String(above?.textContent || '').trim().replace(/\s+/g, ' ') === under.title) &&
-        (!proof.expectedText || text === proof.expectedText) &&
-        (!proof.expectedName || (el.getAttribute('aria-label') || el.getAttribute('name')) === proof.expectedName) &&
-        Object.entries(proof.expectedAttributes || {}).every(([key, value]) => el.getAttribute(key) === value) &&
+        (!proof.expectedText || same(text, proof.expectedText)) &&
+        (!proof.expectedName || same(el.getAttribute('aria-label') || el.getAttribute('name'), proof.expectedName)) &&
+        Object.entries(proof.expectedAttributes || {}).every(([key, value]) => same(el.getAttribute(key), value)) &&
         (proof.expectedClasses || []).every(name => el.classList.contains(name)) &&
         (!proof.expectedLabel || labels === proof.expectedLabel) &&
         (!proof.expectedPath || url && url.pathname + url.hash === proof.expectedPath);
 }"""
 _ALIKE = f"(els, proof) => els.flatMap((el, index) => el.getClientRects().length && ({_PROOF})(el, proof) ? [index] : [])"
+_RECOUNTED = f"""(els, proof) => {{
+    const limit = (proof.expectedText || '').length * 4 + 200;
+    const alike = els.filter(el => el.textContent.length < limit && el.getClientRects().length && ({_PROOF})(el, proof));
+    return alike.filter(el => !alike.some(other => other !== el && el.contains(other))).map(el => els.indexOf(el));
+}}"""
+_CAPTION = "el => (el.getAttribute('aria-label') || el.innerText || el.value || el.title || '').trim().replace(/\\s+/g, ' ').slice(0, 160)"
 _ADDRESS = """el => {
     const parts = [];
     for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
@@ -280,6 +290,7 @@ class Web:
         self.timeout = timeout
         self.config = config or {}
         self.healed, self.moved, self.trail = False, None, Trail()
+        self.lenient, self.renamed, self.recounted = True, None, set()
         self.checkpoint = checkpoint
         self.driver = self.browser = self.context = self.page = None
         self.dialog_policy = self.config.get("dialogs", "dismiss")
@@ -332,6 +343,8 @@ class Web:
         self.driver = sync_playwright().start()
         try:
             options = {"headless": self.headless, "chromium_sandbox": True, "args": ["--disable-background-networking", *browser_host.QUIET]}
+            if self.headless and self.config.get("audible"):
+                options["ignore_default_args"] = ["--mute-audio"]
             place = self.place()
             options["args"].extend(self.window_arguments(place, window_bounds, maximized))
             quiet = self.config.get("quiet_prompts", False)
@@ -1392,7 +1405,7 @@ class Web:
         if not isinstance(value, str) or not value:
             raise StepError(f"Missing value for {kind} locator.")
         if kind == "role":
-            options = {"name": spec["name"], "exact": True} if "name" in spec else {}
+            options = {"name": worded(spec["parts"])} if spec.get("parts") else {"name": spec["name"], **({} if isinstance(spec["name"], re.Pattern) else {"exact": True})} if "name" in spec else {}
             role = scope.get_by_role(value, include_hidden=bool(spec.get("unseen")), **options)
             return role.and_(scope.locator(spec["shape"])) if spec.get("shape") else role
         if kind in {"label", "text", "placeholder"}:
@@ -1473,6 +1486,28 @@ class Web:
                     return moved
         return None
 
+    def _recounted(self, specs):
+        if not self.lenient:
+            return None
+        for spec in filter(lambda item: isinstance(item, dict), specs):
+            former = spec.get("name") if spec["kind"] == "role" and not spec.get("parts") else spec.get("fragile") and (spec.get("expectedText") or spec.get("expectedName"))
+            if not (pattern := counted(former)):
+                continue
+            if spec["kind"] == "role":
+                found = self.locator({**spec, "name": pattern}).filter(visible=True)
+                places = range(found.count())
+            else:
+                found = self.locator({"kind": "css", "value": f"body {spec['expectedTag']}", "frames": spec.get("frames", [])})
+                places = found.evaluate_all(_RECOUNTED, {**spec, "loose": True})
+            if len(places) == 1:
+                match = found.nth(places[0])
+                self.renamed = former, match.evaluate(_CAPTION, timeout=750)
+                self.recounted.add(json.dumps(specs[0], sort_keys=True))
+                return match
+            if places:
+                return None
+        return None
+
     def _shown(self, specs, locator=None):
         from playwright.sync_api import Error as PlaywrightError
 
@@ -1548,7 +1583,7 @@ class Web:
         return self._locate(specs, left())
 
     def _locate(self, specs, timeout):
-        self.touched, self.sought, self.healed, self.moved = None, (specs, self.spot), False, None
+        self.touched, self.sought, self.healed, self.moved, self.renamed = None, (specs, self.spot), False, None, None
         locator = self._search(specs, timeout)
         self.touched = locator, self.active().url
         return locator
@@ -1571,12 +1606,15 @@ class Web:
         if not alternatives:
             raise MissingTarget("No locator is available.")
         deadline = time.monotonic() + timeout
+        known = json.dumps(specs[0], sort_keys=True) in self.recounted
         while True:
             self.checkpoint()
             crowded = []
             for spec, locator in zip(specs, alternatives):
                 count = locator.count()
                 if count > 1:
+                    if isinstance(spec, dict) and spec.get("parts"):
+                        continue
                     crowded.append((count, spec, locator))
                 elif count == 1 and self._matches_evidence(spec, locator):
                     return locator
@@ -1589,10 +1627,10 @@ class Web:
                     if len(alike) == 1:
                         return locator.nth(alike[0])
             if crowded and time.monotonic() >= min(deadline, deadline - timeout + SETTLE):
-                if moved := self._moved(specs):
+                if moved := self._moved(specs) or self._recounted(specs):
                     return moved
                 raise AmbiguousTarget(f"Locator matched {crowded[0][0]} elements: {crowded[0][2]}")
-            if not crowded and time.monotonic() >= min(deadline, deadline - timeout + HEAL) and (moved := self._moved(specs)):
+            if not crowded and (known or time.monotonic() >= min(deadline, deadline - timeout + HEAL)) and (moved := self._moved(specs) or self._recounted(specs)):
                 return moved
             delay = deadline - time.monotonic()
             if delay <= 0:
@@ -1728,6 +1766,8 @@ class Web:
             if operation == "selected":
                 return locator.evaluate("el => !!el.selected || el.getAttribute('aria-selected') === 'true'")
             return getattr(locator, f"is_{operation}")()
+        if operation == "caption":
+            return self._locate(specs, timeout).evaluate(_CAPTION)
         if operation in {"wait_hidden", "wait_detached"}:
             return self.steady(lambda _: self.wait_gone(specs, operation == "wait_hidden", deadline), timeout)
         self.pointed = operation in POINTED

@@ -38,7 +38,7 @@ POINTS = {"windows.window": {"x": "y"}, "windows.mouse": {"x": "y", "to_x": "to_
 SIGNED = {"x", "y", "to_x", "to_y", "minimum", "maximum", "value"}
 BROWSER_KEYS = {"Control+T", "Control+W", "Control+N", "Control+Shift+N", "Control+L", "Control+D", "Control+R", "Control+Tab", "Control+H", "Control+J",
                 "Control+P", "Control+F", "Control+S", "F1", "F3", "F5", "F6", "F11", "F12", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+F4"}
-CATALOGS = {"region": ("regions", "path"), "destination": ("objects", "id"), "image": ("images", "key"), "shared": ("shared_steps", "case_id")}
+CATALOGS = {"region": ("regions", "path"), "sound": ("sounds", "path"), "destination": ("objects", "id"), "image": ("images", "key"), "shared": ("shared_steps", "case_id")}
 
 
 def catalog_of(field):
@@ -266,6 +266,9 @@ class FieldEditor(QWidget):
             layout.addWidget(button(tr("Şu anki hâlini referans yap"), capture), 0, Qt.AlignmentFlag.AlignLeft)
         if field.param == "region" or field.kind == "reference" and not capture and operation.target_kind != "object":
             self.area_btn = button(tr("Ekranda çiz") if field.param == "region" else tr("Ekrandan al"), self.take_area, glyph="resize" if field.param == "region" else "capture")
+            row.addWidget(self.area_btn)
+        if field.param == "sound":
+            self.area_btn = button(tr("Ses kaydet"), self.take_area, glyph="audio")
             row.addWidget(self.area_btn)
         if field.param in POINTS.get(operation.actions.get(None), ()):
             self.point_btn = button(tr("Ekranda göster"), self.take_point, glyph="target")
@@ -504,11 +507,11 @@ class FieldEditor(QWidget):
             studio = studio.parent()
         if studio is None:
             return
-        if self.field.param != "region":
+        if self.field.param not in {"region", "sound"}:
             if path := studio.take_reference():
                 self.editor.setText(path)
                 self.edited()
-        elif chosen := studio.take_region():
+        elif chosen := studio.take_sound() if self.field.param == "sound" else studio.take_region():
             self.choices.append((chosen[0], chosen[1], chosen[0]))
             self.editor.addItem(chosen[1], chosen[0])
             self.editor.setCurrentIndex(self.editor.count() - 1)

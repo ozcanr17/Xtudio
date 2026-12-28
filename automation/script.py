@@ -8,7 +8,7 @@ import tokenize
 from .actions import ACTIONS
 from .inspection import ascii_key
 from app.language import tr
-from .steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, PLAIN, is_condition, is_header, level_after, level_of, leveled, loop_name, orphans
+from .steps import CONDITIONS, FIRST, HEADERS, LOOPS, OTHERWISE, PLAIN, is_condition, is_header, level_after, level_of, leveled, loop_name, orphans
 from .operations import IMAGE_NAMES, STATE, USE, Field, Operation, describe_step, registry
 
 HIDDEN = "\0gizli"
@@ -154,6 +154,8 @@ def render(step, names):
         return f"if {text}:"
     if action in LOOPS:
         return f"for {loop_name(action, step.get('params'))} in {text}:"
+    if action == FIRST and not step.get("missed"):
+        return f"with {text}:"
     return "else:" if action == OTHERWISE else text
 
 
@@ -313,8 +315,10 @@ def interpret(node, names):
 
 
 def header(node, names):
-    looping = isinstance(node, ast.For)
-    call = node.iter if looping else node.test
+    looping, choosing = isinstance(node, ast.For), isinstance(node, ast.With)
+    if choosing and (len(node.items) != 1 or node.items[0].optional_vars):
+        return None
+    call = node.iter if looping else node.items[0].context_expr if choosing else node.test
     if not isinstance(call, ast.Call):
         return None
     try:
@@ -323,7 +327,7 @@ def header(node, names):
         if (dotted(call.func) or "").rpartition(".")[2] in {*registry(), "action"}:
             raise
         return None
-    if looping and spec["action"] not in LOOPS or not looping and spec["action"] in {*LOOPS, "comment"}:
+    if choosing != (spec["action"] == FIRST) or looping and spec["action"] not in LOOPS or not looping and spec["action"] in {*LOOPS, "comment"}:
         return None
     if spec["action"] not in {*CONDITIONS, *PLAIN}:
         spec["condition"] = True
@@ -341,10 +345,10 @@ def walk_body(nodes, names, level, lines, result, issues):
         if isinstance(node, ast.Pass):
             continue
         try:
-            found = header(node, names) if isinstance(node, (ast.If, ast.For)) else None
+            found = header(node, names) if isinstance(node, (ast.If, ast.For, ast.With)) else None
             spec, target = found or interpret(node, names)
             if found is None and (spec["action"] in HEADERS or spec.get("condition")):
-                raise ScriptError(tr("Koşulu “if …:”, tekrarı “for … in …:” satırıyla yaz."))
+                raise ScriptError(tr("Seçenekleri “with …:” satırının altına yaz.") if spec["action"] == FIRST else tr("Koşulu “if …:”, tekrarı “for … in …:” satırıyla yaz."))
         except ScriptError as exc:
             issues.append(Issue(node.lineno, str(exc), exc.convertible))
             continue
@@ -352,7 +356,7 @@ def walk_body(nodes, names, level, lines, result, issues):
         if found is None:
             continue
         walk_body(node.body, names, level + 1, lines, result, issues)
-        if node.orelse:
+        if getattr(node, "orelse", None):
             first = node.orelse[0].lineno
             line = next((row for row in range(first, node.body[-1].end_lineno, -1) if lines[row - 1].lstrip().startswith(("else", "elif"))), first)
             result.append(Statement(line, {"action": OTHERWISE, "params": {}, "enabled": True}, "", level))

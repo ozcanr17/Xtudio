@@ -2,7 +2,7 @@ from .errors import StepError
 from app.language import tr
 from .names import CodeNames
 from .operations import free_operations, registry
-from .steps import LOOPS
+from .steps import FIRST, LOOPS
 from .script import EMPTY, NOTE, PAGE_OPEN, STATES, ScriptError, bind, finish
 
 Durum = type("Durum", (), STATES)
@@ -19,6 +19,9 @@ def execute(label, spec, target):
     runtime = current()
     if not spec["enabled"] or spec["action"] == "comment":
         return () if spec["action"] in LOOPS else None
+
+    if spec["action"] == FIRST:
+        raise StepError(tr("Python testinde “{}” yerine if / elif yaz.", label))
 
     def run():
         if spec.get("condition"):

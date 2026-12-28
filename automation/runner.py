@@ -8,6 +8,7 @@ import threading
 import time
 from contextlib import contextmanager
 from functools import partial
+from importlib import import_module
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from .actions import ACTIONS, PICTURES
 from .diagnosis import MISSING, History, address, diagnose, lost, misnamed, stamp
 from .errors import AssertionFailure, AutomationError, BrowserGone, Cancelled, ComputerError, difference, Finished, Frozen, named, StepError, unmet
 from .film import Film, film_place, filmed, wanted
+from .hearing import listening
 from .flow import load_rows, reachable
 from .inspection import safe_url
 from .labels import action_label
@@ -32,7 +34,7 @@ from .privacy import secret_name, string_values
 from .runtime import Runtime
 from .survival import engine_of, needs_browser, pointless, worth_going_on
 from .trail import object_state, plain, wanted_texts
-from .steps import LOOPS, SHARED, Walk, bounded_wait, is_condition, is_header, orphans, running, settled
+from .steps import FIRST, LOOPS, NOT_NOW, SHARED, Walk, is_condition, is_header, orphans, running, settled
 
 REPAIRABLE = {"site", "test", "unknown", "slow"}
 GRACE, CLOSE = 4, 85
@@ -350,6 +352,7 @@ class Runner:
 
     def _step(self, definition, ordinal, *, debug=False):
         runtime = self.runtime
+        runtime.healing = runtime.renamed = None
         action = definition.get("action", "")
         self.on_screen = self._on_screen(definition)
         description, self.step_output = self._spoken(definition), None
@@ -423,7 +426,10 @@ class Runner:
                 runtime.keep(capture, output)
             if conditional:
                 self.step_output = result["met"]
-                result.update(status="PASS", actual=tr("Koşul sağlandı") if result["met"] else tr("Koşul sağlanmadı"), **({"why": why} if why else {}))
+                if definition.get("option"):
+                    result.update({"status": "PASS", "actual": output} if result.pop("met") else {"status": "SKIP", "message": NOT_NOW, **({"why": why} if why else {})})
+                else:
+                    result.update(status="PASS", actual=tr("Koşul sağlandı") if result["met"] else tr("Koşul sağlanmadı"), **({"why": why} if why else {}))
             elif isinstance(output, dict) and {"expected", "actual", "passed"} <= output.keys():
                 result.update(expected=output["expected"], actual=output["actual"],
                               status="PASS" if output["passed"] else "FAIL")
@@ -462,6 +468,8 @@ class Runner:
                 self._investigate(definition, result)
         elif runtime.healing and result["status"] == "PASS":
             result["healed"] = runtime.healing
+        if runtime.renamed:
+            result["renamed"] = list(runtime.renamed)
         if action in CLICK_ACTIONS and result["status"] == "PASS":
             self.last_click = ordinal
         self._step_result(result, start)
@@ -529,6 +537,8 @@ class Runner:
             return tr("{} adım", output)
         if action in LOOPS:
             return tr("{} tur", len(output))
+        if action == FIRST:
+            return tr("{} seçenek", len(output))
         return tr("Koşul sağlanmadığı için çalıştı")
 
     @contextmanager
@@ -649,7 +659,7 @@ class Runner:
             if live and self.until_empty and not definition.get("action") and definition.get("enabled", True):
                 self.unfilled = self.control.finished = definition.get("id") or True
                 raise Finished("Execution finished.")
-            status = self._step(bounded_wait(steps, index) if live else {**definition, "enabled": False}, f"{prefix}{index + 1}" if prefix else offset + index + 1, debug=self.debug)
+            status = self._step(walk.step(index) if live else {**definition, "enabled": False}, f"{prefix}{index + 1}" if prefix else offset + index + 1, debug=self.debug)
             if index in waiting:
                 waiting.remove(index)
             if not live:
@@ -662,7 +672,7 @@ class Runner:
                 failure = "continue" if policy == "continue" or (definition.get("params") or {}).get("soft", False) else "stop"
                 if self.gone and not worth_going_on(self.project, steps, [steps[place] for place in sorted(active) if place > index]):
                     failure = "stop"
-            if definition.get("finish") and not partial and failure != "stop":
+            if definition.get("finish") and not partial and failure != "stop" and (walk.phase != "option" or self.step_output):
                 return
             reply = self.step_output, failure
 
@@ -695,6 +705,9 @@ class Runner:
         self._start_film()
         try:
             self.checkpoint()
+            runtime.audible, matched = listening(self.project, case)
+            if matched:
+                runtime.listen()
             self._hook(case.get("setup"))
             mode = case.get("mode", "steps")
             if mode == "python":
@@ -702,6 +715,8 @@ class Runner:
                     raise ProjectError("Partial step execution requires structured step mode.")
                 script = self.project.path(case["script"])
                 root = str(self.project.path("libraries"))
+                if runtime.filming:
+                    import_module("cv2")
                 sys.path.insert(0, root)
                 try:
                     self._script(script)

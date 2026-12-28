@@ -8,14 +8,17 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGraphicsOpacity
 
 from app.projects.image_store import (checked_name, delete_image, delete_region, is_dynamic, picture_path, records, region_choices, region_place, region_text,
                                       search_screen, show_region, usages)
+from app.projects.sound_store import SOUNDS, delete_sound, samples_of
 from app.language import folded, tr
 from app.browser.object_info import seconds
+from app.ui.steps.step_view import decimal
 from app.projects.project import new_step, read_json
 from app.projects.uses import used_steps, without_steps
 from automation.errors import Cancelled
 from automation.messages import explain
 from automation.vision import SAME_SIZE, SCALES
-from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT
+from automation.hearing import ALIKE, RATE, Ear, recorded, section
+from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT, registry
 from app.ui.components.delegates import SelectionDelegate
 from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
@@ -24,11 +27,19 @@ from app.ui.components.placement import explain_with
 from app.ui.components.preview import framed, paint_plus, read_pixmap, thumbnail
 from app.ui.components.screen_overlay import exclude_from_capture
 from app.ui.components.sheet import ask, choose
+from app.ui.components.sound_view import Player, SoundWave
 from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import GlideRow, Menu, Splitter, blank_page, button, combo, glyph_button, heading, muted, set_flag
 
 ROLE = Qt.ItemDataRole.UserRole
 IMAGES, REGIONS = "images", "regions"
+SECTIONS = (tr("Görseller"), IMAGES), (tr("Bölgeler"), REGIONS), (tr("Sesler"), SOUNDS)
+EMPTY = {
+    IMAGES: (tr("Henüz görsel yok"), tr("Ekrandan al düğmesine bas ve aranacak yeri çerçevele. Görseller, seçici bulunamayan yerlerde ekrandaki görüntüye bakarak tıklamanı ve kontrol etmeni sağlar.")),
+    REGIONS: (tr("Henüz bölge yok"), tr("Bölge, aramanın ekranın hangi kısmında yapılacağını söyler. Aynı görüntü birkaç yerde varsa doğru olanı seçmeni sağlar ve aramayı hızlandırır.")),
+    SOUNDS: (tr("Henüz ses yok"), tr("Ses kaydet düğmesine bas ve beklediğin sesi bilgisayarda çal. Test, aynı ses çaldı mı diye bakar.")),
+}
+LISTENED = 15
 AWAY, APPEAR, SPARE = 250, 180, 90
 AMBIGUITY = ((tr("Hata ver"), "unique"), (tr("En çok benzeyeni kullan"), "best"))
 STRATEGIES = ((tr("Renkli"), "color"), (tr("Siyah beyaz"), "gray"), (tr("Yalnız kenar çizgileri"), "edge"))
@@ -132,12 +143,16 @@ class RegionSketch(QWidget):
 
 class ImagesPage(QWidget):
     found = Signal(object, object, object)
+    heard = Signal(object, object, object)
 
     def __init__(self, studio):
         super().__init__()
         self.studio, self.relative, self.record, self.folder, self.edits = studio, "", None, IMAGES, {}
         self.searching = self.maximized = False
         self.found.connect(self.search_finished)
+        self.heard.connect(self.listen_finished)
+        self.player, self.samples, self.listening = Player(), None, None
+        self.playing = QTimer(self, interval=40, timeout=self.follow)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 12, 16, 8)
         outer.setSpacing(8)
@@ -157,6 +172,7 @@ class ImagesPage(QWidget):
         self.pages.addWidget(self.build_empty())
         self.pages.addWidget(scroll_area(self.build_image()))
         self.pages.addWidget(scroll_area(self.build_region()))
+        self.pages.addWidget(scroll_area(self.build_sound()))
         self.split.addWidget(panel)
         self.pages.installEventFilter(self)
         self.split.setStretchFactor(1, 1)
@@ -178,10 +194,10 @@ class ImagesPage(QWidget):
         top.setContentsMargins(14, 12, 14, 8)
         top.setSpacing(0)
         self.folders = QButtonGroup(self)
-        for index, (label, folder) in enumerate(((tr("Görseller"), IMAGES), (tr("Bölgeler"), REGIONS))):
+        for index, (label, folder) in enumerate(SECTIONS):
             control = button(label, lambda _=False, folder=folder: self.open_folder(folder))
             control.setCheckable(True)
-            control.setProperty("segment", ("first", "last")[index])
+            control.setProperty("segment", ("first", "middle", "last")[index])
             self.folders.addButton(control, index)
             top.addWidget(control, 1)
         self.folders.button(0).setChecked(True)
@@ -196,12 +212,14 @@ class ImagesPage(QWidget):
         self.fixed_btn.setToolTip(tr("Ekranda bir alan çizersin. Bölge hep ekranın aynı yerinde kalır."))
         self.moving_btn = button(tr("Dinamik"), self.studio.new_region, outline=True, glyph="follow")
         self.moving_btn.setToolTip(tr("Bir pencere seçersin. Pencere taşınınca bölge de onunla gider."))
-        for control, share in ((self.take_btn, 1), (self.file_btn, 0), (self.fixed_btn, 1), (self.moving_btn, 1)):
+        self.sound_btn = button(tr("Ses kaydet"), self.take, outline=True, glyph="audio")
+        self.sound_btn.setToolTip(tr("Bilgisayardan çıkan sesi kaydeder. Mikrofonu dinlemez."))
+        for control, share in ((self.take_btn, 1), (self.file_btn, 0), (self.fixed_btn, 1), (self.moving_btn, 1), (self.sound_btn, 1)):
             actions.addWidget(control, share)
         layout.addLayout(actions)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText(tr("Adına göre ara"))
-        self.filter.setAccessibleName(tr("Görsel ara"))
+        self.filter.setAccessibleName(tr("Depoda ara"))
         self.filter.textChanged.connect(lambda *_: self.refresh())
         search = QHBoxLayout()
         search.setContentsMargins(14, 0, 14, 10)
@@ -209,7 +227,7 @@ class ImagesPage(QWidget):
         layout.addLayout(search)
         layout.addWidget(line())
         self.list = QListWidget()
-        self.list.setAccessibleName(tr("Görsel ve bölge listesi"))
+        self.list.setAccessibleName(tr("Depodaki kayıtlar"))
         self.list.setProperty("inset", True)
         self.list.setItemDelegate(SelectionDelegate(self.list))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -383,6 +401,7 @@ class ImagesPage(QWidget):
         super().hideEvent(event)
         if not event.spontaneous():
             self.apply()
+            self.quiet()
 
     def card(self, title):
         card = QFrame()
@@ -451,6 +470,47 @@ class ImagesPage(QWidget):
         layout.addWidget(self.sketch, 1)
         return page
 
+    def build_sound(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(12)
+        self.sound_title = ElidedLabel("")
+        self.play_btn = button(tr("Dinle"), self.play, outline=True, glyph="run")
+        self.head(layout, self.sound_title, (self.play_btn, button(tr("Yeniden kaydet"), self.retake, glyph="audio"), glyph_button("trash", tr("Sesi sil"), self.delete)))
+        self.sound_note = muted("")
+        self.sound_note.setWordWrap(True)
+        layout.addWidget(self.sound_note)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setColumnStretch(1, 1)
+        self.sound_name = self.name_field(tr("Görünen ad"))
+        self.rows(grid, ((tr("Görünen ad"), self.sound_name),))
+        layout.addLayout(grid)
+        self.wave = SoundWave()
+        self.wave.trimmed.connect(self.trim)
+        layout.addWidget(self.wave, 1)
+        hint = muted(tr("Testte yalnız iki çizginin arasındaki bölüm aranır. Gereksiz yerleri dışarıda bırakmak için çizgileri sürükle."))
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        card, column, flow = self.card(tr("Şu an çalıyor mu?"))
+        self.listen_btn = button(tr("Dinlemeyi başlat"), self.listen_now, outline=True, glyph="audio")
+        flow.addWidget(self.listen_btn)
+        self.sound_answer = muted("")
+        self.sound_answer.setWordWrap(True)
+        column.addWidget(self.sound_answer)
+        layout.addWidget(card)
+        card, _, flow = self.card(tr("Adım olarak ekle"))
+        self.sound_step = combo()
+        self.sound_step.setAccessibleName(tr("İşlem"))
+        for text, value in ((tr("Bu ses çaldı mı"), "kayitli"), (tr("Bu ses çalmadı mı"), "kayitsiz")):
+            self.sound_step.addItem(text, value)
+        self.sound_step.setMinimumWidth(scaled(210))
+        for control in (self.sound_step, button(tr("Teste ekle"), self.add_to_test, outline=True), button(tr("Taslağa ekle"), self.add_to_draft)):
+            flow.addWidget(control)
+        layout.addWidget(card)
+        return page
+
     def arrange(self):
         stacked = self.pages.width() < sum(part.minimumSizeHint().width() for part in (self.visual, self.fields)) + SPARE
         if stacked == self.stacked:
@@ -470,7 +530,7 @@ class ImagesPage(QWidget):
 
     def open_folder(self, folder):
         self.folder = folder
-        self.folders.button(0 if folder == IMAGES else 1).setChecked(True)
+        self.folders.button([name for _, name in SECTIONS].index(folder)).setChecked(True)
         self.relative = ""
         self.refresh()
 
@@ -493,9 +553,11 @@ class ImagesPage(QWidget):
                     continue
                 row = QListWidgetItem(name)
                 row.setData(ROLE, relative)
-                row.setToolTip(name if self.folder == IMAGES else f"{name}\n{region_text(item)}")
+                row.setToolTip(f"{name}\n{region_text(item)}" if self.folder == REGIONS else name)
                 if self.folder == REGIONS:
                     row.setIcon(icon("follow" if is_dynamic(item) else "region", colors()["muted"], size=scaled(18)))
+                elif self.folder == SOUNDS:
+                    row.setIcon(icon("audio", colors()["muted"], size=scaled(18)))
                 else:
                     row.setSizeHint(QSize(0, scaled(50)))
                     if path := picture_path(self.project, item):
@@ -504,16 +566,15 @@ class ImagesPage(QWidget):
             chosen = next((self.list.item(row) for row in range(self.list.count()) if self.list.item(row).data(ROLE) == wanted), None)
             chosen = chosen or (self.list.item(0) if self.list.count() else None)
             self.list.setCurrentItem(chosen)
-        images = self.folder == IMAGES
-        for control, label, folder in ((self.folders.button(0), tr("Görseller"), IMAGES), (self.folders.button(1), tr("Bölgeler"), REGIONS)):
+        for index, (label, folder) in enumerate(SECTIONS):
             total = len(records(self.project, folder))
-            control.setText(f"{label} ({total})" if total else label)
-        for control, shown in ((self.take_btn, images), (self.file_btn, images), (self.fixed_btn, not images), (self.moving_btn, not images)):
-            control.setVisible(shown)
+            self.folders.button(index).setText(f"{label} ({total})" if total else label)
+        for control, folder in ((self.take_btn, IMAGES), (self.file_btn, IMAGES), (self.fixed_btn, REGIONS), (self.moving_btn, REGIONS), (self.sound_btn, SOUNDS)):
+            control.setVisible(folder == self.folder)
         self.filter.setVisible(bool(entries))
-        self.empty_title.setText(tr("Bu adla kayıt yok") if entries else tr("Henüz görsel yok") if images else tr("Henüz bölge yok"))
-        self.empty_lead.setText(tr("Aramayı değiştir veya temizle.") if entries else tr("Ekrandan al düğmesine bas ve aranacak yeri çerçevele. Görseller, seçici bulunamayan yerlerde ekrandaki görüntüye bakarak tıklamanı ve kontrol etmeni sağlar.") if images else
-                                tr("Bölge, aramanın ekranın hangi kısmında yapılacağını söyler. Aynı görüntü birkaç yerde varsa doğru olanı seçmeni sağlar ve aramayı hızlandırır."))
+        title, lead = (tr("Bu adla kayıt yok"), tr("Aramayı değiştir veya temizle.")) if entries else EMPTY[self.folder]
+        self.empty_title.setText(title)
+        self.empty_lead.setText(lead)
         self.open_record(chosen.data(ROLE) if chosen else "")
 
     def offer_return(self, back=None, number=0):
@@ -543,6 +604,7 @@ class ImagesPage(QWidget):
         changed = relative != self.relative
         if changed:
             self.apply()
+            self.quiet()
         self.relative, self.record = relative, None
         if relative:
             try:
@@ -553,6 +615,8 @@ class ImagesPage(QWidget):
             self.pages.setCurrentIndex(0)
         elif self.folder == IMAGES:
             self.show_picture(changed)
+        elif self.folder == SOUNDS:
+            self.show_sound(changed)
         else:
             self.show_area()
         self.studio.update_guide()
@@ -602,6 +666,91 @@ class ImagesPage(QWidget):
         self.sketch.show_region(region_place(self.project, record))
         self.pages.setCurrentIndex(2)
 
+    def show_sound(self, changed):
+        record = self.record
+        self.sound_title.set_text(record.get("name") or self.relative)
+        self.sound_name.setText(self.sound_title.full)
+        self.samples = samples_of(self.project, record)
+        length = 0 if self.samples is None else len(self.samples) / RATE
+        start, end = record.get("start", 0), record.get("end") or length
+        self.wave.show_sound(self.samples, start, end)
+        self.play_btn.setEnabled(self.samples is not None)
+        self.listen_btn.setEnabled(self.samples is not None)
+        self.sound_note.setText(tr("{} saniyelik ses. {}.", decimal(round(end - start, 1)), self.used_text()))
+        if changed and not self.listening:
+            set_flag(self.sound_answer, "error", False)
+            self.sound_answer.setText(tr("Dinlemeyi başlat, sonra sesi çal. Kayıtla ne kadar benzediğini yüzde olarak görürsün."))
+        self.pages.setCurrentIndex(3)
+
+    def trim(self, start, end):
+        self.quiet()
+        if self.store(start=start, end=end):
+            self.studio.saved(self.sound_title.full)
+            self.show_sound(False)
+
+    def play(self):
+        if self.playing.isActive():
+            self.quiet()
+        elif self.samples is not None:
+            self.player.play(section(self.samples, self.record))
+            self.play_btn.setText(tr("Durdur"))
+            self.playing.start()
+
+    def follow(self):
+        self.wave.place = self.player.place()
+        self.wave.update()
+        if self.wave.place is None:
+            self.quiet()
+
+    def quiet(self):
+        if self.playing.isActive():
+            self.playing.stop()
+            self.player.stop()
+            self.play_btn.setText(tr("Dinle"))
+            self.wave.place = None
+            self.wave.update()
+
+    def listen_now(self):
+        if self.listening:
+            self.listening.set()
+            return
+        self.quiet()
+        project, relative, halted = self.project, self.relative, threading.Event()
+        self.listening = halted
+        self.listen_btn.setText(tr("Dinlemeyi durdur"))
+        set_flag(self.sound_answer, "error", False)
+        self.sound_answer.setText(tr("Dinleniyor. Şimdi sesi çal."))
+
+        def go_on():
+            if halted.is_set():
+                raise Cancelled("Execution stopped.")
+
+        def run():
+            ear = None
+            try:
+                _, voice = recorded(project, relative)
+                ear = Ear()
+                result = ear.hunt(voice, ear.index(), LISTENED, ALIKE / 100, go_on), None
+            except Exception as exc:
+                result = None, exc
+            finally:
+                if ear:
+                    ear.close()
+            self.heard.emit(*result, relative)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def listen_finished(self, result, error, asked):
+        self.listening = None
+        self.listen_btn.setText(tr("Dinlemeyi başlat"))
+        if asked != self.relative or isinstance(error, Cancelled):
+            self.sound_answer.setText("")
+            return
+        score = int(result["score"] * 100) if result else 0
+        set_flag(self.sound_answer, "error", error is not None or score < ALIKE)
+        self.sound_answer.setText(explain(error) if error is not None else tr("Çaldı. Benzerlik %{}.", score) if score >= ALIKE else
+                                  tr("Çalmadı. En çok benzeyen ses %{}.", score) if result["loud"] else tr("Bu sürede bilgisayardan hiç ses çıkmadı."))
+
     def store(self, **values):
         if self.record is None:
             return False
@@ -618,7 +767,7 @@ class ImagesPage(QWidget):
     def rename(self):
         if self.record is None:
             return
-        field = self.name if self.folder == IMAGES else self.region_name
+        field = {IMAGES: self.name, REGIONS: self.region_name, SOUNDS: self.sound_name}[self.folder]
         try:
             name = checked_name(field.text())
         except ValueError as exc:
@@ -648,6 +797,9 @@ class ImagesPage(QWidget):
         if self.folder == REGIONS:
             chosen = self.studio.take_region()
             relative = chosen[0] if chosen else ""
+        elif self.folder == SOUNDS:
+            self.quiet()
+            relative = (self.studio.take_sound() or ("",))[0]
         else:
             relative = self.studio.take_pattern()
         if relative:
@@ -659,7 +811,7 @@ class ImagesPage(QWidget):
             return
         menu = Menu(parent=self)
         menu.addAction(tr("Yeniden adlandır"), self.rename_here).setShortcut("F2")
-        menu.addAction(tr("Yeniden al"), self.retake)
+        menu.addAction(tr("Yeniden kaydet") if self.folder == SOUNDS else tr("Yeniden al"), self.retake)
         menu.addAction(tr("Çoğalt"), self.duplicate)
         menu.addSeparator()
         menu.addAction(tr("Sil"), self.delete)
@@ -676,6 +828,7 @@ class ImagesPage(QWidget):
 
     def retake(self):
         self.apply()
+        self.quiet()
         relative, record = self.relative, self.record
         if record and self.studio.retake(relative, record):
             self.studio.inspector.resources_changed.emit()
@@ -694,22 +847,25 @@ class ImagesPage(QWidget):
         self.remove()
 
     def remove(self):
-        self.studio.call((lambda: delete_image(self.project, self.relative, self.record)) if self.folder == IMAGES else (lambda: delete_region(self.project, self.relative)))
+        self.quiet()
+        project, relative, record = self.project, self.relative, self.record
+        self.studio.call({IMAGES: lambda: delete_image(project, relative, record), REGIONS: lambda: delete_region(project, relative), SOUNDS: lambda: delete_sound(project, relative, record)}[self.folder])
         self.relative = ""
         self.announce()
 
     def release(self, name, drafted):
         if not self.studio.save_all():
             return
-        used, image = used_steps(self.project, self.relative), self.folder == IMAGES
+        used, image, sound = used_steps(self.project, self.relative), self.folder == IMAGES, self.folder == SOUNDS
         count = sum(map(len, used.values()))
         places = [*map(self.studio.title_of, sorted(usages(self.project, self.relative))), *((tr("Kayıt ekranındaki taslak"),) if drafted else ())]
         detail = tr("Kullanıldığı yerler: {}", ", ".join(places)) + "\n" + (
             tr("Silersen bu adımlar görselsiz kalır ve sarı görünür. Görseli sonradan yeniden alabilirsin.") if image else
+            tr("Silersen bu adımların arayacağı sesi yeniden seçmen gerekir.") if sound else
             tr("Silersen bu adımların aranacağı yeri yeniden seçmen gerekir."))
         also = QCheckBox(tr("Kullanan {} adımı da testlerden sil", count)) if count else None
-        answer = choose(self, tr("Kullanılan görsel") if image else tr("Kullanılan bölge"), tr("“{}” kullanılıyor. Ne yapmak istersin?", name),
-                        (("retake", tr("Yeniden al")), ("delete", tr("Yine de sil")), ("", tr("Vazgeç"))),
+        answer = choose(self, tr("Kullanılan görsel") if image else tr("Kullanılan ses") if sound else tr("Kullanılan bölge"), tr("“{}” kullanılıyor. Ne yapmak istersin?", name),
+                        (("retake", tr("Yeniden kaydet") if sound else tr("Yeniden al")), ("delete", tr("Yine de sil")), ("", tr("Vazgeç"))),
                         detail=detail, glyph="warning", role="logo", risky="delete", extra=also)
         if answer == "retake":
             self.retake()
@@ -717,6 +873,10 @@ class ImagesPage(QWidget):
             self.remove()
 
     def step(self):
+        if self.folder == SOUNDS:
+            operation = registry()["windows_sesini_dogrula"]
+            action, params = operation.build({**operation.defaults(), "beklenen_deger": self.sound_step.currentData(), "ses": self.relative})
+            return new_step(action, params=params)
         operation = next(item for item in IMAGE_OPERATIONS if item.name == self.operation.currentData())
         action, params = operation.build({**operation.defaults(), "eslesme": self.match.value()})
         return new_step(action, target=f"images.{self.record['key']}", params=params)

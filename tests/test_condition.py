@@ -18,7 +18,7 @@ from automation.names import CodeNames
 from automation.operations import registry
 from automation.runner import Runner
 from automation.script import generate, parse, reconcile
-from automation.steps import LOOPS, OTHERWISE, PLAIN, enclosed, is_condition, level_of, replaced, settled
+from automation.steps import FIRST, LOOPS, OTHERWISE, PLAIN, enclosed, is_condition, level_of, replaced, settled
 
 SITE = """<!doctype html><html lang="tr"><meta charset="utf-8"><title>Mağaza</title><body>
 <h1 id="ad">Ayşe Yılmaz</h1><button id="kapat" onclick="this.remove();durum.textContent='kapandı'">Kapat</button><p id="durum">açık</p>
@@ -139,7 +139,7 @@ class ConditionPageTests(StudioCase):
         self.assertEqual(grid.currentRow(), 1)
         self.assertEqual(panel.asking.text(), tr("Koşul: ne olursa?"))
         offered = {name for name in panel.operations}
-        known = {name for name, item in registry().items() if not set(item.actions.values()) & {*LOOPS, OTHERWISE}}
+        known = {name for name, item in registry().items() if not set(item.actions.values()) & {*LOOPS, OTHERWISE, FIRST}}
         self.assertEqual(known - offered - {name for name in known if name.startswith("gorsel")}, {name for name in known - offered if registry()[name].topic == tr("Diğer")})
         panel.choose("sayfada_yaziyi_kontrol_et")
         panel.form.fields["beklenen"].editor.setText("Hoş geldin")

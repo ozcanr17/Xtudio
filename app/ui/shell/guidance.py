@@ -12,6 +12,7 @@ class WorkState:
     selected: bool = False
     images: int = 0
     image: bool = False
+    shelf: str = "images"
     results: int = 0
     result: bool = False
     empty: int = 0
@@ -78,10 +79,13 @@ def recording_step(state):
     return tr("Kaydı başlat"), "", "", ""
 
 
+SHELVES = {"images": (tr("Ekrandan al düğmesine bas"), tr("Ekranda ara veya teste ekle")), "regions": (tr("Statik veya Dinamik ile bölge al"), tr("Ekranda gösterebilir veya adını değiştirebilirsin")),
+           "sounds": (tr("Ses kaydet düğmesine bas"), tr("Dinle veya teste ekle"))}
+
+
 def images_step(state):
-    if not state.images:
-        return tr("Ekrandan al düğmesine bas"), "", "", ""
-    return tr("Ekranda ara veya teste ekle") if state.image else tr("Listeden bir görsel seç"), "", "", ""
+    first, ready = SHELVES[state.shelf]
+    return (ready if state.image else tr("Listeden birini seç")) if state.images else first, "", "", ""
 
 
 def results_step(state):

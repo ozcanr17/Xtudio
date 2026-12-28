@@ -13,7 +13,7 @@ from automation.names import record_name
 from automation.privacy import secret_object
 from automation.operations import IMAGE_TIMEOUT, describe_step, is_image
 from automation.reporting import waits_look
-from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, SHARED, is_condition, patience
+from automation.steps import CONDITIONS, FIRST, HEADERS, LOOPS, OTHERWISE, SHARED, is_condition, patience
 
 from app.language import tr
 from app.projects.image_links import picture_for
@@ -45,7 +45,7 @@ KINDS = {
     "web.pdf": (tr("Dosya"), "download"), "web.dialog_text": (tr("Okuma"), "text"), "windows.type_text": (tr("Yazma"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
     SHARED: (tr("Ortak adımlar"), "group"), **{action: (tr("Değişken"), "variable") for action in ("runtime.set", "data.part", "data.calculate", "data.make")}, "runtime.log": (tr("Günlük"), "text"),
-    **{action: (tr("Eğer"), "tree") for action in CONDITIONS}, OTHERWISE: (tr("Eğer değilse"), "tree"), **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
+    **{action: (tr("Eğer"), "tree") for action in CONDITIONS}, OTHERWISE: (tr("Eğer değilse"), "tree"), FIRST: (tr("Seçenekler"), "tree"), **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
 }
 FAMILIES = (("assert.", (tr("Kontrol"), "check")), ("vision.click_text", (tr("Tıklama"), "pick")), ("vision.", (tr("Görsel"), "image")), ("audio.", (tr("Ses"), "audio")),
             ("windows.", (tr("Windows"), "windows")), ("web.", (tr("Tarayıcı"), "browser")), ("object.read", (tr("Okuma"), "text")))
@@ -95,6 +95,8 @@ def flow_text(action, params):
         compare = params.get("compare", "equal")
         right = "" if compare in {"empty", "filled"} else text_value(params.get("right", "")) or tr("boş")
         return " ".join(part for part in (text_value(params.get("left", "")), SIGNS.get(compare, compare), right) if part)
+    if action == FIRST:
+        return tr("Hiçbiri olmazsa geç") if params.get("on_none") == "next" else ""
     if action == "flow.each_row":
         return Path(str(params.get("file", ""))).name
     if action == "flow.each_value":
@@ -164,6 +166,14 @@ def operation_text(step):
             if field.param == "region":
                 number = monitor_number(value)
                 shown.append(screen_label(number) if number else tr("bölge: {}", Path(str(value)).stem))
+                continue
+            if field.param == "sound":
+                shown.append(f"“{Path(str(value)).stem}”")
+                continue
+            if step.get("action") == "assert.audio" and field.kind == "number" and field.param != "similarity":
+                shown.append(tr("en az {} sn", decimal(value)) if field.param == "lasting" else tr("en çok {} sn", decimal(value)))
+                continue
+            if field.param == "since":
                 continue
             if field.param == "any_size":
                 shown.append(tr("farklı boyutlarda")) if value == "evet" else None

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0
+
+- **Yazısı değişen düğme ve sekmeler**: yalnız sayısı değişen nesne (`3 dakika` → `6 dakika`) ve yanındaki değer değişen sekme kendiliğinden bulunur.
+- **Göster / gizle düğmeleri**: iki hâli de ayrı nesne olarak alınır, ikincisini almak ilkini ve onu kullanan adımları değiştirmez. **Aynı düğme olarak birleştir** ikisini tek nesne yapar.
+- **Görünürse tıkla** yalnız düğmenin üzerinde istenen yazı varken tıklayabilir. Paneli açık tutmak için uygundur.
+- **İlk uygun olanı yap**: içindeki seçeneklerden ilk yapılabileni yapar, kalanları atlar.
+- **Bunu kullan** ile seçilen benzer nesne artık iki yazısıyla da tanınır. Aynı yerde duran nesne önce önerilir.
+- **Ses kaydı**: bilgisayardan çıkan ses kaydedilir (mikrofon dinlenmez), testte aynı sesin çalıp çalmadığı kontrol edilir. Dalga üzerinde kırpılır, dinlenir ve denenir.
+- **Windows sesini kontrol et**: sesin en az kaç saniye süreceği seçilebilir. Sonuçta sesin hangi uygulamadan ve kaç saniye sonra geldiği yazar.
+- Ses kontrolü olan testler tarayıcı gizliyken de sesi duyar.
+- **Görseller** sekmesinin adı **Depo** oldu: görseller, bölgeler ve sesler bir arada.
+- Ekran videosu açıkken kodla yazılmış testin nadiren `list.remove(x)` hatasıyla bitmesi giderildi.
+- Adım sürüklerken liste üst ve alt kenarda kendiliğinden kayar.
+
 ## 0.7.1
 
 - **Başka bilgisayarda "Typelib different than module" hatası** giderildi. Görsele tıklama, Windows nesneleri, fare ve klavye adımları bu yüzden çalışmıyordu. Gerekli dosya artık her bilgisayarda yerinde üretilir.

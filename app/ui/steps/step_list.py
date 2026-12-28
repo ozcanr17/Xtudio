@@ -10,7 +10,7 @@ from app.projects.project import new_id, new_step
 from automation.flow import strangers
 from automation.messages import explain
 from automation.operations import free_operations, sections
-from automation.steps import (LOOPS, OTHERWISE, SHARED, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, leveled, nested, owner_of,
+from automation.steps import (FIRST, LOOPS, OTHERWISE, SHARED, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, leveled, options_of, nested, owner_of,
                               owners, rails, settled, spare_waits, wait_params)
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
@@ -190,7 +190,7 @@ class StepCommands:
         if is_header(step):
             size = block_end(self.steps, index) - index - 1
             fold = "empty" if not size else "closed" if step["id"] in self.closed else "open"
-            told_size = tr("içi boş") if not size else tr("içinde {} adım", size)
+            told_size = tr("içi boş") if not size else tr("{} seçenek", len(list(options_of(self.steps, index)))) if step.get("action") == FIRST else tr("içinde {} adım", size)
             cells[3].text = " · ".join(filter(None, (cells[3].text, told_size)))
         if inside := self.steps_inside(step):
             fold = self.fold_state(step)
@@ -345,9 +345,9 @@ class StepCommands:
     def add_condition(self, *_):
         self.put(new_step("", condition=True))
 
-    def enclose(self):
+    def enclose(self, _=False, head=None):
         if self.editable and self.settle():
-            head = new_step("", condition=True)
+            head = head or new_step("", condition=True)
             if steps := enclosed(self.steps, self.grid.rows(), head):
                 self.replace_steps(steps)
                 self.grid.selectRow(self.place_of(head["id"]))
@@ -359,6 +359,11 @@ class StepCommands:
             return rows
         kinds = {self.steps[row]["action"] for row in rows}
         looping, count = bool(kinds & set(LOOPS)), len(whole) - len(rows)
+        if FIRST in kinds:
+            answer = choose(self, tr("Adımı sil"), tr("Bu adımın içinde {} seçenek var. Onlar da silinsin mi?", count),
+                            (("whole", tr("Hepsini sil")), ("only", tr("Yalnız bu adımı sil")), ("", tr("Vazgeç"))),
+                            detail=tr("Yalnız bu adımı silersen seçenekler listede kalır ve hepsi sırayla çalışır."), glyph="warning", role="logo", risky="whole")
+            return whole if answer == "whole" else rows if answer == "only" else []
         answer = choose(self, tr("Adımı sil"), tr("Bu tekrarın içinde {} adım var. Onlar da silinsin mi?", count) if looping else
                         tr("Bu koşula bağlı {} adım var. Onlar da silinsin mi?", count),
                         (("whole", tr("Hepsini sil")), ("only", tr("Yalnız bu adımı sil")), ("", tr("Vazgeç"))),
@@ -429,7 +434,8 @@ class StepCommands:
         said = names.value(step)
         why = ((tr("Neden"), explain(event["why"])),) if event.get("why") else ()
         found = ((tr("Değişken"), read_value(step, event)),) if read_value(step, event) else ()
-        info = (*why, *found, *(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
+        renamed = ((tr("Yazısı değişmiş"), "“{}” → “{}”".format(*event["renamed"])),) if event.get("renamed") else ()
+        info = (*why, *found, *renamed, *(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
         changed = show_result(self, name, shown_status(event), number=row + 1, message=event.get("message") or "",
                     values=compared(step, event), test=self.test_name(), act=act if act != name else "", seconds=event.get("duration"), info=info, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event, self.step_project()))
         if changed:
@@ -574,6 +580,8 @@ class StepCommands:
             menu.addAction(self.action_icon("tree"), tr("Eğer değilse: adım ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
         elif chosen and step.get("action") != OTHERWISE:
             menu.addAction(self.action_icon("tree"), tr("Bir koşula bağla"), self.enclose).setEnabled(free and enclosed(self.steps, rows, step) is not None)
+        if len(rows) > 1:
+            menu.addAction(self.action_icon("tree"), tr("Seçilenlerden ilk uygun olanı yap"), lambda: self.enclose(head=new_step(FIRST, params={"seconds": 5, "on_none": "fail"}))).setEnabled(free and enclosed(self.steps, rows, step) is not None)
         waits = spare_waits(self.steps)
         if chosen and rows[0] in waits:
             menu.addAction(self.action_icon("clock"), tr("Kayıttan gelen ara beklemeleri sil ({})", len(waits)), lambda: self.delete(waits)).setEnabled(free)

@@ -20,21 +20,24 @@ from .errors import AmbiguousTarget, AssertionFailure, AutomationError, Cancelle
 from .flow import REFERENCE, compared, measured, number, rounds
 from .operations import IMAGE_TIMEOUT, WINDOW_VALUES, is_image
 from .privacy import HIDDEN, secret_header, secret_name, secret_object, string_values
+from .reporting import lasted
 from .run_profile import browser_config
-from .screen_text import contains, squeezed
+from .screen_text import contains, folded, squeezed
 from .steps import CONDITIONS, SHARED, loop_name, patience, reach_of
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
 SAME_PAGE_WAIT = 2
 MISTAKES = (Cancelled, ProjectError, NoPage, Frozen, AttributeError, NameError, TypeError, ImportError)
-MEASURES = {"seconds", "threshold", "index", "width", "height", "percent", "x", "y", "to_x", "to_y", "amount", "frames", "movement", "stride", "similarity", "tolerance", "status"}
+MEASURES = {"seconds", "threshold", "index", "width", "height", "percent", "x", "y", "to_x", "to_y", "amount", "frames", "movement", "stride", "similarity", "tolerance", "status", "lasting"}
 COUNTS = {"index", "width", "height", "amount", "frames", "stride", "x", "y", "to_x", "to_y", "status"}
 MEASURED = {("object.scroll", "value"), ("assert.response", "expected"), ("assert.table_rows", "expected"), ("assert.similarity", "expected"), ("assert.screenshot", "expected"),
             ("assert.object_image", "minimum"), ("assert.object_color", "minimum"), ("assert.color", "minimum")}
 WATCHED = {"exists", "visible", "enabled", "checked", "selected", "wait_visible", "wait_hidden", "wait_exists", "wait_detached"}
+EXACT = {"exists", "not_exists", "visible", "hidden"}
 STIRRING = {"click", "click_if_visible", "click_row", "double_click", "right_click", "middle_click", "hold", "press", "select", "check", "uncheck", "drag", "drag_by", "open", "navigate", "history", "recorded_page",
             "upload", "download", "open_tab", "keyboard", "mouse", "click_text", "type"}
+STILL = ("read", "wait", "exists", "visible", "enabled", "checked", "selected", "find", "compare", "similarity", "screenshot", "highlight", "url", "title", "bounds", "row_count", "media_state", "media_signal", "dialog_text", "color", "ocr")
 WEB_ENGINES = {"web", "object", "assert", "audio", "flow"}
 RESPONSE_LIMIT, STOP_LIMIT, SAVING_LIMIT, GUARD_BEAT, LONGEST_LIST = 20, 3, 120, .25, 1000
 SEALED_ENGINES, LONG_PASSWORD = {"web", "windows"}, 8
@@ -71,10 +74,11 @@ class Runtime:
         if web_session is not None:
             self._engines["web"] = web_session
         self._libraries = {}
+        self.ear, self.audible, self.acted = None, False, time.perf_counter()
         self.more = self.telling = False
         self.soft_failures = []
         self.python_step = None
-        self.names = self.healing = self.include = self.picture_place = None
+        self.names = self.healing = self.renamed = self.include = self.picture_place = None
         self.asked = ""
         self.staying = False
         self.halted = self.resting = lambda: False
@@ -111,8 +115,20 @@ class Runtime:
         if web and web.context is not None and not web.vanished():
             web.finish_downloads(self.checkpoint)
 
+    def listen(self):
+        if self.ear is None:
+            from .hearing import Ear
+            self.ear, self.acted = Ear(), time.perf_counter()
+        return self.ear
+
+    def deafen(self):
+        if self.ear:
+            self.ear.close()
+            self.ear = None
+
     def close(self):
         self.guarded = None
+        self.deafen()
         for engine in reversed(list(self._engines.values())):
             try:
                 getattr(engine, "release", engine.close)()
@@ -133,6 +149,7 @@ class Runtime:
             config = browser_config(config, self.profile)
             if self.headless:
                 config.pop("keep_open", None)
+            config["audible"] = self.audible
             for name in ("quiet_prompts", "decline_cookie_notices"):
                 if key := os.environ.get("RPA_STUDIO_WEB_" + name.upper()):
                     config[name] = key == "1"
@@ -316,9 +333,9 @@ class Runtime:
             raise MissingTarget(tr("Nesnenin sayfasını açarken işlem süresi doldu."))
         return remaining
 
-    def appears(self, target, seconds, wanted=True, **params):
+    def appears(self, target, seconds, wanted=True, *, exact=False, **params):
         try:
-            self.operate("wait_visible" if wanted else "wait_hidden", target, timeout=max(.05, float(seconds)), stay=True, **params)
+            self.operate("wait_visible" if wanted else "wait_hidden", target, timeout=max(.05, float(seconds)), stay=True, exact=exact, **params)
         except Exception as exc:
             if isinstance(exc, (MissingTarget, StillThere)) or type(exc).__name__ == "TimeoutError":
                 return False
@@ -327,7 +344,7 @@ class Runtime:
 
     def decide(self, name, target, params):
         if name == "if_visible":
-            return self.appears(target, params.pop("seconds", 2), params.pop("visible", True), **params)
+            return self.appears(target, params.pop("seconds", 2), params.pop("visible", True), exact=True, **params)
         if name == "if_text":
             wanted, present = str(params["expected"]), params.get("present", True)
             return (wanted in self._until(float(params.get("seconds", 2)), lambda _: self.web.page_text(), lambda text: (wanted in text) == present)) == present
@@ -341,6 +358,13 @@ class Runtime:
             return compared(params["left"], params.get("compare", "equal"), params.get("right", ""))
         if name == "else":
             return True
+        if name == "first":
+            if params.get("missed"):
+                raise MissingTarget(tr("Seçeneklerin hiçbiri yapılamadı. Ekran görüntüsünde hangisinin olması gerektiğine bak, geç geliyorsa bu adımın bekleme süresini artır."))
+            options = params.get("options") or []
+            if any(options):
+                self._until(float(params.get("seconds", 5)), lambda _: any(map(self.offers, filter(None, options))), bool)
+            return options
         if not str(params.get("name") or "x").isidentifier():
             raise ProjectError(tr("Tekrarın adında yalnız harf, rakam ve alt çizgi olabilir: {}", params["name"]))
         return rounds(self.project, name, params)
@@ -372,13 +396,18 @@ class Runtime:
         self.variables.pop(name, None)
         self.variables.update(former)
 
-    def click_if_visible(self, target, *, timeout=None, seconds=2, **params):
+    def click_if_visible(self, target, *, timeout=None, seconds=2, caption="", **params):
         if not self.appears(target, seconds, **params):
+            return False
+        if caption and folded(caption) not in self._until(float(seconds), lambda _: self.caption_of(target), lambda text: folded(caption) in text):
             return False
         self.operate("click", target, timeout=timeout, stay=True, **params)
         return True
 
-    def operate(self, name, target, *, timeout=None, stay=False, **params):
+    def caption_of(self, target):
+        return folded(self.operate("caption" if self.resolve(target)["engine"] == "web" else "read_text", target, stay=True))
+
+    def operate(self, name, target, *, timeout=None, stay=False, exact=False, **params):
         if name == "click_if_visible":
             return self.click_if_visible(target, timeout=timeout, **params)
         definition, stay = self.resolve(target), stay or self.staying
@@ -396,7 +425,7 @@ class Runtime:
         binding = self.web if engine == "web" else self.windows
         if engine == "web":
             binding.spot, binding.reach = definition.get("place"), reach_of(definition).get("reach", [])
-            self.healing = None
+            self.healing, binding.lenient, binding.renamed = None, not exact, None
             params["secret"] = secret_object(definition) if name in {"write", "append"} else None
             params = {key: value for key, value in params.items() if key != "secret" or value}
             stay = stay or name in WATCHED and self.web.context is not None and not self.web.blank()
@@ -428,6 +457,8 @@ class Runtime:
             if engine == "web" and binding.healed:
                 binding.healed, self.healing = False, binding.moved
                 self.warn(tr("Nesnenin sayfadaki yeri değişmiş. Metninden ve adresinden yeniden bulundu."))
+            if engine == "web" and binding.renamed:
+                self.renamed = binding.renamed
             return self.concealed(result)
         except MissingTarget:
             if not definition.get("fallback") or isinstance(params.get("value"), passwords.Sealed):
@@ -517,8 +548,15 @@ class Runtime:
         elif name == "screenshot":
             expected, comparison = percent(expected), "minimum"
             actual = self._until(timeout, lambda _: round(self.compare_images(**params) * 100, 1), lambda score: score >= expected)
-        elif name in {"audio", "web_audio"}:
-            actual = self._audio("signal" if name == "audio" else "web_signal", target, timeout, params)["active"]
+        elif name == "audio" and expected in {"match", "no_match"}:
+            return self._heard(expected == "match", soft, **params)
+        elif name == "audio":
+            heard = self._audio("signal", target, timeout, params)
+            told = tr("Ses var") if heard["active"] else tr("Ses yok") if not heard["source"] else tr("Kısa bir ses var")
+            actual = f"{told} ({heard['source']}, {tr('{} saniye sonra', lasted(heard['after']))})" if heard["source"] else told
+            return self.assertion(actual if heard["active"] == bool(expected) else tr("Ses var") if expected else tr("Ses yok"), actual, soft=soft)
+        elif name == "web_audio":
+            actual = self._audio("web_signal", target, timeout, params)["active"]
         elif name == "object_color":
             return self._object_color(target, timeout, expected, soft, **params)
         elif name == "object_image":
@@ -545,7 +583,7 @@ class Runtime:
                 remaining = max(0.25, deadline - time.monotonic())
                 late = time.monotonic() >= deadline
                 try:
-                    actual = self.operate(operation, target, timeout=remaining, stay=self._standing(), **params)
+                    actual = self.operate(operation, target, timeout=remaining, stay=self._standing(), exact=name in EXACT, **params)
                     if actual is False and name in {"disabled", "checked", "selected"} and not self.operate("exists", target, timeout=remaining):
                         actual = None
                 except MissingTarget:
@@ -685,6 +723,24 @@ class Runtime:
             raise ProjectError("Select a web media object.")
         return self.operate("media_signal", definition, timeout=timeout, **params)
 
+    def _heard(self, wanted, soft, sound, seconds=10, similarity=80, since="acted"):
+        from .hearing import recorded
+        record, voice = recorded(self.project, str(sound))
+        ear, minimum = self.listen(), percent(similarity)
+        if not 1 <= minimum <= 100:
+            raise ValueError(tr("En az benzerlik 1 ile 100 arasında olmalı."))
+        if self.guarded:
+            self.guarded["until"] += voice.length / ear.listener.RATE
+        start = {"now": None, "test": ear.listener.began}.get(since, self.acted)
+        found = ear.hunt(voice, ear.index(start), float(seconds), minimum / 100, self.checkpoint)
+        name, score = record.get("name") or record["key"], int(found["score"] * 100)
+        played, matched = tr("“{}” çaldı", name), found["score"] >= minimum / 100
+        result = tr("{}, benzerlik %{}", played, score) if matched else tr("“{}” çalmadı", name)
+        if matched == wanted:
+            return {"expected": played if wanted else result, "actual": result, "passed": True, "soft": soft}
+        note = tr("“{}” bu sürede çaldı, benzerlik %{}.", name, score) if matched else tr("“{}” çalmadı. En çok benzeyen ses %{}, istenen en az %{}.", name, score, format(minimum, "g")) if found["loud"] else tr("“{}” çalmadı. Bu sürede bilgisayardan hiç ses çıkmadı.", name)
+        return self.assertion(played if wanted else tr("“{}” çalmadı", name), result, soft=soft, note=note)
+
     def compare_images(self, reference, actual=None, region=None):
         from .vision import _bgr, image_agreement, read_image
         origin = _bgr(read_image(self.project.path(reference)))
@@ -714,6 +770,11 @@ class Runtime:
             raise ProjectError(f"Library function not found: {target}")
         return action(*args, **(kwargs or {}))
 
+    def offers(self, option):
+        if "target" in option:
+            return self.visible_now(option["target"])
+        return "web" in self._engines and self.web.context is not None and str(option["text"]) in self.web.page_text()
+
     def visible_now(self, target):
         definition = self.resolve(target)
         engine, locators = definition["engine"], [definition["locator"], *definition.get("alternatives", [])]
@@ -727,6 +788,7 @@ class Runtime:
             url = definition.get("metadata", {}).get("page_url")
             if url and browser_url(self.project, url) != self.web.active().url:
                 return False
+            self.web.lenient = True
             return bool(self.web.perform("visible", locators, timeout=.2, highlight=False))
         except (Cancelled, KeyboardInterrupt):
             raise
@@ -767,6 +829,8 @@ class Runtime:
         timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(measured(timeout))
         if timeout <= 0:
             raise ProjectError("Action timeout must be positive.")
+        if domain in {"web", "object", "vision", "windows"} and not name.startswith(STILL):
+            self.acted = time.perf_counter()
         with self.guarding(domain, timeout, params):
             if name in STIRRING and domain != "assert" and "web" in self._engines and hasattr(self.web, "stir"):
                 self.web.stir()

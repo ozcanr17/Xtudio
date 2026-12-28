@@ -14,12 +14,12 @@ VERSION, UPGRADES = 1, {}
 FOLDERS = {
     "Test Cases": "test_cases", "Test Suites": "test_suites", "Shared Steps": "shared_steps",
     "Web Objects": "objects/web", "Windows Objects": "objects/windows",
-    "Vision Objects": "objects/vision", "Images": "images", "Regions": "regions",
+    "Vision Objects": "objects/vision", "Images": "images", "Regions": "regions", "Sounds": "sounds",
     "Project Libraries": "libraries", "Test Data": "resources/test_data",
     "Variables": "variables", "Configuration": "configuration",
     "Reports": "reports", "Screenshots": "screenshots", "Logs": "logs",
 }
-AUTHORING_FOLDERS = ("test_cases", "shared_steps", "test_suites", "objects", "images", "regions",
+AUTHORING_FOLDERS = ("test_cases", "shared_steps", "test_suites", "objects", "images", "regions", "sounds",
                      "libraries", "variables", "configuration", "resources")
 OUTPUT_FOLDERS = {"downloads", "logs", "reports", "screenshots", "__pycache__", ".git", ".svn"}
 INTERNAL_FOLDERS = {".studio", *OUTPUT_FOLDERS}
@@ -32,7 +32,7 @@ DEFAULTS = {
     "configuration/windows.json": {}, LOCAL_VALUES: {},
 }
 REFERENCE_KEYS = {"target", "targets", "fallback", "region", "cases", "setup", "teardown",
-                  "data", "file", "script", "mask", "alternatives", "path", "library", "destination", "parent", "shared"}
+                  "data", "file", "script", "mask", "alternatives", "path", "library", "destination", "parent", "shared", "sound"}
 LONGEST_NAME, REPLACE_TRIES, REMEMBERED = 80, 12, 20000
 SEEN, WRITTEN = {}, {}
 TOKEN = re.compile(r"\$\{\s*\w[^{}$\n]*}")
@@ -155,6 +155,12 @@ def slug(name):
 def new_step(action="web.open", target="", params=None, **details):
     return {"id": new_id(), "action": action, "target": target, "params": params or {},
             "enabled": True, **details}
+
+
+def other_looks(former, specs):
+    from automation.wording import same_words
+    old, new = ([spec["name"] for spec in group if isinstance(spec, dict) and spec.get("kind") == "role" and spec.get("name")] for group in (former, specs))
+    return bool(old and new) and not any(same_words(one, other) for one in old for other in new)
 
 
 def browser_url(project, url):
@@ -327,7 +333,8 @@ class Project:
             existing = [item.get("locator"), *item.get("alternatives", [])]
             existing_page = item.get("metadata", {}).get("page_url")
             if (engine != "web" or page == existing_page) and any(
-                    candidate in existing for candidate in [locator, *alternatives]):
+                    candidate in existing for candidate in [locator, *alternatives]) and (
+                    locator in existing or not other_looks(existing, [locator, *alternatives])):
                 return relative
             if item.get("key", "").casefold() == key.casefold():
                 raise ProjectError(f"{engine} object already exists: {key}")

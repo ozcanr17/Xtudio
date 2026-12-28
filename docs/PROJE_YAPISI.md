@@ -26,6 +26,7 @@ Bu maddeler `tests/test_project_format.py` ile her sürümde denenir. Test, `tes
 | `configuration/web_catalog.json` | Nesneler ekranındaki ağaç: siteler, sayfalar, gruplar, değişken adları ve sayfa bilgileri |
 | `images/` | Görseller: her görselin resmi ve ayarları (`.json`) |
 | `regions/` | Ekranda aranacak bölgeler |
+| `sounds/` | Bilgisayardan kaydedilen sesler: her sesin `.wav` dosyası ve ayarları (`.json`). Eski projelerde ilk ses kaydedilince oluşur |
 | `variables/` | `variables/global.json` ortak değişkenler, `variables/environments/` ortamlara göre değişkenler |
 | `variables/environments/local.json` | Yalnız bu bilgisayardaki değerler. Proje paylaşılırken sorulmadan eklenmez |
 | `resources/test_data/` | Testlerin okuduğu Excel, CSV, JSON ve TXT dosyaları |

@@ -34,7 +34,7 @@ ACTIONS = {
     "web.title": Action("Read page title"),
     "audio.signal": Action("Measure Windows audio", params=("process", "seconds", "threshold")),
     "audio.web_signal": Action("Measure web media audio", "object", ("seconds", "threshold")),
-    "assert.audio": Action("Assert Windows audio", params=("process", "seconds", "threshold", "expected", "soft")),
+    "assert.audio": Action("Assert Windows audio", params=("process", "seconds", "threshold", "expected", "lasting", "sound", "similarity", "since", "soft")),
     "assert.web_audio": Action("Assert web media audio", "object", ("seconds", "threshold", "expected", "soft")),
     "assert.color": Action("Assert visual color", params=("expected", "region", "tolerance", "minimum", "soft")),
     "vision.color": Action("Read visual color", params=("region",)),
@@ -62,6 +62,7 @@ ACTIONS = {
     "flow.each_row": Action("For each row", params=("file", "name", "on_error"), retryable=False),
     "flow.each_value": Action("For each value", params=("values", "name", "on_error"), retryable=False),
     "flow.repeat": Action("Repeat", params=("count", "name", "on_error"), retryable=False),
+    "flow.first": Action("First that works", params=("seconds", "on_none"), retryable=False),
     "flow.shared": Action("Run shared steps", params=("shared",), retryable=False),
     "runtime.set": Action("Set runtime variable", params=("name", "value")),
     "data.part": Action("Take part of text", params=("text", "how", "mark", "end", "index")),
@@ -92,7 +93,7 @@ ACTIONS = {
     "assert.request": Action("Assert HTTP response content", params=("url", "method", "body", "field", "expected", "headers", "status", "soft"), retryable=False),
 }
 for name, label, parameters, retryable in (
-    ("click", "Click", ("must_change", "held", "at"), False), ("click_if_visible", "Click if visible", ("seconds",), False), ("double_click", "Double click", ("must_change", "held", "at"), False),
+    ("click", "Click", ("must_change", "held", "at"), False), ("click_if_visible", "Click if visible", ("seconds", "caption"), False), ("double_click", "Double click", ("must_change", "held", "at"), False),
     ("right_click", "Right click", ("must_change", "held", "at"), False), ("middle_click", "Middle click", ("must_change", "held", "at"), False), ("hold", "Press and hold", ("seconds",), False), ("open_tab", "Open in new tab", (), False), ("hover", "Hover", (), True),
     ("focus", "Focus", (), True), ("write", "Write", ("value",), False),
     ("append", "Append", ("value",), False), ("clear", "Clear", (), False),

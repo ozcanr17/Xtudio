@@ -8,6 +8,7 @@ from app.projects.project import ProjectError, new_id
 from app.projects.sites import site_of
 from automation.inspection import ascii_key, brief, spoken
 from automation.names import reserved_names
+from automation.wording import both, same_words
 from app.language import tr
 
 VERSION = 2
@@ -18,6 +19,7 @@ HISTORY_LIMIT = 60
 CONTAINERS = {"site": "site", "page": "page", "frame": "frame", "scope": "dialog", "desktop": "window"}
 TRANSIENT = {"token", "page_id", "time", "index", "type", "pressed", "selectedValues", "value"}
 LAYOUT = ("parent", "order", "custom_name")
+SWITCHES, STANDING = {"button", "tab", "menuitem", "switch"}, ("token", "page_id", "visible", "present", "enabled")
 OPTIONAL_VARIABLE = {"site", "group", "frame"}
 LANGUAGES = "tr|en|de|fr|es|it|pt|nl|ru|ar|az|bg|cs|da|el|fa|fi|he|hu|id|ja|ko|no|pl|ro|sk|sv|uk|us|gb|zh"
 LOCALE = re.compile(rf"(?:{LANGUAGES})(?:[-_][a-z]{{2}})?")
@@ -38,11 +40,29 @@ def token_key(entry):
 
 
 def keep_own(entry):
+    if apart := entry.get("apart"):
+        entry["locators"] = [spec for spec in entry.get("locators") or () if spec not in apart] or entry.get("locators")
     for spec in reversed(entry.get("own") or ()):
         if not any(plain_spec(item) == spec for item in entry.get("candidates") or ()):
             entry["candidates"] = [{**spec, "health": {"count": 1, "unique": True}}, *(entry.get("candidates") or ())]
         entry["locators"] = [spec, *(item for item in entry.get("locators") or () if item != spec)]
+    for look in entry.get("also") or ():
+        entry["locators"] = [*(entry.get("locators") or ()), *(item for item in look["locators"] if item not in (entry.get("locators") or ()))]
     return entry
+
+
+def faces(entry):
+    return [fingerprint({**entry, "own": (), "locators": look["locators"]}) for look in entry.get("also") or ()]
+
+
+def renamed(former, entry):
+    old, new = former.get("name") or "", entry.get("name") or ""
+    return entry.get("role") in SWITCHES and bool(old and new) and not same_words(old, new)
+
+
+def switched(former, entry):
+    kept = [spec for spec in former.get("locators") or () if spec.get("parts") or spec.get("kind") in {"id", "testid"}]
+    return renamed(former, entry) and not any(spec in (entry.get("locators") or ()) for spec in kept)
 
 
 def plain_spec(spec):
@@ -231,13 +251,26 @@ class WebCatalog:
         if key in self.deleted and not explicit:
             return None
         self.deleted.discard(key)
+        if tracked and key not in faces(tracked) and switched(tracked, entry):
+            shared = [spec for spec in tracked.get("locators") or () if spec in (entry.get("locators") or ())]
+            for look in (tracked, entry) if shared else ():
+                look["apart"] = [*look.get("apart", ()), *(spec for spec in shared if spec not in look.get("apart", ()))]
+                keep_own(look)
+            tracked.update(seen_visible=True, visible=False, present=False)
+            self._tokens.pop(token, None)
+            tracked = None
         previous = tracked or self._known.get(key)
-        if previous:
+        if previous and key in faces(previous):
+            previous.update({field: entry[field] for field in STANDING if field in entry})
+            entry = previous
+        elif previous:
             old_key, old_token = fingerprint(previous), token_key(previous)
             if old_key != key:
                 self._known.pop(old_key, None)
             if old_token != token:
                 self._tokens.pop(old_token, None)
+            if renamed(previous, entry) and not previous.get("custom_name"):
+                previous["custom_name"] = both([display_name(previous), entry["name"]])
             frozen = {field: previous[field] for field in ("id", "variable", "project_id", *LAYOUT) if field in previous}
             entry["seen_visible"] = bool(entry.get("visible") or previous.get("visible") or previous.get("seen_visible"))
             previous.update(entry)
@@ -466,8 +499,20 @@ class WebCatalog:
         self._index()
         return fresh
 
+    def join(self, nodes, kept):
+        self._remember()
+        looks = [{"name": node.get("name") or "", "locators": [spec for spec in node.get("locators") or () if not spec.get("fragile")][:2] or list(node.get("locators") or ())[:1]}
+                 for node in nodes]
+        title = both([display_name(node) for node in nodes])
+        fresh = {node["id"]: keep_own({**copy.deepcopy(node), "also": [look for place, look in enumerate(looks) if place != index]}) for index, node in enumerate(nodes)}
+        fresh[nodes[0]["id"]]["custom_name"] = title
+        gone = {node["id"] for node in nodes[1:]} - {node["id"] for node in kept}
+        self.items = [fresh.get(item["id"], item) for item in self.items if item["id"] not in gone]
+        self._index()
+        return [item for identifier, item in fresh.items() if identifier not in gone]
+
     def _index(self):
-        self._known = {fingerprint(item): item for item in self.items}
+        self._known = {key: item for item in self.items for key in (*faces(item), fingerprint(item))}
         self._tokens = {token_key(item): item for item in self.items if item.get("token")}
 
     def remove(self, *nodes):

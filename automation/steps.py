@@ -1,15 +1,20 @@
 import math
 from keyword import iskeyword
 
+from app.language import tr
+
 SKIPPED = {"comment"}
+NOT_NOW = tr("Şu an yapılamadı, sıradaki seçeneğe geçildi.")
 WAIT_SECONDS = 5
 CONDITIONS = {"flow.if_visible", "flow.if_text", "flow.if_value", "flow.if_variable"}
 LOOPS = {"flow.each_row": "satir", "flow.each_value": "deger", "flow.repeat": "sira"}
 OTHERWISE = "flow.else"
 SHARED = "flow.shared"
-HEADERS = {*CONDITIONS, *LOOPS, OTHERWISE}
-PLAIN = {*LOOPS, OTHERWISE, "comment"}
-CONDITION_SECONDS = 5
+FIRST = "flow.first"
+HEADERS = {*CONDITIONS, *LOOPS, OTHERWISE, FIRST}
+PLAIN = {*LOOPS, OTHERWISE, FIRST, "comment"}
+CONDITION_SECONDS, OPTION_SECONDS = 5, 2
+ABSENT = {"assert.not_exists", "assert.hidden", "object.wait_hidden", "object.wait_detached"}
 BRIEF = ("object.", "assert.", "vision.")
 
 
@@ -29,7 +34,7 @@ def is_condition(step):
 
 
 def is_header(step):
-    return step.get("action") in HEADERS or is_condition(step)
+    return step.get("action") in HEADERS and not step.get("missed") or is_condition(step)
 
 
 def patience(step, default):
@@ -134,10 +139,22 @@ def running(steps, selection=(), from_step=None):
 
 
 class Walk:
-    __slots__ = ("steps", "active", "rounds", "bound")
+    __slots__ = ("steps", "active", "rounds", "bound", "phase")
 
     def __init__(self, steps, active):
-        self.steps, self.active, self.rounds, self.bound = steps, active, [], {}
+        self.steps, self.active, self.rounds, self.bound, self.phase = steps, active, [], {}, ""
+
+    def step(self, index):
+        step = bounded_wait(self.steps, index)
+        if self.phase == "option":
+            return as_option(step)
+        return {**step, "params": {**(step.get("params") or {}), "missed": True}} if self.phase == "missed" else step
+
+    def ask(self, index, phase):
+        self.phase = phase
+        reply = yield index, True
+        self.phase = ""
+        return reply
 
     @property
     def repeated(self):
@@ -166,6 +183,9 @@ class Walk:
                 if action in LOOPS and not failure:
                     if (yield from self.repeat(step, index, end, output)):
                         return True
+                elif action == FIRST:
+                    if not failure and (yield from self.choose(index, end)):
+                        return True
                 elif is_header(step):
                     former = bool(failure or output)
                     if output and not failure:
@@ -174,6 +194,40 @@ class Walk:
                     else:
                         yield from self.skip(index + 1, end)
             index = end
+        return False
+
+    def choose(self, index, end):
+        row, done, asked = index + 1, False, False
+        while row < end:
+            step, stop, inner = self.steps[row], chain_end(self.steps, row), block_end(self.steps, row)
+            action = step.get("action")
+            if done or row not in self.active or not step.get("enabled", True) or action in SKIPPED:
+                yield from self.skip(row, stop)
+            elif not action or action in PLAIN:
+                done = True
+                if (yield from self.visits(row, stop)):
+                    return True
+            else:
+                asked = True
+                output, failure = yield from self.ask(row, "" if is_condition(step) else "option")
+                if failure == "stop":
+                    return True
+                done = bool(output) and not failure
+                if done and (yield from self.visits(row + 1, inner)):
+                    return True
+                yield from self.skip(inner if done else row + 1, stop if done else inner)
+                if not done and inner < stop:
+                    done = True
+                    if self.steps[inner].get("enabled", True):
+                        _, failure = yield inner, True
+                        if failure == "stop" or (yield from self.visits(inner + 1, stop)):
+                            return True
+                    else:
+                        yield from self.skip(inner, stop)
+            row = stop
+        if asked and not done and (self.steps[index].get("params") or {}).get("on_none") != "next":
+            _, failure = yield from self.ask(index, "missed")
+            return failure == "stop"
         return False
 
     def repeat(self, step, index, end, items):
@@ -316,9 +370,59 @@ def spare_waits(steps):
             and (step.get("params") or {}).get("until_next") and following_target(steps, row)]
 
 
+def as_option(step):
+    timed = str(step.get("action")).startswith(BRIEF) and step.get("timeout") is None
+    return {**step, "condition": True, "option": True, **({"timeout": OPTION_SECONDS} if timed else {})}
+
+
+def probe_of(step):
+    action, params = str(step.get("action") or ""), step.get("params") or {}
+    if action in {"flow.if_text", "web.wait_text", "assert.page_text"}:
+        return {"text": params.get("expected", "")} if params.get("present", True) else None
+    if action in ABSENT or params.get("visible") is False or not step.get("target"):
+        return None
+    return {"target": step["target"]} if action.startswith((*BRIEF, "flow.if_visible")) else None
+
+
+def options_of(steps, index):
+    row, end = index + 1, block_end(steps, index)
+    while row < end:
+        if steps[row].get("enabled", True) and steps[row].get("action") not in SKIPPED:
+            yield row
+        row = chain_end(steps, row)
+
+
+def lowered(steps):
+    index = next((row for row, step in enumerate(steps) if step.get("action") == FIRST), None)
+    if index is None:
+        return list(steps)
+    end, level, result = block_end(steps, index), level_of(steps[index]), []
+    rest, head = steps[end:], steps[index]
+    if not head.get("enabled", True):
+        return [*steps[:index], *lowered(rest)]
+    closed = False
+    for row in options_of(steps, index):
+        step, stop = steps[row], chain_end(steps, row)
+        block = steps[row:stop]
+        if step.get("action") and step["action"] not in PLAIN and not is_condition(step):
+            block = [{**step, "condition": True}, *block[1:]]
+        result += shifted(block, level)
+        if not is_condition(block[0]) or stop != block_end(steps, row):
+            closed = True
+            break
+        level += 1
+        result.append(leveled({"action": OTHERWISE, "params": {}, "enabled": True}, level - 1))
+    if not closed and result:
+        lost = leveled({"action": FIRST, "params": {"missed": True}, "enabled": True, "missed": True}, level)
+        return [*steps[:index], *lowered(result), lost, *lowered(rest)] if (head.get("params") or {}).get("on_none") != "next" else [*steps[:index], *lowered(result[:-1]), *lowered(rest)]
+    return [*steps[:index], *lowered(result), *lowered(rest)]
+
+
 def bounded_wait(steps, index):
     step = steps[index]
     params = step.get("params") or {}
+    if step.get("action") == FIRST:
+        return {**step, "params": {**params, "options": [probe_of(steps[row]) for row in options_of(steps, index)]}}
     if step.get("action") != "runtime.wait" or not params.get("until_next"):
         return step
     target = following_target(steps, index)

@@ -234,7 +234,10 @@ for action, wanted in (("audio.signal", lambda bench, result: result["active"] i
     edge(action, "eşikle aynı ses", params={"seconds": .3, "threshold": .25}, before=sound(.25), wanted=wanted)
 no("audio.signal", "geçersiz eşik", params={"threshold": 2}, before=sound(0), said="")
 edge("audio.signal", "başka programın sesi sayılmaz", params={"seconds": .2, "process": "benim.exe"}, before=sound(.9, programs=[("oteki.exe", [.9])]), wanted=lambda bench, result: result["active"] is False)
-no("assert.audio", "sessiz", params={"seconds": .2}, before=sound(0), said="Bulunan: Hayır")
+no("assert.audio", "sessiz", params={"seconds": .2}, before=sound(0), said="Bulunan: Ses yok")
+yes("assert.audio", "yeterince uzun süren ses", params={"seconds": .6, "lasting": .2}, before=sound(.4), wanted=passes)
+no("assert.audio", "kısa kesilen ses", params={"seconds": .6, "lasting": .5}, before=sound(.4, 0), said="Kısa bir ses var")
+no("assert.audio", "dinlemeden uzun süre", params={"seconds": .2, "lasting": 1}, before=sound(.4), said="dinleme süresinden uzun olamaz")
 edge("assert.audio", "sessiz olması bekleniyor", params={"seconds": .2, "expected": False}, before=sound(0), wanted=passes)
 
 

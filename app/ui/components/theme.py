@@ -239,6 +239,7 @@ def stylesheet(chosen=""):
     QLabel[badge="success"], QLabel[badge="error"], QLabel[badge="muted"], QLabel[badge="running"] {{ padding: 3px 9px; font-weight: {int(WEIGHT)}; }}
     QLabel#caseTitle {{ font-size: {size + 3}px; font-weight: 700; }}
     QPushButton[segment="first"] {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+    QPushButton[segment="middle"] {{ border-radius: 0; }}
     QPushButton[segment="last"] {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
     QPushButton[chip="true"] {{ min-height: {control - 3}px; padding: 0 9px; }}
     QTreeWidget[framed="true"] {{ border: 1px solid {c['line']}; border-radius: 10px; }}

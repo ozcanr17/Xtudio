@@ -3,8 +3,9 @@ from difflib import SequenceMatcher
 
 from .inspection import WebInspector
 from .screen_text import folded
+from .wording import shared, worded
 
-LIMIT, TRIED, SHOWN, ENOUGH = 4000, 12, 3, .6
+LIMIT, TRIED, SHOWN, ENOUGH, BESIDE = 4000, 12, 3, .6, .15
 SCAN = "args => globalThis.__studioInspector.scan(...args)"
 SAME = {"a": "link", "input": "textbox", "textarea": "textbox", "select": "combobox", "img": "image"}
 NAMED = re.compile(r"(?:id|name|placeholder|title|alt|aria-label|data-testid)\s*=\s*[\"']([^\"']{3,})[\"']")
@@ -47,6 +48,30 @@ def score(entry, texts, roles):
     return alike * (1 if same else .75)
 
 
+def places(web, specs):
+    found = set()
+    for spec in filter(lambda item: isinstance(item, dict) and item.get("fragile"), specs):
+        try:
+            locator = web.locator(spec)
+            if locator.count() == 1:
+                found.add(locator.evaluate("el => globalThis.__studioInspector?.objectId(el)", timeout=750))
+        except Exception:
+            continue
+    return found - {None}
+
+
+def lasting(web, specs, entry, name):
+    former = next((spec["name"] for spec in specs if isinstance(spec, dict) and spec.get("kind") == "role" and spec.get("name")), None)
+    base = next((spec for spec in entry["locators"] if spec.get("kind") == "role" and spec.get("name") == name), None)
+    if not (base and (parts := shared(former, name)) and worded(parts).match(former)):
+        return []
+    spec = {**{key: value for key, value in base.items() if key != "name"}, "parts": parts}
+    try:
+        return [spec] if web.locator(spec).filter(visible=True).count() == 1 else []
+    except Exception:
+        return []
+
+
 def similar(web, specs):
     texts, roles = words_of(specs)
     if not texts:
@@ -59,12 +84,13 @@ def similar(web, specs):
                 entries = frame.evaluate(SCAN, [LIMIT, None, False, True, False, False])["entries"]
             except Exception:
                 continue
-            ranked += [(value, entry, scope) for entry in entries if entry.get("visible") and (value := score(entry, texts, roles)) >= ENOUGH]
+            here = places(web, specs)
+            ranked += [(min(1, value + BESIDE * (entry.get("token") in here)), entry, scope) for entry in entries if entry.get("visible") and (value := score(entry, texts, roles)) >= ENOUGH]
         for value, entry, scope in sorted(ranked, key=lambda item: -item[0])[:TRIED]:
             name = " ".join(str(entry.get("name") or entry.get("text") or "").split())[:80]
             if not name or any(name == item["name"] for item in found) or not inspector._resolve(entry, scope)["locators"]:
                 continue
-            found.append({"name": name, "role": entry.get("role") or entry.get("tag"), "locators": entry["locators"][:4], "score": round(value * 100)})
+            found.append({"name": name, "role": entry.get("role") or entry.get("tag"), "locators": [*entry["locators"][:3], *lasting(web, specs, entry, name)], "score": round(value * 100)})
             if len(found) == SHOWN:
                 break
     finally:

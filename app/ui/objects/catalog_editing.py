@@ -120,6 +120,7 @@ class CatalogEditing:
         add(tr("Yeni grup"), self.create_group)
         if len(nodes) > 1:
             add(tr("Seçilenleri grupla"), self.group_chosen)
+            add(tr("Aynı düğme olarak birleştir"), self.join_chosen, self.joinable(nodes))
         add(tr("Yeniden adlandır"), self.navigation.rename_current, single, "F2")
         moving = menu.addMenu(tr("Taşı"))
         moving.setEnabled(bool(nodes))
@@ -191,6 +192,22 @@ class CatalogEditing:
         group = self.catalog.gather([self.catalog.carrier(node) for node in nodes])
         self.catalog_edited(group["id"])
         self.navigation.rename_current()
+
+    def joinable(self, nodes):
+        return self.engine == "web" and 1 < len(nodes) < 5 and not any(self.catalog.is_group(node) or not node.get("locators") for node in nodes) and \
+            len({(node.get("page_url"), node.get("role")) for node in nodes}) == 1
+
+    def join_chosen(self):
+        nodes = self.nodes()
+        if not self.joinable(nodes):
+            return
+        if self.project:
+            self.studio.save_all()
+        used = [node for node in nodes[1:] if self.project and affected_tests(self.project, [node])]
+        fresh = self.catalog.join(nodes, used)
+        self.renew_stored(fresh)
+        self.catalog_edited(fresh[0]["id"])
+        self.status.setText(tr("“{}” artık iki görünümüyle de tanınıyor · Ctrl+Z ile geri al", display_name(fresh[0])))
 
     def dissolve_group(self, group):
         self.catalog.dissolve(group)

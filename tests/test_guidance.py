@@ -30,7 +30,7 @@ class GuidanceTests(unittest.TestCase):
 
     def test_images_flow(self):
         self.check(("Ekrandan al düğmesine bas", "", ""), page="images")
-        self.check(("Listeden bir görsel seç", "", ""), page="images", images=2)
+        self.check(("Listeden birini seç", "", ""), page="images", images=2)
         self.check(("Ekranda ara veya teste ekle", "", ""), page="images", images=2, image=True)
 
     def test_tests_flow(self):

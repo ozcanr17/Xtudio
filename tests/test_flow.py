@@ -7,11 +7,11 @@ from pathlib import Path
 from app.bootstrap import prepare
 prepare()
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
 from test_feedback import StudioCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.projects.draft import StepList
 from app.projects.project import Project, new_id, new_step, read_json
@@ -195,6 +195,38 @@ class FlowPageTests(StudioCase):
         editor = self.studio.open_editor(relative)
         self.app.processEvents()
         return editor
+
+    def rolled(self, bar, goal):
+        for _ in range(400):
+            if bar.value() == goal:
+                return
+            QTest.qWait(20)
+        self.fail(f"{bar.value()} != {goal}")
+
+    def test_a_dragged_step_reaches_the_rows_outside_the_view(self):
+        editor = self.opened(*(new_step("comment", description=f"adım {index}") for index in range(60)))
+        grid = editor.steps.grid
+        bar, height = grid.verticalScrollBar(), grid.viewport().height()
+        self.assertGreater(bar.maximum(), height)
+        event = Mock(source=lambda: grid, position=lambda: QPointF(40, height - 4))
+        grid.source = 0
+        with patch.object(grid, "pointer", return_value=QPoint(40, height // 2)):
+            grid.dragMoveEvent(event)
+            QTest.qWait(80)
+            self.assertEqual(bar.value(), 0)
+        with patch.object(grid, "pointer", return_value=QPoint(40, height - 4)):
+            grid.dragMoveEvent(event)
+            self.rolled(bar, bar.maximum())
+            self.assertGreaterEqual(grid.drop_line, 59)
+        with patch.object(grid, "pointer", return_value=QPoint(40, -200)):
+            grid.dragLeaveEvent(Mock())
+            self.rolled(bar, 0)
+        with patch.object(grid, "pointer", return_value=QPoint(40, height - 4)):
+            grid.dragMoveEvent(event)
+            self.rolled(bar, bar.maximum())
+            grid.dropEvent(event)
+        self.assertFalse(grid.edge.isActive())
+        self.assertGreaterEqual(next(index for index, item in enumerate(editor.steps.steps) if item["description"] == "adım 0"), 58)
 
     def test_a_block_is_filled_from_the_panel_and_folded_by_its_arrow(self):
         editor = self.opened(new_step("flow.if_value", params={"left": "1", "compare": "equal", "right": "1"}), new_step("runtime.wait", params={"seconds": 1}), new_step("comment", description="son"))

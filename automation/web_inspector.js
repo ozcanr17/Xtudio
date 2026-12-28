@@ -529,6 +529,14 @@
         const matches = cache.get(key).get(label) || new Set();
         return {count:matches.size, correct:matches.size === 1 && matches.has(el)};
     }
+    function captioned(el, rootList, cache) {
+        const leaves = [], walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) if (clean(walker.currentNode.data) && !walker.currentNode.parentElement.closest('style,script,[aria-hidden=true]')) leaves.push(clean(walker.currentNode.data));
+        const lead = leaves[0] || '', name = leaves.length > 1 && !mixedName(el) ? spokenName(el) : '';
+        if (!/\p{L}{2}/u.test(lead) || /\d/.test(lead) || lead.length > 60 || !name.startsWith(lead + ' ')) return null;
+        const alike = rootList.flatMap(root => Array.from(root.querySelectorAll(shapes.tab))).filter(node => spokenName(node).startsWith(lead + ' '));
+        return alike.length === 1 && alike[0] === el ? {kind:'role', value:'tab', parts:[lead, null], shape:shapes.tab, _local:{count:1, correct:true}} : null;
+    }
     const untouched = node => ['::before', '::after'].every(part => ['none', 'normal', '""'].includes(getComputedStyle(node, part).content));
     function plainlyNamed(el, name) {
         if (el.getAttribute('aria-labelledby') || el.matches('summary,[list]')) return false;
@@ -685,6 +693,8 @@
                 target.push({kind:'css', value:path, fragile:true, _local:path.includes('>>') && !immediate ? null
                     : {count:1, correct:true}});
         }
+        const caption = role === 'tab' && !sensitive && captioned(el, rootList, cache);
+        if (caption) target.push(caption);
         const bounds = geometry?.bounds || el.getBoundingClientRect();
         for (const spec of target) {
             if (spec.fragile) {

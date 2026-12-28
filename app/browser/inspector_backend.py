@@ -41,6 +41,8 @@ class InspectorWorker:
         self.cancelled = threading.Event()
 
     def close_replay(self):
+        if self.replay_runtime:
+            self.replay_runtime.deafen()
         try:
             if self.replay_browser:
                 self.replay_browser.close()
@@ -61,6 +63,8 @@ class InspectorWorker:
         ready = self.prepare_replay(payload)
         self.replay_runtime.checkpoint = self.replay_runtime.web.checkpoint = self.check
         self.replay_runtime.halted = self.cancelled.is_set
+        if payload.get("matched"):
+            self.replay_runtime.listen()
         return ready
 
     def prepare_replay(self, payload):
@@ -80,7 +84,7 @@ class InspectorWorker:
                 active.config["highlight"], active.visiting = True, True
                 self.replay_runtime = Runtime(project, web_session=active)
                 return tr("Hazır")
-            play = Web(headless=headless, timeout=6, config={"highlight": True, **session, "keep_open": ""})
+            play = Web(headless=headless, timeout=6, config={"highlight": True, **session, "keep_open": "", "audible": payload.get("audible", False)})
             if not self.share_browser(active, play):
                 if self.web:
                     self.web.close()

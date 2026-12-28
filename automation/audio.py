@@ -1,7 +1,11 @@
+import os
 import sys
 import time
 
+from app.language import tr
 from .errors import ComputerError
+
+DIP = .3
 
 WEB_SIGNAL = """async (media, [duration, threshold]) => {
     if (!(media instanceof HTMLMediaElement) || typeof media.captureStream !== 'function')
@@ -56,13 +60,30 @@ def web_signal(locator, *, seconds=2, threshold=0.01, timeout=10):
     return result
 
 
-def measure(*, process=None, seconds=2, threshold=0.01, checkpoint=lambda: None):
+def loudest(utilities, meter):
+    best, name = 0.0, ""
+    for session in utilities.GetAllSessions():
+        try:
+            if session.ProcessId == os.getpid():
+                continue
+            peak = float(session._ctl.QueryInterface(meter).GetPeakValue())
+            if peak > best:
+                best, name = peak, session.Process.name() if session.Process else "Windows"
+        except Exception:
+            continue
+    return name
+
+
+def measure(*, process=None, seconds=2, threshold=0.01, lasting=0, checkpoint=lambda: None):
     if sys.platform != "win32":
         raise ComputerError("Audio endpoint measurement requires Windows.")
     from comtypes import COMError
     from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
 
     seconds, threshold = _settings(seconds, threshold)
+    lasting = float(lasting or 0)
+    if not 0 <= lasting <= seconds:
+        raise ValueError(tr("“En az kaç saniye sürsün?” dinleme süresinden uzun olamaz."))
     try:
         device = AudioUtilities.GetSpeakers()
         if device is None:
@@ -71,7 +92,8 @@ def measure(*, process=None, seconds=2, threshold=0.01, checkpoint=lambda: None)
     except COMError as exc:
         raise ComputerError("Windows has no accessible default render endpoint.") from exc
     deadline, refresh = time.monotonic() + seconds, 0
-    peak, observed, meters = 0.0, set(), []
+    peak, observed, meters, began = 0.0, set(), [], time.monotonic()
+    source, rising, latest, held = "", None, 0, False
     while True:
         now = time.monotonic()
         checkpoint()
@@ -93,13 +115,19 @@ def measure(*, process=None, seconds=2, threshold=0.01, checkpoint=lambda: None)
                     if type(exc).__name__ not in {"NoSuchProcess", "AccessDenied", "ZombieProcess"}:
                         raise
             refresh = now + 0.25
+        level = 0.0
         for meter in meters:
             try:
-                peak = max(peak, float(meter.GetPeakValue()))
+                level = max(level, float(meter.GetPeakValue()))
             except COMError:
                 continue
-        if peak >= threshold or now >= deadline:
+        peak = max(peak, level)
+        if level >= threshold:
+            if rising is None or now - latest > DIP:
+                rising, source = now, source or str(process or loudest(AudioUtilities, IAudioMeterInformation))
+            latest, held = now, now - rising >= lasting
+        if held or now >= deadline:
             break
         time.sleep(min(0.035, max(0, deadline - now)))
-    return {"active": peak >= threshold, "peak": peak, "threshold": threshold,
+    return {"active": held, "peak": peak, "threshold": threshold, "source": source, "after": round(rising - began, 2) if rising else None,
             "endpoint": device.FriendlyName, "process": process, "sessions": sorted(observed)}

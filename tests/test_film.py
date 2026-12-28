@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -67,6 +68,21 @@ class FilmCase(unittest.TestCase):
 
     def leftovers(self):
         return [path.name for path in self.project.path("screenshots").rglob("*") if path.is_file() and path.suffix == ".mp4"]
+
+
+class LibraryPathTests(FilmCase):
+    def test_loading_opencv_for_the_film_does_not_lose_the_library_folder(self):
+        slow = self.project.root.parent / "yavas"
+        slow.mkdir()
+        (slow / "cv2.py").write_text("import sys, time\nkept = list(sys.path)\ntime.sleep(.6)\nsys.path = kept\n", encoding="utf-8")
+        relative = self.project.create_case("Kod", "python")
+        script = json.loads(self.project.path(relative).read_text(encoding="utf-8"))["script"]
+        self.project.path(script).write_text("import time\nfrom automation import log\ntime.sleep(1)\nimport yardim\nlog(yardim.SOZ)\n", encoding="utf-8")
+        self.project.path("libraries/yardim.py").write_text("SOZ = 'selam'\n", encoding="utf-8")
+        with patch.dict(sys.modules), patch.object(sys, "path", [str(slow), *sys.path]), patch.object(film.Film, "_work", lambda _: __import__("cv2")):
+            sys.modules.pop("cv2")
+            report, _ = Runner(self.project, headless=True, emit=self.events.append).run(cases=[relative])
+        self.assertEqual(report["status"], "PASS", report["cases"][0].get("message"))
 
 
 WAIT = {"id": "bekle", "action": "runtime.wait", "params": {"seconds": 2}}

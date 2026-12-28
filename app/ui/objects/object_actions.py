@@ -13,7 +13,7 @@ from automation.errors import difference
 from app.language import tr
 from app.ui.components.widgets import text_value
 
-TRANSIENT = {"candidates", "locators", "token", "page_id", "value", "type", "pressed", "selected", "checked",
+TRANSIENT = {"also", "candidates", "locators", "token", "page_id", "value", "type", "pressed", "selected", "checked",
              "parent", "order", "custom_name", "variable", "own", "draft", "project_id", "seen_visible"}
 
 

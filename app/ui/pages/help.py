@@ -28,11 +28,12 @@ TOPICS = (
         ("site", tr("Site taranamıyorsa"), tr("Ağaçta sayfayı veya siteyi seç, Bilgiler sekmesine bak. Neyle yazıldığı ve nesnelerin neden görünmediği orada yazar. Bilgileri kopyala düğmesiyle geliştiriciye gönderebilirsin.")),
         ("link", tr("Seçici sekmesi"), tr("Nesnenin sayfadaki adresini gösterir. Bir adım nesneyi bulamıyorsa buradan başka bir seçici deneyebilir veya kendi seçicini yazabilirsin."))),
      tr("Windows uygulamaları için hedef türünü Windows penceresi yap.")),
-    ("image", tr("Görseller"), tr("Seçici ile bulunamayan yerlerde Xtudio ekrana bakar ve verdiğin görüntüyü arar."), "images", (
+    ("image", tr("Depo"), tr("Ekrandan aldığın görseller ve bölgeler ile bilgisayardan kaydettiğin sesler burada durur."), "images", (
         ("capture", tr("Ekrandan al"), tr("Aranacak yeri sürükleyerek çerçevele. İstersen tıklanacak noktayı seç, sonra Enter ile kaydet.")),
         ("target", tr("Tıklama noktası"), tr("Normalde görselin ortasına tıklanır. Örneğin bir etiketin sağındaki kutuya tıklamak için noktayı dışarı taşıyabilirsin.")),
         ("check", tr("Eşleşme yüzdesi"), tr("Başlangıçta %95. Bulunamıyorsa biraz düşür, yanlış yeri buluyorsa yükselt. Ekranda ara ile hemen deneyebilirsin.")),
-        ("region", tr("Bölge"), tr("Aramayı ekranın bir kısmıyla sınırlar. Statik bölge ekranda sabit kalır, dinamik bölge seçtiğin pencereyle birlikte taşınır."))),
+        ("region", tr("Bölge"), tr("Aramayı ekranın bir kısmıyla sınırlar. Statik bölge ekranda sabit kalır, dinamik bölge seçtiğin pencereyle birlikte taşınır.")),
+        ("audio", tr("Ses"), tr("Ses kaydet düğmesine bas, sesi çal ve bitir. Testte Windows sesini kontrol et adımı aynı ses çaldı mı diye bakar. Mikrofon dinlenmez."))),
      tr("Küçük ve ayırt edici bir parça seç. Değişen yazıları ve boş arka planı çerçevenin dışında bırak.")),
     ("recording", tr("Kayıt"), tr("Tarayıcıda yaptıkların adım adım yazılır. Taslak proje olmadan da saklanır."), "recording", (
         ("record", tr("Kaydet"), tr("Kayıt sürerken yaptığın her işlem listeye eklenir. Şifreler kaydedilmez.")),

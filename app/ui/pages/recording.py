@@ -11,9 +11,10 @@ from app.projects.draft import Draft
 from app.projects.image_links import stamp
 from app.projects.project import set_aside, write_text
 from app.browser.web_recording import python_script
+from automation.hearing import listening
 from automation.messages import explain
 from automation.survival import pointless, worth_going_on
-from automation.steps import Walk, bounded_wait, following_target, idle, is_condition, merged_status, orphans, running, settled
+from automation.steps import NOT_NOW, Walk, following_target, idle, is_condition, merged_status, orphans, running, settled
 from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
 from app.ui.objects.object_panel import line
@@ -552,7 +553,8 @@ class RecordingPage(StepCommands, QWidget):
         self.refresh()
         browser = next((step.get("params", {}).get("browser") for step in self.snapshot
                         if step["action"] == "web.open"), None)
-        inspector.send("replay_begin", {"project": str(self.studio.project.root) if self.studio.project else "",
+        audible, matched = listening(self.studio.project, {"steps": self.snapshot}) if self.studio.project else (False, False)
+        inspector.send("replay_begin", {"audible": audible, "matched": matched, "project": str(self.studio.project.root) if self.studio.project else "",
                                        "browser": browser or inspector.browser.currentData(),
                                        "session": browser_session_options(self.studio, "taslak")})
         inspector.update_buttons()
@@ -574,7 +576,8 @@ class RecordingPage(StepCommands, QWidget):
                            tr("Taslak {}. adımda bitti, sonraki adımlar çalışmadı.", self.index) if early else tr("Taslak başarıyla çalıştı."))
             return
         row, live = self.upcoming
-        step, self.broken = bounded_wait(self.snapshot, row), False
+        step, self.broken = self.walk.step(row), False
+        self.option = bool(step.get("option"))
         if live and step.get("breakpoint") and not resumed:
             self.index, self.paused = row, True
             self.refresh(row)
@@ -634,13 +637,15 @@ class RecordingPage(StepCommands, QWidget):
             return
         self.wait_end = self.wait_target = None
         step = self.snapshot[self.index - 1]
-        if is_condition(step):
+        if is_condition(step) or self.option:
             output = output["met"] if isinstance(output, dict) and "met" in output else output is not False
-        self.settle_result(step, ("met" if output else "unmet") if is_condition(step) else "passed")
-        if step.get("store") and not is_condition(step):
+        self.settle_result(step, ("passed" if output else "skipped") if self.option else ("met" if output else "unmet") if is_condition(step) else "passed")
+        if self.option and not output:
+            self.raw[step["id"]] = NOT_NOW
+        if step.get("store") and not is_condition(step) and not self.option:
             self.reads[step["id"]] = output
         self.times[step["id"]] = time.monotonic() - self.step_started
-        self.reply, self.ended = (output, ""), bool(step.get("finish"))
+        self.reply, self.ended = (output, ""), bool(step.get("finish")) and (bool(output) or not self.option)
         self.collect_shot(step)
         self.refresh(self.index - 1)
         self.timer.start(0)

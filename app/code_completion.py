@@ -2,7 +2,7 @@ import re
 
 from automation.inspection import ascii_key
 from automation.operations import free_operations, object_operations, registry, type_label
-from automation.steps import LOOPS, OTHERWISE
+from automation.steps import FIRST, LOOPS, OTHERWISE
 from automation.script import HEADER_NAMES, NOTE, PAGE_OPEN, field_literal, literal
 from app.language import tr
 
@@ -61,7 +61,7 @@ def open_call(line):
 
 def headed(operation, text):
     action = next(iter(operation.actions.values()))
-    return text if operation.name not in HEADER_NAMES else f"for {LOOPS[action]} in {text}:" if action in LOOPS else f"if {text}:"
+    return text if operation.name not in HEADER_NAMES else f"for {LOOPS[action]} in {text}:" if action in LOOPS else f"with {text}:" if action == FIRST else f"if {text}:"
 
 
 def ranked(items, wanted):

@@ -18,7 +18,7 @@ from automation import passwords
 from automation.script import NOTE
 from automation.flow import assigned, offered
 from automation.inspection import ascii_key
-from automation.steps import CONDITIONS, HEADERS, LOOPS, OTHERWISE, PLAIN, block_end, chain_end, is_condition, is_header, level_of, nested, patience, reach_of, wait_params
+from automation.steps import CONDITIONS, FIRST, HEADERS, LOOPS, OTHERWISE, PLAIN, block_end, chain_end, is_condition, is_header, level_of, nested, options_of, patience, reach_of, wait_params
 from app.browser.web_recording import repaired
 from app.language import alphabetic, folded, tr
 from app.ui.components.delegates import RowTree, TreeDelegate
@@ -202,7 +202,7 @@ class StepPanel(QFrame):
         shown.setSpacing(4)
         shown.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignLeft)
         self.image_btn = button(tr("Görsel ayarları"), lambda: self.settings_requested.emit(self.choice.target), quiet=True, glyph="settings")
-        self.image_btn.setToolTip(tr("Görünen adı, tıklama noktasını ve eşleşme yüzdesini Görseller ekranında değiştir."))
+        self.image_btn.setToolTip(tr("Görünen adı, tıklama noktasını ve eşleşme yüzdesini Depo ekranında değiştir."))
         content.addLayout(shown)
         self.drop_btn = button("", self.clear_step, quiet=True, glyph="close")
         self.drop_btn.setToolTip(tr("Adımı boşaltır, bütün işlemler yeniden seçilebilir. Vazgeç dersen eski hâline döner."))
@@ -427,13 +427,16 @@ class StepPanel(QFrame):
         steps[row] = {**self.step, "level": level_of(steps[row])}
         end = block_end(steps, row)
         size, others = end - row - 1, chain_end(steps, row) - end - 1
-        self.block_title.setText(tr("Eğer olursa") if condition else tr("Eğer değilse") if action == OTHERWISE else tr("Her turda"))
-        self.inside_btn.setText(tr("Buraya adım ekle"))
+        self.block_title.setText(tr("Eğer olursa") if condition else tr("Eğer değilse") if action == OTHERWISE else tr("Seçenekler") if action == FIRST else tr("Her turda"))
+        self.inside_btn.setText(tr("Seçenek ekle") if action == FIRST else tr("Buraya adım ekle"))
         if condition:
             text = tr("Koşul sağlanırsa {} adım çalışır.", size) if size else tr("Henüz adım yok. Koşul sağlanınca yapılacakları ekle.")
             self.else_note.setText(tr("Koşul sağlanmazsa {} adım çalışır.", others) if others > 0 else tr("Adım eklemezsen test durmaz, koşulun altındaki adımdan sürer."))
         elif action == OTHERWISE:
             text = tr("Koşul sağlanmazsa {} adım çalışır.", size) if size else tr("Şu an içi boş. Koşul sağlanmazsa çalışacak adımları buraya ekle.")
+        elif action == FIRST:
+            count = len(list(options_of(steps, row)))
+            text = tr("{} seçenek var. Yukarıdan aşağı denenir, ilk yapılabilen yapılır, kalanlar atlanır.", count) if count else tr("Şu an içi boş. Aralarından biri yapılacak adımları buraya ekle.")
         else:
             text = tr("Her turda {} adım çalışır.", size) if size else tr("Şu an içi boş. Tekrarlanacak adımları buraya ekle.")
         self.block_note.setText(text)
@@ -832,7 +835,7 @@ class StepPanel(QFrame):
         if operation:
             self.operations.setdefault(operation.name, operation)
         if self.when:
-            fitting = {name: item for name, item in self.operations.items() if item is operation or not set(item.actions.values()) & {*LOOPS, OTHERWISE}}
+            fitting = {name: item for name, item in self.operations.items() if item is operation or not set(item.actions.values()) & {*LOOPS, OTHERWISE, FIRST}}
             first = [fitting[name] for name in ASKED if name in fitting and (self.browsing or set(fitting[name].actions.values()) & CONDITIONS)]
             self.operations = {item.name: item for item in (*first, *fitting.values())}
             frequent = first if self.browsing else [*first, *(item for item in frequent if item not in first)]

@@ -6,10 +6,12 @@ from PySide6.QtWidgets import QFileDialog, QLineEdit
 
 from app.projects.image_store import is_dynamic, open_windows, region_source, save_region, usages
 from app.projects.project import read_json
+from app.projects.sound_store import SOUNDS, replace_sound, save_sound
 from app.language import tr
 from app.ui.components.path_field import FILTERS
 from app.ui.components.screen_overlay import choose_area, choose_pattern
 from app.ui.components.sheet import Sheet
+from app.ui.components.sound_view import RecordSheet
 from app.ui.components.widgets import button, combo, muted
 from automation.windows import Windows
 
@@ -78,7 +80,24 @@ class Captures:
             chosen[1].save(path)
             return self.stored_image(path, name or self.free_name("images", "image_{}"), chosen[2], key)
 
+    def record_sound(self):
+        sheet = self.call(lambda: RecordSheet(self))
+        return self.call(sheet.record) if sheet else None
+
+    def take_sound(self):
+        samples = self.record_sound() if self.ensure_project_for_objects() else None
+        if samples is None:
+            return None
+        name = self.free_name(SOUNDS, "ses_{}")
+        relative = self.call(lambda: save_sound(self.project, name, samples))
+        if relative:
+            self.refresh_project()
+        return (relative, name) if relative else None
+
     def retake(self, relative, record):
+        if relative.startswith(f"{SOUNDS}/"):
+            samples = self.record_sound()
+            return samples is not None and self.call(lambda: replace_sound(self.project, relative, record, samples) or True)
         if is_dynamic(record):
             source = self.window_region(record)
             kept = {key: value for key, value in record.items() if key not in {"type", "window", "exact", "rect", "monitor_area"}}
@@ -136,7 +155,7 @@ class Captures:
             self.show_resource(relative)
 
     def show_resource(self, relative):
-        if relative.split("/")[0] not in ("images", "regions"):
+        if relative.split("/")[0] not in ("images", "regions", SOUNDS):
             self.open_editor(relative)
             return
         self.images_page.show_record(relative)
@@ -162,6 +181,10 @@ class Captures:
             return None
         frame, rect = self.call(target.frame), area[0]
         return region_source((rect[0] - frame.x, rect[1] - frame.y, *rect[2:]), **source) if frame else None
+
+    def new_sound(self):
+        if chosen := self.take_sound():
+            self.show_resource(chosen[0])
 
     def new_region(self):
         source = self.ensure_project_for_objects() and self.window_region()

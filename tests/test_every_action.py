@@ -283,6 +283,11 @@ class EveryActionTests(unittest.TestCase):
 
         self.assertTrue(do("gorunuyorsa", "#dugme"))
         self.assertTrue(do("sayfada_yazi_varsa", yazi="Hoş geldin"))
+        self.done.add("flow.first")
+        choices = [{"target": {"engine": "web", "locator": {"kind": "css", "value": "#yok"}}}, {"text": "Hoş geldin"}]
+        self.assertEqual(self.runtime.action("flow.first", params={"seconds": 1, "options": choices}), choices)
+        with self.assertRaises(AutomationError):
+            self.runtime.action("flow.first", params={"seconds": 0, "options": choices[:1], "missed": True})
         do("tarayiciyi_kapat")
         self.assertIsNone(self.runtime.web.context)
 

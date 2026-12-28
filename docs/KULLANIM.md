@@ -8,6 +8,15 @@
 4. Ağaçta bir siteyi, sayfayı veya grubu yeniden adlandırınca alttaki değişken adlarının öneki ve kodlar da değişir. Site düğümüne isterseniz bir değişken adı verebilirsiniz; boşsa önek eklenmez.
 5. **Seçici ve teknik özellikler** bölümünde seçiciyi doğrulayın. Birden çok nesne eşleşirse işlem durur.
 
+### Yazısı değişen düğme ve sekmeler
+
+- **Yalnız sayısı değişiyorsa** (`Oturum süresi 3 dakika` → `6 dakika`, `Sepet (2)` → `Sepet (7)`) bir şey yapmanız gerekmez. Nesne yeni yazısıyla da bulunur, sonuç ayrıntısında eski ve yeni yazı görünür. Sayfada aynı kalıba uyan birden çok nesne varsa veya yazı `Sayfa 3` gibi bir sıra numarasıysa tahmin yapılmaz.
+- **Sekmenin yanındaki değer değişiyorsa** (`Dil Türkçe` → `Dil English`) sekme sabit kalan bölümünden bulunur.
+- **Yazısı tersine dönüyorsa** (`Paneli göster` ↔ `Paneli gizle`) iki hâlini de ayrı ayrı alabilirsiniz: ilkini tarayın, düğmeye basın, yeniden tarayın. İkincisi yeni nesne olur, ilki ve onu kullanan adımlar değişmez. Düğmenin sabit bir kimliği varsa tek nesne kalır ve adı `Paneli gizle / göster` olur; iki hâlinde de çalışır.
+- **Hangi hâlde olursa olsun basılsın** istiyorsanız iki nesneyi Ctrl ile seçip sağ tıkta **Aynı düğme olarak birleştir** deyin.
+- **Panel mutlaka açık olsun** istiyorsanız **Görünürse tıkla** kullanın ve **Yalnız üzerinde şu yazı varken** alanına `göster` yazın. Panel zaten açıksa adım tıklamadan geçer.
+- Adım yine de nesneyi bulamazsa sonuç ayrıntısı benzerini önerir. **Bunu kullan** dediğinizde nesne iki yazısıyla da tanınır.
+
 ### Site taranamıyorsa
 
 Her taramada sayfanın teknik bilgileri de toplanır. Ağaçta sayfayı veya siteyi seçip **Bilgiler** sekmesini açın:
@@ -32,6 +41,8 @@ Kayıt sürerken tarayıcı penceresi kapatılırsa kayıt biter ve son adıma *
 Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
 
 İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için adımı seçip çubuktaki **bayrak** düğmesine basın, kaldırmak için yine aynı düğmeye basın; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
+
+**İlk uygun olanı yap** adımı, içindeki seçenekleri yukarıdan aşağı dener: ilk yapılabileni yapar, kalanları atlar ve teste devam eder. Eklemek için adımları seçip sağ tıkta **Seçilenlerden ilk uygun olanı yap** deyin veya **Aksiyon ekle**, **Koşul** bölümünü açın. Seçeneklerden biri görünene kadar en çok yazdığınız süre beklenir. Hiçbiri yapılamazsa adım hata verir; isterseniz hata vermeden geçer. Bir seçenek birden çok adımdan oluşacaksa seçenek olarak bir koşul ekleyip adımları onun içine koyun.
 
 **Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve aksiyon ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
 
@@ -64,7 +75,9 @@ Soldaki listede **Test setleri**, **Testler** ve **Ortak adımlar** başlıklar�
 
 Test listesinde birkaç test seçip sağ tıklayın ve **Seçilenlerden set oluştur** deyin. Set ekranında testler sürüklenerek sıralanır, tıklanınca adımları açılır, çift tıklanınca testin kendisi açılır. Çalışırken biten test sayısı, süre ve şu anki adım görünür. **Ayarlar** sekmesinde tekrar sayısı, ortam ve ilk hatada durma seçilir.
 
-## Görsel ve bölge alma
+## Depo: görsel, bölge ve ses
+
+Ekrandan aldığınız **görseller** ve **bölgeler** ile bilgisayardan kaydettiğiniz **sesler** Depo ekranındadır. Üstteki üç düğme aralarında geçiş yapar; hepsi buradan denenir, yeniden adlandırılır, teste eklenir ve silinir.
 
 Sol tuşla sürükleyerek alanı çizin. **Sağ tık** tıklanacak noktayı belirler, seçimin **dışına** sürüklemek yeniden seçer, **Enter** veya **Boşluk** kaydeder, **Esc** vazgeçer. Görselin koddaki adı projeden gelir: `magaza.image_1`. Eski `gorseller.` ile başlayan kod çalışmaya devam eder.
 
@@ -132,6 +145,26 @@ Xtudio tek koyu temayla çalışır. Yazı tipi ve yazı boyutu (10–18, normal
 - Anahtarları adıma yazmayın. Windows’ta bir ortam değişkeni oluşturup başlıkta `Authorization: Bearer ${env:API_KEY}` yazın; değer raporda ve günlükte görünmez. Kayıtlı parolalar servislere gönderilmez.
 
 ## Ses, renk ve video
+
+**Belirli bir sesin çalıp çalmadığını kontrol etmek:**
+
+1. **Depo → Sesler → Ses kaydet** düğmesine basın. Yalnız bilgisayardan çıkan ses kaydedilir, mikrofon dinlenmez.
+2. Beklediğiniz sesi çalın ve **Bitir** düğmesine basın. Kayıt en çok 5 dakika sürer. Baştaki ve sondaki sessizlik kendiliğinden dışarıda bırakılır; aranacak bölümü iki çizgiyi sürükleyerek değiştirebilirsiniz.
+3. **Dinlemeyi başlat** ile denemek için sesi yeniden çalın; kayda yüzde kaç benzediği yazar.
+4. **Teste ekle** düğmesine basın. Aynı şey adım panelinde **Windows sesini kontrol et → Kaydettiğim ses çaldı** ile de yapılır, ses oradan da kaydedilebilir.
+
+| Ayar | Ne işe yarar |
+|---|---|
+| Beklenen ses | Herhangi bir ses var, hiç ses yok, kaydettiğim ses çaldı, kaydettiğim ses çalmadı |
+| En çok kaç saniye beklensin? | Ses bu sürede başlamalıdır. Çalar çalmaz adım geçer |
+| En az benzerlik | Başlangıçta %80. Benzer sesler karışıyorsa artırın, üstüne başka ses biniyorsa azaltın |
+| Ne zamandan beri? | **Son işlemden beri**: tıklamadan hemen sonra çalıp biten kısa ses de sayılır. **Bu adım başlayınca** yalnız sonrasını, **Testin başından beri** bütün testi (en çok son 10 dakikayı) sayar |
+| En az kaç saniye sürsün? | Yalnız **Herhangi bir ses var** için. Boşsa bir anlık ses, örneğin bir bildirim de yeter |
+
+- Adımın sonucunda sesin hangi uygulamadan ve kaç saniye sonra geldiği yazar. Adım beklediğinizden erken geçiyorsa buraya bakın.
+- Bilgisayarda çalan her şey birlikte dinlenir. O sırada çok daha yüksek bir müzik veya video çalıyorsa aranan ses bulunamayabilir; test çalışırken diğer sesleri kapatın.
+- Ses düzeyi önemli değildir; kısık çalan aynı ses de tanınır. Hızı veya tonu değiştirilmiş ses tanınmaz.
+- Tarayıcı gizli çalışırken de sesi duyulur; ses kontrolü olmayan gizli testler sessiz kalır.
 
 Adım panelinde **Windows sesini ölç** seçin. `process` boşsa varsayılan ses uç noktası, doluysa PID veya `chrome.exe` gibi süreç adı ölçülür. `seconds` gözlem süresini, `threshold` 0–1 arası minimum PCM tepe seviyesini belirler. **Windows sesini doğrula** aynı ölçümü beklenen aktif/sessiz durum ile karşılaştırır.
 

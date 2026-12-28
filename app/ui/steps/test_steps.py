@@ -210,7 +210,7 @@ class StepsView(StepCommands, QWidget):
             self.notify(str(exc), step["id"])
             return
         self.refresh()
-        self.notify(tr("Nesnenin yeni yeri kaydedildi. Eskisi yedek olarak duruyor."), step["id"])
+        self.notify(tr("Nesne güncellendi. Eski görünümüyle de tanınır.") if more else tr("Nesnenin yeni yeri kaydedildi. Eskisi yedek olarak duruyor."), step["id"])
 
     def refresh(self, current=None):
         if current is None:

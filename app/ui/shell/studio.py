@@ -349,7 +349,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
             mode=inspector.mode, selected=bool(entry), images=self.images_page.list.count(), image=self.images_page.record is not None,
             results=len(self.results_page.records), result=self.results_page.record is not None, empty=len(shown.empty_steps()) if shown else 0, failed=bool(draft.notes),
             outcome=(getattr(editor, "outcome", None) or {}).get("status", "") if page == "tests" else "",
-            draft=len(draft.steps), moved=draft.afresh, replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
+            shelf=self.images_page.folder, draft=len(draft.steps), moved=draft.afresh, replaying=draft.running, paused=self.is_running() and self.run_state == "PAUSED",
             test=self.display_title(editor) if isinstance(editor, (CaseEditor, SuiteEditor)) else "",
             steps=len(steps), runnable=runnable, running=self.is_running(), finished=bool(getattr(editor, "outcome", None) or getattr(editor, "outcomes", None)),
             planning=isinstance(editor, ScheduleEditor), planned=isinstance(editor, ScheduleEditor) and editor.plan() is not None,
@@ -651,7 +651,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         project.addAction(self.component_library_action)
         tools.addAction(capture)
         for label, callback in ((tr("Ekran bölgesi seç"), lambda: self.capture_image(True)),
-                                (tr("Yeni dinamik bölge"), self.new_region), (tr("Görsel içe aktar"), self.import_image)):
+                                (tr("Yeni dinamik bölge"), self.new_region), (tr("Görsel içe aktar"), self.import_image), (tr("Bilgisayarın sesini kaydet"), self.new_sound)):
             tools.addAction(self.action(label, callback, group=self.project_actions))
         tools.addSeparator()
         tools.addAction(self.action(tr("Kayıtlı öğeleri doğrula"), self.validate_objects, group=self.project_actions))
@@ -664,7 +664,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         help.addAction(self.action(tr("Tanılama"), self.diagnostics))
         help.addAction(self.action(tr("Günlük ve hata raporları klasörü"), lambda: self.open_external(work_folder("logs"))))
         self.caption = WindowCaption(self, file, self.open_settings, (
-            (tr("Nesneler"), "objects"), (tr("Görseller"), "image"), (tr("Kayıt"), "recording"), (tr("Testler"), "tests"), (tr("Koşum"), "results")))
+            (tr("Nesneler"), "objects"), (tr("Depo"), "image"), (tr("Kayıt"), "recording"), (tr("Testler"), "tests"), (tr("Koşum"), "results")))
 
     def apply_theme(self, font=None):
         application = QApplication.instance()
@@ -1053,7 +1053,7 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
     def open_item(self, item):
         relative = item.data(0, ROLE)
         if relative and self.project.path(relative).is_file():
-            if relative.startswith(("images/", "regions/")) and relative.endswith(".json"):
+            if relative.startswith(("images/", "regions/", "sounds/")) and relative.endswith(".json"):
                 self.show_resource(relative)
             else:
                 self.open_editor(relative)
