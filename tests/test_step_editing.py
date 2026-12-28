@@ -159,7 +159,7 @@ class StepEditingTests(unittest.TestCase):
         row = next(index for index, step in enumerate(self.steps.steps) if step["action"] == "web.recorded_page")
         step = self.steps.steps[row]
         self.assertEqual((step["action"], step["params"]), ("web.recorded_page", {"url": "https://a.test/sepet", "follow": True, "must_open": True}))
-        self.assertEqual([self.steps.grid.item(row, column).text() for column in (1, 3)], ["Sayfa geçişi", "Bu sayfa açılmalı"])
+        self.assertEqual([self.steps.grid.item(row, column).text() for column in (1, 3)], ["Sayfa geçişi", "Açılmalı"])
 
     def test_objects_are_collected_until_the_user_stops(self):
         inspector, sent = self.inspector, []

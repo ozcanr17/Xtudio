@@ -47,7 +47,7 @@ def strong_font(font):
 
 def wait_font(font):
     result = QFont(font)
-    result.setWeight(QFont.Weight.Normal)
+    result.setWeight(QFont.Weight.Medium)
     return result
 
 

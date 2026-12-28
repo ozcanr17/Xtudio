@@ -532,5 +532,5 @@ class ResultsPage(QWidget):
     def set_running(self, running):
         missing = bool(self.record) and self.gone(self.record)
         self.again_btn.setEnabled(not running and not missing)
-        self.again_btn.setToolTip(tr("Bu test silinmiş, yeniden çalıştırılamaz.") if missing else "")
+        self.again_btn.setToolTip(tr("Bu test silinmiş, yeniden çalıştırılamaz.") if missing else "F5")
 

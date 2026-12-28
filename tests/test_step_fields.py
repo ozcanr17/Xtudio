@@ -68,6 +68,8 @@ class StepFieldTests(test_feedback.StudioCase):
 
     def test_a_small_window_keeps_the_test_name_readable(self):
         editor = self.open_steps(new_step("runtime.log", params={"message": "a"}))
+        self.studio.offer_code(True)
+        self.addCleanup(self.studio.offer_code, False)
         for width, status in ((1400, True), (1000, False), (1400, True)):
             self.studio.resize(width, 700)
             for _ in range(20):

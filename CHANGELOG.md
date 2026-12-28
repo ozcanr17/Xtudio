@@ -15,9 +15,13 @@
 - **Adım listesi** aynı sırayla okunur: tür, neyin üzerinde, ne yapılacak, sonuç, görüntü. İşlem ile seçeneği arasında ok vardır, bekleme süresi açık sarı yazılır.
 - **Alırken ad verme**: görsel veya bölge çizildiğinde yanında ad kutusu çıkar. Yazmaya başlamak yeter, Enter kaydeder.
 - **Görseldeki yazı**: **Görseldeki yazıyı oku** ve **Görselde bu yazı var mı** eklendi. Görsel seçiliyken yalnız görselle yapılabilen işlemler listelenir.
+- **Kod görünümü** isteğe bağlı oldu. Testler adımlarla açılır, isteyen menüden **Görünüm > Kod görünümü** veya **Ayarlar > Genel** ile açar.
+- **Kısayollar bulunduğun ekrana göre çalışır**: **F5** Testler’de testi, Kayıt’ta taslağı, Koşum’da son testi çalıştırır, Nesneler’de sayfayı tarar. **F6** durdurur. **Ctrl+1** tıklayarak seçer, **Ctrl+2** çoklu seçer, **Ctrl+3** canlı tarar.
+- **Sağ tık menüsü** test akışını kurar: **Bir koşula bağla**, **Seçeneklere bağla**, seçeneklerin üzerinde **Seçenek ekle**. Durak zaten listenin üstündeki düğmede olduğu için menüden kalktı.
+- **Kısa satırlar**: `Açılana kadar bekle`, `max. 10 sn`. Süre yazısı daha okunur.
 - **Dinleme sesi**: ses kaydını ve videoyu dinlerken ses kısılıp açılır. Kayıt değişmez.
 - **Açılışta son proje**: Xtudio en son çalışılan projeyle açılır. **Ayarlar > Genel** içinden projesiz açılacak şekilde değiştirilir.
-- **Giderilen hatalar**: proje açık değilken zamanlı testlerdeki **+** hata veriyordu. Testler arasında gezerken bir an küçük pencereler beliriyordu. Açık menü başka programın önünde kalabiliyordu. Zamanlama menüsü açıkken liste yenilenirse veya bölge alınacak pencere kapanırsa hata çıkıyordu.
+- **Giderilen hatalar**: ses kaydı penceresi art arda açılınca uygulama kapanabiliyordu. son adımdaki indirme tıklamadan biraz sonra başlıyorsa dosya beklenmeden test geçti sayılıyordu. Proje açık değilken zamanlı testlerdeki **+** hata veriyordu. Testler arasında gezerken bir an küçük pencereler beliriyordu. Açık menü başka programın önünde kalabiliyordu. Zamanlama menüsü açıkken liste yenilenirse veya bölge alınacak pencere kapanırsa hata çıkıyordu.
 
 ## 0.7.2
 

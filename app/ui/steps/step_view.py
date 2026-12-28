@@ -25,8 +25,8 @@ from app.ui.components.widgets import text_value
 COLOR_CHECKS = {"assert.object_color", "assert.color"}
 PICTURED = {"assert.object_image", "assert.screenshot", "vision.compare"}
 SIMILAR = {"rengi_kontrol_et", "gorseli_karsilastir", "ekran_rengini_dogrula"}
-PAGES = {"web.navigate": tr("Sayfayı aç"), "web.recorded_page": tr("Sayfa açılana kadar bekle")}
-MUST_OPEN = tr("Bu sayfa açılmalı")
+PAGES = {"web.navigate": tr("Sayfayı aç"), "web.recorded_page": tr("Açılana kadar bekle")}
+MUST_OPEN = tr("Açılmalı")
 KINDS = {
     "web.open": (tr("Tarayıcı"), "browser"), "web.navigate": (tr("Sayfa geçişi"), "page"), "web.recorded_page": (tr("Sayfa geçişi"), "page"),
     "object.click": (tr("Tıklama"), "pick"), "object.double_click": (tr("Tıklama"), "pick"), "object.right_click": (tr("Tıklama"), "pick"), "object.middle_click": (tr("Tıklama"), "pick"), "object.hold": (tr("Tıklama"), "pick"),
@@ -78,7 +78,7 @@ def short_url(url):
 
 def longest(step, default):
     seconds = step.get("timeout") or (IMAGE_TIMEOUT if is_image(step.get("target")) else default)
-    return tr("en çok {} sn", decimal(seconds))
+    return tr("max. {} sn", decimal(seconds))
 
 
 SIGNS = {"equal": "=", "different": "≠", "contains": tr("içerir"), "lacks": tr("içermez"), "greater": ">", "less": "<", "empty": tr("boş"), "filled": tr("boş değil")}
@@ -144,8 +144,8 @@ def value_text(step, default=10):
     if action == "web.open":
         return BROWSERS.get(params.get("browser"), str(params.get("browser") or "Chrome"))
     if action == "runtime.wait":
-        text = tr("{} saniye", decimal(params.get('seconds', 0)))
-        return tr("En çok ") + text if params.get("until_next") else text
+        seconds = decimal(params.get("seconds", 0))
+        return tr("max. {} sn", seconds) if params.get("until_next") else tr("{} sn", seconds)
     if action in {"object.write", "object.append"}:
         value = str(params.get("value", ""))
         if name := passwords.asked(value):
@@ -171,7 +171,7 @@ def operation_text(step):
                 shown.append(f"“{Path(str(value)).stem}”")
                 continue
             if step.get("action") == "assert.audio" and field.kind == "number" and field.param != "similarity":
-                shown.append(tr("en az {} sn", decimal(value)) if field.param == "lasting" else tr("en çok {} sn", decimal(value)))
+                shown.append(tr("en az {} sn", decimal(value)) if field.param == "lasting" else tr("max. {} sn", decimal(value)))
                 continue
             if field.param == "since":
                 continue

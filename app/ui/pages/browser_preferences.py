@@ -151,6 +151,7 @@ class StudioPreferences(SidePage):
         self.size_of_text = self.select(column, tr("Yazı boyutu"), sizes, font_size())
         self.size_of_text.setToolTip(tr("Yeni boyut, Xtudio yeniden açılınca görünür."))
         self.choice(column, "start_with", tr("Xtudio nasıl açılsın?"))
+        self.flag(column, "show_code", tr("Testlerde kod görünümünü göster"), tr("Test ekranının üstüne Adımlar ve Kod düğmeleri gelir."))
         self.autosave = QCheckBox(tr("Test ve belge değişikliklerini otomatik kaydet"))
         self.autosave.setChecked(self.settings.value("autosave", True, type=bool))
         column.addWidget(self.autosave)
@@ -365,6 +366,7 @@ class StudioPreferences(SidePage):
         for key, value in values.items():
             self.settings.setValue(key, value)
         browser_session.apply_highlight(self.settings)
+        self.studio.offer_code(values["show_code"])
         if restyled:
             self.studio.apply_theme()
         relaunch = (values["language"] != language() or values["ui_size"] != font_size()) and self.ask_relaunch()

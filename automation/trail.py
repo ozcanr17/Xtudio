@@ -38,11 +38,11 @@ def site(url):
 
 
 class Trail:
-    __slots__ = ("events", "answers", "sent", "echo", "clicked")
+    __slots__ = ("events", "answers", "sent", "echo", "clicked", "going")
 
     def __init__(self):
         self.events, self.answers, self.sent, self.echo = deque(maxlen=60), {}, 0, None
-        self.clicked = 0
+        self.clicked, self.going = 0, set()
 
     def watch(self, page):
         page.on("request", self.requested)
@@ -54,11 +54,21 @@ class Trail:
     def add(self, kind, text, **facts):
         self.events.append({"kind": kind, "text": re.sub(r"(https?://[^\s?#\"']+)[?#][^\s\"')]*", r"\1", str(text))[:300], "time": time.monotonic(), **facts})
 
-    def requested(self, _):
+    def requested(self, request):
         self.sent += 1
+        try:
+            if request.is_navigation_request() and request.frame.parent_frame is None:
+                self.going.add(request)
+        except Exception:
+            return
+
+    def awaited(self):
+        self.going = {request for request in self.going if not request.frame.page.is_closed()}
+        return bool(self.going)
 
     def answered(self, response):
         try:
+            self.going.discard(response.request)
             if response.request.is_navigation_request() and response.frame.parent_frame is None and not 300 <= response.status < 400:
                 self.answers[plain(response.url)] = response.status
             elif response.status >= 400:
@@ -67,6 +77,7 @@ class Trail:
             return
 
     def failed(self, request):
+        self.going.discard(request)
         reason = request.failure or ""
         if "ERR_ABORTED" not in reason:
             self.add("request", plain(request.url), reason=reason)

@@ -17,6 +17,16 @@ def field_values(sheet):
     return [read(field) for kind, read in kinds for field in sheet.findChildren(kind) if field.window() is sheet]
 
 
+LOOSE = {}
+
+
+def hold(window):
+    key = id(window)
+    LOOSE[key] = window
+    window.finished.connect(window.deleteLater)
+    window.destroyed.connect(lambda *_: QTimer.singleShot(0, lambda: LOOSE.pop(key, None)))
+
+
 class Sheet(QDialog):
     editable, careful = True, False
 
@@ -26,6 +36,8 @@ class Sheet(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(title)
         FocusRelease(self)
+        if parent is None:
+            hold(self)
         self.wanted, self.values, self.covering = (scaled(width), scaled(height)), [], False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

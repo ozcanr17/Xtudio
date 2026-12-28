@@ -588,15 +588,22 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         save = self.action(tr("Kaydet"), self.save_current, "Ctrl+S", "save")
         new_case = self.action(tr("Yeni test"), self.new_case, "Ctrl+N", "add", self.project_actions)
         inspect = self.action(tr("Nesneler"), self.show_inspector, "Ctrl+I", "objects")
-        self.action(tr("Canlı tarama"), lambda: self.capture_objects("live"), "Ctrl+2", "live")
         self.action(tr("Tıklayarak seç"), lambda: self.capture_objects("pick"), "Ctrl+1", "pick")
-        self.action(tr("Çoklu seç"), lambda: self.capture_objects("collect"), "Ctrl+3", "collect")
+        self.action(tr("Çoklu seç"), lambda: self.capture_objects("collect"), "Ctrl+2", "collect")
+        self.action(tr("Canlı tarama"), lambda: self.capture_objects("live"), "Ctrl+3", "live")
         capture = self.action(tr("Görüntü yakala"), self.capture_image, "Ctrl+Shift+C", "capture", self.project_actions)
         record = self.action(tr("İşlemleri kaydet"), self.record, "Ctrl+Shift+R", "record")
-        run = self.action(tr("Testi çalıştır"), self.run, "F5", "run", self.run_actions)
-        debug = self.action(tr("Adım adım çalıştır"), self.debug, "F6", "debug", self.run_actions)
+        run = self.action(tr("Testi çalıştır"), self.run, None, "run", self.run_actions)
+        debug = self.action(tr("Adım adım çalıştır"), self.debug, None, "debug", self.run_actions)
         self.pause_action = self.action(tr("Duraklat"), self.pause, "F8", "pause")
-        self.stop_action = self.action(tr("Durdur"), self.stop, "Shift+F5", "stop")
+        self.stop_action = self.action(tr("Durdur"), self.stop, None, "stop")
+        self.place_keys = {
+            "tests": ((run, "F5"),),
+            "objects": ((self.action(tr("Nesneleri tara"), lambda: self.press("objects", self.inspector.scan_btn), glyph="scan"), "F5"),),
+            "images": ((self.action(tr("Ekranda göster veya dinle"), lambda: self.press("images", *self.images_page.trials()), glyph="target"), "F5"),),
+            "recording": ((self.action(tr("Taslağı oynat"), lambda: self.press("recording", self.recording_page.play_btn), glyph="run"), "F5"),
+                          (self.action(tr("Kaydı veya taslağı durdur"), self.stop_draft, glyph="stop"), "F6")),
+            "results": ((self.action(tr("Yeniden çalıştır"), lambda: self.press("results", self.results_page.again_btn), glyph="run"), "F5"),)}
         self.step_action = self.action(tr("Sonraki adım"), self.step_over, "F10", "arrow")
         self.finish_action = self.action(tr("Testi burada bitir"), self.finish_here, None, "flag")
         self.report_action = self.action(tr("Sonucu aç"), self.open_report, None, "results")
@@ -665,6 +672,10 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         tools.addAction(self.action(tr("Windows örneğini aç"), self.open_demo_windows))
         for dock in (self.explorer_dock, self.properties_dock):
             view.addAction(dock.toggleViewAction())
+        self.code_action = self.action(tr("Kod görünümü"), self.offer_code)
+        self.code_action.setCheckable(True)
+        self.code_action.setChecked(flag(self.settings, "show_code"))
+        view.addAction(self.code_action)
         help.addAction(self.action(tr("Xtudio nasıl kullanılır?"), self.show_help, "F1", "help"))
         help.addAction(self.action(tr("Tanılama"), self.diagnostics))
         help.addAction(self.action(tr("Günlük ve hata raporları klasörü"), lambda: self.open_external(work_folder("logs"))))
@@ -814,6 +825,12 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
         if answer == "go":
             bring_forward(window)
         return claim if answer == "stay" else None
+
+    def offer_code(self, shown):
+        self.settings.setValue("show_code", bool(shown))
+        self.code_action.setChecked(bool(shown))
+        for editor in self.findChildren(CaseEditor):
+            editor.offer_code()
 
     def open_last(self):
         root = next(iter(self.settings.value("recent", [], type=list)), "")
@@ -1566,7 +1583,31 @@ class Studio(ProjectFiles, Captures, RunControl, QMainWindow):
                 return True
         return super().eventFilter(watched, event)
 
+    def press(self, page, *controls):
+        self.go_to(page)
+        if control := next((control for control in controls if control.isVisible() and control.isEnabled()), None):
+            control.click()
+
+    def stop_draft(self):
+        if self.inspector.mode == "record":
+            self.press("recording", self.inspector.record_btn)
+        else:
+            self.recording_page.stop()
+
+    def place_shortcuts(self):
+        page = PAGES[self.pages.currentIndex()]
+        here = dict(self.place_keys.get(page, ()))
+        if self.is_running() or page != "recording":
+            here = {action: keys for action, keys in here.items() if keys != "F6"} | {self.stop_action: "F6"}
+        for action in {self.stop_action, *(action for pairs in self.place_keys.values() for action, _ in pairs)}:
+            wanted = QKeySequence(here.get(action, ""))
+            if action.shortcut() != wanted:
+                action.setShortcut(wanted)
+            if action not in super().actions():
+                self.addAction(action)
+
     def update_actions(self):
+        self.place_shortcuts()
         running = self.is_running()
         enabled = self.project is not None
         for action in self.project_actions:

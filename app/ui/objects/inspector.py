@@ -162,11 +162,11 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         divider.setFixedSize(1, 28)
         controls.addWidget(divider)
         self.scan_btn = button(tr("Tara"), self.scan, glyph="scan")
-        self.live_btn = button(tr("Canlı tarama"), lambda: self.studio.capture_objects("live"), glyph="live")
         self.pick_btn = button(tr("Tıklayarak seç"), lambda: self.studio.capture_objects("pick"), glyph="pick")
         self.collect_btn = button(tr("Çoklu seç"), lambda: self.studio.capture_objects("collect"), glyph="collect")
+        self.live_btn = button(tr("Canlı tarama"), lambda: self.studio.capture_objects("live"), glyph="live")
         self.collected = set()
-        for control in (self.scan_btn, self.live_btn, self.pick_btn, self.collect_btn):
+        for control in (self.scan_btn, self.pick_btn, self.collect_btn, self.live_btn):
             controls.addWidget(control)
         layout.addWidget(address)
         self.live_strip = LiveStrip()
@@ -179,9 +179,10 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
 
         self.record_btn = button(tr("Kaydı başlat"), lambda: self.studio.capture_objects("record"))
         self.record_btn.setToolTip(tr("Tarayıcıda yaptıklarını adım adım kaydet · Ctrl+Shift+R"))
-        self.live_btn.setToolTip(tr("Hedefte değişen nesneleri canlı izler · Ctrl+2"))
+        self.scan_btn.setToolTip(tr("Görünen nesneleri bir kez listeler · F5"))
+        self.live_btn.setToolTip(tr("Hedefte değişen nesneleri canlı izler · Ctrl+3"))
         self.pick_btn.setToolTip(tr("Hedefte tıkladığın nesneyi seçer · Ctrl+1"))
-        self.collect_btn.setToolTip(tr("Sen durdurana kadar sayfada tıkladığın her nesneyi listeye ekler. Düğmeye gerçekten basmak için Ctrl ile tıkla, bitirmek için Esc · Ctrl+3"))
+        self.collect_btn.setToolTip(tr("Sen durdurana kadar sayfada tıkladığın her nesneyi listeye ekler. Düğmeye gerçekten basmak için Ctrl ile tıkla, bitirmek için Esc · Ctrl+2"))
 
         self.divider = Splitter()
         listing_panel = QFrame()

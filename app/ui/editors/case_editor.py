@@ -4,6 +4,7 @@ import re
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
+from app.browser.browser_session import flag
 from app.code_completion import Completer
 from app.projects.conversion import convert
 from app.projects.libraries import functions
@@ -158,6 +159,7 @@ class CaseEditor(Editor):
         self.narrow = None
         self.show_summary()
         self.show_run_note()
+        self.show_switch()
 
     def build_script(self, inspector):
         script = self.project.path(self.data["script"])
@@ -224,6 +226,17 @@ class CaseEditor(Editor):
         self.group.addButton(control, page)
         self.header.views.addWidget(control)
         control.setChecked(page == 0)
+
+    def show_switch(self):
+        wanted = self.steps is None or self.studio is None or flag(self.studio.settings, "show_code")
+        for control in self.group.buttons():
+            control.setVisible(wanted or self.broken or self.pages.currentIndex() != 0)
+        self.header.arrange()
+
+    def offer_code(self):
+        if self.steps and self.code_view and not flag(self.studio.settings, "show_code") and not self.broken:
+            self.show_view(0)
+        self.show_switch()
 
     @property
     def code_view(self):
@@ -373,6 +386,7 @@ class CaseEditor(Editor):
         self.apply_lock()
         self.note.setText(BROKEN if broken else "")
         self.note.setVisible(broken and not self.code_view)
+        self.show_switch()
 
     def discard_code(self):
         self.set_broken(False)

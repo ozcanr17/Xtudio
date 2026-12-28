@@ -24,8 +24,8 @@ HEADERS = (tr("Sıra"), tr("Tür"), tr("Neyin üzerinde"), tr("Ne yapılacak"), 
 WIDTHS = (70, 142, 0, 0, badge_width({look[0] for look in RESULTS.values()}), 92)
 RESULT, SHOT = 4, 5
 MARKS = {
-    "breakpoint": (tr("Durak: test seçili adımdan sonra bekler, sen Devam et deyince sürer"), tr("Altına durak koy"), tr("Alttaki durağı kaldır")),
-    "finish": (tr("Bitiş: test seçili adımdan sonra biter, kalan adımlar çalışmaz"), tr("Testi bu adımdan sonra bitir"), tr("Bitişi kaldır")),
+    "breakpoint": (tr("Durak: test seçili adımdan sonra bekler, sen Devam et deyince sürer"), tr("Alttaki durağı kaldır")),
+    "finish": (tr("Bitiş: test seçili adımdan sonra biter, kalan adımlar çalışmaz"), tr("Bitişi kaldır")),
 }
 
 
@@ -135,7 +135,7 @@ class StepCommands:
         for control, key in ((self.pause_btn, "breakpoint"), (self.end_btn, "finish")):
             marked = self.marked(key)
             control.setEnabled(self.can_mark(key))
-            control.setToolTip(MARKS[key][2 if marked else 0])
+            control.setToolTip(MARKS[key][int(marked)])
             set_flag(control, "active", marked)
         self.add_btn.setEnabled(free)
         self.more_btn.setEnabled(free)
@@ -313,11 +313,11 @@ class StepCommands:
         rows = self.grid.rows()
         return len(self.steps) if not rows else rows[0] if above else rows[-1] + 1
 
-    def put(self, step, above=False):
+    def put(self, step, above=False, *inner):
         rows = self.grid.rows()
         row = self.insertion_row(above)
         level = None if not rows else level_of(self.steps[row]) + (self.steps[row].get("action") == OTHERWISE) if above else level_after(self.steps, row)
-        self.insert_steps([step], row, level)
+        self.insert_steps([step, *inner], row, level)
 
     def nest(self, change):
         rows = self.grid.rows()
@@ -345,6 +345,22 @@ class StepCommands:
 
     def add_condition(self, *_):
         self.put(new_step("", condition=True))
+
+    def choices(self):
+        return new_step(FIRST, params={"seconds": 5, "on_none": "fail"})
+
+    def add_choices(self, above=False):
+        inner = new_step("")
+        self.put(self.choices(), above, {**inner, "level": 1})
+        self.grid.selectRow(self.place_of(inner["id"]))
+
+    def option_row(self, row):
+        chain = [row, *owners(self.steps, row)]
+        return next((option for option, owner in zip(chain, chain[1:]) if self.steps[owner].get("action") == FIRST), None)
+
+    def add_option(self, option):
+        if self.editable and self.settle():
+            self.insert_steps([new_step("")], chain_end(self.steps, option), level_of(self.steps[option]))
 
     def enclose(self, _=False, head=None):
         if self.editable and self.settle():
@@ -497,6 +513,7 @@ class StepCommands:
         entries = ((tr("Altına adım ekle") if chosen else tr("Adım ekle"), self.add_step, "add", False),
                    (tr("Üstüne adım ekle"), self.add_step, "up", True),
                    (tr("Altına koşul ekle") if chosen else tr("Koşul ekle"), self.add_condition, "tree", False),
+                   (tr("Altına seçenekler ekle") if chosen else tr("Seçenekler ekle"), self.add_choices, "tree", False),
                    (tr("Altına bekleme ekle") if chosen else tr("Bekleme ekle"), self.add_wait, "clock", False),
                    (tr("Altına not ekle") if chosen else tr("Not ekle"), self.add_note, "text", False))
         for label, callback, glyph, above in entries:
@@ -580,10 +597,16 @@ class StepCommands:
         if chosen and is_condition(step):
             menu.addAction(self.action_icon("tree"), tr("Eğer olursa: adım ekle"), self.add_inside).setEnabled(free)
             menu.addAction(self.action_icon("tree"), tr("Eğer değilse: adım ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
-        elif chosen and step.get("action") != OTHERWISE:
-            menu.addAction(self.action_icon("tree"), tr("Bir koşula bağla"), self.enclose).setEnabled(free and enclosed(self.steps, rows, step) is not None)
-        if len(rows) > 1:
-            menu.addAction(self.action_icon("tree"), tr("Seçilenlerden ilk uygun olanı yap"), lambda: self.enclose(head=new_step(FIRST, params={"seconds": 5, "on_none": "fail"}))).setEnabled(free and enclosed(self.steps, rows, step) is not None)
+        elif chosen and is_header(step):
+            menu.addAction(self.action_icon("tree"), tr("Seçenek ekle") if step["action"] == FIRST else tr("İçine adım ekle"), self.add_inside).setEnabled(free)
+        option = self.option_row(rows[0]) if chosen else None
+        if option is not None:
+            menu.addAction(self.action_icon("tree"), tr("Altına seçenek ekle"), lambda: self.add_option(option)).setEnabled(free)
+        if chosen and not is_condition(step) and step.get("action") != OTHERWISE:
+            fits = free and enclosed(self.steps, rows, step) is not None
+            menu.addAction(self.action_icon("tree"), tr("Bir koşula bağla"), self.enclose).setEnabled(fits)
+            if option is None and step.get("action") != FIRST:
+                menu.addAction(self.action_icon("tree"), tr("Seçeneklere bağla"), lambda: self.enclose(head=self.choices())).setEnabled(fits)
         waits = spare_waits(self.steps)
         if chosen and rows[0] in waits:
             menu.addAction(self.action_icon("clock"), tr("Kayıttan gelen ara beklemeleri sil ({})", len(waits)), lambda: self.delete(waits)).setEnabled(free)
@@ -594,7 +617,6 @@ class StepCommands:
                 (tr("Yapıştır"), self.paste, free and can_paste(), "Ctrl+V"), (tr("Çoğalt"), self.duplicate, chosen and free),
                 (None, None, None),
                 (tr("Adımı etkinleştir") if step.get("enabled") is False else tr("Adımı devre dışı bırak"), lambda: self.toggle("enabled", rows[0]), chosen and free and step.get("action") != OTHERWISE),
-                (MARKS["breakpoint"][2 if self.marked("breakpoint") else 1], lambda: self.toggle_mark("breakpoint", self.mark_row()), self.can_mark("breakpoint")),
                 *(((None, None, None), (tr("İçeri al"), lambda: self.nest(1), self.in_btn.isEnabled(), "Alt+Right"),
                    (tr("Dışarı çıkar"), lambda: self.nest(-1), self.out_btn.isEnabled(), "Alt+Left")) if any(map(is_header, self.steps)) else ()),
                 (None, None, None), (tr("Sil"), self.delete, chosen and free, "Delete")):

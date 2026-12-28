@@ -894,6 +894,9 @@ class ImagesPage(QWidget):
         action, params = operation.build({**operation.defaults(), "eslesme": self.match.value()})
         return new_step(action, target=f"images.{self.record['key']}", params=params)
 
+    def trials(self):
+        return self.show_btn, self.play_btn
+
     def add_to_test(self):
         self.apply()
         if self.record and self.studio.add_steps([self.step()]):

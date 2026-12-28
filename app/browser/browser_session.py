@@ -27,7 +27,7 @@ CONNECTIONS = (("own", tr("Xtudio’nun açtığı pencerede")), ("running", tr(
                ("address", tr("Adresini yazdığım oturumda")))
 ONE_TAB = tr("Gidilecek sayfa açık değilse yeni sekme açılmaz, testin son kullandığı sekmede açılır. Diğer sekmelerine dokunulmaz.")
 FLAGS = {"web_clean_session": True, "web_keep_open": True, "web_one_tab": False, "web_open_on_project": False, "web_quiet_prompts": True, "web_decline_cookie_notices": True,
-         "web_ignore_https": False, "run_background": False,
+         "web_ignore_https": False, "run_background": False, "show_code": False,
          "web_scan_details": False, "web_scan_dialogs": True, "web_scan_frames": True, "web_scan_hidden": False}
 CHOICES = {"web_dialogs": (DIALOGS, "dismiss"), "web_permissions": (PERMISSIONS, "deny"), "web_downloads": (DOWNLOADS, "project"),
            "web_zoom": (ZOOMS, "100"), "web_locale": (LOCALES, ""), "web_color_scheme": (SCHEMES, ""),

@@ -17,12 +17,15 @@ def drop_stray_focus(window):
 
 
 class FocusRelease(QObject):
-    owner = surface = None
+    surface = None
 
     def __init__(self, window):
         super().__init__(window)
-        self.owner, self.surface = window, None
         window.installEventFilter(self)
+
+    @property
+    def owner(self):
+        return self.parent()
 
     def let_go(self, event):
         focus = QApplication.focusWidget()

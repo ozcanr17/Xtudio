@@ -35,7 +35,7 @@ Seçilen nesnenin güncel bilgileri ve türüne uygun işlemler sağdadır. **Ş
 
 ## Testler
 
-Adım listesi ve **Kod** aynı testi gösterir. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni listenin altında yazar. Geçmiş çalıştırmalar, ekran görüntüleri ve dışa aktarma **Koşum** ekranındadır.
+Testler adım adım, kod yazmadan hazırlanır. İsteyen **Görünüm > Kod görünümü** ile aynı testi kod olarak da görür. **Testi çalıştır** sonuçları adımların yanında gösterir; başarısız adımın nedeni listenin altında yazar. Geçmiş çalıştırmalar, ekran görüntüleri ve dışa aktarma **Koşum** ekranındadır.
 
 Testler **test setlerinde** birleşip sırayla çalışır. **Koşum** ekranındaki takvim düğmesi bir testi veya seti seçilen gün ve saatte başlatır.
 

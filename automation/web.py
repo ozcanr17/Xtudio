@@ -32,7 +32,7 @@ TARGET_MARKER = "data-rpa-studio-target"
 PHONE_WIDTH = 600
 TAB_WAIT, FOLLOW_REST = 4, 7
 TAB_WORDS = {"last", "first", "previous"}
-DOWNLOAD_GRACE, DOWNLOAD_LIMIT, STEADY_LIMIT, SMALLEST_VIEW, LAST_TRY = 250, 120, 5, 50, .6
+DOWNLOAD_GRACE, DOWNLOAD_ANSWER, DOWNLOAD_LIMIT, STEADY_LIMIT, SMALLEST_VIEW, LAST_TRY = 250, 10, 120, 5, 50, .6
 FIELD = """el => ({kind: el instanceof HTMLInputElement ? el.type : el instanceof HTMLTextAreaElement ? 'textarea' : 'other',
     value: el.value ?? el.innerText ?? '', known: 'value' in el || el.isContentEditable})"""
 DEPARTING = {"click", "list_click", "set_open", "click_row", "double_click", "press", "write", "select", "check", "uncheck"}
@@ -719,6 +719,13 @@ class Web:
         if self.attached or not self.config.get("download_folder") or not self.page or self.page.is_closed():
             return
         self.pulse(DOWNLOAD_GRACE / 1000)
+        answer = time.monotonic() + DOWNLOAD_ANSWER
+        if not self.saving and self.trail.awaited():
+            while not self.saving and self.trail.awaited() and time.monotonic() < answer:
+                checkpoint()
+                if not self.pulse(.05):
+                    break
+            self.pulse(DOWNLOAD_GRACE / 1000)
         limit = float(self.config.get("download_wait") or DOWNLOAD_LIMIT)
         deadline = time.monotonic() + limit
         while self.saving:

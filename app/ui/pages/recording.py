@@ -186,7 +186,9 @@ class RecordingPage(StepCommands, QWidget):
         row.addWidget(self.address, 2)
         row.addSpacing(6)
         self.play_btn = button(tr("Taslağı oynat"), self.play, glyph="run")
+        self.play_btn.setToolTip(tr("Kaydettiğin adımları oynatır · F5"))
         self.stop_btn = button(tr("Durdur"), self.stop, glyph="stop")
+        self.stop_btn.setToolTip("F6")
         self.menu_btn = glyph_button("more", tr("Taslak seçenekleri"), self.open_menu)
         self.menu_btn.setProperty("tool", True)
         for control in (self.play_btn, self.stop_btn, self.menu_btn):

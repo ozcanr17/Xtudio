@@ -206,7 +206,8 @@ class PythonTests(Bed):
 
 class Slow(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in {"/dosya", "/yavas"}:
+        if self.path in {"/dosya", "/yavas", "/gecikmis"}:
+            time.sleep(1.2 if self.path == "/gecikmis" else 0)
             self.send_response(200)
             self.send_header("Content-Disposition", "attachment; filename=rapor.txt")
             self.send_header("Content-Type", "application/octet-stream")
@@ -218,12 +219,12 @@ class Slow(BaseHTTPRequestHandler):
                     self.wfile.flush()
                 except OSError:
                     return
-                time.sleep(.1 if self.path == "/dosya" else .7)
+                time.sleep(.7 if self.path == "/yavas" else .1)
             return
         body = {"/bekleyen": "<title>Bekleyen</title><button id=b disabled onclick='window.basildi=1'>Sil</button><script>setTimeout(()=>document.getElementById('b').disabled=false,1500)</script>",
                 "/sepet": "<title>Sepet</title><h1 id=baslik>Sepetim</h1><button id=yedek>Kalan</button>",
                 "/giris": "<title>Giris</title><input id=parola type=password maxlength=4><input id=kod><button id=git onclick=\"document.cookie='oturum=cokgizlideger123'\">Git</button><button id=gec onclick=\"setTimeout(()=>location.href='/sepet',600)\">Gec</button>",
-                "/": "<title>A</title><a id=i href=/dosya>indir</a><button id=don onclick='while(true){}'>Dondur</button><a id=y href=/yavas>yavas</a>"}.get(self.path, "yok")
+                "/": "<title>A</title><a id=i href=/dosya>indir</a><button id=don onclick='while(true){}'>Dondur</button><a id=y href=/yavas>yavas</a><button id=g onclick=\"setTimeout(()=>location.href='/gecikmis',150)\">gec</button>"}.get(self.path, "yok")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -257,6 +258,12 @@ class BrowserTests(Bed):
             report, _ = self.play(self.web(self.click("#i"), self.click("#i"), self.click("#y")))
         self.assertEqual(report["status"], "PASS", report["cases"][0]["message"])
         self.assertEqual([path.stat().st_size for path in (self.root / "inen").iterdir()], [40, 40, 40])
+
+    def test_a_file_the_server_sends_late_is_kept(self):
+        with self.session():
+            report, _ = self.play(self.web(self.click("#g")))
+        self.assertEqual(report["status"], "PASS", report["cases"][0]["message"])
+        self.assertEqual([path.stat().st_size for path in (self.root / "inen").iterdir()], [40])
 
     def test_a_download_that_cannot_finish_is_told(self):
         with self.session(download_wait=.5):

@@ -1,17 +1,21 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from app.bootstrap import prepare
 prepare()
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QWidget
 from unittest.mock import Mock, patch
 
 from app.ui.components.placement import GUARDS
 from app.ui.components.player import Player
+from app.ui.components.sheet import Sheet
+from app.ui.components.sound_view import RecordSheet
 from app.ui.components.widgets import Menu
 from app.ui.steps.step_panel import StepPanel
 from app.ui.shell.studio import PAGES
@@ -31,6 +35,23 @@ class Windows(QObject):
         if event.type() == QEvent.Type.Show and isinstance(watched, QWidget) and watched.isWindow() and watched.windowType() in (Qt.WindowType.Widget, Qt.WindowType.Window):
             self.seen.append(f"{type(watched).__name__} {watched.accessibleName()}")
         return False
+
+
+class LooseSheetTests(StudioCase):
+    def test_the_sound_recorder_can_be_opened_again_and_again(self):
+        def show(sheet):
+            sheet.show()
+            QApplication.processEvents()
+            sheet.close()
+            return 0
+
+        ear = SimpleNamespace(count=0, began=0, trouble=None, read=lambda *_: [], close=lambda: None)
+        with patch("app.ui.components.sound_view.Ear", lambda *_: ear), patch.object(RecordSheet, "exec", show):
+            for _ in range(8):
+                self.assertIsNone(RecordSheet(self.studio).record())
+                QTest.qWait(5)
+                for _ in range(15):
+                    show(Sheet(self.studio, "Pencere"))
 
 
 class CalmScreenTests(StudioCase):

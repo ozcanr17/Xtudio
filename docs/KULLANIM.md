@@ -59,7 +59,7 @@ Kayıt sürerken tarayıcı penceresi kapatılırsa kayıt biter ve son adıma *
 
 ## Testler ve kod
 
-Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. **Kod** görünümünde yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
+Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. Kod yazmanız gerekmez. İsterseniz sol üstteki menüde **Görünüm > Kod görünümü** ile veya **Ayarlar > Genel** bölümünden **Kod** görünümünü açabilirsiniz. Orada yazdığınız geçerli satır adım listesine yansır. Hatalı satır varken adımlar kilitlenir ve son geçerli hâlinde kalır. Döngü veya koşul gibi adım olamayan kod için **Python testine dönüştür** yeni bir test oluşturur, eskisi kalır.
 
 İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için adımı seçip çubuktaki **bayrak** düğmesine basın, kaldırmak için yine aynı düğmeye basın; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
 

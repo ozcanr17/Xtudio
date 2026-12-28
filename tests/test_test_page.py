@@ -88,6 +88,33 @@ class TestPageTests(unittest.TestCase):
             self.assertIn("Aksiyon ekle", self.opened(steps.more_btn.click))
         draft.clear()
 
+    def test_the_flow_is_built_from_the_step_menu(self):
+        steps = self.steps
+        steps.replace_steps([new_step("")])
+        menu = lambda: self.opened(lambda: steps.step_menu(QPoint(200, 20)))
+
+        def press(name):
+            def run(shown, *_):
+                next(action for action in shown.actions() if action.text() == name).trigger()
+            with patch.object(Menu, "exec", run):
+                steps.step_menu(QPoint(200, 20))
+        shape = lambda: [(step["action"], step.get("level", 0)) for step in steps.steps]
+        steps.grid.selectRow(0)
+        self.assertTrue({"Bir koşula bağla", "Seçeneklere bağla"} <= set(menu()))
+        self.assertNotIn("Altına durak koy", menu())
+        press("Seçeneklere bağla")
+        self.assertEqual((shape(), steps.grid.currentRow()), ([("flow.first", 0), ("", 1)], 0))
+        press("Seçenek ekle")
+        self.assertEqual((len(steps.steps), steps.grid.currentRow()), (3, 2))
+        steps.grid.selectRow(1)
+        self.assertNotIn("Seçeneklere bağla", menu())
+        press("Altına seçenek ekle")
+        self.assertEqual((shape(), steps.grid.currentRow()), ([("flow.first", 0), ("", 1), ("", 1), ("", 1)], 2))
+        steps.replace_steps([new_step("runtime.wait", params={"seconds": 1})])
+        steps.grid.selectRow(0)
+        steps.add_choices()
+        self.assertEqual((shape(), steps.grid.currentRow()), ([("runtime.wait", 0), ("flow.first", 0), ("", 1)], 2))
+
     def test_end_button_marks_the_selected_step(self):
         self.steps.grid.selectRow(1)
         QTest.mouseClick(self.steps.end_btn, Qt.MouseButton.LeftButton)
@@ -354,7 +381,7 @@ class TestPageTests(unittest.TestCase):
         self.panel.save()
         self.assertEqual(self.steps.steps[2]["timeout"], 7)
         self.assertEqual(self.steps.grid.item(2, 3).text(), "“bardak”")
-        self.assertEqual(Cell(*self.steps.grid.item(2, 3).data(CELL)).wait, "en çok 7 sn")
+        self.assertEqual(Cell(*self.steps.grid.item(2, 3).data(CELL)).wait, "max. 7 sn")
         identifier = self.steps.steps[2]["id"]
         self.choose("durumu_kontrol_et")
         self.assertEqual(self.steps.steps[2]["action"], "object.write")

@@ -95,7 +95,7 @@ TOPICS = (
         ("run", tr("Yeniden çalıştır"), tr("Seçili sonuçtaki testleri bugünkü hâlleriyle yeniden çalıştırır.")),
         ("video", tr("Videosunu izle"), tr("Bütün test tek bir MP4 dosyasıdır, altında o anki adım yazar. Yukarı ve aşağı oklarla adım adım gezebilirsin. Dosyalar menüdeki Ekran videoları klasöründe durur.")),
         ("settings", tr("Ne kadar saklansın"), tr("Ayarlar, Çalıştırma bölümünden görüntü ve videoların ne zaman saklanacağını, kaç sonucun tutulacağını seçebilirsin."))), ""),
-    ("text", tr("Kod görünümü"), tr("Aynı test Türkçe kod olarak da görünür. İki görünüm birbirini izler."), "tests", (
+    ("text", tr("Kod görünümü"), tr("Kod yazman gerekmez. Yine de istersen menüdeki Görünüm bölümünden veya Ayarlar’dan aç, aynı test kod olarak da görünür."), "tests", (
         ("text", tr("Yazmaya başla"), tr("Birkaç harf yaz, önerilerden seç. Önce nesne, sonra işlem, sonra değer gelir.")),
         ("warning", tr("Yanlış satır"), tr("Düzeltilmesi gereken satır işaretlenir. Adımlar bu sırada son geçerli hâlinde bekler.")),
         ("copy", tr("Python testine dönüştür"), tr("Adım listesine sığmayan kod gerekiyorsa testin Python kopyasını oluştur. Adım testi olduğu gibi kalır."))), ""),
@@ -113,9 +113,10 @@ TOPICS = (
         ("undo", tr("Eski sürüme dön"), tr("Kurulu klasördeki Kur.bat dosyasını aç. Bir önceki sürüme dönmeyi sorar, projelerin yine değişmez."))),
      tr("Yedekler %LOCALAPPDATA%\\Xtudio\\yedek klasöründe durur. İstediğin zaman silebilirsin.")),
 )
-KEYS = ((tr("Testi çalıştır"), "F5"), (tr("Adım adım çalıştır"), "F6"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
-        (tr("Durdur"), "Shift+F5"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak seç"), "Ctrl+1"), (tr("Çoklu seç"), "Ctrl+3"),
-        (tr("Canlı tarama"), "Ctrl+2"), (tr("Görüntü yakala"), "Ctrl+Shift+C"), (tr("İşlemleri kaydet"), "Ctrl+Shift+R"),
+KEYS = ((tr("Testler: testi çalıştır"), "F5"), (tr("Kayıt: taslağı oynat"), "F5"), (tr("Nesneler: sayfayı tara"), "F5"), (tr("Koşum: yeniden çalıştır"), "F5"),
+        (tr("Depo: ekranda göster veya dinle"), "F5"), (tr("Duraklat veya devam et"), "F8"), (tr("Sonraki adım"), "F10"),
+        (tr("Testi, kaydı veya taslağı durdur"), "F6"), (tr("Geri al"), "Ctrl+Z"), (tr("Yinele"), "Ctrl+Y"), (tr("Tıklayarak seç"), "Ctrl+1"), (tr("Çoklu seç"), "Ctrl+2"),
+        (tr("Canlı tarama"), "Ctrl+3"), (tr("Görüntü yakala"), "Ctrl+Shift+C"), (tr("İşlemleri kaydet"), "Ctrl+Shift+R"),
         (tr("Adımı taşı"), "Alt+Up"), (tr("Komut ara"), "Ctrl+P"), (tr("Kaydet"), "Ctrl+S"), (tr("Bu sayfa"), "F1"))
 
 
@@ -230,7 +231,7 @@ class HelpPage(SidePage):
     def show_topic(self, index):
         layout = self.fresh()
         if index == len(TOPICS):
-            self.head(layout, tr("Klavye kısayolları"), tr("Hepsini ezberlemen gerekmez. F5 ve Ctrl+Z çoğu iş için yeter."))
+            self.head(layout, tr("Klavye kısayolları"), tr("F5 bulunduğun ekranın asıl işini yapar. Hepsini ezberlemen gerekmez."))
             for label, keys in KEYS:
                 row = QHBoxLayout()
                 row.addWidget(QLabel(label), 1)
