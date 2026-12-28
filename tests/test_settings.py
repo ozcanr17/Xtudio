@@ -82,8 +82,8 @@ class SessionTests(unittest.TestCase):
         folder = self.root / "inen"
         web = self.open(downloads="project", download_folder=str(folder))
         for _ in range(2):
-            web.active().click("#dosya")
-            web.active().wait_for_timeout(300)
+            web.perform("click", [{"kind": "css", "value": "#dosya"}], timeout=5)
+        web.finish_downloads()
         web.close()
         self.assertEqual(sorted(path.name for path in folder.iterdir()), ["veri (2).txt", "veri.txt"])
         self.assertEqual((folder / "veri (2).txt").read_text(encoding="utf-8"), "veri")

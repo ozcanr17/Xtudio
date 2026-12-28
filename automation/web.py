@@ -661,11 +661,14 @@ class Web:
     def asks_downloads(self):
         return self.config.get("downloads") == "ask" and not self.headless and not self.attached
 
+    def keeps_downloads(self):
+        return bool(self.config.get("download_folder")) and not self.attached and self.config.get("downloads", "project") != "block" and not self.asks_downloads()
+
     def _download(self, download):
         folder = self.config.get("download_folder")
-        policy = self.config.get("downloads", "project")
-        if not folder or self.expecting_download or self.attached or policy == "block" or self.asks_downloads():
+        if self.expecting_download or not self.keeps_downloads():
             return
+        self.trail.landed()
         folder, name = Path(folder), Path(download.suggested_filename or "dosya").name
         target, index = folder / name, 2
         while target.exists() or target in self.claimed:
@@ -720,12 +723,15 @@ class Web:
             return
         self.pulse(DOWNLOAD_GRACE / 1000)
         answer = time.monotonic() + DOWNLOAD_ANSWER
-        if not self.saving and self.trail.awaited():
-            while not self.saving and self.trail.awaited() and time.monotonic() < answer:
+        if self.trail.awaited():
+            while self.trail.awaited() and time.monotonic() < answer:
                 checkpoint()
                 if not self.pulse(.05):
                     break
             self.pulse(DOWNLOAD_GRACE / 1000)
+        if self.trail.files:
+            self.trail.files = 0
+            self.tell(tr("İndirme bağlantısına tıklandı ama dosya gelmedi."))
         limit = float(self.config.get("download_wait") or DOWNLOAD_LIMIT)
         deadline = time.monotonic() + limit
         while self.saving:
@@ -1916,6 +1922,8 @@ class Web:
             self.steered = self.active()
             if operation not in {"hover", "focus", "download"}:
                 self._ready(locator, deadline)
+        if operation in {"click", "double_click"} and self.keeps_downloads():
+            self.trail.expect(locator)
         if operation in CLICKS:
             self.trail.listen(self, locator, bool(options.get("must_change")))
             if options.get("must_change") and self.trail.echo is None:

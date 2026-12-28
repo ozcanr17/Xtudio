@@ -221,10 +221,13 @@ class Slow(BaseHTTPRequestHandler):
                     return
                 time.sleep(.7 if self.path == "/yavas" else .1)
             return
+        if self.path == "/kopuk":
+            self.close_connection = True
+            return
         body = {"/bekleyen": "<title>Bekleyen</title><button id=b disabled onclick='window.basildi=1'>Sil</button><script>setTimeout(()=>document.getElementById('b').disabled=false,1500)</script>",
                 "/sepet": "<title>Sepet</title><h1 id=baslik>Sepetim</h1><button id=yedek>Kalan</button>",
                 "/giris": "<title>Giris</title><input id=parola type=password maxlength=4><input id=kod><button id=git onclick=\"document.cookie='oturum=cokgizlideger123'\">Git</button><button id=gec onclick=\"setTimeout(()=>location.href='/sepet',600)\">Gec</button>",
-                "/": "<title>A</title><a id=i href=/dosya>indir</a><button id=don onclick='while(true){}'>Dondur</button><a id=y href=/yavas>yavas</a><button id=g onclick=\"setTimeout(()=>location.href='/gecikmis',150)\">gec</button>"}.get(self.path, "yok")
+                "/": "<title>A</title><a id=i href=/dosya>indir</a><button id=don onclick='while(true){}'>Dondur</button><a id=y href=/yavas>yavas</a><button id=g onclick=\"setTimeout(()=>location.href='/gecikmis',150)\">gec</button><a id=b href=/gecikmis download>bag</a><a id=k href=/kopuk download>kopuk</a>"}.get(self.path, "yok")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -264,6 +267,22 @@ class BrowserTests(Bed):
             report, _ = self.play(self.web(self.click("#g")))
         self.assertEqual(report["status"], "PASS", report["cases"][0]["message"])
         self.assertEqual([path.stat().st_size for path in (self.root / "inen").iterdir()], [40])
+
+    def test_a_download_link_the_server_answers_late_is_kept(self):
+        with self.session():
+            report, _ = self.play(self.web(self.click("#b"), self.click("#b")))
+        self.assertEqual(report["status"], "PASS", report["cases"][0]["message"])
+        self.assertEqual([path.stat().st_size for path in (self.root / "inen").iterdir()], [40, 40])
+
+    def test_a_download_link_that_brings_nothing_is_told(self):
+        with self.session():
+            report, _ = self.play(self.web(self.click("#k")))
+        self.assertEqual(report["status"], "ERROR")
+        self.assertIn("Dosya indirilemedi", report["cases"][0]["message"])
+        with self.session(), patch("automation.web.DOWNLOAD_ANSWER", .1), patch("automation.web.DOWNLOAD_GRACE", 50):
+            report, _ = self.play(self.web(self.click("#b")))
+        self.assertEqual(report["status"], "PASS", report["cases"][0]["message"])
+        self.assertIn("dosya gelmedi", json.dumps([report, self.events], ensure_ascii=False, default=str))
 
     def test_a_download_that_cannot_finish_is_told(self):
         with self.session(download_wait=.5):
@@ -306,6 +325,7 @@ class BrowserTests(Bed):
 class TruthTests(BrowserTests):
     test_slow_downloads_with_the_same_name_are_all_kept = test_a_download_that_cannot_finish_is_told = None
     test_stop_and_time_limit_work_on_a_frozen_page = test_a_stopped_draft_never_clicks_later = None
+    test_a_download_link_the_server_answers_late_is_kept = test_a_download_link_that_brings_nothing_is_told = None
 
     def item(self, key, page, selector, alternatives=(), **metadata):
         self.project.capture_object("web", key, {"kind": "css", "value": selector}, {"page_url": self.url + page, "name": key, **metadata}, [{"kind": "css", "value": value} for value in alternatives])

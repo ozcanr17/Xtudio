@@ -3307,5 +3307,6 @@
  "Altına seçenek ekle": "Add an option below",
  "İçine adım ekle": "Add a step inside",
  "Seçeneklere bağla": "Turn into options",
- "Testi bu adımdan sonra bitir": "End the test after this step"
+ "Testi bu adımdan sonra bitir": "End the test after this step",
+ "İndirme bağlantısına tıklandı ama dosya gelmedi.": "A download link was clicked but no file arrived."
 }

@@ -25,6 +25,7 @@ REST = """async el => {
     do { moved = false; await frame(); await frame(); await frame(); } while (moved && performance.now() < end);
     root.removeEventListener('scroll', scrolled, true);
 }"""
+FILE = """el => { const link = el.closest('a[download][href]'); return !!link && link.origin === location.origin && link.protocol.startsWith('http'); }"""
 ECHO = """el => {
     const root = el.ownerDocument, state = {changes: 0}, stop = new AbortController();
     window.__xtudioEcho?.();
@@ -48,11 +49,11 @@ def site(url):
 
 
 class Trail:
-    __slots__ = ("events", "answers", "sent", "echo", "clicked", "going")
+    __slots__ = ("events", "answers", "sent", "echo", "clicked", "going", "files")
 
     def __init__(self):
         self.events, self.answers, self.sent, self.echo = deque(maxlen=60), {}, 0, None
-        self.clicked, self.going = 0, set()
+        self.clicked, self.going, self.files = 0, set(), 0
 
     def watch(self, page):
         page.on("request", self.requested)
@@ -72,9 +73,25 @@ class Trail:
         except Exception:
             return
 
+    @staticmethod
+    def alive(request):
+        try:
+            return not request.frame.page.is_closed()
+        except Exception:
+            return False
+
     def awaited(self):
-        self.going = {request for request in self.going if not request.frame.page.is_closed()}
-        return bool(self.going)
+        self.going = {request for request in self.going if self.alive(request)}
+        return bool(self.going or self.files)
+
+    def expect(self, locator):
+        try:
+            self.files += locator.evaluate(FILE, timeout=1000)
+        except Exception:
+            return
+
+    def landed(self):
+        self.files = max(0, self.files - 1)
 
     def answered(self, response):
         try:

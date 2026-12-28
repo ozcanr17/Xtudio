@@ -21,7 +21,7 @@
 - **Kısa satırlar**: `Açılana kadar bekle`, `max. 10 sn`. Süre yazısı daha okunur.
 - **Dinleme sesi**: ses kaydını ve videoyu dinlerken ses kısılıp açılır. Kayıt değişmez.
 - **Açılışta son proje**: Xtudio en son çalışılan projeyle açılır. **Ayarlar > Genel** içinden projesiz açılacak şekilde değiştirilir.
-- **Giderilen hatalar**: ekranın altında kalan düğmede **Tıkladıktan sonra sayfa değişmeli** yanlışlıkla geçiyordu. Ses aygıtı olmayan bilgisayarda ses kaydını açmak hata veriyordu. ses kaydı penceresi art arda açılınca uygulama kapanabiliyordu. son adımdaki indirme tıklamadan biraz sonra başlıyorsa dosya beklenmeden test geçti sayılıyordu. Proje açık değilken zamanlı testlerdeki **+** hata veriyordu. Testler arasında gezerken bir an küçük pencereler beliriyordu. Açık menü başka programın önünde kalabiliyordu. Zamanlama menüsü açıkken liste yenilenirse veya bölge alınacak pencere kapanırsa hata çıkıyordu.
+- **Giderilen hatalar**: ekranın altında kalan düğmede **Tıkladıktan sonra sayfa değişmeli** yanlışlıkla geçiyordu. Ses aygıtı olmayan bilgisayarda ses kaydını açmak hata veriyordu. Ses kaydı penceresi art arda açılınca uygulama kapanabiliyordu. Son adımdaki indirme tıklamadan biraz sonra başlıyorsa veya sunucu geç yanıt veriyorsa dosya kaydedilmeden test geçti sayılıyordu. Proje açık değilken zamanlı testlerdeki **+** hata veriyordu. Testler arasında gezerken bir an küçük pencereler beliriyordu. Açık menü başka programın önünde kalabiliyordu. Zamanlama menüsü açıkken liste yenilenirse veya bölge alınacak pencere kapanırsa hata çıkıyordu.
 
 ## 0.7.2
 
