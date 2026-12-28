@@ -8,10 +8,12 @@ Dal: `audit/release-ready`. Başlangıç: `eb62128`, sürüm 0.5.0. Bu rapor her
 | 2. Kod incelemesi | Tamamlandı, 27 Aralık 2026 |
 | 3. İşlem testleri | Tamamlandı, 27 Aralık 2026 |
 | 4. Uygulama testleri ve düzeltmeler | Tamamlandı, 27 Aralık 2026 |
-| 5. Arayüz ve eksik yetenekler | Onay bekliyor |
-| 6. Düzeltmeler | Bulunanlar 4. aşamada düzeltildi |
-| 7. Temizlik | Başlamadı |
-| 8. Dağıtıma hazırlık | Başlamadı |
+| 5. Arayüz ve eksik yetenekler | Tamamlandı, 28 Aralık 2026 |
+| 6. Düzeltmeler | Tamamlandı, 28 Aralık 2026 |
+| 7. Temizlik | Tamamlandı, 28 Aralık 2026 |
+| 8. Dağıtıma hazırlık | Tamamlandı, sürüm 0.7.0 |
+
+**Kısa sonuç:** [Teslim özeti](#teslim-özeti), [işlem sonuçları](#işlem-sonuçları), [sürüm kontrol listesi](#sürüm-kontrol-listesi), [kalan riskler ve sana kalanlar](#kalan-riskler-ve-sana-kalanlar).
 
 **Kararlar:** Paket kurulumsuz klasör ve ZIP olarak kalır, Nuitka'ya geçilmez. Hedef yalnız Windows 10 ve 11. Tip ipucu eklenmez. Uygulama işte kullanılacak, satılmayacak.
 
@@ -440,7 +442,7 @@ Hareketli düğme akışında bir kez tarayıcı sekmesi çöktü. O sırada bil
 
 ## Testleri çalıştırma
 
-- `py -3.13 -m unittest discover -s tests` yeni denemeleri de çalıştırır. Windows denemeleri görünmez, ayrı bir masaüstünde açılır; ekrana ve klavye odağına dokunmaz.
+- Her test dosyasını ayrı süreçte çalıştır, komut [DEPLOYMENT.md](docs/DEPLOYMENT.md) içinde. Tek süreçte her test eski pencereleri de yeniden çizdiği için koşu giderek yavaşlar. Windows denemeleri görünmez, ayrı bir masaüstünde açılır; ekrana ve klavye odağına dokunmaz.
 - `py -3.13 tests/measure_accuracy.py` doğruluk ölçümünü, `py -3.13 tests/live_sites.py` açık site akışlarını yineler. İkisi de sıradan takıma dahil değil.
 
 # Aşama 4: Düzeltmeler ve uygulama testleri
@@ -579,3 +581,188 @@ Yerel sayfalarda ve 11 açık adreste denendi. React, Next.js, Vue, Angular, Wor
 - Şirket güvenlik yazılımının `Kur.bat` ve imzasız `Xtudio.exe` karşısındaki davranışı.
 - 0.5.0'dan eski Xtudio paketleriyle gerçek güncelleme. Yöntem sürüme bağlı değil, ama elde yalnız 0.5.0 paketi vardı.
 - Gerçek SAP, Oracle, Salesforce, ServiceNow, Citrix ve benzeri kurumsal siteler. Tanıma kuralları yazıldı, denenecek açık site yoktu.
+
+# Aşama 5: Arayüz ve eksik yetenekler
+
+## Denenen akışlar
+
+Uygulama iki kez boş ayarlarla açıldı ve gerçek pencere üzerinde tıklanıp yazılarak, yeni bir kullanıcı gibi kullanıldı. Yerel bir mağaza sitesi, bir PDF, bir Excel listesi ve küçük bir servis hazırlandı. Kişisel ayarlara ve projelere dokunulmadı.
+
+| Akış | Kaç işlem | Sonuç |
+|---|---|---|
+| Siteyi açıp nesneleri taramak | 2 tıklama ve adres | Sorunsuz |
+| Kaydedip oynatmak | 3 tıklama | 7 adımın hepsi doğru yazıldı ve ilk oynatmada geçti |
+| Kaydı teste çevirip çalıştırmak | 3 tıklama ve ad | Sorunsuz |
+| Listeden nesne seçip adım eklemek | 4 tıklama | Sorunsuz |
+| PDF, API ve Excel adımı eklemek | Adım, arama, Enter, değerler, Kaydet | Sorunsuz |
+| Hatanın nedenine ulaşmak | 1 tıklama | Ne oldu, neden, nasıl düzelir; videoda o ana gider |
+| Testi, sonuçlarını ve videolarını silmek | 1 tuş, 1 kutu, 1 tıklama | Diskte hiçbir dosyası kalmadı |
+
+**Takılınan yerler, hepsi düzeltildi:**
+
+| Yer | Sorun |
+|---|---|
+| Siteyi açıp nesneleri taramak | Bulunan nesneye geçince arama siliniyordu |
+| Yeni test, set veya ortak adım açmak | Pencere hepsine aynı başlığı yazıyordu |
+| İşlem aramak | "mobil", "veri", "kaybolmasını" gibi günlük sözler bulunmuyordu |
+| Klavyeyle gezinmek | Tab tuşu sekme çubuğunda takılıp kalıyordu |
+| Test sonucunu okumak | Dar listede sonuç sütunları adım adını eziyordu; hata "Sayfada" diye başlıyordu |
+| Uzun sayfa adları | Ad sonundan kesiliyor, benzer sayfalar aynı görünüyordu. Düzeltildi, ortadan kısalır |
+| Tabloda kontrol | İlk önerilen kontrol hücreyi değil tabloyu kontrol ediyordu |
+| Nesnenin bütün işlemleri | Uzun tek liste. Gruplandı |
+| Eksik parola | "Görseli projede yok" yazıyordu. Gerçek neden yazıyor |
+| Nesne listesi | Aramadan sonra ok tuşları ve Enter çalışmıyordu |
+| Dosya alanı | Bilgisayardaki bir yol yapıştırılınca dosya projeye alınmıyor, test başka bilgisayarda bozuluyordu |
+| Dosya önerisi | Öneri kutusu yazılan adın aynısını gösterip alanı örtüyordu |
+| Boş alan uyarısı | İşlem seçilir seçilmez, daha yazılmadan kırmızı uyarı çıkıyordu |
+| PDF hatası | Okunan yazı görünmüyor, öneri yanlış yeri gösteriyordu |
+| Adım süreleri | "0,1185 sn" yazıyordu |
+| Video | İlk görüntü geç gelince adım işaretleri kayıyordu; hatada duran testte "Adım 6 / 6" yazıyordu |
+| Çalışma bitince | Listede başka, sağdaki panelde başka adım görünüyordu |
+| Kayıttan teste aktarma | Sayfa adımları sayfanın adı yerine "Gömülü seçici" diye görünüyordu |
+
+## Hata mesajları
+
+Mesajlar işleme göre yeniden yazıldı. Her biri neyin olmadığını ve ne yapılacağını söyler; **Sorun kimde** satırı testi, siteyi, bilgisayarı veya uygulamayı gösterir. İşlem testlerinin olumsuz satırlarında beklenen mesaj da denetlenir. Daha önce hiç karşılaşılmamış bir Windows veya tarayıcı hatasında genel mesaj çıkar.
+
+## Benzer araçlarla karşılaştırma
+
+Bilgiler 27–28 Aralık 2026'da ürünlerin kendi belgelerinden okundu. "Bulunamadı", okunan sayfalarda geçmediği anlamına gelir; yok demek değildir. Ranorex sayfaları açılamadı, bilgiler arama sonuçlarındaki özetlerden alındı.
+
+| Yetenek | Xtudio 0.7.0 | UiPath | Katalon | Selenium IDE | Playwright | Ranorex | SikuliX |
+|---|---|---|---|---|---|---|---|
+| Kayıt | Var | Bulunamadı | Bulunamadı | Var | Var (codegen) | Bulunamadı | Bulunamadı |
+| Koşul ve döngü | Var | Bulunamadı | Bulunamadı | Var | Kodla | Koşul var | Kodla |
+| Excel verisi | **Yeni** | Var | Bulunamadı | Bulunamadı | Belgede CSV örneği | Var | Bulunamadı |
+| API isteği | **Yeni** | Var | Var (REST, SOAP, GraphQL) | Bulunamadı | Var | Bulunamadı | Bulunamadı |
+| PDF yazısı | **Yeni** | Bulunamadı | Bulunamadı | Bulunamadı | Bulunamadı | Bulunamadı | Bulunamadı |
+| Seçici bozulunca yeniden bulma | Var | Bulunamadı | Var (Enterprise) | Yedek seçiciler | Bulunamadı | Bulunamadı | Görselle çalışır |
+| Koşu videosu | Var, adım yazılı | Bulunamadı | Var | Bulunamadı | Var | Bulunamadı | Bulunamadı |
+| HTML ve JUnit raporu | Var | Bulunamadı | Bulunamadı | JUnit | HTML | Bulunamadı | Bulunamadı |
+| Parola kasası | Var (Windows hesabıyla) | Var | Bulunamadı | Bulunamadı | Bulunamadı | Bulunamadı | Bulunamadı |
+| Zamanlama | Var | Var | Eklentiyle | Bulunamadı | CI ile | Bulunamadı | Bulunamadı |
+| Paralel koşu | **Yok** | Bulunamadı | Var | Var | Var | Uzak ajan | Bulunamadı |
+| Veritabanı | **Yok** | Bulunamadı | Var | Bulunamadı | Bulunamadı | SQL veri kaynağı | Bulunamadı |
+| Gerçek telefon | **Yok** | Bulunamadı | Var | Bulunamadı | Taklit | Bulunamadı | Bulunamadı |
+
+Kaynaklar: Playwright (playwright.dev/docs: codegen, trace-viewer, api-testing, videos, emulation, test-parameterize, test-cli), Selenium IDE (selenium.dev/selenium-ide: control-flow, command-line-runner), Katalon (docs.katalon.com: unique-capabilities, explore-katalon-studio, self-healing-tests; 11 sürüm notları), UiPath (docs.uipath.com: http-client, about-the-excel-activities-pack, get-robot-credential), Ranorex (support.ranorex.com: data sources, data-driven testing), SikuliX (github.com/RaiMan/SikuliX1; depo 2.0.5'te arşivlenmiş).
+
+## Eksik yetenekler ve öncelikleri
+
+| Yetenek | Öncelik | Etkisi | Durum veya çözüm |
+|---|---|---|---|
+| Excel dosyasından veri | Olmazsa olmaz | İş yerindeki listeler çoğunlukla Excel | **Eklendi** |
+| API isteği ve yanıt kontrolü | Önemli | Arayüzün arkasındaki verinin doğruluğu | **Eklendi** |
+| PDF'te yazı kontrolü | Önemli | Fatura ve raporlar | **Eklendi** |
+| Taranmış PDF'i okumak | Güzel olur | Yazısı olmayan belgeler | Windows'un PDF çizicisi ve var olan yazı okuyucu birleştirilebilir |
+| Paralel koşu | Önemli | Uzun setlerin süresi | Yalnız gizli tarayıcılı testler ayrı süreçlerde koşabilir; ekranı kullanan testler sırayla kalmalı |
+| Veritabanı sorgusu | Güzel olur | Kaydın gerçekten yazıldığını görmek | ODBC ile tek bir "Sorgu çalıştır" adımı; o zamana kadar kütüphane işlevi |
+| Excel'e yazmak | Güzel olur | Sonuç listesini hazır vermek | CSV yazma bunu bugün karşılıyor, Excel açar |
+| Gerçek telefon | Güzel olur | Mobil uygulama | Kapsam dışı; telefon boyutlu tarayıcı var |
+| Firefox | Güzel olur | Tarayıcı farkları | Daha önceki kararla kapsam dışı |
+
+**Fark yaratabilecek fikirler** (yapılmadı): başarısız testi tek tuşla "geliştiriciye gönderilecek" pakete çevirmek (video, adımlar, sayfa bilgisi); iki koşunun videosunu yan yana izlemek; sık bozulan adımları haftalık özetle göstermek.
+
+# Aşama 6: Düzeltmeler
+
+Önce hatayı gösteren test yazıldı, sonra düzeltildi, sonra ilgili testler ve bütün takım yeniden çalıştı. 2. ve 3. aşamanın bulguları 4. aşamada, 5. aşamanınkiler burada düzeltildi. Kök nedenler:
+
+| Kök neden | Belirtisi | Çözüm |
+|---|---|---|
+| Hata mesajı tek yerden, işleme bakılmadan üretiliyordu | "Sayfada" diye başlayan veya yanlış yeri gösteren mesajlar | Neden, öneri ve sorunun kimde olduğu işleme göre `automation/diagnosis.py` içinde seçilir |
+| Video adım adım tutuluyor, süre ilk görüntüden sayılıyordu | Parça parça dosyalar, kayan işaretler | Test başına tek MP4; süre tarayıcı penceresi bulunduğu andan sayılır |
+| Sonuç, video ve test ayrı ayrı yaşıyordu | Test silinince kayıtları ortada kalıyordu | Silerken sorulur, birlikte veya ayrı silinir |
+| Dosya alanı yalnız düğmeyle seçileni kopyalıyordu | Yazılan yol başka bilgisayarda yok | Yazılan ve yapıştırılan yol da aynı yoldan geçer |
+| Listenin seçimi ile panel ayrı yerlerden besleniyordu | İkisi farklı adımı gösterebiliyordu | Çalışma bitince panel ile liste eşitlenir |
+| API adımı yönlendirmeyi koşulsuz izliyordu | Başlıktaki anahtar başka bir siteye de gidebilirdi | Anahtar yalnız aynı siteye gönderilir |
+| Silme, dosya açık olabilir diye düşünülmeden sıralanmıştı | Video başka programda açıkken test silinip kaydı yarım kalabilirdi | Önce kayıtlar silinir; açık dosya varsa söylenir, test ve sonuç yerinde kalır |
+| Boş hedef ile gömülü nesne ayırt edilmiyordu | Sayfa adımının adı kayboluyordu | Boş hedef nesne sayılmaz |
+
+**Yeni yetenekler:** Excel, PDF, API, yazı boyutu, tek dosyalık koşu videosu ve klasörü, günlük ve hata raporu.
+
+# Aşama 7: Temizlik
+
+## Silinenler
+
+| Ne | Boyut | Neden |
+|---|---|---|
+| `app/ui/components/labels.py` ve kullanılmayan çeviri satırları | 10 KB | Hiçbir yerden çağrılmıyordu. Artık bir test, kullanılmayan çeviriyi yakalıyor |
+| Eski dosyalarda kalmış 78 yorum, açıklama ve tip ipucu | | `CLAUDE.md` kuralı. Programın yapısının değişmediği karşılaştırılarak doğrulandı |
+| Geçici klasördeki 8.900 test ayarı klasörü | 6 MB | Test takımı bırakmıştı. Bırakmasına yol açan neden de düzeltildi |
+
+Uygulama bundan sonra kendi geçici tarayıcı klasörlerini bir gün sonra siler, kullanımda olana dokunmaz.
+
+## Sana kalan silme kararları
+
+Bunlara dokunulmadı.
+
+| Ne | Boyut | Not |
+|---|---|---|
+| `dist/Xtudio 0.5.0` ve ZIP'i | 1,3 GB + 546 MB | 0.7.0 çalışıyorsa gerekmez |
+| `dist/Xtudio 0.6.0` ve ZIP'leri | 1,3 GB + 564 MB | Geri dönmek için bir süre tutulabilir |
+| `dist/qa` | 3,6 MB | Eski deneme projeleri |
+| `projects/Studio Demo` | 0,3 MB | Örnek proje menüden yeniden oluşturulur |
+| Belgeler: `deneme`, `Varsayılan Proje` | 1,7 MB | Senin projelerin |
+| `runtime`, `.dev` | 827 MB, 516 MB | **Silme**, paket üretmek için gerekli |
+
+Örnek olarak tek proje yeterli: **Xtudio Örnekler** (Belgeler, 83 MB) veya menüdeki **Örnek projeyi aç**.
+
+# Aşama 8: Dağıtıma hazırlık
+
+## Sürüm kontrol listesi
+
+| Madde | Durum |
+|---|---|
+| Sürüm tek yerde (`app/identity.py`), değişiklikler `CHANGELOG.md` içinde | Tamam |
+| Koda gömülü kişisel yol yok | Tamam, arandı |
+| Sabit bağımlılık sürümleri | Tamam, `requirements.txt` |
+| Lisans listesi | Tamam, [LISANSLAR.md](docs/LISANSLAR.md). GPL lisanslı tek dosya grubu Tesseract'ın yanındaki `libjbig` |
+| Günlük: seviyeli, en çok 4 MB, parolasız | Tamam, testle korunuyor |
+| Beklenmeyen hatada açık mesaj ve rapor dosyası, klasörü menüden açma | Tamam |
+| Kurulumsuz paket, temiz ve Türkçe karakterli klasörde deneme | Tamam. `İş Dosyaları (ığ)` klasöründe 3,1 saniyede açıldı, sayfa açtı, taradı, kendi denetiminden geçti |
+| Önceki sürümden kayıpsız güncelleme | Tamam. 0.6.0 → 0.7.0 küçük paketle 3 saniye, projenin 40 dosyası bayt bayt aynı, eski test geçti, geri dönüş çalıştı |
+| GitHub Actions: kod denetimi ve testler | Kuruldu, beş parçanın hepsi geçti (12 dakika). Oradaki makinede Türkçe yazı okuyucu ve geniş ekran yok; yazı okuma satırları ile üç yerleşim testi orada atlanır, bu bilgisayarda çalışır |
+| Kullanım kılavuzu, hızlı başlangıç, işlem listesi, bilinen sınırlar | Tamam |
+| Kod imzalama ve sürüm çıkarma adımları | Yazıldı, [DEPLOYMENT.md](docs/DEPLOYMENT.md). Sertifika olmadığı için denenmedi |
+
+# Teslim özeti
+
+- Xtudio 0.7.0 yayında. Sekiz aşamanın hepsi tamamlandı.
+- Bulunan ve yeniden üretilebilen hataların hepsi düzeltildi. Bilinen açık hata yok; [bilinen sınırlar](docs/KNOWN_ISSUES.md) ayrı yazılı.
+- "Sürekli yeni bir takılma" hissinin nedeni denenmemiş hata yollarıydı. Başta 144 eylemin 87'sinde hata durumu hiç denenmemişti. Şimdi 148 eylemin hepsinde olumlu, olumsuz ve sınır denemesi var ve bunu bir test zorunlu tutuyor. Tek istisna `web.dialog_text`: uyarı kutusu yoksa boş yazı verir, hata vermez.
+
+## İşlem sonuçları
+
+| Takım | Sonuç |
+|---|---|
+| Bütün testler | 580 test, 0 hata, 5 atlanan (elle açılan Windows örneğini veya ikinci ekranı isteyenler) |
+| Tarayıcı işlemleri: olumlu, olumsuz, sınır | 351 deneme, hepsi geçti |
+| Görsel, yazı okuma ve ekran işlemleri | 93 deneme, hepsi geçti |
+| Veri, dosya, PDF, Excel ve API işlemleri | 131 deneme, beş turda da hepsi geçti |
+| Windows işlemleri | 64 deneme, hepsi geçti (bütün testlerin içinde, ayrı bir masaüstünde) |
+
+İşlem işlem liste: [işlem envanteri](docs/denetim/ISLEM_ENVANTERI.md), test satırları `tests/test_matrix_*.py`.
+
+## Hesaba katılmamış olabilecek durumlar
+
+- Şirket vekil sunucusu veya sertifika denetimi API adımını engelleyebilir. Adım Windows'ta elle girilmiş vekil ayarını kullanır, otomatik yapılandırma dosyasını okumaz. Gerçek bir şirket ağında denenmedi.
+- Bilgisayar kilitliyken ekranı kullanan testler çalışamaz. Gizli tarayıcılı testler çalışır.
+- Aynı bilgisayarda iki test aynı anda ekranı kullanamaz; ikincisi başlamaz ve nedenini söyler.
+- Site tasarımı tamamen değişirse yedek seçiciler de bulamayabilir. Mesaj nesneyi yeniden seçmeyi önerir.
+
+## Kalan riskler ve sana kalanlar
+
+**Doğrulanamayanlar:**
+
+- Windows 10. Bütün denemeler Windows 11'de yapıldı.
+- Microsoft Excel'in kendi yazdığı dosya. Excel bu bilgisayarda kurulu değil; aynı biçimde hazırlanan örnekler kullanıldı.
+- Farklı ölçekli iki ekran birlikte, gerçek kamera ve mikrofon.
+- Şirket güvenlik yazılımının imzasız programa tepkisi.
+- Gerçek SAP, Salesforce, Citrix gibi kurumsal sistemler.
+
+**Sana kalanlar:**
+
+1. İş bilgisayarında bir kez `scripts\doctor.bat --interactive` çalıştır. Eksik bir şey varsa adıyla söyler.
+2. Güvenlik yazılımı uyarırsa bilgi işlemden klasöre izin iste.
+3. Projeyi başkalarının kullanmasını istiyorsan bir lisans seç. Seçmezsen kimsenin kullanma izni yok.
+4. Yukarıdaki silme listesine karar ver.
