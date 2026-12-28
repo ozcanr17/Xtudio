@@ -676,6 +676,7 @@ Kaynaklar: Playwright (playwright.dev/docs: codegen, trace-viewer, api-testing, 
 | Listenin seçimi ile panel ayrı yerlerden besleniyordu | İkisi farklı adımı gösterebiliyordu | Çalışma bitince panel ile liste eşitlenir |
 | API adımı yönlendirmeyi koşulsuz izliyordu | Başlıktaki anahtar başka bir siteye de gidebilirdi | Anahtar yalnız aynı siteye gönderilir |
 | Silme, dosya açık olabilir diye düşünülmeden sıralanmıştı | Video başka programda açıkken test silinip kaydı yarım kalabilirdi | Önce kayıtlar silinir; açık dosya varsa söylenir, test ve sonuç yerinde kalır |
+| `numpy` her işlemci çekirdeği için, hiç kullanılmayan bir tampon ayırıyordu | 32 iş parçacıklı bilgisayarda her süreç 740 MB fazladan bellek ayırıyordu; belleği az bilgisayarda yavaşlık veya açılmama riski | Tek iş parçacığı yeter. Boştaki süreç 763 MB yerine 24 MB ayırıyor, bir test bunu koruyor |
 | Boş hedef ile gömülü nesne ayırt edilmiyordu | Sayfa adımının adı kayboluyordu | Boş hedef nesne sayılmaz |
 
 **Yeni yetenekler:** Excel, PDF, API, yazı boyutu, tek dosyalık koşu videosu ve klasörü, günlük ve hata raporu.
@@ -735,7 +736,7 @@ Bunlara dokunulmadı.
 
 | Takım | Sonuç |
 |---|---|
-| Bütün testler | 580 test, 0 hata, 5 atlanan (elle açılan Windows örneğini veya ikinci ekranı isteyenler) |
+| Bütün testler | 581 test, 0 hata, 6 atlanan (elle açılan Windows örneğini veya ikinci ekranı isteyenler) |
 | Tarayıcı işlemleri: olumlu, olumsuz, sınır | 351 deneme, hepsi geçti |
 | Görsel, yazı okuma ve ekran işlemleri | 93 deneme, hepsi geçti |
 | Veri, dosya, PDF, Excel ve API işlemleri | 131 deneme, beş turda da hepsi geçti |
