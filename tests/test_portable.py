@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.bootstrap import ROOT, prepare, work_folder
+from app.bootstrap import ROOT, local_folder, on_network, prepare, work_folder
 
 prepare()
 
@@ -59,6 +60,30 @@ class PortableTests(unittest.TestCase):
         clean = {name: value for name, value in os.environ.items() if name != "OPENBLAS_NUM_THREADS"}
         said = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=clean, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
         self.assertLess(int(said.stdout), 150, said.stderr)
+
+    def test_windows_types_made_on_another_computer_do_no_harm(self):
+        import comtypes
+
+        copy = self.root / "comtypes"
+        shutil.copytree(Path(comtypes.__file__).parent, copy, ignore=shutil.ignore_patterns("gen", "__pycache__"))
+        (copy / "gen").mkdir()
+        (copy / "gen/__init__.py").touch()
+        (copy / "gen/_944DE083_8FB8_45CF_BCB7_C477ACB2F897_0_1_0.py").write_text("raise ImportError('Typelib different than module')", encoding="ascii")
+        code = ("import sys; from app.bootstrap import prepare; prepare(); sys.path.insert(0, sys.argv[1]); from pywinauto.uia_defines import IUIA; IUIA();"
+                "import comtypes; print(comtypes.__file__); print(comtypes.gen.__path__[0])")
+        said = subprocess.run([sys.executable, "-c", code, str(self.root)], cwd=ROOT, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        used, made = map(Path, said.stdout.split("\n")[:2])
+        self.assertEqual(used.parent.resolve(), copy.resolve())
+        self.assertFalse(made.exists() or made.is_relative_to(copy))
+
+    def test_browser_data_never_sits_on_a_network_drive(self):
+        self.assertTrue(on_network("\\\\sunucu\\kisiler\\AppData"))
+        self.assertFalse(on_network(str(ROOT)))
+        usual, near = self.root / "gezici", self.root / "yerel"
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(near)}):
+            self.assertEqual(local_folder(usual), usual)
+            self.assertEqual(local_folder("\\\\sunucu\\kisiler\\AppData"), near / "Xtudio")
 
     def test_a_locked_folder_moves_the_work_to_the_user(self):
         blocked = self.root / "kilitli"

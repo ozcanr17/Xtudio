@@ -13,13 +13,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.bootstrap import ROOT, application_python
-from app.browser.browser_targets import browsers, executable, user_folder
+from app.browser.browser_targets import browsers, executable, user_folder, version
 from app.language import tr
 from .errors import ComputerError
 
 PORT_FILE, STATE_FILE = "DevToolsActivePort", "state.json"
 START_LIMIT, WAKE_LIMIT, ALLOW_LIMIT = 25, 15, 90
-OWNER = "RPA_STUDIO_OWNER"
+OWNER, LINK_VERSION = "RPA_STUDIO_OWNER", 144
 QUIET = ("--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "--disable-search-engine-choice-screen", "--disable-sync",
          "--disable-default-apps", "--disable-component-update", "--propagate-iph-for-testing", "--noerrdialogs", "--disable-infobars", "--disable-prompt-on-repost",
          "--disable-save-password-bubble", "--disable-session-crashed-bubble")
@@ -38,7 +38,15 @@ def allow_page(channel):
     return f"{'edge' if channel.startswith('msedge') else 'chrome'}://inspect/#remote-debugging"
 
 
+def too_old(channel):
+    found = version(channel)
+    return tr("{} sürümün {}. Açık tarayıcında çalışmak için en az {} gerekir. Tarayıcını güncelle veya Ayarlar, Tarayıcı bölümünden “{}” seçeneğini kullan.",
+              dict(browsers()).get(channel, channel), found, LINK_VERSION, tr("Xtudio’nun açtığı pencerede")) if 0 < found < LINK_VERSION else ""
+
+
 def not_allowed(channel):
+    if old := too_old(channel):
+        return old
     return tr("{} tarayıcına bağlanılamadı. O tarayıcıda {} sayfasını açıp uzaktan hata ayıklamaya izin ver, sonra yeniden dene.",
               dict(browsers()).get(channel, channel), allow_page(channel))
 

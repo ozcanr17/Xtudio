@@ -24,6 +24,16 @@ def executable(channel):
     return next((path for root in roots if folder and (path := root / folder / "Application" / program).is_file()), None)
 
 
+def version(channel):
+    program = executable(channel)
+    try:
+        import win32api
+
+        return win32api.HIWORD(win32api.GetFileVersionInfo(str(program), "\\")["FileVersionMS"]) if program else 0
+    except Exception:
+        return 0
+
+
 def available(channel):
     return channel if executable(channel) else next((key for key, _ in browsers()), channel)
 

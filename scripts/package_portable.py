@@ -25,7 +25,7 @@ TURKISH = "https://github.com/tesseract-ocr/tessdata_fast/raw/main/tur.trainedda
 CHROMIUM = PARTS / "chromium"
 SYSTEM = Path("C:/Windows/System32")
 COMPILER = Path("C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
-UNUSED = {"PySide6": ("qml", "metatypes", "typesystems", "include", "doc", "glue", "lib", "scripts", "support", "*.exe", "*.pyi"), "": ("bin", "include", "*.chm")}
+UNUSED = {"PySide6": ("qml", "metatypes", "typesystems", "include", "doc", "glue", "lib", "scripts", "support", "*.exe", "*.pyi"), "": ("bin", "include", "*.chm"), "comtypes": ("gen",)}
 
 
 def imported(path):

@@ -266,6 +266,17 @@ class PreferenceTests(unittest.TestCase):
         check()
         self.assertFalse(studio.settings.contains("web_endpoint"))
 
+    def test_an_old_browser_shows_no_link_buttons(self):
+        from app.ui.pages.browser_preferences import StudioPreferences
+
+        studio = self.studio()
+        for found, offered in ((130, False), (150, True)):
+            with self.subTest(found), patch("automation.browser_host.version", return_value=found):
+                page = StudioPreferences(studio, "Tarayıcı")
+                self.assertEqual([control.isHidden() for control in (page.copy_btn, page.link_btn)], [not offered] * 2)
+                self.assertEqual("en az 144" in page.running_help.text(), not offered)
+                page.deleteLater()
+
     def test_page_opens_with_the_project_only_when_asked(self):
         studio = self.studio()
         opened = []

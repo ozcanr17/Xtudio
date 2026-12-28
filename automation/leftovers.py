@@ -3,7 +3,7 @@ import tempfile
 import time
 from pathlib import Path
 
-NAMES, DAY = ("rpa-browser-", "rpa-web-draft-", "rpa-inspect-", "rpa-image-", "xtudio-text-", "xtudio-indirme-", "xtudio-task-"), 86400
+NAMES, DAY = ("rpa-browser-", "rpa-web-draft-", "rpa-inspect-", "rpa-image-", "xtudio-text-", "xtudio-indirme-", "xtudio-task-", "xtudio-com-"), 86400
 GOING = ".siliniyor"
 
 

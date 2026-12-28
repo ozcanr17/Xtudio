@@ -130,6 +130,12 @@ web = Web(timeout=3); web.open(endpoint={endpoint!r}); web.navigate('data:text/h
             with self.assertRaisesRegex(Exception, "uzaktan hata ayıklamaya izin ver"):
                 browser_host.user_endpoint("chrome", str(Path(folder) / "open"))
 
+    def test_an_old_browser_is_told_apart_from_a_refusal(self):
+        with tempfile.TemporaryDirectory() as folder, patch("automation.browser_host.user_folder", return_value=Path(folder)):
+            for found, told in ((143, "sürümün 143.*en az 144"), (144, "izin ver"), (0, "izin ver")):
+                with self.subTest(found), patch("automation.browser_host.version", return_value=found), self.assertRaisesRegex(Exception, told):
+                    browser_host.user_endpoint("chrome", str(Path(folder) / "open"))
+
 
 if __name__ == "__main__":
     unittest.main()

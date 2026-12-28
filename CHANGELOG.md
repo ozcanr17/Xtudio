@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+- **Başka bilgisayarda "Typelib different than module" hatası** giderildi. Görsele tıklama, Windows nesneleri, fare ve klavye adımları bu yüzden çalışmıyordu. Gerekli dosya artık her bilgisayarda yerinde üretilir.
+- **Tarayıcı açılırken "Failed to find browser context" hatası** giderildi. Şirket ayarıyla yalnız gizli pencere açan tarayıcıda da tarama, kayıt ve testler çalışır.
+- **Ağ sürücüsündeki profil klasörü**: şirket kullanıcı klasörünü ağa taşıdıysa test tarayıcısının bilgileri bu bilgisayarın diskinde tutulur. Chrome'un ağ sürücüsü uyarısı çıkmaz.
+- **Benim açık tarayıcımda** seçeneği Chrome veya Edge 144 ister. Tarayıcı daha eskiyse Xtudio bunu söyler ve ne yapılacağını gösterir.
+
 ## 0.7.0
 
 - **Excel**: `.xlsx` dosyası olduğu gibi veri dosyası olur. İlk görünen sayfa okunur, ilk satır sütun adlarıdır.

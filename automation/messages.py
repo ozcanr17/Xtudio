@@ -61,7 +61,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"Could not determine (?:window|client) bounds", "Pencerenin yeri okunamadı. Pencerenin açık olduğunu kontrol et."),
     (r"Window did not reach the requested state: (.*)", r"“\1” penceresi beklenen duruma geçmedi. Pencerenin açık olduğunu kontrol et."),
     (r"Could not (?:enumerate the desktop|identify the Windows desktop)", "Windows masaüstüne ulaşılamadı. Ekran kilitliyse kilidini aç."),
-    (r"Could not initialize COM", "Windows nesnelerine ulaşılamadı. Uygulamayı yeniden başlatıp dene."),
+    (r"Could not initialize COM|Typelib different|comtypes", "Windows nesnelerine ulaşılamadı. Uygulamayı yeniden başlatıp dene."),
     (r"requires a Windows session", "Bu işlem yalnız Windows’ta çalışır."),
     (r"A region needs positive|Coordinate scale must be", "Bölgenin genişliği ve yüksekliği sıfırdan büyük olmalı."),
     (r"Circular region reference|Unknown region type", "Ekran bölgesinin tanımı geçersiz. Bölgeyi yeniden seç."),
@@ -138,6 +138,7 @@ RULES = tuple((re.compile(pattern, re.DOTALL), message) for pattern, message in 
     (r"(\S+) requires a target", "bir adımın nesnesi seçilmemiş"),
     (r"^([^:\n]+\.json): (?:Expecting|Extra data|Invalid|Unterminated|\[Errno)", r"\1 okunamadı. Dosya bozuk veya eksik."),
     (r"\[WinError 32\]|\[Errno 13\]", "Dosya başka bir programda açık veya erişim izni yok. O programı kapatıp yeniden dene."),
+    (r"Protocol error \(", "Tarayıcı bir komutu kabul etmedi. Açık test tarayıcısını kapatıp yeniden dene."),
     (r"\[Errno 28\]", "Diskte yer kalmadı. Yer açıp yeniden dene."),
     (r"\[Errno 2\]|\[WinError [23]\]", "Dosya veya klasör bulunamadı. Yerini kontrol et."),
 ))

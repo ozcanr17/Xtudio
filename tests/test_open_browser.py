@@ -68,6 +68,17 @@ class OpenBrowserTests(unittest.TestCase):
         with self.assertRaises(AutomationError):
             self.web().active()
 
+    def test_a_browser_that_only_opens_private_windows_works(self):
+        for choice in ("deny", "allow", "ask"):
+            with self.subTest(choice), patch.object(browser_host, "ARGUMENTS", (*browser_host.ARGUMENTS, "--incognito")):
+                web = self.web(permissions=choice)
+                self.addCleanup(web.release)
+                web.open()
+                web.navigate(self.url("a"))
+                web.active().click("#b")
+                self.assertEqual(web.active().title(), "basildi")
+                web.close()
+
     def test_only_the_close_step_closes_a_kept_browser(self):
         project = Project.create(self.root / "proje", "Proje")
         for steps, stays in (([new_step("web.open"), new_step("web.navigate", params={"url": self.url("a")})], True),

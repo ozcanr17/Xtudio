@@ -1,6 +1,6 @@
 import os
-from pathlib import Path
 
+from app.bootstrap import local_folder
 from app.browser.browser_targets import monitors, right_monitor
 from app.language import tr
 from automation.highlight import COLOR_VARIABLE, SECONDS_VARIABLE, configure
@@ -80,7 +80,7 @@ def session(settings, kind, data_folder, downloads):
     clean, keep = flag(settings, "web_clean_session"), flag(settings, "web_keep_open") and kind != "ayri"
     carry_on, kind = kind != "test", "test" if keep else kind
     kind = "tarama" if kind == "ayri" else kind
-    folder = Path(data_folder) / "browser"
+    folder = local_folder(data_folder) / "browser"
     connect = choice(settings, "web_connect")
     return {"connect": connect, "open_folder": str(folder / "open"), "endpoint": settings.value("web_endpoint", "") if connect == "address" else "",
             "keep_open": str(folder / "open") if keep else "", "carry_on": carry_on, "one_tab": flag(settings, "web_one_tab"),

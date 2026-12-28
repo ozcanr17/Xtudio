@@ -259,7 +259,8 @@ class StudioPreferences(SidePage):
         self.running_state = muted("")
         self.running_state.setWordWrap(True)
         self.link_btn = button(tr("Bağlan"), self.link, glyph="refresh")
-        row.addWidget(button(tr("Adresi kopyala"), self.copy_address, glyph="copy"))
+        self.copy_btn = button(tr("Adresi kopyala"), self.copy_address, glyph="copy")
+        row.addWidget(self.copy_btn)
         row.addWidget(self.link_btn)
         row.addWidget(self.running_state, 1)
         column.addWidget(self.running_row)
@@ -278,7 +279,10 @@ class StudioPreferences(SidePage):
 
     def name_browser(self, *_):
         self.running_state.setText("")
-        self.running_help.setText(tr("Açık olan {} kullanılır, girişlerin ve eklentilerin yerinde kalır, pencere hiç kapatılmaz. Hedef sayfa açıksa o sekmede, değilse yeni bir sekmede çalışılır.\n\n1. {} içinde {} adresini aç ve uzaktan hata ayıklamaya izin ver. Bunu her tarayıcıda bir kez yaparsın.\n2. Bağlan’a bas ve tarayıcının sorduğu izni onayla. Tarayıcı ve Xtudio açık kaldıkça yeniden sorulmaz.",
+        old = browser_host.too_old(self.channel())
+        for control in (self.copy_btn, self.link_btn):
+            control.setVisible(not old)
+        self.running_help.setText(old or tr("Açık olan {} kullanılır, girişlerin ve eklentilerin yerinde kalır, pencere hiç kapatılmaz. Hedef sayfa açıksa o sekmede, değilse yeni bir sekmede çalışılır.\n\n1. {} içinde {} adresini aç ve uzaktan hata ayıklamaya izin ver. Bunu her tarayıcıda bir kez yaparsın.\n2. Bağlan’a bas ve tarayıcının sorduğu izni onayla. Tarayıcı ve Xtudio açık kaldıkça yeniden sorulmaz.",
                                      self.browser.currentText(), self.browser.currentText(), browser_host.allow_page(self.channel())))
 
     def copy_address(self):

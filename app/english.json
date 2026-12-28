@@ -3057,5 +3057,7 @@
  "Bu dosya bulunamadı. Projedeki bir dosyayı yaz veya yandaki düğmeyle seç.": "This file was not found. Type a file in the project or choose it with the button next to the field.",
  "PDF’i açıp yazının nasıl geçtiğine bak. Okunan yazı Teknik ayrıntı bölümündedir.": "Open the PDF and see how the text appears. The text that was read is under Technical details.",
  "Beklenen değeri servisin yanıtıyla karşılaştır. Alanın adını da kontrol et.": "Compare the expected value with the service’s answer. Check the field name as well.",
- "Video silinemedi": "The video could not be deleted"
+ "Video silinemedi": "The video could not be deleted",
+ "Tarayıcı bir komutu kabul etmedi. Açık test tarayıcısını kapatıp yeniden dene.": "The browser did not accept a command. Close the open test browser and try again.",
+ "{} sürümün {}. Açık tarayıcında çalışmak için en az {} gerekir. Tarayıcını güncelle veya Ayarlar, Tarayıcı bölümünden “{}” seçeneğini kullan.": "Your {} version is {}. Working in your open browser needs at least {}. Update the browser, or use “{}” in Settings, Browser."
 }

@@ -609,13 +609,22 @@ class Web:
             return
         session = self._policy = self.context.new_cdp_session(self.page)
         identity = session.send("Target.getTargetInfo")["targetInfo"].get("browserContextId")
-        self._owner = {"browserContextId": identity} if identity else {}
+        self._owner = {"browserContextId": identity} if identity in self.separate_contexts() else {}
         if policy in PERMISSION_SETTINGS:
             setting = PERMISSION_SETTINGS["deny" if policy == "ask" and self.headless else policy]
             for name in ("geolocation", "notifications"):
                 session.send("Browser.setPermission", {"permission": {"name": name}, "setting": setting, **self._owner})
         if asking or self.kept and self.config.get("downloads") == "block":
             session.send("Browser.setDownloadBehavior", {"behavior": "default" if asking else "deny", **self._owner})
+
+    def separate_contexts(self):
+        if not self.context.browser:
+            return []
+        session = self.context.browser.new_browser_cdp_session()
+        try:
+            return session.send("Target.getBrowserContexts")["browserContextIds"]
+        finally:
+            session.detach()
 
     def asks_downloads(self):
         return self.config.get("downloads") == "ask" and not self.headless and not self.attached
