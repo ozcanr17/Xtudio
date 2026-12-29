@@ -94,7 +94,7 @@ class ChoiceRunTests(unittest.TestCase):
         report, steps = self.run_steps(first(), click("a"), click("kapali"), click("b"), click("c"), said("b"))
         self.assertEqual(report["status"], "PASS", steps)
         self.assertEqual([item["status"] for item in steps], ["PASS", "SKIP", "SKIP", "PASS", "SKIP", "PASS"])
-        self.assertEqual((steps[1]["message"], steps[0]["actual"]), (NOT_NOW, tr("{} seçenek", 4)))
+        self.assertEqual((steps[1]["message"], steps[0]["actual"]), (NOT_NOW, tr("{} alternatif", 4)))
 
     def test_a_late_choice_is_waited_for(self):
         report, steps = self.run_steps(first(seconds=6), click("a"), click("gec"), said("g"))
@@ -104,7 +104,7 @@ class ChoiceRunTests(unittest.TestCase):
     def test_no_choice_is_an_error_unless_allowed(self):
         report, steps = self.run_steps(first(seconds=.5), click("a", timeout=.3), click("z", timeout=.3), said(""))
         self.assertIn(report["status"], {"FAIL", "ERROR"})
-        self.assertEqual((steps[3]["id"], describe(steps[3]["message"]).cause), (steps[0]["id"], "Seçeneklerin hiçbiri yapılamadı."))
+        self.assertEqual((steps[3]["id"], describe(steps[3]["message"]).cause), (steps[0]["id"], "Alternatiflerin hiçbiri yapılamadı."))
         self.assertEqual(steps[3]["diagnosis"]["source"], "test")
         report, steps = self.run_steps(first(seconds=.5, on_none="next"), click("a", timeout=.3), click("z", timeout=.3), click("b", 0))
         self.assertEqual(report["status"], "PASS", steps)
@@ -142,7 +142,7 @@ class ChoicePageTests(StudioCase):
         view.grid.select_rows(0, 1)
         view.enclose(head=new_step(FIRST, params={"seconds": 5, "on_none": "fail"}))
         self.assertEqual(shape(view.steps), [("first", 0), ("log", 1), ("log", 1), ("log", 0)])
-        self.assertIn(tr("{} seçenek", 2), view.grid.item(0, 3).text())
+        self.assertIn(tr("{} alternatif", 2), view.grid.item(0, 3).text())
 
     def test_the_draft_stops_at_the_first_that_works(self):
         page = self.studio.recording_page

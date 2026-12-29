@@ -55,11 +55,11 @@ TOPICS = (
         ("clock", tr("En çok bekleme"), tr("Adım bu süre içinde tamamlanmazsa hata verir. Boş bırakırsan varsayılan süre kullanılır.")),
         ("undo", tr("Geri al"), tr("Yanlış bir şey yaparsan üstteki oklar veya Ctrl+Z ile geri dönebilirsin."))),
      tr("Adımları sürükleyerek de sıralayabilirsin.")),
-    ("tree", tr("Koşul ve tekrar"), tr("Bazı adımlar yalnız gerektiğinde, bazıları birden çok kez çalışabilir. Kod yazman gerekmez."), "tests", (
-        ("add", tr("Ekle"), tr("Adım ekle düğmesinin yanındaki oku aç, Aksiyon ekle altında Koşul ve tekrar grubundan seç. Sonra sağdaki İçine adım ekle veya Alttaki adımı içine al düğmesini kullan.")),
+    ("tree", tr("Koşul ve döngü"), tr("Bazı adımlar yalnız gerektiğinde, bazıları birden çok kez çalışabilir. Kod yazman gerekmez."), "tests", (
+        ("add", tr("Ekle"), tr("Adım ekle düğmesinin yanındaki oku aç, Aksiyon ekle altında Koşul ve döngü grubundan seç. Sonra sağdaki İçine adım ekle veya Alttaki adımı içine al düğmesini kullan.")),
         ("tree", tr("Koşul"), tr("Bazen çıkan bir çerez penceresi gibi, olup olmayacağını bilmediğin durumlar içindir. Sağlanırsa içindeki adımlar çalışır, sağlanmazsa test durmadan alttaki adımdan devam eder.")),
         ("refresh", tr("Tekrar"), tr("İçindeki adımlar yazdığın sayı kadar, listendeki her değer için veya bir dosyanın her satırı için çalışır.")),
-        ("table", tr("Satırdaki değeri kullan"), tr("Tekrarın içindeki adımda, kutunun yanındaki tablo düğmesine bas ve sütunu seç. Her turda o satırın değeri yazılır.")),
+        ("table", tr("Satırdaki değeri kullan"), tr("Döngünün içindeki adımda, kutunun yanındaki tablo düğmesine bas ve sütunu seç. Her turda o satırın değeri yazılır.")),
         ("right", tr("İçeri al, dışarı çıkar"), tr("Üstteki sol ve sağ oklarla adımı bir koşulun içine alır veya dışına çıkarırsın. Sürükleyerek de olur."))),
      tr("Excel dosyasını olduğu gibi kullanabilirsin. İlk sayfası okunur, ilk satırı sütun adlarıdır.")),
     ("group", tr("Adım setleri"), tr("Siteyi açmak, giriş yapmak gibi her testte yinelenen adımları bir kez yaz."), "tests", (

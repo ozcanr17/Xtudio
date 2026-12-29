@@ -207,8 +207,8 @@ def rounds(project, name, params):
         except (OverflowError, ValueError) as exc:
             raise ProjectError(str(exc)) from exc
         if count < 0:
-            raise ProjectError(tr("Tekrar sayısı sıfırdan küçük olamaz."))
+            raise ProjectError(tr("Döngü sayısı sıfırdan küçük olamaz."))
         items = range(1, min(count, LIMIT + 1) + 1)
     if len(items) > LIMIT:
-        raise ProjectError(tr("Bir tekrar en çok {} kez çalışabilir.", LIMIT))
+        raise ProjectError(tr("Bir döngü en çok {} kez çalışabilir.", LIMIT))
     return list(items)

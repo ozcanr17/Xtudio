@@ -10,10 +10,11 @@ from PySide6.QtWidgets import (
 
 from app.projects.image_store import looks_of
 from app.projects.project import new_step, read_json
-from app.browser.web_catalog import display_name
+from app.browser.web_catalog import display_name, engine_of
 from app.projects.sites import current_site, filled, page_at, site_of, values_of
 from app.projects.image_links import SOURCE, image_key
-from automation.operations import (CHECK, IMAGE_NAMES, IMAGE_TIMEOUT, KEYWORDS, READERS, READING, TYPES, USE, describe_step, element_type, free_operations,
+from automation.actions import SPARABLE
+from automation.operations import (CHECK, SPARE, IMAGE_NAMES, IMAGE_TIMEOUT, KEYWORDS, READERS, READING, TYPES, USE, describe_step, element_type, free_operations,
                                    object_operations, registry, sections, type_label)
 from automation import passwords
 from automation.script import NOTE
@@ -27,15 +28,16 @@ from app.ui.shell.footer import ElidedLabel
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.steps.operation_form import Missing, OperationForm, read_timeout
 from app.ui.steps.operation_picker import OperationPicker, operation_row
-from app.ui.steps.step_clipboard import embedded
+from app.ui.steps.step_clipboard import embedded, loose_target
+from app.ui.steps.spare_row import SpareRow
 from app.ui.steps.step_dialog import called, target_options
 from app.ui.components.passwords import home_of
 from app.ui.components.placement import explain_with, keep_inside
 from app.ui.components.preview import ImagePreview, PictureStage
 from app.ui.steps.look_row import LookRow
 from app.ui.steps.step_view import UNTIMED, decimal, default_timeout, kind as step_kind, picture_of
-from app.ui.components.theme import colors, icon_pixmap, scaled
-from app.ui.components.widgets import GlideRow, button, combo, glyph_button, heading, muted, set_flag, way_button
+from app.ui.components.theme import colors, icon, icon_pixmap, scaled
+from app.ui.components.widgets import GlideRow, Menu, button, combo, glyph_button, heading, muted, set_flag, way_button
 from automation.messages import explain
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -43,6 +45,7 @@ FREE = ("tikla", "yaz", "sayfaya_git", "sayfanin_acilmasini_bekle", "bekle", "sa
 IMAGE_TWINS = {"gorunuyorsa": "gorsel_gorunuyorsa", "gorunurse_tikla": "gorsel_gorunurse_tikla", "tikla": "gorsele_tikla", "yaz": "gorsele_yaz", "uzerine_gel": "gorselin_uzerine_gel", "durumu_kontrol_et": "gorseli_kontrol_et", "metni_oku": "gorseldeki_yaziyi_oku", "metni_kontrol_et": "gorseldeki_yaziyi_kontrol_et",
                "gorunmesini_bekle": "gorseli_bekle"}
 OBJECT_TWINS = {image: plain for plain, image in IMAGE_TWINS.items()}
+SHARED_FIELDS = {"deger", "tur", "basili_tus", "saniye"}
 PAGE_USES = {"sayfaya_git": "sayfa_adresi", "yeni_sekme_ac": "sayfa_adresi", "sayfanin_acilmasini_bekle": "adres", "sayfa_adresini_dogrula": "beklenen_deger"}
 WAITED, WAITED_FOR = {"izle": True, "acilmazsa": "hata"}, {"sayfanin_acilmasini_bekle"}
 ASKED = ("gorunuyorsa", "gorsel_gorunuyorsa", "sayfada_yazi_varsa", "degisken_varsa", "deger_uyuyorsa", "tikla", "durumu_kontrol_et", "metni_kontrol_et")
@@ -183,7 +186,7 @@ class StepPanel(QFrame):
         ways = QHBoxLayout(self.ways)
         ways.setContentsMargins(12, 10, 12, 10)
         ways.setSpacing(6)
-        self.pick_btn = way_button("pick", BY_CLICK, tr("Tıklayarak seç: tarayıcıda bir öğeye tıkla. Yeni adımda işlem kendiliğinden eklenir."), self.pick)
+        self.pick_btn = way_button("pick", BY_CLICK, tr("Tıklayarak seç: tarayıcıda veya bir uygulamada öğeye tıkla. Yeni adımda işlem kendiliğinden eklenir."), self.pick_main)
         self.list_btn = way_button("list", tr("Listeden"), tr("Listeden seç: kayıtlı nesnelerden veya görsellerden birini kullan."), self.toggle_list)
         self.capture_btn = way_button("capture", tr("Ekrandan"), tr("Ekrandan görsel al: ekran donar, aranacak parçayı çerçevelersin."), lambda: self.use_image(self.inspector.studio.take_pattern(*self.lost_image())))
         self.file_btn = way_button("open", tr("Dosyadan"), tr("Dosyadan seç: bilgisayarındaki bir görseli kullan. Adım onu ekranda arar."), lambda: self.use_image(self.inspector.studio.choose_pattern(*self.lost_image())))
@@ -217,6 +220,14 @@ class StepPanel(QFrame):
         self.looks = LookRow(lambda: self.inspector.studio, self.picture, self.show_chosen_looks, self.show_chosen_looks)
         shown.addWidget(self.looks)
         content.addLayout(shown)
+        self.spare, self.seeking = None, False
+        self.spare_row = SpareRow()
+        self.spare_row.ways = (*((("pick", tr("Tıklayarak nesne seç"), "pick"),) if self.inspector else ()), ("list", tr("Listeden nesne veya görsel seç"), "list"),
+                               *((("capture", tr("Ekrandan görsel al"), "capture"), ("file", tr("Dosyadan görsel seç"), "open")) if self.inspector else ()))
+        self.spare_row.asked.connect(self.seek_spare)
+        self.spare_row.dropped.connect(lambda: self.set_spare(None))
+        self.spare_row.swapped.connect(self.swap_spare)
+        content.addWidget(self.spare_row)
         self.drop_btn = button("", self.clear_step, quiet=True, glyph="close")
         self.drop_btn.setToolTip(tr("Adımı boşaltır, bütün işlemler yeniden seçilebilir. Vazgeç dersen eski hâline döner."))
         self.looks.tools.insertWidget(1, self.image_btn)
@@ -346,7 +357,7 @@ class StepPanel(QFrame):
         self.picker.dismissed.connect(lambda: self.unfold(False))
         content.addWidget(self.picker)
         self.when_box = QCheckBox(tr("Koşul olarak kullan"))
-        self.when_box.setToolTip(tr("Bu işlem olursa içine koyduğun adımlar çalışır. Olmazsa test hata vermez, “Eğer değilse” adımlarına veya alttaki adıma geçer."))
+        self.when_box.setToolTip(tr("Bu işlem olursa içine koyduğun adımlar çalışır. Olmazsa test hata vermez, “Değilse (Else)” adımlarına veya alttaki adıma geçer."))
         self.when_box.toggled.connect(self.switch_condition)
         content.addWidget(self.when_box)
         layout.addWidget(box)
@@ -425,7 +436,7 @@ class StepPanel(QFrame):
         self.block_line = line()
         layout.addWidget(self.block_box)
         layout.addWidget(self.block_line)
-        self.else_box, content, _ = section(tr("Eğer değilse"))
+        self.else_box, content, _ = section(tr("Değilse (Else)"))
         self.else_note = muted("")
         self.else_note.setWordWrap(True)
         content.addWidget(self.else_note)
@@ -445,8 +456,8 @@ class StepPanel(QFrame):
         steps[row] = {**self.step, "level": level_of(steps[row])}
         end = block_end(steps, row)
         size, others = end - row - 1, chain_end(steps, row) - end - 1
-        self.block_title.setText(tr("Eğer olursa") if condition else tr("Eğer değilse") if action == OTHERWISE else tr("Seçenekler") if action == FIRST else tr("Her turda"))
-        self.inside_btn.setText(tr("Seçenek ekle") if action == FIRST else tr("Buraya adım ekle"))
+        self.block_title.setText(tr("Sağlanırsa (Then)") if condition else tr("Değilse (Else)") if action == OTHERWISE else tr("Alternatifler") if action == FIRST else tr("Her turda"))
+        self.inside_btn.setText(tr("Alternatif ekle (Case)") if action == FIRST else tr("Buraya adım ekle"))
         if condition:
             text = tr("Koşul sağlanırsa {} adım çalışır.", size) if size else tr("Henüz adım yok. Koşul sağlanınca yapılacakları ekle.")
             self.else_note.setText(tr("Koşul sağlanmazsa {} adım çalışır.", others) if others > 0 else tr("Adım eklemezsen test durmaz, koşulun altındaki adımdan sürer."))
@@ -454,7 +465,7 @@ class StepPanel(QFrame):
             text = tr("Koşul sağlanmazsa {} adım çalışır.", size) if size else tr("Şu an içi boş. Koşul sağlanmazsa çalışacak adımları buraya ekle.")
         elif action == FIRST:
             count = len(list(options_of(steps, row)))
-            text = tr("{} seçenek var. Yukarıdan aşağı denenir, ilk yapılabilen yapılır, kalanlar atlanır.", count) if count else tr("Şu an içi boş. Aralarından biri yapılacak adımları buraya ekle.")
+            text = tr("{} alternatif var. Yukarıdan aşağı denenir, ilk yapılabilen yapılır, kalanlar atlanır.", count) if count else tr("Şu an içi boş. Aralarından biri yapılacak adımları buraya ekle.")
         else:
             text = tr("Her turda {} adım çalışır.", size) if size else tr("Şu an içi boş. Tekrarlanacak adımları buraya ekle.")
         self.block_note.setText(text)
@@ -521,7 +532,58 @@ class StepPanel(QFrame):
         content.addWidget(self.note)
         layout.addWidget(self.footer)
 
+    def seek_spare(self, way):
+        studio = self.inspector.studio if self.inspector else None
+        if way in {"capture", "file"}:
+            if key := self.adopt((studio.take_pattern if way == "capture" else studio.choose_pattern)()):
+                self.set_spare(key)
+            return
+        self.seeking = True
+        if way == "list":
+            self.toggle_list()
+            self.seeking = True
+        else:
+            self.pick()
+
+    def set_spare(self, spare):
+        self.seeking = False
+        self.spare = spare
+        self.show_spare()
+        self.commit()
+        self.choice_changed.emit()
+
+    def spare_from(self, choice):
+        if choice.target:
+            return choice.target if not self.embed or choice.engine == "vision" else loose_target(self.project, choice.target)
+        if not self.embed:
+            return self.inspector.add_catalog_target(choice.entry, choice.engine)["id"]
+        first, *others = choice.entry["locators"]
+        return {"engine": choice.engine, "locator": first, "alternatives": others, **reach_of(choice.entry), "catalog_id": choice.entry["id"], "name": choice.label}
+
+    def spare_choice(self):
+        if isinstance(self.spare, dict):
+            key = self.spare.get("catalog_id")
+            linked = self.choices.get(key) or next((choice for choice in self.choices.values() if key and (choice.entry or {}).get("id") == key), None)
+            return linked or Choice("embedded", self.spare.get("name") or tr("Adsız nesne"), tr("Nesne"), self.spare.get("engine", "web"), {}, self.spare)
+        key = self.aliases.get(self.spare, self.spare)
+        return self.choices.get(key) or Choice("missing", str(self.spare).removeprefix("images.").replace("_", " "), tr("Projede yok"), "vision" if image_key({"target": self.spare}) else "web", {}, self.spare)
+
+    def show_spare(self):
+        fits = self.operation is not None and SPARE in self.operation.fields and self.choice is not None and self.choice.entry is not None
+        self.spare_row.setVisible(fits)
+        if fits:
+            choice = self.spare_choice() if self.spare else None
+            self.spare_row.show_spare(choice.shown if choice else "", "image" if choice and choice.engine == "vision" else "target")
+
+    def swap_spare(self):
+        choice, former = self.spare_choice(), self.choice
+        if choice.key == "missing":
+            return
+        self.spare = former.target if former.key == "embedded" else self.spare_from(former)
+        self.choose_object(choice)
+
     def toggle_list(self, *_):
+        self.seeking = False
         self.refresh()
         self.search.clear()
         width = self.width() - 28
@@ -545,9 +607,22 @@ class StepPanel(QFrame):
         self.pick_btn.setText(tr("Bırak") if active else BY_CLICK)
         set_flag(self.pick_btn, "active", active)
 
+    def pick_main(self):
+        self.seeking = False
+        self.pick()
+
     def pick(self):
-        if self.embed and self.inspector.engine != "web":
-            self.inspector.engine_choice.setCurrentIndex(1)
+        inspector = self.inspector
+        if inspector.picking_for == self or inspector.engine == "web" and not any(engine_of(item) == "windows" for item in inspector.catalog.items):
+            inspector.pick_for(self)
+            return
+        menu = Menu(parent=self)
+        for engine, label, glyph in (("web", tr("Web sayfasından"), "page"), ("windows", tr("Windows uygulamasından"), "dialog")):
+            menu.addAction(icon(glyph, colors()["muted"]), label, lambda engine=engine: self.pick_from(engine))
+        menu.exec(self.pick_btn.mapToGlobal(self.pick_btn.rect().bottomLeft()))
+
+    def pick_from(self, engine):
+        self.inspector.aim_at(engine)
         self.inspector.pick_for(self)
 
     def receive_pick(self, entry):
@@ -556,14 +631,17 @@ class StepPanel(QFrame):
                        entry["id"] in {item.key, item.entry.get("id")}), None)
         choice = choice or next((item for item in self.choices.values() if item.key and item.key == entry.get("project_id")), None)
         if choice is None and entry.get("locators"):
-            choice = Choice(entry["id"], display_name(entry), type_label(entry), self.inspector.engine, entry)
+            choice = Choice(entry["id"], display_name(entry), type_label(entry), engine_of(entry), entry)
+        if choice is not None and self.seeking:
+            self.set_spare(self.spare_from(choice))
+            return
         if choice is None:
             self.show_error(tr("Bu öğe için benzersiz bir seçici bulunamadı. Yakınındaki başka bir öğeyi dene."))
             return
         if self.step and self.step.get("missing") and entry.get("locators"):
             self.step = repaired(self.step, entry, display_name(entry))
             if not self.embed:
-                self.step.update(target=self.inspector.add_catalog_target(entry, "web")["id"])
+                self.step.update(target=self.inspector.add_catalog_target(entry)["id"])
             self.render(self.step)
             self.show_changes()
             return
@@ -578,7 +656,7 @@ class StepPanel(QFrame):
     def collect(self):
         result = [Choice("", tr("Nesne gerekmiyor"), tr("Genel"))]
         saved = set()
-        catalog = self.inspector.web_catalog if self.inspector else None
+        catalog = self.inspector.catalog if self.inspector else None
         if catalog:
             for group in catalog.groups.values():
                 if group.get("kind") == "page" and group.get("url"):
@@ -598,7 +676,7 @@ class StepPanel(QFrame):
                                       item["engine"], entry, item["id"], shown=apart.get(item["id"], "")))
         for entry in catalog.items if catalog else ():
             if entry.get("locators") and entry.get("project_id") not in saved:
-                entries.append(Choice(entry["id"], display_name(entry), type_label(entry), "web", entry, shown=apart.get(entry["id"], "")))
+                entries.append(Choice(entry["id"], display_name(entry), type_label(entry), engine_of(entry), entry, shown=apart.get(entry["id"], "")))
         entries += [Choice(f'images.{item["key"]}', item.get("name") or item["key"], tr("Görsel grubu") if len(looks_of(item)) > 1 else tr("Görsel"), "vision", {}, f'images.{item["key"]}')
                     for _, item in images]
         return result + sorted(entries, key=lambda choice: alphabetic(choice.shown))
@@ -632,20 +710,22 @@ class StepPanel(QFrame):
                 self.list.addTopLevelItems([self.items[key] for key in keys])
             if self.choice:
                 key = self.choice.key if self.choice.key in self.choices else (self.choice.entry or {}).get("project_id", "")
-                self.choice = self.choices.get(key, self.choice)
+                self.choice = self.choices.get(key, self.choice) if key or not self.choice.key else self.choice
                 self.mark_choice()
         self.filter()
 
     @staticmethod
     def site(choice):
+        if choice.engine == "windows":
+            return tr("{} · Windows", (choice.entry or {}).get("window") or tr("Uygulama"))
         return site_of(choice.url or (choice.entry or {}).get("page_url")) if choice.engine == "web" or choice.url else ""
 
     def by_site(self, choices):
         groups = {}
         for choice in choices:
-            title = self.site(choice) or ("" if not choice.key else tr("Görseller") if choice.engine == "vision" else "Windows" if choice.engine == "windows" else tr("Yerel sayfalar"))
+            title = self.site(choice) or ("" if not choice.key else tr("Görseller") if choice.engine == "vision" else tr("Yerel sayfalar"))
             groups.setdefault(title, []).append(choice.key)
-        if len({self.site(choice) for choice in choices} - {""}) < 2:
+        if len({self.site(choice) for choice in choices} - {""}) < 2 and not any(choice.engine == "windows" for choice in choices):
             return [("", [choice.key for choice in choices])]
         here = current_site(*self.around, {choice.key: choice.entry.get("page_url") for choice in choices if choice.entry}) if self.around else ""
         sites = {self.site(choice) for choice in choices}
@@ -821,6 +901,7 @@ class StepPanel(QFrame):
         if not step["action"]:
             self.begun = step["id"]
         self.choice = self.resolve(step)
+        self.spare, self.seeking = (step.get("params") or {}).get("fallback"), False
         operation, values = (NOTE, {"metin": step.get("description", "")}) if step["action"] == "comment" else describe_step(step)
         self.show_choice(operation, values)
         if operation and operation.target_kind in TARGETS:
@@ -839,7 +920,7 @@ class StepPanel(QFrame):
         self.footer.show()
         self.more_area.hide()
         self.add_btn.show()
-        self.choice = self.choices[""]
+        self.choice, self.spare, self.seeking = self.choices[""], None, False
         self.timeout.clear()
         self.store.clear()
         self.show_choice()
@@ -933,6 +1014,7 @@ class StepPanel(QFrame):
         actions = set(operation.actions.values()) if operation else {self.step["action"]} if self.step else set()
         self.timeout_box.setVisible(bool(actions - {""}) and not actions & UNTIMED)
         self.show_store()
+        self.show_spare()
         self.settings_box.setVisible(not self.store_box.isHidden() or kind in TARGETS or bool(self.form.fields) or not self.timeout_box.isHidden())
         self.timeout.setPlaceholderText(decimal(patience({"action": next(iter(actions), ""), "condition": self.when}, IMAGE_TIMEOUT if self.choice.engine == "vision" else default_timeout(self.project))))
         self.note.setText(self.advice())
@@ -1001,6 +1083,11 @@ class StepPanel(QFrame):
     def picked(self, item, _=None):
         if item is None:
             return
+        if self.seeking:
+            choice = self.choices[item.data(0, ROLE)]
+            if choice.entry is not None and choice is not self.choice:
+                self.set_spare(self.spare_from(choice))
+            return
         self.choose_object(self.choices[item.data(0, ROLE)])
 
     def choose_object(self, choice):
@@ -1017,8 +1104,12 @@ class StepPanel(QFrame):
                 values = self.form.values(focus=False)
             except ValueError:
                 values = None
-            if keep is not self.operation or choice.url or (choice.entry or {}).get("sensitive"):
+            if choice.url or (choice.entry or {}).get("sensitive"):
                 values = None
+            elif keep is not self.operation:
+                values = {name: value for name, value in (values or {}).items() if name in SHARED_FIELDS and keep.field(name)} or None
+                if values and choice.engine == "vision":
+                    values["eslesme"] = self.image_match()
         usual = next((known[name] for name in ASKED if name in known), None) if self.when else None
         self.show_choice(keep or (usual or (frequent or others)[0] if choice.key else None), values)
         self.commit()
@@ -1080,6 +1171,9 @@ class StepPanel(QFrame):
         if self.operation is None:
             raise ValueError(tr("Önce bir işlem seç."))
         action, params = self.form.operation.build(self.form.values(focus=focus))
+        params.pop("fallback", None)
+        if self.spare and action in SPARABLE and self.choice.entry is not None:
+            params["fallback"] = self.spare
         if action == "runtime.wait" and isinstance(params["seconds"], (int, float)) and params["seconds"] > 86400:
             self.form.fields["sure"].show_error(tr("Bekleme 0 ile 86400 saniye arasında olmalı."))
             raise ValueError

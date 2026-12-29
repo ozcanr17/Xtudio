@@ -15,6 +15,10 @@ def image_key(step):
     return target.removeprefix(PREFIX) if isinstance(target, str) and target.startswith(PREFIX) and "${" not in target else ""
 
 
+def spare_key(step):
+    return image_key({"target": (step.get("params") or {}).get("fallback")})
+
+
 def region_key(step):
     region = (step.get("params") or {}).get("region")
     return region if isinstance(region, str) and region and "${" not in region and not monitor_number(region) else ""
@@ -82,6 +86,8 @@ def lack(project, step):
         if not found or project is None or found[0].root != project.root:
             name = step.get("object_name") or image_key(step).replace("_", " ")
             return tr("“{}” görseli bu projede yok, “{}” projesinde duruyor.", name, found[0].name) if found else tr("“{}” görseli projede bulunamadı.", name)
+    if project and spare_key(step) and not find(project, "images", spare_key(step)):
+        return tr("“{}” görseli projede bulunamadı.", spare_key(step).replace("_", " "))
     if project and region_key(step) and not find(project, "regions", region_key(step)):
         return tr("“{}” bölgesi projede bulunamadı.", Path(region_key(step)).stem)
     if project and sound_key(step) and not find(project, "sounds", sound_key(step)):
@@ -146,13 +152,17 @@ def bring(project, step, roots=()):
     found = resolve(project, step, roots)
     if found and found[0].root != project.root:
         plain["target"] = PREFIX + bring_image(found[0], project, found[2])
+    if (spare := spare_key(step)) and not find(project, "images", spare):
+        origin = resolve(project, {"target": PREFIX + spare}, roots)
+        if origin and origin[0].root != project.root:
+            plain["params"] = {**step["params"], "fallback": PREFIX + bring_image(origin[0], project, origin[2])}
     region = region_key(step)
     if region and not find(project, "regions", region):
         origins = [found[0]] if found else filter(None, map(opened, roots))
         if copied := next(filter(None, (bring_region(origin, project, region) for origin in origins)), None):
-            plain["params"] = {**step["params"], "region": copied}
+            plain["params"] = {**plain["params"], "region": copied}
     sound = sound_key(step)
     if sound and not find(project, "sounds", sound):
         if copied := next(filter(None, (bring_sound(origin, project, sound) for origin in filter(None, map(opened, roots)))), None):
-            plain["params"] = {**step["params"], "sound": copied}
+            plain["params"] = {**plain["params"], "sound": copied}
     return plain

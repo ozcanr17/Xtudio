@@ -148,7 +148,7 @@ class ProjectSafetyTests(StudioCase):
         QTest.qWait(20)
         inspector = self.studio.inspector
         self.assertIn("kataloğu okunamadı", self.studio.footer.note.text())
-        inspector.web_catalog.ingest(entry("yeni"))
+        inspector.catalog.ingest(entry("yeni"))
         inspector.persist_catalog()
         self.assertEqual(path.read_text(encoding="utf-8"), "{bozuk")
         with patch("app.ui.objects.catalog_editing.choose", return_value=""):
@@ -174,7 +174,7 @@ class ProjectSafetyTests(StudioCase):
             with patch("app.ui.objects.catalog_editing.ask", return_value=True):
                 inspector.load_catalog()
         self.assertEqual(names(), ["c"])
-        self.assertIs(inspector.catalog, inspector.web_catalog)
+        self.assertIs(inspector.catalog, inspector.catalog)
         inspector.undo_catalog()
         self.assertEqual(names(), ["a", "b"])
         inspector.redo_catalog()

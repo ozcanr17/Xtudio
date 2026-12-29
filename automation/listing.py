@@ -5,6 +5,7 @@ from pathlib import Path
 from .colors import COLOR_NAMES, chromatic, color_key, color_name, hue_gap, spoken_color
 from .errors import MissingTarget, StepError, TargetError
 from .screen_text import folded
+from .shapes import same_shape
 from app.language import tr
 
 READ = Path(__file__).with_name("listing.js").read_text(encoding="utf-8").strip()
@@ -150,6 +151,8 @@ def alike(one, two, how):
     close = one["color"] == two["color"] or bool(one["rgb"] and two["rgb"]) and chromatic(one["rgb"]) and chromatic(two["rgb"]) and hue_gap(one["rgb"], two["rgb"]) <= NEARBY
     if how == "color" or not close:
         return close
+    if how == "shape":
+        return same_shape(one, two)
     first, second = set(words(bare(one["name"]))), set(words(bare(two["name"])))
     return first == second or bool(first and second) and (first <= second or second <= first)
 

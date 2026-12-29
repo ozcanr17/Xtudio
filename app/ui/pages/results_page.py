@@ -19,7 +19,7 @@ from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable
 from app.ui.steps.step_trace import duration, result_badge, show_step, step_row, step_shot, trace_table
 from app.ui.steps.step_view import RESULTS
-from app.ui.components.theme import colors, scaled
+from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import Menu, Splitter, blank_page, button, clearable, combo, glyph_button, heading, muted
 
 FILTERS = ((tr("Hepsi"), "all"), (tr("Başarılı"), "passed"), (tr("Başarısız"), "failed"), (tr("Bakılacak"), "review"), (tr("Denemeler hariç"), "full"), (tr("Testi silinenler"), "gone"))
@@ -182,6 +182,10 @@ class ResultsPage(QWidget):
         self.steps = trace_table()
         self.steps.inspected.connect(self.inspect)
         self.steps.cellClicked.connect(self.toggle_case)
+        self.steps.followed.connect(self.follow)
+        self.steps.menu_asked.connect(self.step_menu)
+        self.steps.offers_menu = True
+        self.steps.links = lambda row: row < len(self.places) and self.places[row][1] is not None and self.report["cases"][self.places[row][0]].get("id") in self.alive
         layout.addWidget(self.steps, 1)
         self.failure = ResultStrip(self.steps, self.failure_title)
         self.steps.opened.connect(self.open_shot)
@@ -478,7 +482,34 @@ class ResultsPage(QWidget):
         for item in all_steps(case):
             if item.get("id") and (results.get(item["id"]) or {}).get("status") not in FAILED:
                 results[item["id"]] = item
-        self.studio.show_in_test(case["id"], results, outcome_of(case), (step or {}).get("id") or "")
+        run, opened, row, height = self.record["id"], set(self.opened), self.steps.currentRow(), self.steps.verticalScrollBar().value()
+        self.studio.show_in_test(case["id"], results, outcome_of(case), (step or {}).get("id") or "", lambda: self.come_back(run, opened, row, height))
+
+    def come_back(self, run, opened, row, height):
+        self.studio.go_to("results")
+        if (self.record or {}).get("id") != run:
+            self.show_run(run)
+        if (self.record or {}).get("id") == run:
+            self.opened = opened
+            self.show_steps(row)
+            self.steps.verticalScrollBar().setValue(height)
+            self.steps.setFocus()
+
+    def follow(self, row):
+        number, step = self.places[row]
+        self.show_in_test(self.report["cases"][number], step)
+
+    def step_menu(self, row, point):
+        number, step = self.places[row]
+        case, menu = self.report["cases"][number], Menu(parent=self)
+        if case.get("id") in self.alive:
+            menu.addAction(icon("follow", colors()["muted"]), tr("Testte bu adıma git") if step else tr("Testi aç"), lambda: self.show_in_test(case, step))
+        menu.addAction(icon("results", colors()["muted"]), tr("Sonucun ayrıntısı"), lambda: self.inspect(row))
+        for label, callback, glyph in film_choice(self, self.project, case, case["name"], step):
+            menu.addAction(icon(glyph, colors()["muted"]), label, callback)
+        if step and step_shot(self.project, step):
+            menu.addAction(icon("image", colors()["muted"]), tr("Ekran görüntüsünü büyüt"), lambda: self.open_shot(row))
+        menu.exec(point)
 
     def failure_title(self, problem):
         number, step = self.places[problem.row]

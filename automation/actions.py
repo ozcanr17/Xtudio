@@ -9,6 +9,8 @@ class Action:
     retryable: bool = True
 
 
+SPARABLE = {"object.click", "object.double_click", "object.right_click", "object.middle_click", "object.click_if_visible", "object.write", "object.append", "object.hover",
+            "object.read_text", "object.wait_visible"}
 ACTIONS = {
     "web.open": Action("Open browser", params=("browser", "endpoint", "profile", "offline"), retryable=False),
     "web.close": Action("Close browser", retryable=False),
@@ -119,7 +121,7 @@ for name, label, parameters, retryable in (
     ("set_open", "Open or close", ("open",), True), ("list_click", "Click matching item", ("text", "color", "which", "part", "absent", "seconds"), False),
     ("list_count", "Count matching items", ("value", "text", "color"), True),
 ):
-    ACTIONS[f"object.{name}"] = Action(label, "object", parameters, retryable)
+    ACTIONS[f"object.{name}"] = Action(label, "object", (*parameters, "fallback") if f"object.{name}" in SPARABLE else parameters, retryable)
 
 for name, label, parameters in (
     ("exists", "Assert exists", ()), ("not_exists", "Assert absent", ()),

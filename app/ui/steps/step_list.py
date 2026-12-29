@@ -2,20 +2,23 @@ import copy
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QDialog, QWidget
 
-from app.language import tr
+from app.language import alphabetic, tr
+from app.projects.draft import copies
 from app.projects.image_links import lack
-from app.projects.project import new_id, new_step
+from app.projects.project import new_id, new_step, read_json
 from automation.flow import strangers
 from automation.messages import explain
-from automation.operations import free_operations, sections
+from automation.operations import free_operations, registry, sections
 from automation.steps import (FIRST, LOOPS, OTHERWISE, SHARED, block_end, chain_end, condition_of, enclosed, expanded, is_condition, is_header, level_after, level_of, leveled, options_of, nested, owner_of,
-                              owners, rails, settled, spare_waits, wait_params)
+                              owners, rails, settled, shifted, spare_waits, wait_params)
 from app.ui.steps.step_clipboard import can_paste, copy_steps, pasted_steps
 from app.ui.components.picture_view import show_image
-from app.ui.components.sheet import choose
+from app.ui.components.sheet import choose, prompt_text
+from app.ui.steps.operation_picker import favourites, plain_name
 from app.ui.steps.result_sheet import page_info, show_result, told
+from app.ui.steps.step_dialog import StepDialog
 from app.ui.steps.step_table import Cell, StepTable, badge_width
 from app.ui.steps.step_view import RESULTS, compared, kind, read_value, shown_status, step_label, target_cell, value_cell
 from app.ui.components.widgets import GlideRow, Menu, button, glyph_button, heading, least_width, muted, set_flag
@@ -84,8 +87,8 @@ class StepCommands:
         row.addStretch()
         self.up_btn = glyph_button("up", tr("Yukarı taşı"), lambda: self.move(-1))
         self.down_btn = glyph_button("down", tr("Aşağı taşı"), lambda: self.move(1))
-        self.out_btn = glyph_button("left", tr("Dışarı çıkar: adımı içinde olduğu koşulun veya tekrarın altına alır (Alt+Sol)"), lambda: self.nest(-1))
-        self.in_btn = glyph_button("right", tr("İçeri al: adımı üstündeki koşulun veya tekrarın içine alır (Alt+Sağ)"), lambda: self.nest(1))
+        self.out_btn = glyph_button("left", tr("Dışarı çıkar: adımı içinde olduğu koşulun veya döngünün altına alır (Alt+Sol)"), lambda: self.nest(-1))
+        self.in_btn = glyph_button("right", tr("İçeri al: adımı üstündeki koşulun veya döngünün içine alır (Alt+Sağ)"), lambda: self.nest(1))
         self.delete_btn = glyph_button("trash", tr("Adımı sil"), self.delete)
         self.pause_btn, self.end_btn = (glyph_button(glyph, MARKS[key][0], lambda _=False, key=key: self.toggle_mark(key, self.mark_row()))
                                         for glyph, key in (("halt", "breakpoint"), ("flag", "finish")))
@@ -100,7 +103,7 @@ class StepCommands:
         self.more_btn = glyph_button("expand", tr("Diğer ekleme seçenekleri"), self.open_add_menu)
         self.more_btn.setProperty("tool", True)
         self.when_btn = button(tr("Koşul ekle"), self.add_condition, glyph="tree")
-        self.when_btn.setToolTip(tr("Eğer şu olursa bunları, olmazsa şunları yap. Tıklama, görsel arama, kontrol: her işlem koşul olabilir."))
+        self.when_btn.setToolTip(tr("Koşul (If / Else): şu olursa bunları, olmazsa şunları yap. Tıklama, görsel arama, kontrol: her işlem koşul olabilir."))
         row.addWidget(self.when_btn)
         row.addSpacing(4)
         row.addWidget(self.add_btn)
@@ -191,7 +194,7 @@ class StepCommands:
         if is_header(step):
             size = block_end(self.steps, index) - index - 1
             fold = "empty" if not size else "closed" if step["id"] in self.closed else "open"
-            told_size = tr("içi boş") if not size else tr("{} seçenek", len(list(options_of(self.steps, index)))) if step.get("action") == FIRST else tr("içinde {} adım", size)
+            told_size = tr("içi boş") if not size else tr("{} alternatif", len(list(options_of(self.steps, index)))) if step.get("action") == FIRST else tr("içinde {} adım", size)
             cells[3].text = " · ".join(filter(None, (cells[3].text, told_size)))
         if inside := self.steps_inside(step):
             fold = self.fold_state(step)
@@ -199,8 +202,20 @@ class StepCommands:
                 cells[1].guide = cells[2].guide = self.peek(index, step, inside, guide)
         cells[1].fold = cells[2].fold = fold
 
+    def shared_sets(self):
+        return {}
+
+    def open_shared(self, key):
+        return None
+
+    def shared_saved(self, relative):
+        return None
+
+    def stored(self, steps):
+        return steps
+
     def steps_inside(self, step):
-        return ()
+        return self.shared_sets().get((step.get("params") or {}).get("shared"), ("", 0, ()))[2] if step.get("action") == SHARED else ()
 
     def fold_state(self, step):
         return ("open" if step["id"] in self.peeked else "closed") if step.get("action") == SHARED else "closed" if step["id"] in self.closed else "open"
@@ -377,11 +392,11 @@ class StepCommands:
         kinds = {self.steps[row]["action"] for row in rows}
         looping, count = bool(kinds & set(LOOPS)), len(whole) - len(rows)
         if FIRST in kinds:
-            answer = choose(self, tr("Adımı sil"), tr("Bu adımın içinde {} seçenek var. Onlar da silinsin mi?", count),
+            answer = choose(self, tr("Adımı sil"), tr("Bu adımın içinde {} alternatif var. Onlar da silinsin mi?", count),
                             (("whole", tr("Hepsini sil")), ("only", tr("Yalnız bu adımı sil")), ("", tr("Vazgeç"))),
-                            detail=tr("Yalnız bu adımı silersen seçenekler listede kalır ve hepsi sırayla çalışır."), glyph="warning", role="logo", risky="whole")
+                            detail=tr("Yalnız bu adımı silersen alternatifler listede kalır ve hepsi sırayla çalışır."), glyph="warning", role="logo", risky="whole")
             return whole if answer == "whole" else rows if answer == "only" else []
-        answer = choose(self, tr("Adımı sil"), tr("Bu tekrarın içinde {} adım var. Onlar da silinsin mi?", count) if looping else
+        answer = choose(self, tr("Adımı sil"), tr("Bu döngünün içinde {} adım var. Onlar da silinsin mi?", count) if looping else
                         tr("Bu koşula bağlı {} adım var. Onlar da silinsin mi?", count),
                         (("whole", tr("Hepsini sil")), ("only", tr("Yalnız bu adımı sil")), ("", tr("Vazgeç"))),
                         detail=tr("Yalnız bu adımı silersen içindeki adımlar listede kalır ve koşulsuz, bir kez çalışır."), glyph="warning", role="logo", risky="whole")
@@ -452,7 +467,8 @@ class StepCommands:
         why = ((tr("Neden"), explain(event["why"])),) if event.get("why") else ()
         found = ((tr("Değişken"), read_value(step, event)),) if read_value(step, event) else ()
         renamed = ((tr("Yazısı değişmiş"), "“{}” → “{}”".format(*event["renamed"])),) if event.get("renamed") else ()
-        info = (*why, *found, *renamed, *(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
+        spared = ((tr("Yedek"), tr("Asıl hedef bulunamadı, yedeği kullanıldı.") if event["spare"] == "used" else tr("Asıl hedef de yedeği de bulunamadı.")),) if event.get("spare") else ()
+        info = (*why, *found, *renamed, *spared, *(((tr("Nesne"), name),) if name != act else ()), *(((tr("Ayrıntı"), said),) if said and said not in {name, act} else ()), *page_info(event))
         changed = show_result(self, name, shown_status(event), number=row + 1, message=event.get("message") or "",
                     values=compared(step, event), test=self.test_name(), act=act if act != name else "", seconds=event.get("duration"), info=info, shot=self.shot(step), healed=self.healer(row, event), adopt=self.repairer(row), actions=self.result_actions(row, event), **told(event, self.step_project()))
         if changed:
@@ -513,7 +529,7 @@ class StepCommands:
         entries = ((tr("Altına adım ekle") if chosen else tr("Adım ekle"), self.add_step, "add", False),
                    (tr("Üstüne adım ekle"), self.add_step, "up", True),
                    (tr("Altına koşul ekle") if chosen else tr("Koşul ekle"), self.add_condition, "tree", False),
-                   (tr("Altına seçenekler ekle") if chosen else tr("Seçenekler ekle"), self.add_choices, "tree", False),
+                   (tr("Altına alternatifler ekle (Switch)") if chosen else tr("Alternatifler ekle (Switch)"), self.add_choices, "tree", False),
                    (tr("Altına bekleme ekle") if chosen else tr("Bekleme ekle"), self.add_wait, "clock", False),
                    (tr("Altına not ekle") if chosen else tr("Not ekle"), self.add_note, "text", False))
         for label, callback, glyph, above in entries:
@@ -539,7 +555,7 @@ class StepCommands:
         if ready and action == OTHERWISE:
             row = condition_of(self.steps, self.grid.currentRow() if self.grid.rows() else -1)
             if row is None:
-                self.notify(tr("“Eğer değilse” bir koşula eklenir. Önce listeden bir koşul veya içindeki bir adımı seç."))
+                self.notify(tr("“Değilse (Else)” bir koşula eklenir. Önce listeden bir koşul veya içindeki bir adımı seç."))
             else:
                 self.add_otherwise(row)
             return
@@ -552,6 +568,11 @@ class StepCommands:
             form.choose(operation.name)
 
     def fill_ready_menu(self, menu):
+        if chosen := favourites(registry().values()):
+            for operation in chosen:
+                if operation.name == plain_name(operation.name):
+                    menu.addAction(self.action_icon("star"), operation.label, lambda operation=operation: self.add_operation(operation)).setToolTip(operation.description)
+            menu.addSeparator()
         for key, title, glyph, items in sections(free_operations()):
             if key == "shared":
                 continue
@@ -561,7 +582,38 @@ class StepCommands:
                 branch.addAction(operation.label, lambda operation=operation: self.add_operation(operation)).setToolTip(operation.description)
 
     def fill_shared_menu(self, menu, title, glyph):
-        return None
+        branch = menu.addMenu(title)
+        branch.setIcon(self.action_icon(glyph))
+        for key, (name, *_) in sorted(self.shared_sets().items(), key=lambda item: alphabetic(item[1][0])):
+            branch.addAction(name, lambda key=key: self.put(new_step(SHARED, params={"shared": key})))
+        if not self.shared_sets():
+            branch.addAction(tr("Henüz adım seti yok")).setEnabled(False)
+        return branch
+
+    def make_shared(self):
+        rows = expanded(self.steps, self.grid.rows())
+        if not rows or not self.settle():
+            return
+        if rows != list(range(rows[0], rows[-1] + 1)) or self.steps[rows[0]].get("action") == OTHERWISE:
+            self.notify(tr("Yalnız art arda duran adımlar adım setine dönüşebilir."))
+            return
+        name, accepted = prompt_text(self, tr("Adım setine dönüştür"), tr("Adım setinin adı"), "")
+        if not accepted or not name.strip():
+            return
+        project = self.step_project()
+        block, level = self.steps[rows[0]:rows[-1] + 1], level_of(self.steps[rows[0]])
+        try:
+            relative = project.create_case(name.strip(), folder="shared_steps")
+            data = read_json(project.path(relative))
+            project.save(relative, {**data, "steps": copies(self.stored(shifted(block, 0)))})
+        except (OSError, ValueError) as exc:
+            self.notify(explain(exc))
+            return
+        call = {**new_step(SHARED, params={"shared": data["case_id"]}), **({"level": level} if level else {})}
+        self.replace_steps(settled([*self.steps[:rows[0]], call, *self.steps[rows[-1] + 1:]]))
+        self.grid.selectRow(rows[0])
+        self.shared_saved(relative)
+        self.notify(tr("“{}” adım setlerine eklendi. Başka bir teste eklemek için o testte Adım ekle’nin yanındaki oka bas.", name.strip()), call["id"])
 
     @staticmethod
     def action_icon(glyph):
@@ -573,10 +625,29 @@ class StepCommands:
         menu.exec(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
 
     def extra_commands(self):
-        return ()
+        rows = self.grid.rows()
+        row = self.grid.currentRow() if self.grid.currentRow() in rows else rows[0] if rows else None
+        key = (self.steps[row].get("params") or {}).get("shared") if row is not None and self.steps[row].get("action") == SHARED else ""
+        shared = [(tr("Adım setini aç"), lambda: self.open_shared(key), key in self.shared_sets())] if key else [
+            (tr("Adım setine dönüştür…"), self.make_shared, row is not None and self.editable)]
+        return [*self.result_commands(), *shared, (tr("Tüm ayarlar…"), self.edit_selected, row is not None and self.editable and self.steps[row].get("action"))]
+
+    def edit_selected(self, *_):
+        rows = self.grid.rows()
+        row = self.grid.currentRow() if self.grid.currentRow() in rows else rows[0] if rows else None
+        if row is None or not self.editable or not self.settle() or not self.steps[row].get("action"):
+            return
+        dialog = StepDialog(self.step_project(), self.steps[row], self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.replace_step(row, dialog.result_step)
+
+    def run_part(self, partial):
+        return None
 
     def run_commands(self):
-        return ()
+        ready = bool(self.grid.rows()) and self.editable
+        return ((tr("Buradan başlat"), lambda: self.run_part("from"), ready),
+                (tr("Yalnız seçili adımları çalıştır"), lambda: self.run_part("selection"), ready))
 
     def step_menu(self, position):
         rows, free = self.grid.rows(), self.editable
@@ -595,18 +666,18 @@ class StepCommands:
         self.fill_add_menu(more, free)
         self.add_action_menu(menu, free)
         if chosen and is_condition(step):
-            menu.addAction(self.action_icon("tree"), tr("Eğer olursa: adım ekle"), self.add_inside).setEnabled(free)
-            menu.addAction(self.action_icon("tree"), tr("Eğer değilse: adım ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
+            menu.addAction(self.action_icon("tree"), tr("Sağlanırsa (Then): adım ekle"), self.add_inside).setEnabled(free)
+            menu.addAction(self.action_icon("tree"), tr("Değilse (Else): adım ekle"), lambda: self.add_otherwise(rows[0])).setEnabled(free)
         elif chosen and is_header(step):
-            menu.addAction(self.action_icon("tree"), tr("Seçenek ekle") if step["action"] == FIRST else tr("İçine adım ekle"), self.add_inside).setEnabled(free)
+            menu.addAction(self.action_icon("tree"), tr("Alternatif ekle (Case)") if step["action"] == FIRST else tr("İçine adım ekle"), self.add_inside).setEnabled(free)
         option = self.option_row(rows[0]) if chosen else None
         if option is not None:
-            menu.addAction(self.action_icon("tree"), tr("Altına seçenek ekle"), lambda: self.add_option(option)).setEnabled(free)
+            menu.addAction(self.action_icon("tree"), tr("Altına alternatif ekle (Case)"), lambda: self.add_option(option)).setEnabled(free)
         if chosen and not is_condition(step) and step.get("action") != OTHERWISE:
             fits = free and enclosed(self.steps, rows, step) is not None
-            menu.addAction(self.action_icon("tree"), tr("Bir koşula bağla"), self.enclose).setEnabled(fits)
+            menu.addAction(self.action_icon("tree"), tr("Bir koşula bağla (If)"), self.enclose).setEnabled(fits)
             if option is None and step.get("action") != FIRST:
-                menu.addAction(self.action_icon("tree"), tr("Seçeneklere bağla"), lambda: self.enclose(head=self.choices())).setEnabled(fits)
+                menu.addAction(self.action_icon("tree"), tr("Alternatiflere bağla (Switch)"), lambda: self.enclose(head=self.choices())).setEnabled(fits)
         waits = spare_waits(self.steps)
         if chosen and rows[0] in waits:
             menu.addAction(self.action_icon("clock"), tr("Kayıttan gelen ara beklemeleri sil ({})", len(waits)), lambda: self.delete(waits)).setEnabled(free)
@@ -632,8 +703,8 @@ class StepCommands:
     def empty_steps(self):
         return [index for index, step in enumerate(self.steps) if not step.get("action") and step.get("enabled", True)]
 
-    def refuse_empty(self):
-        if empty := self.empty_steps():
+    def refuse_empty(self, active=None):
+        if empty := [row for row in self.empty_steps() if active is None or row in active]:
             self.grid.selectRow(empty[0])
             self.grid.scrollToItem(self.grid.item(empty[0], 0))
             self.grid.ask()

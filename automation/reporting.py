@@ -19,9 +19,11 @@ from automation.errors import difference
 from app.projects.project import write_json, write_text
 from .diagnosis import flattened, heading, origin
 from .labels import status_label
+from .messages import describe
 
 FAILURES = {"FAIL", "ERROR", "BLOCKED"}
 STEP_ORDER = ("PASS", "FAIL", "ERROR", "BLOCKED", "CANCELLED", "SKIP", "NOT_RUN")
+SHORT = 140
 FORMATS = (".html", ".csv", ".xml")
 DRAFT, MOST_STEPS, LAST_STEPS, ABANDONED = ".unfinished", 5000, 1000, 86400
 FORBIDDEN = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
@@ -185,19 +187,19 @@ def escape(value):
     return html.escape(str(value if value is not None else ""))
 
 
-def picture(report, directory, relative, embed):
+def picture(report, directory, relative, embed, alt=""):
     image = Path(report["root"]) / relative
     if embed:
         try:
             source = "data:image/png;base64," + base64.b64encode(image.read_bytes()).decode("ascii")
         except OSError:
             return ""
-        return f'<img alt="" src="{source}">'
+        return f'<img alt="{escape(alt)}" src="{source}">'
     try:
         source = quote(Path(os.path.relpath(image, directory)).as_posix())
     except ValueError:
         source = image.as_uri()
-    return f'<a href="{escape(source)}"><img alt="{escape(tr("Ekran görüntüsü"))}" loading="lazy" src="{escape(source)}"></a>'
+    return f'<a href="{escape(source)}"><img alt="{escape(alt or tr("Ekran görüntüsü"))}" loading="lazy" src="{escape(source)}"></a>'
 
 
 def step_title(index, count):
@@ -207,6 +209,18 @@ def step_title(index, count):
 def lasted(seconds):
     text = f"{round(float(seconds or 0), 1):g}"
     return text.replace(".", ",") if language() == "tr" else text
+
+
+def troubles(case):
+    shown = [step for step in all_steps(case) if step.get("at") is not None and step["status"] != "SKIP"]
+    return [(step["at"], min((later["at"] for later in shown if later["at"] > step["at"]), default=math.inf), told_short(step)) for step in shown if step["status"] in FAILURES]
+
+
+def told_short(step):
+    text = difference(step.get("expected"), step.get("actual")) if step["status"] == "FAIL" and "actual" in step and not step.get("message") else describe(step.get("message") or "").cause
+    text, names = " ".join(str(text or "").split()).removesuffix("."), [item["name"] for item in step.get("wanted") or ()]
+    text = text if len(text) <= SHORT else text[:SHORT - 1].rstrip() + "…"
+    return text if any(name in text for name in names) else " · ".join(filter(None, (*(f"“{name}”" for name in names), text)))
 
 
 def chapters(case):
@@ -236,6 +250,9 @@ def step_row(report, directory, step, embed):
     if not note and step["status"] == "FAIL":
         note = escape(difference(step.get("expected"), step.get("actual")))
     shot = picture(report, directory, step["screenshot"], embed) if step.get("screenshot") else ""
+    for item in step.get("wanted") or ():
+        seen = picture(report, directory, item["picture"], embed, item["name"]) if item.get("picture") else ""
+        shot += f'<p class="muted">{escape(tr("Aranan"))}: {escape(item["name"])}</p>{seen}'
     verdict = step.get("diagnosis")
     note = f'<p class="note">{note}</p>' if note else ""
     said, fine = (step.get("opinion") or {}).get("text"), (step.get("opinion") or {}).get("fine")

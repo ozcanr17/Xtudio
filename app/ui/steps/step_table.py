@@ -284,6 +284,8 @@ class StepTable(QTableWidget):
     mark_toggled = Signal(int)
     filled = Signal()
     inspected = Signal(int)
+    followed = Signal(int)
+    menu_asked = Signal(int, QPoint)
     folded = Signal(int)
     buried = Signal(int)
     brought = Signal(list, int)
@@ -324,6 +326,7 @@ class StepTable(QTableWidget):
         self.setTabKeyNavigation(False)
         self.stoppable = True
         self.locked, self.gutter, self.inspectable, self.shot_column = False, 26, False, None
+        self.links, self.offers_menu = lambda row: False, False
         self.source = self.drop_line = None
         self.edge = QTimer(self, interval=TICK, timeout=self.roll)
         self.inner, self.cards, self.soft = {}, (), False
@@ -408,6 +411,21 @@ class StepTable(QTableWidget):
     def badge_at(self, point):
         cell, inner = self.cell_at(point) if self.inspectable else (None, None)
         return bool(cell and cell.badge) and badge_box(self.fontMetrics(), inner, cell.text)[0].contains(point)
+
+    def link_at(self, point):
+        cell, inner = self.cell_at(point)
+        if not cell or self.indexAt(point).column() != 1 or not self.links(self.rowAt(point.y())):
+            return False
+        inner.setWidth(min(inner.width(), lead_width(self.font(), cell) + self.fontMetrics().horizontalAdvance(cell.text) + scaled(8)))
+        return inner.contains(point)
+
+    def contextMenuEvent(self, event):
+        row = self.rowAt(event.pos().y())
+        if row >= 0 and self.offers_menu:
+            self.selectRow(row)
+            self.menu_asked.emit(row, event.globalPos())
+        else:
+            super().contextMenuEvent(event)
 
     def set_stops(self, steps, waiting=None):
         self.ends = {index + 1 for index, step in enumerate(steps[:-1]) if step.get("finish")}
@@ -552,7 +570,7 @@ class StepTable(QTableWidget):
         point = event.position().toPoint()
         self.point_at(self.rowAt(point.y()))
         self.hover_stop(None if event.buttons() else self.mark_at(point))
-        over = self.stop_hover is not None or not event.buttons() and (self.badge_at(point) or self.fold_at(point) or bool(self.picture_at(point)))
+        over = self.stop_hover is not None or not event.buttons() and (self.badge_at(point) or self.fold_at(point) or bool(self.picture_at(point)) or self.link_at(point))
         self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
@@ -567,6 +585,8 @@ class StepTable(QTableWidget):
             show_image(self, path, tr("Görsel önizleme"))
         elif self.badge_at(point):
             self.inspected.emit(self.rowAt(point.y()))
+        elif self.link_at(point) and not event.modifiers():
+            self.followed.emit(self.rowAt(point.y()))
 
     def fit(self):
         self.measure()

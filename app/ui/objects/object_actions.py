@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QApplication
 from app.browser.object_info import BOOLEAN
 from app.browser.site_notes import newest, site_report, site_rows
 from app.projects.project import new_step, read_json
-from app.browser.web_catalog import display_name, plain_spec
+from app.browser.web_catalog import display_name, engine_of, plain_spec
 from app.projects.references import affected_tests
 from automation.inspection import suggest_key
 from automation.operations import registry, type_label
@@ -56,7 +56,7 @@ class ObjectActions:
         entry, locator = self.entry(), self.selection()
         if not entry or not locator:
             return None
-        return {"engine": self.engine, "locator": locator, "id": entry["id"],
+        return {"engine": engine_of(entry), "locator": locator, "id": entry["id"],
                 "alternatives": [item for item in entry.get("locators", []) if item != locator], **reach_of(entry),
                 "scope": {key: entry.get(key) for key in ("page_id", "page_url")}}
 
@@ -72,7 +72,7 @@ class ObjectActions:
         entry, value = self.entry(), value.strip()
         if entry is None or not value:
             return
-        if not self.connected:
+        if not self.reachable():
             self.panel.show_match(tr("Denemek için önce sayfayı aç."))
             return
         frames = next((item["frames"] for item in entry.get("candidates") or () if item.get("frames")), None)
@@ -160,7 +160,7 @@ class ObjectActions:
         self.flush_info()
 
     def flush_info(self):
-        ready = self.connected if self.engine == "web" else bool(self.window_choice.currentText().strip())
+        ready = self.reachable()
         if not self.info_wanted or not ready or self.pending or self.deferred_request or self.mode in {"record", "pick", "collect"}:
             return
         self.info_wanted = False
@@ -218,7 +218,7 @@ class ObjectActions:
         self.run_action("object.screenshot", {"value": path}, 7, "reference:" + path)
 
     def group_operations(self, node):
-        if node.get("kind") not in {"site", "page"} or self.engine != "web":
+        if node.get("kind") not in {"site", "page"} or engine_of(node) != "web":
             return []
         return [registry()["sayfaya_git"], registry()["yeni_sekme_ac"]] + ([registry()["sayfa_basligini_oku"]] if node["kind"] == "page" else [])
 
@@ -262,7 +262,7 @@ class ObjectActions:
             self.panel.show_result(node["name"])
 
     def _save(self, entry, locator=None, *, engine=None):
-        engine = engine or self.engine
+        engine = engine or engine_of(entry)
         choices = entry.get("locators", [])
         locator = locator or (choices[0] if choices else None)
         if locator not in choices:
@@ -277,13 +277,13 @@ class ObjectActions:
         relative = self.project.capture_object(engine, key, locator, metadata, [other for other in choices if other != locator])
         stored = read_json(self.project.path(relative))
         self.project_links[self.project.root, entry["id"]] = stored["id"]
-        if engine == "web" and entry.get("project_id") != stored["id"]:
+        if entry.get("project_id") != stored["id"]:
             entry["project_id"] = stored["id"]
             self.catalog_timer.start()
             self.catalog_changed.emit()
         return stored
 
-    def add_catalog_target(self, entry, engine="web"):
+    def add_catalog_target(self, entry, engine=None):
         stored = self._save(entry, engine=engine)
         self.resources_changed.emit()
         return stored
@@ -315,7 +315,7 @@ class ObjectActions:
                 step["target"] = self._save(entry, self.selection())["id"]
                 self.resources_changed.emit()
             source = None
-            if entry and self.engine == "web" and self.connected_url and self.start_page_wanted():
+            if entry and engine_of(entry) == "web" and self.connected_url and self.start_page_wanted():
                 source = {"browser": self.browser_channel, "url": self.replay_url(entry.get("page_url") or self.connected_url)}
             if self.studio.add_steps([step], source):
                 self.panel.show_result(tr("Adım eklendi: {}", self.test_name))
@@ -324,10 +324,10 @@ class ObjectActions:
 
     def add_to_draft(self):
         entry, payload = self.entry(), self.target_payload()
-        if not payload or self.engine != "web":
+        if not payload:
             return
         try:
-            page = {"metadata": {"page_url": self.replay_url(entry.get("page_url") or self.connected_url)}}
+            page = {"metadata": {"page_url": self.replay_url(entry.get("page_url") or self.connected_url)}} if payload["engine"] == "web" else {}
             step = self.built_step({**{key: payload[key] for key in ("engine", "locator", "alternatives", "reach", "look") if key in payload}, **page},
                                    catalog_id=entry["id"], object_name=display_name(entry))
             self.studio.recording_page.append_step(step)

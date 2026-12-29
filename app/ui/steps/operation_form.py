@@ -607,7 +607,7 @@ class OperationForm(QWidget):
         supplied = dict(values) if values is not None else {}
         shown = {**operation.defaults(), **supplied}
         for field in sorted(operation.fields, key=lambda field: bool(field.when)):
-            if field.name in hidden or not complete and (field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied
+            if field.name in hidden or field.kind == "spare" or not complete and (field.kind == "hidden" or field.kind == "advanced" and field.name not in supplied
                                                          or field.param in RARE and not supplied.get(field.name)):
                 continue
             editor = FieldEditor(field, operation, options=options if field.kind == "options" else (), secret=secret,

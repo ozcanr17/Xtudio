@@ -40,6 +40,11 @@ def names_of(specs):
     return list(dict.fromkeys(filter(None, found)))
 
 
+def named(spec):
+    kind = spec.get("kind")
+    return not spec.get("parts") and bool(spec.get("name") if kind == "role" else spec.get("value") if kind in {"label", "name", "placeholder", "text"} else "")
+
+
 def strayed(marks, spec):
     return marks and not (spec.get("fragile") and len(spec.get("expectedPath") or "") > 1)
 

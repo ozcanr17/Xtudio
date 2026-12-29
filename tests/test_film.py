@@ -15,6 +15,7 @@ prepare()
 import cv2
 import numpy as np
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton
 
@@ -23,7 +24,7 @@ from app.projects.run_history import delete_run, export_run, film_of, runs
 from app.ui.components.film_view import FilmBox, watch
 from app.ui.components.theme import colors
 from automation import film, film_sound, video_writer
-from automation.reporting import chapters
+from automation.reporting import chapters, troubles
 from automation.runner import Runner
 from test_feedback import StudioCase
 
@@ -321,6 +322,31 @@ class PlayerTests(StudioCase):
         QTest.mouseRelease(line, Qt.MouseButton.LeftButton, pos=QPoint(round(line.spot(12)), middle))
         self.assertFalse(line.isSliderDown())
         self.assertFalse(box.playing)
+
+    def test_what_went_wrong_is_told_only_at_the_failed_step_and_steps_aside(self):
+        failed = self.case["steps"][2]
+        failed.update(message="Image did not reach visible: a. Closest match: 40%", wanted=[{"name": "Kaydet resmi", "kind": "image"}])
+        box = self.player()
+        picture = box.picture
+        box.troubles = troubles(self.case)
+        with patch.object(QCursor, "pos", return_value=picture.mapToGlobal(QPoint(2, 2))) as mouse:
+            self.still(box, 20)
+            self.assertEqual(picture.strength, 0)
+            self.still(box, 13 * video_writer.FPS)
+            self.until(lambda: picture.strength == 1, "aciklama gorunmedi")
+            self.assertTrue(picture.trouble.startswith("“Kaydet resmi” · Aranan görsel"), picture.trouble)
+            self.assertIn("ekranda bulunamadı", picture.trouble)
+            place = picture.trouble_area()
+            self.assertTrue(picture.placed().contains(place))
+            self.assertGreater(place.center().y(), picture.placed().center().y())
+            mouse.return_value = picture.mapToGlobal(place.center().toPoint())
+            box.show_trouble()
+            self.until(lambda: picture.strength == 0, "fare gelince kaybolmadi")
+            mouse.return_value = picture.mapToGlobal(QPoint(2, 2))
+            box.show_trouble()
+            self.until(lambda: picture.strength == 1, "fare gidince geri gelmedi")
+            self.still(box, 7 * video_writer.FPS)
+            self.until(lambda: picture.strength == 0, "baska adimda da gorundu")
 
     def test_keys_and_buttons_jump_and_the_step_is_told(self):
         box = self.player()

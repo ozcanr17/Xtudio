@@ -159,7 +159,7 @@ class RunControl:
             return False
         return self.show_in_test(failed[0], self.run_results.get(failed[0], {}), self.run_outcomes[failed[0]])
 
-    def show_in_test(self, identifier, results, outcome, step=""):
+    def show_in_test(self, identifier, results, outcome, step="", back=None, label=""):
         folder = next((folder for folder in ("test_cases", "shared_steps") if any(data["id"] == identifier for _, data in self.project.catalog(folder))), "")
         if not folder:
             self.footer.message(tr("Bu test artık projede yok."))
@@ -170,9 +170,10 @@ class RunControl:
             return True
         editor.forget()
         editor.restore(self.run_results[identifier], self.run_outcomes[identifier])
+        editor.header.show_back(back, label)
         if editor.steps:
             editor.show_view(0)
-            step and editor.steps.reveal(step) or editor.steps.show_failure()
+            step and editor.steps.reveal(step.partition("/")[0]) or editor.steps.show_failure()
         self.test_list.show_states()
         return True
 

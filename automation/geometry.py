@@ -4,6 +4,15 @@ from app.language import tr
 from .errors import StepError
 
 SCALES = (1.0, .9, 1.1, .8, 1.25, 1.5)
+REACH, REACH_LIMITS = (75, 150), (25, 400)
+
+
+def reach_of(record):
+    try:
+        low, high = (int(value) for value in record.get("size_range") or REACH)
+    except (TypeError, ValueError):
+        return REACH
+    return min(100, max(REACH_LIMITS[0], low)), max(100, min(REACH_LIMITS[1], high))
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 import ctypes
 import json
 import sys
+import threading
 import time
 import unittest
 from ctypes import wintypes
@@ -9,12 +10,15 @@ from unittest.mock import patch
 from app.bootstrap import prepare
 prepare()
 
+import numpy as np
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 
 from app.projects.project import read_json
 from app.run_notice import Feeder
 from app.ui.components.run_card import LINGER, LINGER_FAILED
+from automation.geometry import Region
+from automation.step_aside import StepAside, place, user
 from app.ui.components.screen_overlay import HIDDEN, exclude_from_capture
 from automation.awaiting import CHANGE, OBJECT, READY, TIME, awaited, patience
 from app.projects.project import new_step
@@ -120,9 +124,50 @@ class RunCardTests(StudioCase):
         self.assertNotEqual(user.WindowFromPoint(point), int(card.winId()))
 
     def test_it_stays_away_when_it_cannot_be_kept_out_of_pictures(self):
-        with patch("app.ui.components.run_card.unseen", return_value=False):
+        with patch("app.ui.components.run_card.unseen", return_value=False), patch("app.ui.components.run_card.stamp", return_value=False):
             card = begun(self.card)
             self.assertFalse(card.isVisible())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows")
+    def test_on_an_older_windows_it_is_shown_and_steps_aside_for_pictures(self):
+        with patch("app.ui.components.run_card.unseen", return_value=False):
+            card = begun(self.card)
+        handle = int(card.winId())
+        seen = lambda: bool(user().IsWindowVisible(handle))
+        self.assertTrue(card.isVisible() and seen())
+        left, top, right, bottom = place(handle)
+        around, far = Region(left - 10, top - 10, right - left + 20, bottom - top + 20), Region(left, top - 300, 50, 50)
+        aside, looks = StepAside(), []
+
+        def look(bounds, patient=False):
+            shot, worker = [], threading.Thread(target=lambda: shot.append(take(bounds, patient)))
+            worker.start()
+            while worker.is_alive():
+                QTest.qWait(5)
+            return shot[0]
+
+        def take(bounds, patient):
+            with aside.turn(patient):
+                return aside.grab(lambda: (looks.append(seen()), np.full((bounds.height, bounds.width, 3), 200, np.uint8))[1], bounds)
+
+        def returned():
+            limit = time.monotonic() + 3
+            while not seen() and time.monotonic() < limit:
+                QTest.qWait(10)
+            return seen()
+
+        self.assertEqual((look(far).min(), looks, seen()), (200, [True], True))
+        self.assertEqual((look(around).min(), looks[-1]), (200, False))
+        self.assertTrue(returned())
+        self.assertEqual((look(around, True).min(), looks[-1], returned()), (200, False, True))
+        shot = look(around, True)
+        self.assertEqual((shot[5, 5, 0], shot[30, 30, 0], looks[-1]), (200, 0, True))
+        aside.forget()
+        self.assertEqual((look(around, True).min(), looks[-1]), (200, False))
+        card.leave()
+        self.assertFalse(seen())
+        QTest.qWait(700)
+        self.assertFalse(seen())
 
     def test_a_fault_in_it_never_reaches_the_run(self):
         card = begun(self.card)

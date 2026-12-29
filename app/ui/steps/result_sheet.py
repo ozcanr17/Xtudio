@@ -17,7 +17,7 @@ from automation.operations import ROLES, TYPES
 from automation.reporting import moment, stability, stability_text
 
 FAILED = {"FAIL", "ERROR"}
-PLAIN = {"PASS": tr("Adım beklendiği gibi çalıştı."), "MET": tr("Koşul sağlandı, içindeki adımlar çalıştı."), "UNMET": tr("Koşul sağlanmadı. Bu bir hata değil: test, varsa “Eğer değilse” adımlarıyla, yoksa alttaki adımla sürdü."), "SKIP": tr("Bu adım atlandı. Bağlı olduğu koşul sağlanmamış, devre dışı bırakılmış ya da yalnızca bir not olabilir."),
+PLAIN = {"PASS": tr("Adım beklendiği gibi çalıştı."), "MET": tr("Koşul sağlandı, içindeki adımlar çalıştı."), "UNMET": tr("Koşul sağlanmadı. Bu bir hata değil: test, varsa “Değilse (Else)” adımlarıyla, yoksa alttaki adımla sürdü."), "SKIP": tr("Bu adım atlandı. Bağlı olduğu koşul sağlanmamış, devre dışı bırakılmış ya da yalnızca bir not olabilir."),
          "DISABLED": tr("Bu adım devre dışı, test onu atlar."), "CANCELLED": tr("Test bu adımdayken durduruldu."),
          "REVIEW": tr("Görüntü alındı. Karar senin: resme bak, uygun mu değil mi söyle."), "FINE": tr("Görüntü alındı, uygun buldun."), "FLAWED": tr("Görüntü alındı, sorunlu buldun."),
          "RUNNING": tr("Bu adım şu an çalışıyor."), "PAUSED": tr("Test bu adımdan önce bekliyor. Devam et deyince sürer.")}
@@ -142,7 +142,7 @@ class Look(QWidget):
 class ResultSheet(Sheet):
     editable = False
 
-    def __init__(self, parent, name, status, *, number="", message="", values=(), test="", act="", seconds=None, info=(), shot="", verdict=None, evidence=None, inside="", repairs=(), ask=None, opinion=None, judged=None, healed=None, adopt=None, actions=()):
+    def __init__(self, parent, name, status, *, number="", message="", values=(), test="", act="", seconds=None, info=(), shot="", verdict=None, evidence=None, inside="", repairs=(), ask=None, opinion=None, judged=None, healed=None, adopt=None, wanted=(), actions=()):
         label, glyph, _, _, _, background = RESULTS.get(status, RESULTS[""])
         super().__init__(parent, tr("{}. adım", number) if number else tr("Sonuç"), 540)
         failed = status in FAILED
@@ -173,6 +173,10 @@ class ResultSheet(Sheet):
         happened.addWidget(text_label(cause))
         if values:
             happened.addLayout(rows_of(values))
+        if wanted and failed:
+            self.sought = self.group(tr("Aranan buydu"), "target")
+            for item in wanted:
+                self.show_wanted(self.sought, item)
         if self.look:
             self.group(tr("Senin kararın"), "image").addWidget(self.look)
         if verdict:
@@ -247,6 +251,26 @@ class ResultSheet(Sheet):
                 notify(self, tr("Yorum kaydedilemedi"), explain(exc), error=True)
                 return
         super().accept()
+
+    def show_wanted(self, layout, item):
+        row, name = QHBoxLayout(), text_label(item["name"])
+        name.setProperty("strong", True)
+        row.setSpacing(10)
+        if item.get("path"):
+            picture = PictureView(item["path"])
+            size, ratio = picture.size_of, picture.devicePixelRatioF()
+            share = min(scaled(150) / size.width(), scaled(84) / size.height(), 1 / ratio)
+            picture.setMinimumSize(1, 1)
+            picture.setFixedSize(max(8, round(size.width() * share)), max(8, round(size.height() * share)))
+            picture.setAccessibleName(tr("Aranan görsel: {}", item["name"]))
+            picture.opened.connect(lambda: show_image(self, item["path"], item["name"]))
+            row.addWidget(picture, 0, Qt.AlignmentFlag.AlignTop)
+        about = QVBoxLayout()
+        about.setSpacing(1)
+        about.addWidget(name)
+        about.addWidget(soft(tr("Görsel") if item["kind"] == "image" else tr("Nesne")))
+        row.addLayout(about, 1)
+        layout.addLayout(row)
 
     def head(self, name, test, about, pill):
         title = self.top.itemAt(0).widget()
@@ -323,10 +347,15 @@ def type_name(role):
     return TYPES[ROLES.get(role, "nesne")][0]
 
 
+def wanted_picture(project, item):
+    path = project.path(item["picture"]) if project and item.get("picture") else None
+    return str(path) if path and path.is_file() else ""
+
+
 def told(step, project=None):
     ready = project and step.get("ask") is not None and step.get("screenshot") and report_of(project, step).is_file()
     return {"ask": step.get("ask"), "opinion": step.get("opinion"), "judged": (lambda fine, text: judge(project, step, fine, text)) if ready else None,
-            "verdict": step.get("diagnosis"), "evidence": step.get("evidence"), "inside": step.get("inside") or "", "repairs": step.get("repairs") or ()}
+            "wanted": [{**item, "path": wanted_picture(project, item)} for item in step.get("wanted") or ()], "verdict": step.get("diagnosis"), "evidence": step.get("evidence"), "inside": step.get("inside") or "", "repairs": step.get("repairs") or ()}
 
 
 def show_stability(parent, report):

@@ -15,6 +15,7 @@ from app.ui.components.screen_overlay import HIDDEN, UNSEEN, target_screens
 from app.ui.components.theme import colors, draw_icon, scaled
 from automation.labels import span, status_label
 from automation.messages import explain
+from automation.step_aside import come_back, put_away, stamp
 
 WIDTH, SIDE, TOP, LONGEST, PATIENCE, BEAT = 400, 14, 11, 300, 1, 250
 LINGER, LINGER_FAILED = 3000, 8000
@@ -62,6 +63,8 @@ class RunCard(QWidget):
         self.settings, self.off, self.area = settings, True, None
         self.beat = QTimer(self, interval=BEAT)
         self.beat.timeout.connect(self.tick)
+        self.returning = QTimer(self, interval=120)
+        self.returning.timeout.connect(lambda: come_back(int(self.winId())))
         self.leaving = QTimer(self, singleShot=True)
         self.leaving.timeout.connect(self.leave)
         self.reset()
@@ -169,8 +172,22 @@ class RunCard(QWidget):
             self.note, self.tone, self.glyph = note, "next" if self.awaits else "focus", "clock" if self.awaits else "run"
             self.present()
 
+    def steps_aside(self):
+        if sys.platform != "win32" or not stamp(int(self.winId())):
+            return False
+        self.returning.start()
+        return True
+
+    def stay_gone(self):
+        if not self.isVisible():
+            put_away(int(self.winId()))
+
     def leave(self):
         self.beat.stop()
+        if self.returning.isActive():
+            self.returning.stop()
+            for delay in (150, 600):
+                QTimer.singleShot(delay, self, self.stay_gone)
         self.leaving.stop()
         self.hide()
         self.gone.emit()
@@ -212,7 +229,7 @@ class RunCard(QWidget):
         width = min(scaled(WIDTH), area.width() - 40)
         self.setGeometry(area.x() + (area.width() - width) // 2, area.bottom() - round(height) - 14, width, round(height))
         if not self.isVisible():
-            if not unseen(self.winId()):
+            if not unseen(self.winId()) and not self.steps_aside():
                 self.off = True
                 return
             self.show()

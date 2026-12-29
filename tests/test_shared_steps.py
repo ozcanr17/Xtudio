@@ -88,7 +88,7 @@ class SharedPageTests(test_feedback.StudioCase):
         editor = self.studio.open_editor(self.case)
         self.assertEqual(self.studio.test_list.groups["shared_steps"].childCount(), 0)
         editor.steps.grid.selectRow(0)
-        with patch("app.ui.steps.test_steps.prompt_text", return_value=("Hazırlık", True)):
+        with patch("app.ui.steps.step_list.prompt_text", return_value=("Hazırlık", True)):
             editor.steps.make_shared()
         first = editor.steps.steps[0]
         self.assertEqual((first["action"], len(editor.steps.steps)), ("flow.shared", 2))

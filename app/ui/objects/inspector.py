@@ -16,7 +16,7 @@ from app.browser.browser_targets import browsers
 from app.projects.project import browser_url, read_json
 from app.projects.sites import first_address, offered_addresses, remember, typed_address
 from app.bootstrap import ROOT
-from app.browser.web_catalog import WebCatalog, page_label
+from app.browser.web_catalog import WebCatalog, engine_of, page_label
 from app.browser.web_recording import BrowserRecording
 from automation.messages import explain
 from automation.operations import type_label
@@ -58,7 +58,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.studio = studio
         self.project = None
         self.catalog = WebCatalog()
-        self.web_catalog = self.catalog
         self.catalog_writable = True
         self.entries = []
         self.items_by_id = {}
@@ -340,7 +339,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                 self.send("mode", {"engine": self.engine, "mode": "", "window": self.window_choice.currentText()})
                 if self.pending_command != "mode" and not self.deferred_request:
                     self.end_recording()
-            self.web_catalog = WebCatalog()
+            self.catalog = WebCatalog()
         self.project = project
         self.catalog_writable = True
         self.project_links.clear()
@@ -349,19 +348,17 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             if path.is_file():
                 try:
                     document = read_json(path)
-                    self.web_catalog = WebCatalog.from_document(document, lambda url: browser_url(project, url))
+                    self.catalog = WebCatalog.from_document(document, lambda url: browser_url(project, url))
                     if document["version"] == 1:
                         project.save(".studio/web_catalog_v1.json", document)
                 except (OSError, ValueError) as exc:
                     self.catalog_writable, self.catalog_problem = False, f"{path.name}: {exc}"
                     QTimer.singleShot(0, self, self.warn_catalog)
-            for item in self.web_catalog.items:
+            for item in self.catalog.items:
                 if item.get("project_id"):
                     self.project_links[project.root, item["id"]] = item["project_id"]
-        if self.engine == "web":
-            self.catalog = self.web_catalog
-            self.rebuild_catalog()
-        if project and self.web_catalog.items:
+        self.rebuild_catalog()
+        if project and self.catalog.items:
             self.catalog_updated()
         self.demo_url = demo_url
         if project and not self.connected and not self.address_asked:
@@ -483,6 +480,20 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
     @property
     def engine(self):
         return "windows" if self.engine_choice.currentIndex() == 0 else "web"
+
+    def shown_engine(self):
+        return engine_of(self.node()) if self.node() else self.engine
+
+    def reachable(self):
+        return self.connected if self.shown_engine() == "web" else True
+
+    def aim_at(self, engine):
+        if engine != self.engine and not self.pending and not self.mode:
+            with QSignalBlocker(self.engine_choice):
+                self.engine_choice.setCurrentIndex(int(engine == "web"))
+            self.sources.setCurrentIndex(self.engine_choice.currentIndex())
+            self.panel.start_page.setVisible(self.start_page_offered())
+            self.update_buttons()
 
     def request_capture(self, mode, place=None):
         if mode == "collect" and self.engine != "web":
@@ -611,12 +622,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.timer.stop()
         self.capture_after_open = ""
         self.live_after_pick = False
-        if was_web:
-            self.web_catalog = self.catalog
-            self.clear()
-        else:
-            self.catalog = self.web_catalog
-            self.rebuild_catalog()
         self.sources.setCurrentIndex(self.engine_choice.currentIndex())
         self.panel.start_page.setVisible(self.start_page_offered())
         if was_web and self.connected and self.engine == "windows":
@@ -635,7 +640,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                     self.set_mode("")
                 self.mode = ""
                 self.timer.stop()
-                self.clear()
             self.update_buttons()
 
     def open_browser(self, *_):
@@ -656,8 +660,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.timer.stop()
         self.mode = ""
         stay, self.connected = self.connected and not self.guest, False
-        if self.engine != "web":
-            self.clear()
         self.start_at(url)
         self.status.setText(tr("Tarayıcı açılıyor…"))
         self.send("web_open", {"url": url, "stay": stay,
@@ -674,16 +676,12 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             self.capture_after_open = "scan"
             self.open_browser()
             return
-        if self.engine != "web":
-            self.clear()
         self.send("scan", {"engine": self.engine, "window": self.window_choice.currentText(), **self.scan_options()})
         self.status.setText(tr("Öğeler aranıyor…"))
 
     def set_mode(self, mode):
         if self.busy():
             return
-        if mode == "live" and self.engine != "web":
-            self.clear()
         self.wanted_mode = mode
         self.send("mode", {"engine": self.engine, "mode": mode, "window": self.window_choice.currentText(),
                            **self.scan_options()})
@@ -816,6 +814,9 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             rows = value["entries"] if isinstance(value, dict) else value
             sites = self.receive_sites(value.get("sites", ()) if isinstance(value, dict) else ())
             self.receive_entries(rows)
+            if self.engine == "windows":
+                self.catalog.left_window(self.window_choice.currentText(), rows)
+                self.rebuild_catalog()
             found = [entry for entry in rows if entry.get("present") is not False]
             visible = sum(bool(entry.get("visible")) for entry in found)
             verified = sum(bool(entry.get("locators")) for entry in found if entry.get("visible"))
@@ -892,8 +893,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
                             self.status.setText(tr("Xtudio dışında bir hedef pencere seç."))
                             self.live_after_pick = False
                             continue
-                        if self.window_choice.currentText() != entry["window"]:
-                            self.clear()
                         with QSignalBlocker(self.window_choice):
                             self.window_choice.setCurrentText(entry["window"])
                     if self.live_after_pick:
@@ -978,12 +977,6 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.studio.raise_()
         self.studio.activateWindow()
 
-    def clear(self):
-        self.catalog = WebCatalog(self.catalog.name)
-        self.entries = []
-        self.selected_token = None
-        self.rebuild_catalog()
-
     def filter_rows(self, text):
         query = folded(text)
         chosen_type = self.role_filter.currentText() if self.role_filter.currentIndex() > 0 else ""
@@ -1018,7 +1011,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
         self.result_pages.setCurrentIndex((2 if self.table_view else 1) if shown or self.catalog.groups and not query else 0)
         self.empty_title.setText(tr("Eşleşen nesne yok") if filled else tr("Henüz nesne yok"))
         self.empty_list.setText(tr("Aramayı veya tür filtresini değiştir.") if filled else
-                                tr("Taradığın sayfalar burada site, sayfa ve site içi pencere altında gruplanır."))
+                                tr("Taradığın siteler ve Windows uygulamaları burada birlikte durur, her biri kendi dalında gruplanır."))
 
     def entry(self):
         row = self.results.currentRow()
@@ -1140,7 +1133,7 @@ class Inspector(CatalogEditing, ObjectActions, QWidget):
             control.setEnabled((unique or node is not None and self.entry() is None) and not busy)
         panel.refresh_btn.setVisible(self.entry() is not None)
         panel.add_btn.setEnabled((unique or node is not None and self.entry() is None) and not busy)
-        panel.draft_btn.setVisible(self.engine == "web" and self.entry() is not None)
+        panel.draft_btn.setVisible(self.entry() is not None)
         panel.draft_btn.setEnabled(unique and not busy)
         panel.validate_btn.setEnabled(bool(locator) and not busy)
         panel.start_page.setVisible(self.start_page_offered() and self.entry() is not None)

@@ -163,7 +163,7 @@ class OpenTests(StudioCase):
                 self.assertEqual(saved["gelecek"], KEPT)
                 self.assertEqual([step.get("gelecek") for step in saved.get("steps", ()) if step.get("params", {}).get("message") != "yeni"], [KEPT] * sum(step.get("params", {}).get("message") != "yeni" for step in saved.get("steps", ())))
         inspector = self.studio.inspector
-        inspector.web_catalog.rename_item(inspector.web_catalog.items[0], "Yeni ad")
+        inspector.catalog.rename_item(inspector.catalog.items[0], "Yeni ad")
         inspector.persist_catalog()
         saved = read_json(catalog)
         self.assertEqual({json.dumps(item.get("gelecek")) for item in (*saved["groups"], *saved["entries"])}, {json.dumps(KEPT)})

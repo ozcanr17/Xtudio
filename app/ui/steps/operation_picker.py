@@ -1,11 +1,11 @@
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWidgetItem, QStyle, QVBoxLayout, QWidget
 
 from app.language import folded, tr
 from app.ui.components.delegates import SelectionDelegate, paint_selection
 from app.ui.components.theme import RADIUS, STRONG, WEIGHT, colors, draw_icon, scaled
-from app.ui.components.widgets import clearable
+from app.ui.components.widgets import Menu, clearable
 from automation.operations import KEYWORDS, SECTIONS, section_of, shelves
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -19,6 +19,33 @@ GLYPHS = {
     "uzerine_gel": "pick", "gorselin_uzerine_gel": "pick", "gorseli_surukle": "arrow", "metni_oku": "text", "gorseldeki_yaziyi_oku": "text", "degeri_oku": "text", "secili_degeri_oku": "text", "hucreyi_oku": "table", "satirda_tikla": "pick", "dosyaya_yaz": "download", "ekrandaki_yaziyi_oku": "image", "islem_gunlugune_yaz": "text",
     "adresi_oku": "link", "dosya_yukle": "upload", "dosya_indir": "download", "isaretle": "check", "oynat": "run", "duraklat": "pause",
 }
+
+
+STARRED = "starred_operations"
+OBJECT_TWINS = {"gorsel_gorunuyorsa": "gorunuyorsa", "gorsel_gorunurse_tikla": "gorunurse_tikla", "gorsele_tikla": "tikla", "gorsele_yaz": "yaz", "gorselin_uzerine_gel": "uzerine_gel",
+                "gorseli_kontrol_et": "durumu_kontrol_et", "gorseldeki_yaziyi_oku": "metni_oku", "gorseldeki_yaziyi_kontrol_et": "metni_kontrol_et", "gorseli_bekle": "gorunmesini_bekle"}
+
+
+def plain_name(name):
+    return OBJECT_TWINS.get(name, name)
+
+
+def starred():
+    names = QSettings().value(STARRED, [])
+    return [names] if isinstance(names, str) else [*(names or ())]
+
+
+def toggle_star(name):
+    names, name = starred(), plain_name(name)
+    QSettings().setValue(STARRED, [item for item in names if item != name] if name in names else [*names, name])
+
+
+def favourites(operations):
+    names, found = starred(), {}
+    for operation in operations:
+        if plain_name(operation.name) in names:
+            found.setdefault(operation.name, operation)
+    return sorted(found.values(), key=lambda operation: names.index(plain_name(operation.name)))
 
 
 def begins(text, words):
@@ -68,6 +95,12 @@ class RowDelegate(SelectionDelegate):
             painter.setBrush(QColor(palette["surface"]))
             painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
         inner = rect.adjusted(pad, 0, -pad, -5 if row.kind == BACK else 0)
+        if row.kind == OPERATION:
+            marked = plain_name(row.key) in option.widget.stars
+            if marked or option.state & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected):
+                star = scaled(15)
+                draw_icon(painter, "star", palette["next" if marked else "faint"], inner.right() - star, inner, star)
+            inner.setRight(inner.right() - scaled(23))
         for glyph, tone in ((("left", "text"),) if row.kind == BACK else ()) + ((row.glyph, "muted"),):
             draw_icon(painter, glyph, palette[tone], inner.left(), inner, size)
             inner.setLeft(inner.left() + size + scaled(11))
@@ -77,7 +110,7 @@ class RowDelegate(SelectionDelegate):
             inner.setRight(inner.right() - arrow - scaled(8))
         if row.side:
             painter.setPen(QColor(palette["faint"]))
-            width = min(painter.fontMetrics().horizontalAdvance(row.side), inner.width() // 2)
+            width = min(painter.fontMetrics().horizontalAdvance(row.side) + 2, inner.width() // 2)
             painter.drawText(inner, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                              painter.fontMetrics().elidedText(row.side, Qt.TextElideMode.ElideRight, width))
             inner.setRight(inner.right() - width - scaled(8))
@@ -90,6 +123,42 @@ class RowDelegate(SelectionDelegate):
 
     def sizeHint(self, option, index):
         return QSize(0, scaled(HEIGHTS.get(index.data(ROLE).kind, PLAIN)))
+
+
+class OperationList(QListWidget):
+    star_toggled = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.stars = starred()
+
+    def star_at(self, point):
+        item = self.itemAt(point)
+        row = item.data(ROLE) if item else None
+        return row.key if row and row.kind == OPERATION and point.x() >= self.visualItemRect(item).right() - scaled(32) else ""
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and (key := self.star_at(event.position().toPoint())):
+            self.star_toggled.emit(key)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if not self.star_at(event.position().toPoint()):
+            super().mouseReleaseEvent(event)
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if self.star_at(event.position().toPoint()) else Qt.CursorShape.ArrowCursor)
+
+    def contextMenuEvent(self, event):
+        item = self.itemAt(event.pos())
+        row = item.data(ROLE) if item else None
+        if row and row.kind == OPERATION:
+            menu = Menu(parent=self)
+            menu.addAction(tr("Yıldızı kaldır") if plain_name(row.key) in self.stars else tr("Yıldızla"), lambda: self.star_toggled.emit(row.key))
+            menu.exec(event.globalPos())
 
 
 class OperationPicker(QWidget):
@@ -109,7 +178,8 @@ class OperationPicker(QWidget):
         self.finder.textChanged.connect(lambda *_: self.fill())
         self.finder.installEventFilter(self)
         layout.addWidget(self.finder)
-        self.list = QListWidget()
+        self.list = OperationList()
+        self.list.star_toggled.connect(self.toggle_star)
         self.list.setAccessibleName(tr("İşlemler"))
         self.list.setMouseTracking(True)
         self.list.setItemDelegate(RowDelegate(self.list))
@@ -126,6 +196,13 @@ class OperationPicker(QWidget):
         self.finder.clear()
         self.finder.blockSignals(False)
         self.fill()
+
+    def toggle_star(self, name):
+        toggle_star(name)
+        self.fill()
+
+    def favourites(self):
+        return favourites(item for group in (*(items for _, items in self.groups), *(items for *_, items in self.sections)) for item in group)
 
     def mark(self, name):
         self.current = name
@@ -147,8 +224,10 @@ class OperationPicker(QWidget):
             for caption, inside in shelves(items):
                 rows += [*([Row(CAPTION, text=caption)] if caption else ()), *(operation_row(item) for item in inside)]
             return rows
-        rows = []
+        chosen = self.favourites()
+        rows = [Row(CAPTION, text=tr("Yıldızladıkların")), *map(operation_row, chosen)] if chosen else []
         for title, items in self.groups:
+            items = [item for item in items if item not in chosen]
             if items:
                 rows += [Row(CAPTION, text=title), *(operation_row(item) for item in items)]
         if self.sections:
@@ -157,6 +236,7 @@ class OperationPicker(QWidget):
         return rows
 
     def fill(self):
+        self.list.stars = starred()
         hints = {item.name: item.description for group in (*(items for _, items in self.groups), *(items for *_, items in self.sections)) for item in group}
         labels = {key: ", ".join(item.label for item in items) for key, _, _, items in self.sections}
         self.list.clear()
@@ -165,7 +245,7 @@ class OperationPicker(QWidget):
             item = QListWidgetItem()
             item.setData(ROLE, row)
             item.setData(Qt.ItemDataRole.AccessibleTextRole, row.text)
-            item.setToolTip(hints.get(row.key) or labels.get(row.key, "") if row.kind in {OPERATION, SECTION} else "")
+            item.setToolTip(tr("{}\nSağdaki yıldıza basarsan bu işlem hep en üstte durur.", hints[row.key]) if row.kind == OPERATION and hints.get(row.key) else hints.get(row.key) or labels.get(row.key, "") if row.kind in {OPERATION, SECTION} else "")
             if row.kind in {CAPTION, EMPTY}:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list.addItem(item)

@@ -23,12 +23,15 @@ from .privacy import HIDDEN, secret_header, secret_name, secret_object, string_v
 from .reporting import lasted
 from .run_profile import browser_config
 from .screen_text import contains, folded, squeezed
+from .shapes import unread
 from .listing import COMPARED, counted_text, counts, differing, fits, listed, missing_note, parsed_counts, tallied, told, unmatched, wanted_name
 from .steps import CONDITIONS, SHARED, VERDICT, finding, loop_name, patience, reach_of
 from app.language import tr
 
 _ACTIVE = contextvars.ContextVar("rpa_studio_runtime")
 SAME_PAGE_WAIT = 2
+SPARE_WAIT, LEAST_LEFT = 1.5, .3
+SPARE_PARAMS = {"value", "held", "seconds"}
 MISTAKES = (Cancelled, ProjectError, NoPage, Frozen, AttributeError, NameError, TypeError, ImportError)
 MEASURES = {"seconds", "threshold", "index", "width", "height", "percent", "x", "y", "to_x", "to_y", "amount", "frames", "movement", "stride", "similarity", "tolerance", "status", "lasting"}
 COUNTS = {"index", "width", "height", "amount", "frames", "stride", "x", "y", "to_x", "to_y", "status"}
@@ -80,6 +83,7 @@ class Runtime:
         self.soft_failures = []
         self.python_step = None
         self.names = self.healing = self.renamed = self.include = self.picture_place = None
+        self.spared = ""
         self.asked = ""
         self.staying = False
         self.halted = self.resting = lambda: False
@@ -373,13 +377,13 @@ class Runtime:
             return True
         if name == "first":
             if params.get("missed"):
-                raise MissingTarget(tr("Seçeneklerin hiçbiri yapılamadı. Ekran görüntüsünde hangisinin olması gerektiğine bak, geç geliyorsa bu adımın bekleme süresini artır."))
+                raise MissingTarget(tr("Alternatiflerin hiçbiri yapılamadı. Ekran görüntüsünde hangisinin olması gerektiğine bak, geç geliyorsa bu adımın bekleme süresini artır."))
             options = params.get("options") or []
             if any(options):
                 self._until(float(params.get("seconds", 5)), lambda _: any(map(self.offers, filter(None, options))), bool)
             return options
         if not str(params.get("name") or "x").isidentifier():
-            raise ProjectError(tr("Tekrarın adında yalnız harf, rakam ve alt çizgi olabilir: {}", params["name"]))
+            raise ProjectError(tr("Döngünün adında yalnız harf, rakam ve alt çizgi olabilir: {}", params["name"]))
         return rounds(self.project, name, params)
 
     def meets(self, action, target="", params=None, timeout=None):
@@ -434,7 +438,7 @@ class Runtime:
         if engine == "vision":
             params.pop("must_change", None)
             params.setdefault("region", definition.get("region"))
-            return self.vision.perform(name, definition["locator"], timeout=timeout, **params)
+            return self.vision.perform("write" if name == "append" else name, definition["locator"], timeout=timeout, **params)
         if engine not in {"web", "windows"}:
             raise StepError(f"Unknown object engine: {engine}")
         binding = self.web if engine == "web" else self.windows
@@ -708,8 +712,8 @@ class Runtime:
             return {"expected": expected, "actual": actual, "passed": True, "soft": soft}
         return self.assertion(expected, actual, soft=soft)
 
-    def _items(self, target, timeout=None):
-        return self.operate("list_items", target, timeout=timeout)
+    def _items(self, target, timeout=None, shapes=False):
+        return self.operate("list_items", target, timeout=timeout, **({"shapes": True} if shapes else {}))
 
     def list_count(self, target, *, timeout=None, value="count", text="", color=""):
         items = [item for item in self._items(target, timeout) if fits(item, text, color)]
@@ -747,15 +751,16 @@ class Runtime:
         return self.assertion(counted_text(wanted), counted_text(found), soft=soft, note=tr("Renk sayıları tutmuyor: {}.", differing(wanted, found)))
 
     def _list_same(self, target, timeout, expected, soft, destination=None, by="color"):
-        if by not in {"count", "color", "text"}:
-            raise StepError(tr("Şunlardan birini kullan: {}", "count, color, text"))
-        pair = lambda remaining: (self._items(target, remaining), self._items(destination, remaining))
+        if by not in {"count", "color", "text", "shape"}:
+            raise StepError(tr("Şunlardan birini kullan: {}", "count, color, text, shape"))
+        pair = lambda remaining: (self._items(target, remaining, by == "shape"), self._items(destination, remaining, by == "shape"))
         (here, there), passed = self._settled(timeout, pair, lambda found: unmatched(*found, by) == ([], []), True)
         shown = lambda items: tr("{} tane", len(items)) if by == "count" else counted_text(counts(items)) if by == "color" else listed(map(told, items)) or "0"
         if passed:
             return {"expected": shown(there), "actual": shown(here), "passed": True, "soft": soft}
         spare, lacking = unmatched(here, there, by)
-        note = " ".join(filter(None, (tr("Yalnız bu grupta olan: {}.", listed(map(told, spare))) if spare else "", tr("Yalnız öbür grupta olan: {}.", listed(map(told, lacking))) if lacking else "")))
+        placed = (lambda item: tr("{} ({}. sırada)", told(item), item["index"] + 1)) if by == "shape" else told
+        note = " ".join(filter(None, (tr("Yalnız bu grupta olan: {}.", listed(map(placed, spare))) if spare else "", tr("Yalnız öbür grupta olan: {}.", listed(map(placed, lacking))) if lacking else "", unread([*here, *there]) if by == "shape" else "")))
         return self.assertion(shown(there), shown(here) + (tr(" (sayılar aynı, öğeler farklı)") if shown(there) == shown(here) else ""), soft=soft, note=note)
 
     def _object_image(self, target, timeout, soft, reference, minimum=95):
@@ -847,7 +852,29 @@ class Runtime:
             return self.visible_now(option["target"])
         return "web" in self._engines and self.web.context is not None and str(option["text"]) in self.web.page_text()
 
-    def visible_now(self, target):
+    def either(self, target, spare, timeout, params):
+        started, seen = time.monotonic(), None
+        timeout = min(timeout, float(params.get("seconds", timeout)))
+        engines = [self.resolve(place)["engine"] for place in (target, spare)]
+        if engines[0] == "web" and not (self.staying and self.web.context is not None):
+            self.open_object_page(self.resolve(target), timeout)
+        while True:
+            self.checkpoint()
+            left = started + timeout - time.monotonic()
+            if self.visible_now(target, here=True):
+                return target, max(LEAST_LEFT, left), params
+            if self.visible_now(spare, here=True):
+                seen = seen or time.monotonic()
+                if left <= 0 or time.monotonic() - seen >= SPARE_WAIT:
+                    self.spared = "used"
+                    self.log(tr("Asıl hedef bulunamadı, yedeği kullanıldı."))
+                    return spare, max(LEAST_LEFT, left), params if engines[0] == engines[1] != "vision" else {key: value for key, value in params.items() if key in SPARE_PARAMS}
+            if left <= 0:
+                self.spared = "missing"
+                return target, LEAST_LEFT, {**params, **({"seconds": LEAST_LEFT} if "seconds" in params else {})}
+            self.rest(.1)
+
+    def visible_now(self, target, here=False):
         definition = self.resolve(target)
         engine, locators = definition["engine"], [definition["locator"], *definition.get("alternatives", [])]
         try:
@@ -858,7 +885,7 @@ class Runtime:
             if self.web.context is None and not self.web.resume():
                 return False
             url = definition.get("metadata", {}).get("page_url")
-            if url and browser_url(self.project, url) != self.web.active().url:
+            if url and not here and browser_url(self.project, url) != self.web.active().url:
                 return False
             self.web.lenient = True
             return bool(self.web.perform("visible", locators, timeout=.2, highlight=False))
@@ -896,6 +923,7 @@ class Runtime:
         params = self.measured(action, self.expand(params or {}))
         target = self.expand(target)
         domain, name = action.split(".", 1)
+        spare, self.spared = params.pop("fallback", None), ""
         self.check_passwords(target, params if action != "object.write" else {key: value for key, value in params.items() if key != "value"})
         self.forget_aim()
         timeout = (IMAGE_TIMEOUT if is_image(target) else self.timeout) if timeout is None else float(measured(timeout))
@@ -904,6 +932,8 @@ class Runtime:
         if domain in {"web", "object", "vision", "windows"} and not name.startswith(STILL):
             self.acted = time.perf_counter()
         with self.guarding(domain, timeout, params):
+            if spare:
+                target, timeout, params = self.either(target, spare, timeout, params)
             if name in STIRRING and domain != "assert" and "web" in self._engines and hasattr(self.web, "stir"):
                 self.web.stir()
             return self.concealed(self._act(action, domain, name, target, timeout, params))

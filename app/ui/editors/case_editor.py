@@ -56,6 +56,10 @@ class CaseHeader(QWidget):
         row = GlideRow(self)
         row.setContentsMargins(16, 12, 12, 12)
         row.setSpacing(10)
+        self.back_btn = button(tr("Koşuma dön"), self.go_back, outline=True, glyph="left")
+        self.back_btn.hide()
+        self.back, self.back_label = None, ""
+        row.addWidget(self.back_btn)
         self.title = ElidedLabel(title)
         self.title.setObjectName("caseTitle")
         row.addWidget(self.title, 1)
@@ -86,6 +90,19 @@ class CaseHeader(QWidget):
         super().resizeEvent(event)
         self.arrange()
 
+    def show_back(self, back=None, label=""):
+        self.back, self.back_label = back, label or tr("Koşuma dön")
+        self.back_btn.setAccessibleName(self.back_label)
+        self.back_btn.setToolTip(self.back_label)
+        self.back_btn.setVisible(back is not None)
+        self.arrange()
+
+    def go_back(self):
+        back = self.back
+        self.show_back()
+        if back:
+            back()
+
     def show_status(self, text, kind):
         self.badge.show_status(text, kind)
         self.arrange()
@@ -98,14 +115,14 @@ class CaseHeader(QWidget):
     def arrange(self):
         row = self.layout()
         needed = lambda: row.sizeHint().width() - max(0, self.title.sizeHint().width() - scaled(180)) + (self.badge.sizeHint().width() + row.spacing() if self.badge.isHidden() else 0)
-        labels = ((self.settings_btn, self.settings_label), (self.film_btn, tr("Videoyu izle")))
+        labels = ((self.settings_btn, self.settings_label), (self.film_btn, tr("Videoyu izle")), (self.back_btn, self.back_label if self.back else ""))
         for control, label in labels:
             control.setText(label)
         for control, _ in labels:
             if needed() > self.width():
                 control.setText("")
         self.badge.setVisible(self.width() >= needed())
-        self.setMinimumWidth(least_width(row, {self.title: scaled(56), self.badge: 0, self.settings_btn: self.menu_btn.sizeHint().width(), self.film_btn: self.menu_btn.sizeHint().width()}))
+        self.setMinimumWidth(least_width(row, {self.title: scaled(56), self.badge: 0, self.settings_btn: self.menu_btn.sizeHint().width(), self.film_btn: self.menu_btn.sizeHint().width(), self.back_btn: self.menu_btn.sizeHint().width()}))
 
 
 class CaseEditor(Editor):
@@ -336,7 +353,7 @@ class CaseEditor(Editor):
     def build_names(self):
         names = CodeNames(self.project)
         if self.inspector:
-            names.add_catalog(self.inspector.web_catalog, self.inspector.replay_url)
+            names.add_catalog(self.inspector.catalog, self.inspector.replay_url)
         if self.steps:
             names.add_steps(self.steps.steps)
         self.names = names
@@ -454,6 +471,7 @@ class CaseEditor(Editor):
 
     def begin(self):
         self.running, self.outcome, self.stale = True, None, False
+        self.header.show_back()
         self.note.hide()
         self.forget()
         if self.steps:

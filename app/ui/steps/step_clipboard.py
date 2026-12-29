@@ -33,7 +33,19 @@ def pasted_steps(project=None):
         return []
 
 
+def loose_target(project, key):
+    try:
+        _, item = project.lookup("objects", key)
+    except ProjectError:
+        return key
+    metadata = item.get("metadata") or {}
+    return {"engine": item["engine"], "locator": item["locator"], "alternatives": item.get("alternatives", []), **reach_of(item),
+            "catalog_id": metadata.get("id") or item["id"], "name": metadata.get("name") or item.get("name") or item["key"]}
+
+
 def embedded(project, step):
+    if project and isinstance(spare := (step.get("params") or {}).get("fallback"), str) and not image_key({"target": spare}):
+        step = {**step, "params": {**step["params"], "fallback": loose_target(project, spare)}}
     target = step.get("target")
     if image_key(step):
         stamp(project, [step := {**step}])

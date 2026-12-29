@@ -99,7 +99,7 @@ class ScreenTests(StudioCase):
             picker.finder.setText(words)
             rows = [picker.list.item(index).data(ROLE) for index in range(picker.list.count())]
             return rows[0].text if rows[0].kind == OPERATION else ""
-        for words, wanted in (("sürükle", "Sürükle ve bırak"), ("kaybol", "Kaybolmasını bekle"), ("mobil", "Sayfa boyutunu ayarla"), ("excel", "Dosyadaki her satır için")):
+        for words, wanted in (("sürükle", "Sürükle ve bırak"), ("kaybol", "Kaybolmasını bekle"), ("mobil", "Sayfa boyutunu ayarla"), ("excel", "Dosyadaki her satır için (For Each)")):
             self.assertEqual(first(words), wanted, words)
 
 

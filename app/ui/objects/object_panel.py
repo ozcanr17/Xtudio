@@ -432,7 +432,7 @@ class ObjectPanel(QFrame):
         self.show_page_name(node, entry)
         self.badge.setVisible(entry is not None)
         self.highlight_btn.setVisible(entry is not None)
-        states = self.inspector.catalog.states(entry) if entry and self.inspector.engine == "web" else ()
+        states = self.inspector.catalog.states(entry) if entry and self.inspector.shown_engine() == "web" else ()
         self.states_btn.setVisible(bool(states))
         self.states_btn.setText(tr("Hâllerini birleştir ({})", len(states) + 1))
         self.alike_btn.setVisible(entry is not None and self.inspector.groupable(entry))
@@ -487,7 +487,7 @@ class ObjectPanel(QFrame):
                 row = next((index for index, candidate in enumerate(entry.get("candidates", []))
                             if candidate.get("health", {}).get("unique")), 0)
                 self.locators.setCurrentRow(row)
-        self.own_box.setVisible(self.inspector.engine == "web" and not is_list(next(iter(entry.get("locators") or ()), None)))
+        self.own_box.setVisible(self.inspector.shown_engine() == "web" and not is_list(next(iter(entry.get("locators") or ()), None)))
         if changed:
             self.own_value.clear()
         self.show_match()
@@ -555,7 +555,7 @@ class ObjectPanel(QFrame):
         for control in self.group.buttons():
             self.group.removeButton(control)
         if self.entry:
-            uses, checks, self.others = object_operations(self.inspector.engine, self.entry)
+            uses, checks, self.others = object_operations(self.inspector.shown_engine(), self.entry)
         else:
             uses, checks, self.others = self.inspector.group_operations(self.node), [], []
         self.work_title.setText(tr("{} ile yapılabilecekler", self.kind.text()))
@@ -615,7 +615,7 @@ class ObjectPanel(QFrame):
             values = {"nokta": ", ".join(map(str, self.entry["at"]))}
         elif values is None and self.operation.name == "rengi_kontrol_et" and self.info:
             values = {"beklenen": self.info.get("color", "")}
-        self.form.address = home_of(self.inspector.project, self.inspector.engine, self.entry) if (self.entry or {}).get("sensitive") else ""
+        self.form.address = home_of(self.inspector.project, self.inspector.shown_engine(), self.entry) if (self.entry or {}).get("sensitive") else ""
         self.form.show_operation(self.operation, values, options=(self.info or {}).get("options") or (),
                                  secret=bool((self.entry or {}).get("sensitive")), project=self.inspector.project,
                                  capture=self.reference_requested.emit)

@@ -29,6 +29,10 @@ NEAR = re.compile(r'//h[1-6]\[normalize-space\(\)="([^"]+)"\]/following::')
 SEPARATOR = re.compile(r"\s+[|·–—-]\s+|\s*[|:]\s+")
 
 
+def engine_of(node):
+    return "windows" if node and (node.get("kind") == "window" or node.get("window") and not node.get("page_url")) else "web"
+
+
 def fingerprint(entry):
     own = entry.get("own") or ()
     primary = next((spec for spec in entry.get("locators") or () if spec not in own), None)
@@ -297,6 +301,12 @@ class WebCatalog:
         if home := entry.get("kin") and self.home_of(entry):
             home["kin"] = {**home["kin"], "count": entry["kin"]["count"]}
         return entry
+
+    def left_window(self, title, seen):
+        alive = {id(self._known.get(fingerprint(entry))) for entry in seen}
+        for item in self.items:
+            if engine_of(item) == "windows" and item["window"] == title and id(item) not in alive:
+                item.update(seen_visible=bool(item.get("visible") or item.get("seen_visible")), visible=False, present=False)
 
     @staticmethod
     def is_family(node):

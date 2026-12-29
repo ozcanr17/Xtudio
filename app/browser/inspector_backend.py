@@ -11,7 +11,9 @@ from app.browser.browser_targets import placement
 from app.projects.project import Project
 from automation import browser_host
 from automation.actions import PICTURES
-from automation.errors import BrowserGone, Cancelled
+from automation.errors import BrowserGone, Cancelled, StepError
+from automation.messages import explain
+from automation.steps import Walk, is_condition, settled
 from automation.survival import needs_browser
 from automation.channel import incoming
 from automation.inspection import WebInspector
@@ -60,12 +62,21 @@ class InspectorWorker:
             raise Cancelled("Execution stopped.")
 
     def begin_replay(self, payload):
-        ready = self.prepare_replay(payload)
+        ready = self.resume_replay(payload) or self.prepare_replay(payload)
+        self.replay_runtime.include, self.nest = self.include, []
         self.replay_runtime.checkpoint = self.replay_runtime.web.checkpoint = self.check
         self.replay_runtime.halted = self.cancelled.is_set
         for place in payload.get("places", ()):
             self.replay_runtime.listen(place)
         return ready
+
+    def resume_replay(self, payload):
+        if not payload.get("partial"):
+            return ""
+        web = self.replay_runtime._engines.get("web") if self.replay_runtime else None
+        if web and web.context and not web.vanished() and str(self.replay_runtime.project.root) == payload.get("project"):
+            return tr("Hazır")
+        return ""
 
     def prepare_replay(self, payload):
         self.close_replay()
@@ -75,12 +86,15 @@ class InspectorWorker:
             else:
                 self.replay_storage = tempfile.TemporaryDirectory(prefix="rpa-web-draft-")
                 project = Project.create(self.replay_storage.name, "Web draft")
+            if payload.get("browserless"):
+                self.replay_runtime = Runtime(project)
+                return tr("Hazır")
             session = self.session_of(payload)
             if session.get("keep_open") and session.get("connect", "own") == "own":
                 return self.replay_here(project, payload.get("browser") or "chrome", session)
             active = self.web.web if self.web else None
             headless = active.headless if active else os.environ.get("RPA_STUDIO_TEST_HEADLESS") == "1"
-            if active and active.attached and active.context:
+            if active and active.context and (active.attached or payload.get("partial") and not active.vanished()):
                 active.config["highlight"], active.visiting = True, True
                 self.replay_runtime = Runtime(project, web_session=active)
                 return tr("Hazır")
@@ -91,6 +105,8 @@ class InspectorWorker:
                 self.replay_browser = play
                 play.open(payload.get("browser") or "chrome")
             self.replay_runtime = Runtime(project, web_session=play)
+            if payload.get("partial") and payload.get("start"):
+                self.replay_runtime.action("web.navigate", "", {"url": payload["start"]})
         except Exception:
             self.close_replay()
             raise
@@ -112,6 +128,59 @@ class InspectorWorker:
         web.config["highlight"] = True
         self.replay_runtime = Runtime(project, web_session=web)
         return {"shared": True}
+
+    def perform(self, step):
+        given = step["action"], step.get("target", ""), step.get("params", {}), step.get("timeout")
+        if step.get("condition"):
+            return self.replay_runtime.meets(*given)
+        return True, self.replay_runtime.action(*given), ""
+
+    def include(self, key):
+        runtime = self.replay_runtime
+        _, data = runtime.project.lookup("shared_steps", str(key or ""))
+        if data["id"] in self.nest:
+            raise StepError(tr("“{}” adım seti kendini çağırıyor. İçindeki bu adımı sil.", data["name"]))
+        steps = settled(data.get("steps", []))
+        walk, reply, bound, broken = Walk(steps, set(range(len(steps)))), None, {}, None
+        visits = walk.visits()
+        self.nest.append(data["id"])
+        try:
+            while True:
+                try:
+                    index, live = visits.send(reply)
+                except StopIteration:
+                    break
+                for name in bound.keys() - walk.bound.keys():
+                    runtime.variables.pop(name, None)
+                bound = dict(walk.bound)
+                runtime.variables.update(bound)
+                step, reply = walk.step(index), None
+                if not live:
+                    continue
+                if step.get("action", "") in {"", "comment", "web.open"} or not step.get("enabled", True):
+                    reply = is_condition(step), ""
+                    continue
+                self.check()
+                try:
+                    met, result, _ = self.perform(step)
+                except Cancelled:
+                    raise
+                except Exception as exc:
+                    broken = broken or (index, exc)
+                    if step.get("on_failure") != "continue":
+                        break
+                    reply = None, "continue"
+                    continue
+                if step.get("store") and met:
+                    runtime.keep(step["store"], result)
+                reply = (met if step.get("condition") else result), ""
+                if step.get("finish") and (not step.get("option") or met):
+                    break
+        finally:
+            self.nest.pop()
+        if broken:
+            raise StepError(tr("“{}” adım setinin {}. adımı: {}", data["name"], broken[0] + 1, explain(broken[1]))) from broken[1]
+        return len(steps)
 
     def shoot(self, payload):
         if payload.get("shot"):
@@ -250,9 +319,8 @@ class InspectorWorker:
                 self.replay_runtime.variables.pop(name, None)
             self.replay_runtime.variables.update(payload.get("bound", {}))
             try:
-                given = payload["action"], payload.get("target", ""), payload.get("params", {}), payload.get("timeout")
                 self.replay_runtime.picture_place = Path(payload["shot"]) if payload.get("shot") and payload["action"] in PICTURES else None
-                met, result, why = self.replay_runtime.meets(*given) if payload.get("condition") else (True, self.replay_runtime.action(*given), "")
+                met, result, why = self.perform(payload)
             except Exception as exc:
                 runtime = self.replay_runtime
                 web = runtime._engines.get("web")

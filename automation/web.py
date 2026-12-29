@@ -17,11 +17,12 @@ from .awaiting import CHANGE, FILE, READY
 from .aim import container_of
 from .geometry import offset
 from .hush import owner_of
-from .kin import LOOK, OTHER, marks_of, names_of, other_language, same_place, strayed
+from .kin import LOOK, OTHER, marks_of, named, names_of, other_language, same_place, strayed
 from .keys import lone_letter, page_keys, unknown_keys
 from .errors import AmbiguousTarget, AssertionFailure, ComputerError, Mismatch, MissingTarget, NoPage, shifting, StepError, StillThere, TargetError
 from .fields import fitting, kept, refused
 from .listing import click_list, is_list, painted_box, read_list
+from .shapes import with_shapes
 from .passwords import Sealed
 from .screen_text import folded
 from .trail import Trail
@@ -1513,7 +1514,7 @@ class Web:
         return bool(marks and strayed(marks, spec) and locator.evaluate(OTHER, [marks, sure], timeout=750))
 
     def _apart(self, specs, marks, spec, locator):
-        return isinstance(spec, dict) and (spec is not specs[0] or bool(spec.get("fragile"))) and self._stray(marks, spec, locator, bool(spec.get("fragile")))
+        return isinstance(spec, dict) and (spec is not specs[0] or bool(spec.get("fragile"))) and not named(spec) and self._stray(marks, spec, locator, bool(spec.get("fragile")))
 
     def _place(self, specs):
         spec = self.look and next((item for item in specs if isinstance(item, dict) and item.get("fragile") and item.get("value") == self.look["path"]), None)
@@ -1553,7 +1554,7 @@ class Web:
         marks = marks_of(specs)
         for find in (self._moved, self._recounted):
             if (found := find(specs)) is not None:
-                if not self._stray(marks, {} if find == self._recounted else self.linked, found):
+                if not self._stray(marks, {} if find == self._recounted else self.linked, found, find != self._recounted):
                     return found
                 self.healed, self.moved, self.renamed = False, None, None
                 self.recounted.discard(json.dumps(specs[0], sort_keys=True))
@@ -1904,7 +1905,8 @@ class Web:
                 return locator.evaluate("el => !!el.selected || el.getAttribute('aria-selected') === 'true'")
             return getattr(locator, f"is_{operation}")()
         if operation == "list_items":
-            return read_list(self, specs, CONTROLS)[0]
+            items, locator = read_list(self, specs, CONTROLS)
+            return with_shapes(locator, items, CONTROLS) if options.get("shapes") else items
         if operation == "list_click":
             self.steered = self.active()
             return click_list(self, specs, CONTROLS, deadline, **options)

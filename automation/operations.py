@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from .actions import ACTIONS
+from .actions import ACTIONS, SPARABLE
 from .app_sound import BROWSER, CODED
 from .meanings import MEANINGS
 from .capabilities import object_actions
@@ -286,12 +286,12 @@ SPECIFIC = (
         Field("degisken", tr("Değişkenin adı"), "variable", "variable", required=True, hint=tr("Örnek: fiyat")),
         Field("beklenen", tr("Koşul"), "present", "choice", "var", choices=(("var", tr("Değeri varsa"), True), ("yok", tr("Değeri yoksa"), False)))), topic=tr("Koşul"),
         description=tr("Değişkene daha önce bir değer verilmiş mi diye bakar. Hiç oluşmamış veya boş kalmış değişken yok sayılır.")),
-    Operation("degilse", tr("Eğer değilse"), USE, "flow.else", topic=tr("Koşul"),
+    Operation("degilse", tr("Değilse (Else)"), USE, "flow.else", topic=tr("Koşul"),
               description=tr("Üstündeki koşul sağlanmazsa içindeki adımlar çalışır.")),
-    Operation("ilk_uygun_olani_yap", tr("İlk uygun olanı yap"), USE, "flow.first", (
+    Operation("ilk_uygun_olani_yap", tr("İlk uygun alternatifi yap (Switch)"), USE, "flow.first", (
         Field("saniye", tr("Birinin hazır olması için en çok kaç saniye?"), "seconds", "number", 5),
         Field("hicbiri", tr("Hiçbiri yapılamazsa"), "on_none", "choice", "hata", choices=(("hata", tr("Hata ver"), "fail"), ("gec", tr("Hata verme, sonraki adıma geç"), "next")))), topic=tr("Koşul"),
-        description=tr("İçindeki seçenekleri yukarıdan aşağı dener. İlk yapılabileni yapar, kalanları atlar.")),
+        description=tr("İçindeki alternatifleri yukarıdan aşağı dener. İlk yapılabileni yapar, kalanları atlar.")),
     Operation("yazinin_bir_bolumunu_al", tr("Yazının bir bölümünü al"), USE, "data.part", (
         Field("yazi", tr("Hangi yazıdan?"), "text", required=True, blank=True, hint="${yazi}"),
         Field("alinacak", tr("Ne alınsın?"), "how", "choice", "sayi", choices=(
@@ -327,17 +327,17 @@ SPECIFIC = (
     Operation("pdfte_yazi_var_mi", tr("PDF’te yazı var mı"), CHECK, "assert.pdf_text", (
         PDF_FILE, Field("beklenen", tr("Aranan yazı"), "expected", required=True)), topic=tr("Dosya"),
         description=tr("İndirilen faturanın veya raporun içinde beklenen yazının geçtiğini doğrular. Harf büyüklüğü ve boşluklar önemli değildir.")),
-    Operation("dosyadaki_her_satir_icin", tr("Dosyadaki her satır için"), USE, "flow.each_row", (
+    Operation("dosyadaki_her_satir_icin", tr("Dosyadaki her satır için (For Each)"), USE, "flow.each_row", (
         Field("dosya", tr("Veri dosyası (Excel, CSV, JSON, TXT)"), "file", "table", required=True, hint=tr("Excel’de ilk sayfanın ilk satırı sütun adlarıdır")), ROUND_ERROR,
-        Field("ad", tr("Satırın adı"), "name", "advanced", "satir")), topic=tr("Tekrar"),
+        Field("ad", tr("Satırın adı"), "name", "advanced", "satir")), topic=tr("Döngü"),
         description=tr("İçindeki adımları dosyadaki her satır için bir kez çalıştırır.")),
-    Operation("listedeki_her_deger_icin", tr("Listedeki her değer için"), USE, "flow.each_value", (
+    Operation("listedeki_her_deger_icin", tr("Listedeki her değer için (For Each)"), USE, "flow.each_value", (
         Field("degerler", tr("Değerler"), "values", required=True, hint=tr("kalem, defter, silgi")), ROUND_ERROR,
-        Field("ad", tr("Değerin adı"), "name", "advanced", "deger")), topic=tr("Tekrar"),
+        Field("ad", tr("Değerin adı"), "name", "advanced", "deger")), topic=tr("Döngü"),
         description=tr("İçindeki adımları yazdığın her değer için bir kez çalıştırır.")),
-    Operation("tekrarla", tr("Tekrarla"), USE, "flow.repeat", (
+    Operation("tekrarla", tr("Tekrarla (For)"), USE, "flow.repeat", (
         Field("kac_kez", tr("Kaç kez"), "count", "number", 2, required=True), ROUND_ERROR,
-        Field("ad", tr("Sıranın adı"), "name", "advanced", "sira")), topic=tr("Tekrar"),
+        Field("ad", tr("Sıranın adı"), "name", "advanced", "sira")), topic=tr("Döngü"),
         description=tr("İçindeki adımları yazdığın sayı kadar çalıştırır.")),
     Operation("ortak_adimlar", tr("Adım setini çalıştır"), USE, "flow.shared", (
         Field("ad", tr("Hangi adım seti?"), "shared", required=True, hint=tr("Listeden seç")),), topic=tr("Adım setleri"),
@@ -516,7 +516,7 @@ SPECIFIC = (
         description=tr("Her renkten tam olarak yazdığın kadar olmalı. Yazmadığın bir renk varsa adım başarısız olur.")),
     Operation("grubu_karsilastir", tr("Başka bir grupla karşılaştır"), CHECK, "assert.list_same", (
         Field("diger", tr("Hangi grupla?"), "destination", "family", required=True),
-        Field("neye_gore", tr("Ne aynı olmalı?"), "by", "choice", "renk", choices=(("sayi", tr("Yalnız sayısı"), "count"), ("renk", tr("Her renkten sayısı"), "color"), ("yazi", tr("Yazısı ve rengi"), "text")))),
+        Field("neye_gore", tr("Ne aynı olmalı?"), "by", "choice", "renk", choices=(("sayi", tr("Yalnız sayısı"), "count"), ("renk", tr("Her renkten sayısı"), "color"), ("yazi", tr("Yazısı ve rengi"), "text"), ("sekil", tr("Simgesinin şekli ve rengi"), "shape")))),
         topic=tr("Kontrol"), description=tr("İki grubu yan yana koyar. Örneğin kameradaki her işaret listede aynı renkle var mı diye bakar, eksik ve fazla olanı söyler.")),
     Operation("dosyaya_yaz", tr("Dosyaya satır ekle"), USE, "data.line", (
         Field("yazi", tr("Yazılacak satır"), "text", required=True, blank=True, hint="${ad};${fiyat}"),
@@ -587,6 +587,7 @@ SPECIFIC = (
             ("secili", tr("Seçili"), True), ("secili_degil", tr("Seçili değil"), False))),), topic="Durum",
         description=tr("Nesnenin seçili olup olmadığını doğrular.")),
 )
+SPARE = Field("yedek", tr("Bulunamazsa"), "fallback", "spare")
 MATCHING = (Field("eslesme", tr("En az eşleşme (%)"), "similarity", "number", IMAGE_MATCH),
             Field("bolge", tr("Aranacak bölge"), "region"),
             Field("farkli_boyutlar", tr("Farklı boyutlarda da ara"), "any_size", "choice", "gorsel", choices=(
@@ -623,7 +624,7 @@ IMAGE_OPERATIONS = (
 )
 SECTIONS = {
     "click": (tr("Tıkla ve seç"), "pick"), "write": (tr("Yaz ve tuşa bas"), "textbox"), "check": (tr("Kontrol et"), "check"), "wait": (tr("Bekle"), "clock"),
-    "logic": (tr("Koşul ve tekrar"), "tree"), "value": (tr("Oku, sakla ve hesapla"), "variable"), "page": (tr("Sayfa ve sekme"), "page"), "browser": (tr("Tarayıcı"), "browser"),
+    "logic": (tr("Koşul ve döngü"), "tree"), "value": (tr("Oku, sakla ve hesapla"), "variable"), "page": (tr("Sayfa ve sekme"), "page"), "browser": (tr("Tarayıcı"), "browser"),
     "screen": (tr("Görsel ve ekran"), "image"), "media": (tr("Dosya, video ve ses"), "video"), "windows": (tr("Windows uygulaması"), "windows"),
     "shared": (tr("Adım setleri"), "group"), "library": (tr("Kütüphane"), "group"),
 }
@@ -651,7 +652,7 @@ KEYWORDS = {
     "api_istegi_gonder": "rest json servis http get post istek at web servisi", "api_yanitini_kontrol_et": "rest json servis http get post istek dogrula web servisi",
     "sayfada_yaziyi_kontrol_et": "dogrula metin assert text", "durumu_kontrol_et": "dogrula gorunur var yok etkin assert", "metni_kontrol_et": "dogrula yazi esit assert", "degeri_kontrol_et": "dogrula esit assert",
     "gorunuyorsa": "eger varsa yoksa if", "gorsel_gorunuyorsa": "eger varsa yoksa if", "sayfada_yazi_varsa": "eger yoksa if", "degisken_varsa": "eger varsa yoksa tanimli bos dolu if", "deger_uyuyorsa": "eger esitse buyukse kucukse degisken if",
-    "degilse": "yoksa olmazsa else", "ilk_uygun_olani_yap": "secenek alternatif hangisi varsa birinden biri veya ya da eger any alter", "tekrarla": "dongu kez loop for", "dosyadaki_her_satir_icin": "dongu excel csv veri loop data", "listedeki_her_deger_icin": "dongu loop",
+    "degilse": "yoksa olmazsa eger else", "ilk_uygun_olani_yap": "secenek secenekler alternatif switch case hangisi varsa birinden biri veya ya da eger any alter", "tekrarla": "dongu kez loop for tekrar while", "dosyadaki_her_satir_icin": "dongu excel csv veri loop data tekrar foreach", "listedeki_her_deger_icin": "dongu loop tekrar foreach",
     "metni_oku": "yazi al kopyala cek sakla degisken get", "degeri_oku": "al kopyala cek sakla degisken get", "secili_degeri_oku": "liste sakla get", "hucreyi_oku": "tablo sakla get", "sayfa_adresini_oku": "url sakla", "degisken_ata": "sakla kaydet tanimla variable set",
     "dosyaya_yaz": "kaydet excel csv sakla biriktir rapor sonuc", "satirda_tikla": "tablo satir sil duzenle bas liste", "ac_kapat": "panel menu goster gizle daralt genislet open close show hide toggle switch", "tarife_tikla": "benzer liste kamera renk yazi satir isaret", "kac_tane_oku": "say sayi adet renk liste kamera count", "grubu_kontrol_et": "say sayi adet renk liste kamera bekle", "renk_sayisini_kontrol_et": "say adet liste kamera", "grubu_karsilastir": "liste kamera ayni esit renk sayi", "hesapla": "topla cikar carp bol matematik", "deger_uret": "rastgele tarih saat random eposta e-posta mail isim", "kutuphane_islevini_calistir": "python kod fonksiyon script javascript sql veritabani", "yazinin_bir_bolumunu_al": "ayikla kes sayi", "sayfanin_goruntusunu_al": "ekran goruntusu resim cek screenshot yorum bak", "gorseli_kaydet": "ekran goruntusu resim cek screenshot bolge yorum bak", "ekran_goruntusu_al": "ekran goruntusu resim cek screenshot bolge yorum bak",
     "gorseldeki_yaziyi_oku": "ocr metin al sakla", "gorseldeki_yaziyi_kontrol_et": "ocr metin dogrula", "ekrandaki_yaziyi_oku": "ocr", "ekrandaki_yaziya_tikla": "ocr bas", "dosya_yukle": "ekle upload", "dosya_indir": "kaydet download", "ortak_adimlar": "giris login tekrar kullan",
@@ -768,6 +769,9 @@ def registry():
         result[name] = Operation(name, label, CHECK if action.startswith("assert.") else USE, action, fields,
                                  topic=tr("Kontrol") if action.startswith("assert.") else tr("Diğer"))
     result.update((operation.name, operation) for operation in IMAGE_OPERATIONS)
+    for operation in result.values():
+        if set(operation.actions.values()) & SPARABLE and SPARE not in operation.fields:
+            operation.fields = (*operation.fields, SPARE)
     return result
 
 

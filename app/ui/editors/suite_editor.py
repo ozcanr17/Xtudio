@@ -7,14 +7,15 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLa
 
 from app.language import alphabetic, tr
 from app.projects.project import read_json
-from app.projects.run_history import runs
-from app.ui.components.theme import colors, scaled
+from app.projects.run_history import outcome_of, runs
+from app.ui.components.theme import colors, icon, scaled
 from app.ui.components.widgets import CodeEdit, Menu, button, combo, format_json, glyph_button, heading, muted
 from app.ui.editors.case_editor import CaseHeader
 from app.ui.editors.editors import Editor, parsed
 from app.ui.editors.run_fields import CAPTION, RunFields
 from app.ui.objects.object_panel import line, scroll_area
 from app.ui.components.film_view import film_choice
+from app.ui.components.picture_view import show_image
 from app.ui.steps.result_sheet import found_values, page_info, show_result, told
 from app.ui.steps.result_strip import ResultStrip
 from app.ui.steps.step_table import Cell, StepTable, badge_width
@@ -133,6 +134,10 @@ class SuiteEditor(Editor):
         self.table.cellClicked.connect(self.toggle)
         self.table.cellDoubleClicked.connect(self.open_case)
         self.table.inspected.connect(self.inspect)
+        self.table.followed.connect(self.follow)
+        self.table.menu_asked.connect(self.step_menu)
+        self.table.offers_menu = True
+        self.table.links = lambda row: not self.locked and row < len(self.places) and self.places[row][1] is not None and self.cases[self.places[row][0]] in self.known
         self.table.moved.connect(self.drag)
         self.table.shifted.connect(self.shift)
         self.table.removal.connect(self.remove)
@@ -387,6 +392,40 @@ class SuiteEditor(Editor):
         if identifier in self.known:
             self.open_requested.emit(self.known[identifier][0])
 
+    def follow(self, row):
+        number, step = self.places[row]
+        identifier = self.cases[number]
+        state, studio = self.progress.get(identifier) or {}, self.inspector.studio
+        results = {}
+        for item in state.get("steps", []):
+            if item.get("id") and (results.get(item["id"]) or {}).get("status") not in FAILED:
+                results[item["id"]] = item
+
+        def back():
+            editor = studio.open_editor(self.relative)
+            if editor and row < editor.table.rowCount():
+                editor.table.selectRow(row)
+
+        studio.show_in_test(identifier, results, outcome_of(state), (step or {}).get("id") or "", back, tr("Sete dön"))
+
+    def step_menu(self, row, point):
+        number, step = self.places[row]
+        identifier, menu = self.cases[number], Menu(parent=self)
+        state = self.progress.get(identifier) or {}
+        if identifier in self.known:
+            menu.addAction(icon("follow", colors()["muted"]), tr("Testte bu adıma git") if step else tr("Testi aç"), lambda: self.follow(row)).setEnabled(not self.locked)
+        if state:
+            menu.addAction(icon("results", colors()["muted"]), tr("Sonucun ayrıntısı"), lambda: self.inspect(row))
+            for label, callback, glyph in film_choice(self, self.project, state, self.title_of(identifier), step):
+                menu.addAction(icon(glyph, colors()["muted"]), label, callback)
+        if step and (path := self.shot(step)):
+            menu.addAction(icon("image", colors()["muted"]), tr("Ekran görüntüsünü büyüt"), lambda: show_image(self, path, step["description"]))
+        if step is None:
+            if state:
+                menu.addSeparator()
+            menu.addAction(icon("trash", colors()["muted"]), tr("Setten çıkar"), self.remove).setEnabled(not self.locked)
+        menu.exec(point)
+
     def inspect(self, row):
         number, step = self.places[row]
         identifier = self.cases[number]
@@ -395,7 +434,7 @@ class SuiteEditor(Editor):
             "description": self.title_of(identifier), "status": state.get("status", ""), "message": state.get("message", ""), "duration": state.get("duration"), "at": 0}
         if show_result(self, step["description"], shown_status(step), number=step.get("index") or "", message=step.get("message") or "", values=found_values(step), **told(step, self.project),
                     test=self.title_of(identifier), seconds=step.get("duration"), info=page_info(step), shot=self.shot(step),
-                    actions=film_choice(self, self.project, state, self.title_of(identifier), step)):
+                    actions=(*film_choice(self, self.project, state, self.title_of(identifier), step), *(((tr("Testte göster"), lambda: self.follow(row), "follow"),) if identifier in self.known and not self.locked else ()))):
             self.refresh(row)
 
     def changed_cases(self, number):

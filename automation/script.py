@@ -336,7 +336,7 @@ def header(node, names):
         if not isinstance(node.target, ast.Name) or node.target.id != wanted:
             raise ScriptError(tr("Döngünün adı “{}” olmalı. Başka bir ad için işleme ad=\"…\" yaz.", wanted))
         if node.orelse:
-            raise ScriptError(tr("Tekrarın altında “else” kullanılamaz."))
+            raise ScriptError(tr("Döngünün altında “else” kullanılamaz."))
     return spec, target
 
 
@@ -348,7 +348,7 @@ def walk_body(nodes, names, level, lines, result, issues):
             found = header(node, names) if isinstance(node, (ast.If, ast.For, ast.With)) else None
             spec, target = found or interpret(node, names)
             if found is None and (spec["action"] in HEADERS or spec.get("condition")):
-                raise ScriptError(tr("Seçenekleri “with …:” satırının altına yaz.") if spec["action"] == FIRST else tr("Koşulu “if …:”, tekrarı “for … in …:” satırıyla yaz."))
+                raise ScriptError(tr("Alternatifleri “with …:” satırının altına yaz.") if spec["action"] == FIRST else tr("Koşulu “if …:”, döngüyü “for … in …:” satırıyla yaz."))
         except ScriptError as exc:
             issues.append(Issue(node.lineno, str(exc), exc.convertible))
             continue

@@ -25,7 +25,7 @@ FAMILIES = (
     (tr("Tüm işlemler"), ()),
     (tr("Nesne işlemleri"), "object."), (tr("Tarayıcı"), "web."), (tr("Doğrulama"), "assert."),
     (tr("Windows"), "windows."), (tr("Görsel ve video"), "vision."), (tr("Ses"), "audio."),
-    (tr("Koşul ve tekrar"), "flow."),
+    (tr("Koşul ve döngü"), "flow."),
     (tr("Kütüphane ve akış"), ("library.call", "runtime.set", "data.part", "data.calculate", "data.make", "runtime.wait", "runtime.log", "comment")),
 )
 

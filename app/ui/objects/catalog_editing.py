@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 from app.projects.project import ProjectError, read_json, set_aside, write_json
 from app.projects.sites import site_of
 from app.projects.references import affected_tests, rename_in_code
-from app.browser.web_catalog import WebCatalog, display_name
+from app.browser.web_catalog import WebCatalog, display_name, engine_of
 from automation.operations import TYPES, element_type
 from app.language import tr
 from app.ui.objects.catalog_tree import NODE
@@ -61,14 +61,14 @@ class CatalogEditing:
         return True
 
     def catalog_updated(self):
-        if self.engine == "web" and self.project:
+        if self.project:
             self.catalog_timer.start()
         self.catalog_changed.emit()
 
     def persist_catalog(self):
         if self.project and self.catalog_writable:
             try:
-                self.project.save("configuration/web_catalog.json", self.web_catalog.document(self.replay_url))
+                self.project.save("configuration/web_catalog.json", self.catalog.document(self.replay_url))
             except (OSError, ValueError) as exc:
                 self.status.setText(tr("Katalog kaydedilemedi · {}", exc))
         elif self.project:
@@ -141,7 +141,7 @@ class CatalogEditing:
         add(tr("{} nesneyi sil", len(nodes)) if len(nodes) > 1 else tr("Sil"), self.remove_object, nodes, "Delete")
         menu.addSeparator()
         if entry and not self.catalog.is_family(entry):
-            add(tr("Sayfada yeniden seç") if self.engine == "web" else tr("Pencerede yeniden seç"), self.pick_again, not self.busy())
+            add(tr("Sayfada yeniden seç") if self.shown_engine() == "web" else tr("Pencerede yeniden seç"), self.pick_again, not self.busy())
         if single and self.project:
             used = menu.addMenu(tr("Kullanan testler"))
             used.aboutToShow.connect(lambda: self.fill_tests(used, node))
@@ -199,11 +199,11 @@ class CatalogEditing:
         self.navigation.rename_current()
 
     def joinable(self, nodes):
-        return self.engine == "web" and 1 < len(nodes) < 7 and not any(self.catalog.is_group(node) or self.catalog.is_family(node) or not node.get("locators") for node in nodes) and \
+        return all(engine_of(node) == "web" for node in nodes) and 1 < len(nodes) < 7 and not any(self.catalog.is_group(node) or self.catalog.is_family(node) or not node.get("locators") for node in nodes) and \
             len({(site_of(node.get("page_url") or ""), "" if node.get("role") in PRESSABLE else node.get("role")) for node in nodes}) == 1
 
     def groupable(self, entry):
-        return self.engine == "web" and (entry.get("kin") or {}).get("count", 0) > 1 and not self.catalog.is_family(entry) and self.catalog.home_of(entry) is None
+        return engine_of(entry) == "web" and (entry.get("kin") or {}).get("count", 0) > 1 and not self.catalog.is_family(entry) and self.catalog.home_of(entry) is None
 
     def group_alike(self):
         entry = self.entry()

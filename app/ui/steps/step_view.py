@@ -45,7 +45,7 @@ KINDS = {
     "web.pdf": (tr("Dosya"), "download"), "web.dialog_text": (tr("Okuma"), "text"), "windows.type_text": (tr("Yazma"), "textbox"),
     "web.screenshot": (tr("Görüntü"), "image"), "web.url": (tr("Okuma"), "text"), "web.title": (tr("Okuma"), "text"),
     SHARED: (tr("Adım seti"), "group"), **{action: (tr("Değişken"), "variable") for action in ("runtime.set", "data.part", "data.calculate", "data.make")}, "runtime.log": (tr("Günlük"), "text"),
-    **{action: (tr("Eğer"), "tree") for action in CONDITIONS}, OTHERWISE: (tr("Eğer değilse"), "tree"), FIRST: (tr("Seçenekler"), "tree"), **{action: (tr("Tekrar"), "refresh") for action in LOOPS},
+    **{action: (tr("Koşul (If)"), "tree") for action in CONDITIONS}, OTHERWISE: (tr("Değilse (Else)"), "tree"), FIRST: (tr("Alternatifler"), "tree"), **{action: (tr("Döngü (Loop)"), "refresh") for action in LOOPS},
 }
 FAMILIES = (("assert.", (tr("Kontrol"), "check")), ("vision.click_text", (tr("Tıklama"), "pick")), ("vision.", (tr("Görsel"), "image")), ("audio.", (tr("Ses"), "audio")),
             ("windows.", (tr("Windows"), "windows")), ("web.", (tr("Tarayıcı"), "browser")), ("object.read", (tr("Okuma"), "text")))
@@ -105,6 +105,8 @@ def flow_text(action, params):
 
 
 def value_text(step, default=10):
+    if (step.get("params") or {}).get("fallback"):
+        return tr("{}  ·  yedeği var", value_text({**step, "params": {key: value for key, value in step["params"].items() if key != "fallback"}}, default))
     if step.get("store"):
         plain = value_text({key: value for key, value in step.items() if key != "store"}, default)
         if step.get("target"):
@@ -346,8 +348,9 @@ def result_note(step, event):
 class StepNames:
     default_timeout = 10
 
-    def __init__(self, inspector):
-        catalog = inspector.catalog if inspector.engine == "web" else inspector.web_catalog
+    def __init__(self, inspector, project=None):
+        self.shared = shared_names(project)
+        catalog = inspector.catalog
         self.objects = {item["id"]: item for item in catalog.items}
         self.pages = {inspector.replay_url(group["url"]): group.get("custom_name") or step_page(display_name(group), group["url"]) for group in catalog.groups.values()
                       if group.get("kind") == "page" and group.get("url")}
@@ -355,6 +358,9 @@ class StepNames:
 
     def object(self, step):
         action = step.get("action", "")
+        if action == SHARED:
+            key = (step.get("params") or {}).get("shared", "")
+            return self.shared[key][0] if key in self.shared else key or tr("Henüz seçilmedi")
         if not action:
             return tr("Henüz seçilmedi")
         if action in PAGES:
@@ -386,6 +392,9 @@ class StepNames:
         return ""
 
     def value(self, step):
+        if step.get("action") == SHARED:
+            key = (step.get("params") or {}).get("shared", "")
+            return tr("{} adım", self.shared[key][1]) if key in self.shared else tr("Projede yok")
         return value_text(step, self.default_timeout)
 
 
@@ -424,8 +433,7 @@ class TestNames(StepNames):
 
     def object(self, step):
         if step.get("action") == SHARED:
-            key = (step.get("params") or {}).get("shared", "")
-            return self.shared[key][0] if key in self.shared else key or tr("Henüz seçilmedi")
+            return super().object(step)
         target = step.get("target")
         if isinstance(target, str) and target:
             return self.saved[target][0] if target in self.saved else super().object(step) if is_image(target) else target
@@ -437,8 +445,7 @@ class TestNames(StepNames):
 
     def value(self, step):
         if step.get("action") == SHARED:
-            key = (step.get("params") or {}).get("shared", "")
-            return tr("{} adım", self.shared[key][1]) if key in self.shared else tr("Projede yok")
+            return super().value(step)
         target = step.get("target")
         if isinstance(target, str) and target in self.private and step["action"] in {"object.write", "object.append"} and not passwords.asked((step.get("params") or {}).get("value")):
             return tr("Gizli değer")

@@ -16,6 +16,7 @@ from app.projects.project import new_step, read_json
 from app.projects.uses import used_steps, without_steps
 from automation.errors import Cancelled
 from automation.messages import explain
+from automation.geometry import REACH, REACH_LIMITS, reach_of
 from automation.vision import SAME_SIZE, SCALES
 from automation.hearing import ALIKE, RATE, Ear, recorded, section
 from automation.operations import IMAGE_MATCH, IMAGE_OPERATIONS, IMAGE_TIMEOUT, registry
@@ -336,18 +337,44 @@ class ImagesPage(QWidget):
             control.setAccessibleName(label)
             control.activated.connect(lambda *_, control=control, key=key: self.edit(**{key: control.currentData()}))
         self.scales = QCheckBox(tr("Farklı boyutlarda da ara"))
-        explain_with(self.scales, tr("Görsel aynı boyutta bulunamazsa %75 ile %150 arasındaki boyutlarda da aranır. Boyut değişince görüntü yeniden çizildiği için yalnız o zaman en az eşleşmenin 4 puan altı da kabul edilir, ama %90’ın altına inilmez."))
-        self.scales.clicked.connect(lambda on: self.edit(scales=list(SCALES) if on else [1.0]))
+        explain_with(self.scales, tr("Görsel aynı boyutta bulunamazsa alttaki aralıktaki boyutlarda da aranır. Boyut değişince görüntü yeniden çizildiği için yalnız o zaman en az eşleşmenin 4 puan altı da kabul edilir, ama %90’ın altına inilmez."))
+        self.scales.clicked.connect(self.switch_sizes)
         self.rows(grid, ((tr("Görünen ad"), self.name), (tr("Koddaki adı"), self.key), (tr("En az eşleşme"), self.match),
                          (tr("Aranacak yer"), self.region), (tr("Birden çok bulunursa"), self.ambiguity), (tr("Karşılaştırma"), self.strategy)))
         grid.addLayout(self.build_choices(), 6, 0, 1, 2)
-        grid.setRowStretch(7, 1)
+        grid.addWidget(self.build_reach(), 7, 0, 1, 2)
+        grid.setRowStretch(8, 1)
         layout.addWidget(self.build_search())
         layout.addWidget(self.build_use())
         layout.addStretch()
         self.stacked = None
         self.arrange()
         return page
+
+    def build_reach(self):
+        area = QWidget()
+        row = QHBoxLayout(area)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.reach = []
+        for label, lowest, highest in ((tr("En küçük boyut"), REACH_LIMITS[0], 100), (tr("En büyük boyut"), 100, REACH_LIMITS[1])):
+            field = QSpinBox()
+            field.setRange(lowest, highest)
+            field.setSingleStep(5)
+            field.setPrefix("%")
+            field.setAccessibleName(label)
+            explain_with(field, tr("Kaydettiğin görsele göre boyut. %100 aynı boyut, %200 iki katı demektir. Aralık genişledikçe arama yavaşlar ve yanlış eşleşme olasılığı artar."))
+            field.valueChanged.connect(lambda *_: self.edit(size_range=[field.value() for field in self.reach]))
+            row.addWidget(muted(label))
+            row.addWidget(field)
+            self.reach.append(field)
+        row.addStretch()
+        self.reach_area = area
+        return area
+
+    def switch_sizes(self, on):
+        self.edit(scales=list(SCALES) if on else [1.0])
+        self.reach_area.setVisible(on)
 
     def build_choices(self):
         row = QHBoxLayout()
@@ -386,7 +413,7 @@ class ImagesPage(QWidget):
 
     def edit(self, **values):
         if self.record is not None:
-            absent = {"region": None, "ambiguity": "unique", "strategy": "color", "scales": [1.0], "offset": [0, 0]}
+            absent = {"region": None, "ambiguity": "unique", "strategy": "color", "scales": [1.0], "offset": [0, 0], "size_range": list(REACH)}
             self.edits.update(values)
             self.edits = {key: value for key, value in self.edits.items() if value != self.record.get(key, absent.get(key))}
             self.show_choices()
@@ -645,7 +672,7 @@ class ImagesPage(QWidget):
         self.looks.show_looks(self.relative)
         offset = offsets_of(record).get(self.looks.chosen, (0, 0))
         self.picture.show_image(self.looks.path(), offset)
-        controls = (self.match, self.region, self.ambiguity, self.strategy, self.scales, *self.offsets)
+        controls = (self.match, self.region, self.ambiguity, self.strategy, self.scales, *self.reach, *self.offsets)
         blockers = [QSignalBlocker(control) for control in controls]
         self.name.setText(self.title.full)
         self.key.setText(code_name(self.project, record))
@@ -657,6 +684,9 @@ class ImagesPage(QWidget):
         self.ambiguity.setCurrentIndex(max(0, self.ambiguity.findData(record.get("ambiguity", "unique"))))
         self.strategy.setCurrentIndex(max(0, self.strategy.findData(record.get("strategy", "color"))))
         self.scales.setChecked(len(record.get("scales") or ()) > 1)
+        self.reach_area.setVisible(self.scales.isChecked())
+        for field, value in zip(self.reach, reach_of(record)):
+            field.setValue(value)
         for field, value in zip(self.offsets, offset):
             field.setValue(value)
         del blockers

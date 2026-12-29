@@ -156,7 +156,7 @@ class ConditionPageTests(StudioCase):
         panel.otherwise_btn.click()
         self.assertEqual((len(steps.steps), grid.currentRow()), (6, 5))
         grid.selectRow(1)
-        self.assertIn(tr("Eğer"), grid.item(1, 1).text())
+        self.assertIn(tr("Koşul (If)"), grid.item(1, 1).text())
         panel.when_box.setChecked(False)
         self.assertTrue(panel.save())
         self.assertEqual([(item["action"], level_of(item)) for item in steps.steps], [("comment", 0), ("assert.page_text", 0), ("", 0), ("", 0), ("", 0)])

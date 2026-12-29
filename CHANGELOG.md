@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.2
+
+- **Eski testler**: kimliği her ziyarette değişen sayılar taşıyan nesneler 0.8.0 ve 0.8.1’de bulunamıyor, eski testler süre sonunda hata veriyordu. Düzeltildi.
+- **Tek nesne ağacı**: web sayfaları ve Windows uygulamaları aynı listede durur. Soldaki kutu yalnız nerenin taranacağını seçer. Kayıt’ta, Testler’de ve adım panelinde ikisi birlikte listelenir, test tarayıcı açmadan da başlayabilir.
+- **Kayıt**: seçili adımlar tek başına çalıştırılır (**Yalnız seçili adımları çalıştır**) ve **adım setine** dönüştürülür. Taslağa adım seti de eklenir.
+- **Yedekli adım**: tıklama, yazma, okuma ve bekleme adımlarına **Yedek ekle** ile ikinci bir nesne veya görsel verilir. Asıl hedef yoksa yedeği kullanılır, sonuçta bunu yazar.
+- **Yerleşik adlar**: Koşul (If), Değilse (Else), Sağlanırsa (Then), Döngü (Loop), Alternatifler (Switch / Case).
+- **Yıldızlı işlemler**: işlem listesinde yıldıza basılan işlem hep en üstte durur.
+- **Videoda hata açıklaması**: hatalı adıma gelince ne olduğu videonun altında kısaca yazar, fare üzerine gelince kaybolur.
+- **Aranan buydu**: hatalı adımın sonucunda ve raporda aranan görsel veya nesne gösterilir.
+- **Test bildirimi** Windows 10’un eski sürümlerinde de çıkar. Orada görsel aranırken kısa süre kaybolup geri gelir ve ekran videosunda görünür.
+- **Koşum’dan teste**: adımın adına tıklayınca veya sağ tıkta **Testte bu adıma git** deyince o adım açılır, sol üstteki **Koşuma dön** aynı yere geri getirir. Test setlerinde de aynıdır.
+- **Boyut aralığı**: görselin hangi boyutlarda aranacağı seçilir (%25 – %400, başlangıçta %75 – %150).
+- **Simge karşılaştırma**: iki grup, simgelerinin şekli ve rengiyle de karşılaştırılır. Önceden yalnız renk ve yazı karşılaştırılıyordu.
+
 ## 0.8.1
 
 - **Test bildirimi**: test koşarken ekranın altında hangi testin kaçıncı adımında olunduğu, ne yapıldığı ve neyin beklendiği görünür. Tıklamalar içinden geçer; ekran görüntüsünde ve videoda çıkmaz. **Ayarlar > Genel** içinden kapatılır. Windows 10’un 2004 öncesi sürümlerinde açılmaz.

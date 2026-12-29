@@ -539,7 +539,7 @@ class Project:
                         for case in data.get("cases", []):
                             self.lookup("test_cases", case)
                     if folder in {"test_cases", "shared_steps"}:
-                        issues += [tr("{}: {}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı", relative, index + 1) for index in sorted(orphans(data.get("steps", [])))]
+                        issues += [tr("{}: {}. adımdaki “Değilse (Else)” bir koşulun hemen altında olmalı", relative, index + 1) for index in sorted(orphans(data.get("steps", [])))]
                         for step in data.get("steps", []):
                             action = ACTIONS.get(step.get("action"))
                             if step.get("action") == "flow.shared" and not TOKEN.search(name := str((step.get("params") or {}).get("shared", ""))):
@@ -556,6 +556,8 @@ class Project:
                                 target = step["target"]
                                 repository = "images" if target.startswith("images.") or action.target == "pattern" else "objects"
                                 self.lookup(repository, target.removeprefix("images.") if repository == "images" else target)
+                            if isinstance(spare := (step.get("params") or {}).get("fallback"), str) and not TOKEN.search(spare):
+                                self.lookup("images" if spare.startswith("images.") else "objects", spare.removeprefix("images."))
                 except (ValueError, OSError, TypeError, AttributeError) as exc:
                     issues.append(f"{relative}: {exc}")
         return issues

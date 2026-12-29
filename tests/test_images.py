@@ -20,6 +20,7 @@ from automation import highlight
 from automation.inspection import ascii_key
 from automation.names import CodeNames
 from automation.script import generate, parse, reconcile
+from automation.geometry import REACH, REACH_LIMITS, reach_of
 from automation.vision import SCALES, Pattern, Vision, locate_all, read_image
 from app.ui.steps.step_table import CELL, Cell
 
@@ -135,6 +136,13 @@ class SizeSearchTests(unittest.TestCase):
                     self.assertAlmostEqual(hits[0].region.x, left * scale, delta=5)
                     self.assertAlmostEqual(hits[0].region.y, top * scale, delta=5)
                     self.assertAlmostEqual(hits[0].scale, scale, delta=.04)
+
+    def test_the_searched_sizes_can_be_chosen(self):
+        whole = self.scene(1)
+        sample = whole[87:134, 77:234].copy()
+        found = lambda scale, reach: [round(hit.scale, 1) for hit in locate_all(self.scene(scale), sample, pattern=Pattern("a", .93, SCALES, reach=reach), every=False)]
+        self.assertEqual([found(2.4, REACH), found(2.4, (75, 260)), found(.5, REACH), found(.5, (45, 150)), found(1.4, (90, 120))], [[], [2.4], [], [.5], []])
+        self.assertEqual([reach_of(record) for record in ({}, {"size_range": [40, 300]}, {"size_range": [1, 9000]}, {"size_range": "x"})], [REACH, (40, 300), REACH_LIMITS, REACH])
 
     def test_equal_buttons_are_reported_together_and_alike_ones_are_told_apart(self):
         alike = [(190, 120, 60)] * 4

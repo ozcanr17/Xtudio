@@ -29,7 +29,7 @@ Adımlar nesneyi adıyla değil kendi kimliğiyle tutar, bu yüzden aynı adlı 
    - **Tarife uyana tıkla**: yazısını, rengini veya ikisini yazın. Birkaçı uyarsa ilk, son, en yeni veya hepsi seçilir. Uyan yoksa hata verir, gelmesini bekler veya adımı atlar. Benzerine hiçbir zaman kendiliğinden tıklamaz: `“kırmızı Kamyon” yok. Benzerleri: kırmızı Otobüs, yeşil Kamyon.`
    - **Var mı, kaç tane**: gelmesini veya gitmesini de bekler.
    - **Renklere göre sayısı**: `2 kırmızı, 1 yeşil, 4 mavi`. Yazmadığınız bir renk varsa adım başarısız olur.
-   - **Başka bir grupla karşılaştır**: kameradaki her işaret listede aynı renkle var mı diye bakar, eksik ve fazla olanı söyler.
+   - **Başka bir grupla karşılaştır**: kameradaki her işaret listede aynı renkle var mı diye bakar, eksik ve fazla olanı söyler. **Ne aynı olmalı?** alanında **Simgesinin şekli ve rengi** seçilirse yıldız ile artı gibi aynı renkte ama farklı şekiller de ayrılır; boyut, sıra ve arka plan fark etmez. Aynı simgenin içi dolu ve içi boş çizimi farklı sayılır, yuvarlağa çok yakın köşeli şekiller karışabilir.
    - **Kaç tane olduğunu oku**: sayıyı veya renk dağılımını değişkene saklar.
 
 Kesin sayı isteyen kontroller, sayfa o sırada değişiyorsa yanılmamak için peş peşe iki aynı okuma ister.
@@ -48,6 +48,7 @@ Her taramada sayfanın teknik bilgileri de toplanır. Ağaçta sayfayı veya sit
 
 ## Kayıt
 
+- Adımlara sağ tıklayınca Testler’deki işlemlerin aynısı çıkar: **Yalnız seçili adımları çalıştır**, seçilenleri **adım setine** dönüştürme, koşula veya alternatiflere bağlama. Seçili adımlar açık sayfada kaldığı yerden çalışır.
 - **Kayda devam et** yeni adımları taslağın sonuna ekler. Araya kaydetmek için adıma sağ tıklayıp **Buradan sonrasına kaydet** seçin.
 - Her projenin taslağı ayrıdır ve proje değişince kendi taslağı açılır. Proje açık değilken kaydedilen taslak yeni projeyle birlikte taşınır; var olan bir projede boş Kayıt ekranındaki **Projesiz taslağı bu projeye taşı** düğmesiyle alınır. Taslak dışa aktarılan projeye girmez. **Taslağı sil** sağ üstteki **…** menüsündedir.
 - **Adım ekle** seçili adımın altına elle adım ekler. Adımlar Ctrl+C, Ctrl+X ve Ctrl+V ile taslaklar ve testler arasında taşınır.
@@ -63,7 +64,11 @@ Adımı seçip sağdaki panelden nesneyi, işlemi ve değerleri değiştirin. Ko
 
 İki adımın arasına en soldan tıklayınca veya adım seçiliyken **durak** düğmesine basınca seçili adımın altına durak eklenir: test orada bekler, **Teste devam et** ile sürer, **Testi burada bitir** ile o ana kadarki sonuçla kapanır. Durak yalnız Xtudio içinde geçerlidir, CLI beklemez. Testi belli bir adımda tamamen bitirmek için adımı seçip çubuktaki **bayrak** düğmesine basın, kaldırmak için yine aynı düğmeye basın; sonraki adımlar CLI dahil hiçbir çalıştırmada çalışmaz; yalnız seçili adımları çalıştırmak bundan etkilenmez.
 
-**İlk uygun olanı yap** adımı, içindeki seçenekleri yukarıdan aşağı dener: ilk yapılabileni yapar, kalanları atlar ve teste devam eder. Eklemek için adımları seçip sağ tıkta **Seçilenlerden ilk uygun olanı yap** deyin veya **Aksiyon ekle**, **Koşul** bölümünü açın. Seçeneklerden biri görünene kadar en çok yazdığınız süre beklenir. Hiçbiri yapılamazsa adım hata verir; isterseniz hata vermeden geçer. Bir seçenek birden çok adımdan oluşacaksa seçenek olarak bir koşul ekleyip adımları onun içine koyun.
+**Yedekli adım**: tıklama, yazma, okuma ve bekleme adımında **Yedek ekle** ile ikinci bir nesne veya görsel seçin. Adım önce asıl hedefe bakar, yoksa yedeğini kullanır. Örneğin önce nesne, yoksa görseli. Oklu düğme ikisinin yerini değiştirir.
+
+**Yıldızlama**: işlem listesinde bir işlemin sağındaki yıldıza basınca o işlem listenin başında ve **Adım ekle** menüsünde durur.
+
+**İlk uygun alternatifi yap (Switch)** adımı, içindeki alternatifleri yukarıdan aşağı dener: ilk yapılabileni yapar, kalanları atlar ve teste devam eder. Eklemek için adımları seçip sağ tıkta **Alternatiflere bağla (Switch)** deyin veya **Aksiyon ekle**, **Koşul ve döngü** bölümünü açın. Alternatiflerden biri görünene kadar en çok yazdığınız süre beklenir. Hiçbiri yapılamazsa adım hata verir; isterseniz hata vermeden geçer. Bir alternatif birden çok adımdan oluşacaksa alternatif olarak bir koşul ekleyip adımları onun içine koyun.
 
 **Adım ekle** boş bir adım koyar; sağdaki panelde işlemi arayın veya gruplardan seçin. Yanındaki ok üstüne adım, bekleme, not ve aksiyon ekleme menüsünü açar; aynı seçenekler sağ tıkta da vardır. Değişiklik **Kaydet** ile işlenir, başka adıma geçince de kendiliğinden kaydedilir. Yanlışsa **Geri al** eski hâline döndürür ve alt çubuk neyin geri alındığını yazar.
 
@@ -86,7 +91,7 @@ Parola alanına yazan adımda **Yeni parola** düğmesine basın; ad, parola ve 
 
 ### Sonuç ayrıntısı
 
-Başarısız adımın nedeni Kayıt, Testler, set ve Koşum ekranlarında listenin hemen altında yazar; metin fareyle seçilir veya kopyala düğmesiyle alınır, birden çok hata varsa ok sıradakine geçer. Sonuç etiketine veya **Ayrıntı** düğmesine tıklayınca neden, yapılabilecekler, ekran görüntüsü ve teknik ayrıntı bir pencerede açılır.
+Başarısız adımın nedeni Kayıt, Testler, set ve Koşum ekranlarında listenin hemen altında yazar; metin fareyle seçilir veya kopyala düğmesiyle alınır, birden çok hata varsa ok sıradakine geçer. Sonuç etiketine veya **Ayrıntı** düğmesine tıklayınca neden, yapılabilecekler, ekran görüntüsü, aranan görsel veya nesne ve teknik ayrıntı bir pencerede açılır.
 
 Alt çubuk yalnız uygulamanın kendi hatalarını ve testin başlamasını engelleyen sorunları gösterir: eksik görsel, boş adım, başlatılamayan çalıştırma. Test başka bir ekrandayken başarısız biterse yalnız kısa bir bildirim çıkar, tıklayınca **Koşum** açılır. Kayıt ekranındaki görüntüler geçicidir: taslak yeniden oynatılınca, silinince veya teste aktarılınca silinir.
 
@@ -110,6 +115,8 @@ Sol tuşla sürükleyerek alanı çizin. **Sağ tık** tıklanacak noktayı beli
 
 **Statik** bölge ekranın sabit bir alanıdır. **Dinamik** bölge bir pencereye bağlıdır: pencerenin tamamı veya içinde çizilen alan seçilir, konum pencerenin sol üst köşesine göre saklanır ve pencere taşınınca bölge de taşınır. Adımlarda **Tüm ekranlar** ve tek tek her ekran da seçilebilir. Dinamik bölgede pencere açık olmalı, simge durumunda olmamalıdır.
 
+**Farklı boyutlarda da ara** açıkken görsel, altındaki en küçük ve en büyük boyut arasında aranır. Başlangıç %75 – %150’dir, %25 – %400 arasında değiştirilir. Aralık genişledikçe arama yavaşlar ve yanlış eşleşme olasılığı artar.
+
 **Ekranda ara** sırasında Xtudio ekrandan çekilir, işaretleme bittikten sonra geri gelir.
 
 Gösterilen nesne, görsel ve bölgenin çerçeve rengi ve süresi **Ayarlar**’dadır. Birden çok görsel bulunursa en çok benzeyen en koyu görünür.
@@ -118,16 +125,17 @@ Gösterilen nesne, görsel ve bölgenin çerçeve rengi ve süresi **Ayarlar**�
 
 Her çalıştırma `reports/<kimlik>.json` olarak, ekran görüntüleri `screenshots/<kimlik>/`, olay günlüğü `logs/<kimlik>.jsonl` olarak projede saklanır. **Koşum** ekranı bunları listeler; ada ve sonuca göre süzülür. Seçilen çalıştırmanın adımları, hatanın nedeni ve görüntüsü sağda görünür.
 
+- Adımın adına tıklayınca veya sağ tıkta **Testte bu adıma git** deyince test o adımda açılır. Sol üstteki **Koşuma dön** aynı yere geri getirir. Sonuç etiketi ayrıntı penceresini açar.
 - **Dışa aktar** tek dosyalık HTML raporu, görüntüleriyle ZIP, CSV, JUnit XML veya ham JSON kaydeder.
 - Bir testin seçili adımlarla veya durdurularak yapılan denemeleri gün içinde tek satırda toplanır, tıklayınca açılır. **Denemeler hariç** süzgeci yalnız tam çalıştırmaları gösterir.
 - Ctrl, Shift veya Ctrl+A ile birden çok sonuç seçilir; Delete tuşu veya çöp kutusu düğmesi hepsini siler.
 - **Sonucu sil** raporu, görüntülerini ve günlüğünü birlikte siler.
-- Test koşarken ekranın altında küçük bir bildirim çıkar: test, adım, yapılan iş ve beklenen şey. Tıklamalar içinden geçer, ekran görüntüsünde ve videoda görünmez. **Ayarlar → Genel → Test koşarken ne yapıldığını ekranda göster** ile kapatılır.
+- Test koşarken ekranın altında küçük bir bildirim çıkar: test, adım, yapılan iş ve beklenen şey. Tıklamalar içinden geçer, ekran görüntüsünde ve videoda görünmez. Windows 10’un 2004 öncesi sürümlerinde videoda görünür ve görsel aranırken kısa süre kaybolur. **Ayarlar → Genel → Test koşarken ne yapıldığını ekranda göster** ile kapatılır.
 - Xtudio en son çalışılan projeyle açılır. **Ayarlar → Genel → Xtudio nasıl açılsın?** ile projesiz açılması seçilebilir.
 - Ayarlar → Çalıştırma bölümünde ekran görüntüsü alma sıklığı, görüntüye ne gireceği ve saklanacak çalıştırma sayısı seçilir. Başlangıçta hepsi saklanır.
 - **Ekran videosu:** test çalışırken bulunduğu ekran çekilir. Testin tarayıcısından ve kullandığı programdan çıkan ses de videoya girer; başka programların sesi ve mikrofon girmez. Tarayıcı gizliyse ses yalnız ses kontrolü olan testlerde bulunur. Bütün test tek bir MP4 dosyasıdır (H.264, saniyede 8 kare); sakin sayfalarda dakikası yaklaşık 1 MB, sürekli hareket eden sayfada en çok 2–3 MB tutar. Görüntünün altındaki şeritte o anki adım yazar: `Adım 3 / 12 · Bekle`. O ekrandaki başka pencereler de videoda görünür; tarayıcı gizliyse yalnız sayfa çekilir. Bekletilen süre videoya girmez.
 - Başlangıçta test geçerse video silinir, geçmezse saklanır. **Ayarlar → Çalıştırma → Ekran videosu al** ile her testte saklanabilir veya kapatılabilir.
-- Video **Koşum** ekranındaki **Videoyu izle** düğmesiyle, Testler ekranında sonucun yanındaki **Videoyu izle** ile veya adımın sonuç penceresindeki **Videoda göster** ile açılır. Koşum listesinde videosu olan satırda video simgesi durur. Hoparlör düğmesi sesi kapatır, ses yalnız 1× hızda çalar. Boşluk oynatır ve duraklatır, sol ve sağ ok 5 saniye atlar, yukarı ve aşağı ok önceki ve sonraki adıma geçer. Çubuktaki işaretler adımları, kırmızı işaret hatalı adımı gösterir.
+- Video **Koşum** ekranındaki **Videoyu izle** düğmesiyle, Testler ekranında sonucun yanındaki **Videoyu izle** ile veya adımın sonuç penceresindeki **Videoda göster** ile açılır. Koşum listesinde videosu olan satırda video simgesi durur. Hoparlör düğmesi sesi kapatır, ses yalnız 1× hızda çalar. Boşluk oynatır ve duraklatır, sol ve sağ ok 5 saniye atlar, yukarı ve aşağı ok önceki ve sonraki adıma geçer. Çubuktaki işaretler adımları, kırmızı işaret hatalı adımı gösterir. Hatalı adımda ne olduğu videonun altında kısaca yazar, fareyi üzerine götürünce kaybolur.
 - **Dosyalar nerede:** sol üstteki menüde **Ekran videoları klasörü** (`screenshots/videos/2026-12-28 00.48.16 Deneme.mp4`). Yanında kapladığı yer yazar. Dosyalar Windows Media Player gibi her oynatıcıda açılır, silinebilir veya taşınabilir; sonuçlar etkilenmez.
 - **Silme:** izleme penceresindeki çöp kutusu yalnız videoyu, **Sonucu sil** sonucu görüntü ve videolarıyla siler. Test silinirken **Sonuçlarını ve videolarını da sil** kutusu çıkar; işaretlenmezse sonuçlar Koşum ekranında kalır.
 - Geçen testte hiç kontrol adımı yoksa altta ve raporda **Geçti ama hiçbir şey kontrol edilmedi** yazar. Böyle bir test sayfa yanlış bilgi gösterse de geçer; sonuna bir kontrol ekleyin. Bir nesneyi veya yazıyı bekleyen adım da kontrol sayılır.

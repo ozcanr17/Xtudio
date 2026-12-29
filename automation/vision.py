@@ -10,18 +10,19 @@ from pathlib import Path
 
 from app.projects.project import ProjectError
 from .errors import AmbiguousTarget, AutomationError, ComputerError, MissingTarget, StepError
-from .geometry import SCALES, Region, to_physical
+from .geometry import REACH, SCALES, Region, reach_of, to_physical
+from .step_aside import StepAside
 from .screen_text import ScreenText, contains, matches, plain, region_of
 
 MARGIN = 24
 NEAREST, CLICKS = .5, ("click", "double_click", "right_click")
 COARSE_SIDE, COARSE_SCENE, COARSE_CONTRAST = 9, 300_000, 4
 COARSE_PEAKS, COARSE_FACTOR, COARSE_SLACK = 80, 2, .12
-SIZES = tuple(2 ** (step / 12) for step in range(-5, 8))
 SIZE_SIDE, SIZE_SPAN, SIZE_FACTOR, SIZE_FLOOR, SIZE_SLACK, SIZE_PEAKS, SIZE_LIMIT, SIZE_STARTS = 10, 18, 6, .4, .4, 8, 20, 3
 SAME_SIZE, REDRAWN, REDRAWN_LEAST, CLOSE_SIZE = .03, .04, .9, .08
 WORKERS, STRIPE = min(8, os.cpu_count() or 1), 240
 STRAY, TILE, TILE_FLOOR = 40, 64, .08
+ABSENT = {"exists", "visible", "wait_hidden", "wait_detached"}
 PALE, SHIFTED, READ_NEAR, READ_LIMIT, READ_MARGIN = .5, 70, .55, 5, 8
 LOOKALIKES, GLYPHS, GLYPH_LEAST = str.maketrans("1|l0", "iiio"), {"", "o", "c", "d", "i", "j", "u", "ci", "di", "i3", "io"}, .7
 
@@ -39,6 +40,7 @@ class Pattern:
     region: str | None = None
     strategy: str = "color"
     offsets: tuple = ()
+    reach: tuple[int, int] = REACH
 
     def __post_init__(self):
         if not 0 < self.similarity <= 1:
@@ -71,7 +73,7 @@ class Pattern:
                    tuple(record.get("offset") or (0, 0)), tuple(record.get("alternatives") or ()),
                    record.get("mask"), record.get("grayscale", False),
                    record.get("ambiguity", "unique"), record.get("region"),
-                   record.get("strategy", "color"), tuple((file, tuple(point)) for file, point in (record.get("offsets") or {}).items()))
+                   record.get("strategy", "color"), tuple((file, tuple(point)) for file, point in (record.get("offsets") or {}).items()), reach_of(record))
 
 
 @dataclass(frozen=True)
@@ -301,11 +303,16 @@ def _refined(scene, tpl, place):
     return best
 
 
-def _sized_hits(scene, tpl, similarity):
+def _sizes(reach):
+    first, last = (round(12 * math.log2(value / 100)) for value in reach)
+    return [2 ** (step / 12) for step in range(first, last + 1)]
+
+
+def _sized_hits(scene, tpl, similarity, reach=REACH):
     import cv2
     own_height, own_width = tpl.shape[:2]
     jobs = []
-    for scale in SIZES:
+    for scale in _sizes(reach):
         width, height = round(own_width * scale), round(own_height * scale)
         if min(width, height) >= COARSE_SIDE and width <= scene.shape[1] and height <= scene.shape[0]:
             jobs.append((scale, width, height, max(1.0, int(2 * min(SIZE_FACTOR, min(width, height) / SIZE_SIDE, max(width, height) / SIZE_SPAN)) / 2)))
@@ -398,7 +405,7 @@ def locate_all(scene, template, *, pattern, origin=(0, 0), mask=None, limit=30, 
         if candidates and not every and scale == 1:
             break
     if loose and (every or not candidates):
-        sized = _sized_hits(scene, template, pattern.similarity)
+        sized = _sized_hits(scene, template, pattern.similarity, pattern.reach)
         best = max(sized, default=None)
         candidates += [Match(Region(origin[0] + x, origin[1] + y, width, height), min(score, 1.0), scale, pattern.file, pattern.offset)
                        for score, x, y, width, height, scale in sized
@@ -444,7 +451,7 @@ class Vision:
         self.checkpoint = checkpoint
         self.acquire_desktop = acquire_desktop
         self._templates = {}
-        self._capture = None
+        self._capture, self.aside = None, StepAside()
         self.reader = ScreenText()
         self._words, self._seen = {}, None
         self.forget_aim()
@@ -533,7 +540,7 @@ class Vision:
         bounds = self.region(region)
         if bounds.intersect(self.monitors()[0]) != bounds:
             raise StepError(f"Region is outside the virtual desktop: {bounds}")
-        shot = np.array(self.capture().grab(bounds.as_dict()))[:, :, :3].copy()
+        shot = self.aside.grab(lambda: np.array(self.capture().grab(bounds.as_dict()))[:, :, :3].copy(), bounds)
         if path is not None:
             path = Path(path)
             if not path.is_absolute():
@@ -740,6 +747,7 @@ class Vision:
         if operation == "find_all":
             return self.find_all(pattern, region, every=True)
         deadline = time.monotonic() + timeout
+        self.aside.forget()
         if operation == "find" and int(options.get("frames", 1)) > 1:
             bounds = self.region(region or pattern.region)
             def captures():
@@ -750,7 +758,8 @@ class Vision:
                                    movement=options.get("movement", 24), deadline=deadline)
         while True:
             self.checkpoint()
-            hits = self.find_all(pattern, region, limit=2) or self.find_by_wording(pattern, region)
+            with self.aside.turn(operation not in ABSENT):
+                hits = self.find_all(pattern, region, limit=2) or self.find_by_wording(pattern, region)
             self.aimed = ("found", hits[0].region) if hits else ("expected", self.region(region or pattern.region))
             if operation in {"exists", "visible"}:
                 return bool(hits)
@@ -818,12 +827,14 @@ class Vision:
 
     def text_on_screen(self, operation, wanted, *, region=None, lang=None, timeout=0):
         deadline = time.monotonic() + timeout
+        self.aside.forget()
         while True:
             self.checkpoint()
-            for second in range(self.reader.readers):
-                lines, bounds = self.text_lines(region, lang, bool(second))
-                if places := [region_of(box, bounds) for box in matches(lines, wanted)]:
-                    break
+            with self.aside.turn(True):
+                for second in range(self.reader.readers):
+                    lines, bounds = self.text_lines(region, lang, bool(second))
+                    if places := [region_of(box, bounds) for box in matches(lines, wanted)]:
+                        break
             self.aimed = ("found", places[0]) if places else ("expected", bounds)
             if places:
                 break

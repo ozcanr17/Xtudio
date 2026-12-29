@@ -10,10 +10,12 @@ from app.browser.object_info import rows
 from app.browser.web_catalog import WebCatalog
 from app.projects.project import Project, new_step
 from automation.colors import color_name
+from automation.errors import AssertionFailure
 from automation.inspection import WebInspector
 from automation.listing import fits, parsed_counts
 from automation.runner import Runner
 from automation.runtime import Runtime
+from automation.shapes import same_shape, with_shapes
 from automation.steps import reach_of
 from automation.web import Web
 from automation.wording import opened
@@ -29,6 +31,12 @@ const de=t=>son.textContent=t;
 function ciz(){kamera.innerHTML=N.slice(eksik).map((n,i)=>`<div onclick="de('kutu ${n[0]}')" class="kutu ${n[2]}" id="det-${n[0]}" style="border-color:${R[n[2]]};left:${i*85}px;top:${i*30}px">${n[1]} %${80+n[0]%19}</div>`).join('');
 liste.innerHTML=N.map(n=>`<div onclick="de('satir ${n[0]}')" class="satir ${n[2]}" data-id="${n[0]}"><i style="background:${K[n[2]]}"></i> <span>${n[1]}</span> <button onclick="event.stopPropagation();de('detay ${n[0]}')">Detay</button></div>`).join('')}
 ciz()</script>"""
+SHAPES = """<!doctype html><meta charset=utf-8><title>Simgeler</title><style>div{height:60px;background:#456}#kamera>div{display:inline-block;width:60px}</style><section id=kamera></section><section id=liste></section><script>
+const S={ucgen:'M12 2L22 21H2z',daire:'M12 2a10 10 0 1 0 .01 0z',yildiz:'M12 2l3 7 7 .6-5.4 4.7 1.7 7.2L12 17.6 5.7 21.5l1.7-7.2L2 9.6 9 9z',sag:'M4 9h9V4l8 8-8 8v-5H4z',sol:'M20 9h-9V4l-8 8 8 8v-5h9z',arti:'M9 2h6v7h7v6h-7v7H9v-7H2V9h7z'};
+const svg=(k,b,r)=>`<svg width=${b} height=${b} viewBox="0 0 24 24"><path d="${S[k]}" fill="${r}"/></svg>`,img=(k,b,r)=>`<img width=${b} height=${b} src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='-2 -2 28 28'><path d='${S[k]}' fill='${r}'/></svg>`)}">`;
+const H=location.hash;
+kamera.innerHTML=[['ucgen','#e02020'],['daire','#2050e0'],['sag','#20a040'],['yildiz','#e02020']].map(([k,r])=>`<div>${svg(k,40,r)}</div>`).join('');
+liste.innerHTML=(H=='#hepsi'?[...Object.keys(S).map(k=>svg(k,16,'#e53935')),...Object.keys(S).map(k=>img(k,30,'#e53935'))]:[img(H=='#yanlis'?'arti':'yildiz',22,'#e53935'),svg('sag',14,'#2e9e44'),svg('ucgen',16,'#e53935'),svg('daire',18,'#1e66f5')]).map(x=>`<p>${x}</p>`).join('')</script>"""
 PANELS = """<!doctype html><html lang=en><meta charset=utf-8><title>Panel</title><style>body{margin:0;display:flex;height:100vh}aside{width:200px;background:#eee}aside.k{width:20px}main{flex:1}button{width:18px;height:60px}</style>
 <aside><div><button class=tgl><svg width=10 height=10><path d="M0 0L9 5L0 9z"/></svg></button></div></aside><main><h1></h1><p id=son></p></main><aside><div><button class=tgl><svg width=10 height=10><path d="M9 0L0 5L9 9z"/></svg></button></div></aside>
 <script>const W={en:['Click to close panel','Click to show panel'],tr:['Paneli kapatmak için tıkla','Paneli göstermek için tıkla']},L=location.hash.includes('tr')?'tr':'en',O=[0,1].map(()=>!location.hash.includes('kapali'));
@@ -95,6 +103,31 @@ class PageCase(unittest.TestCase):
 
     def said(self):
         return self.web.page.evaluate("son.textContent")
+
+
+class ShapeTests(PageCase):
+    PAGE = SHAPES
+    ABOVE, BELOW = family("#kamera > div"), family("#liste > p")
+
+    def test_the_same_symbols_match_whatever_their_size_order_or_drawing(self):
+        self.go()
+        self.act("assert.list_same", self.ABOVE, destination=self.BELOW, by="shape")
+
+    def test_a_symbol_of_the_same_color_but_another_shape_is_told(self):
+        self.go("yanlis")
+        self.act("assert.list_same", self.ABOVE, destination=self.BELOW, by="color")
+        with self.assertRaises(AssertionFailure) as caught:
+            self.act("assert.list_same", self.ABOVE, .3, destination=self.BELOW, by="shape")
+        self.assertIn("(1. sırada)", caught.exception.note)
+        self.assertIn("(4. sırada)", caught.exception.note)
+
+    def test_different_drawings_stay_apart(self):
+        self.go("hepsi")
+        items = with_shapes(self.web.locator(self.BELOW["locator"]), [{"index": index} for index in range(12)], "button")
+        self.assertTrue(all(item["marks"] for item in items))
+        for one in range(12):
+            for two in range(one):
+                self.assertEqual(same_shape(items[one], items[two]), one - two == 6, (one, two))
 
 
 class PanelTests(PageCase):
@@ -219,6 +252,28 @@ class ListTests(PageCase):
                     self.act("object.click", goal(entry))
                     self.assertEqual(self.said(), f"{'kutu' if entry['tag'] == 'div' else 'detay'} {100 + index}")
 
+
+
+class NumberedTests(PageCase):
+    PAGE = """<!doctype html><meta charset=utf-8><title>Sayac</title><p id=son></p><script>const K=location.hash.includes('yeni')?37:0,de=t=>son.textContent=t;
+document.body.insertAdjacentHTML('beforeend',`<nav>${['Ana sayfa','Siparisler','Hesap'].map((n,i)=>`<button id="btn-${K+i}" onclick="de('${n}')">${n}</button>`).join('')}</nav>
+<form>${['Ad','Soyad'].map((n,i)=>`<label for="f-${K+i}">${n}</label><input id="f-${K+i}" onclick="de('${n}')">`).join('')}</form><div id="r${K}" role=button tabindex=0 onclick="de('Sepetim')">Sepetim (${K?5:2})</div>`)</script>"""
+
+    @staticmethod
+    def saved(number, tag, role, name):
+        shown = "" if tag == "input" else name
+        return {"engine": "web", "locator": {"kind": "id", "value": number}, "alternatives": [{"kind": "role", "value": role, "name": name}, {"kind": "css", "value": f'{tag}[id="{number}"]', "fragile": True,
+                "expectedTag": tag, "expectedText": shown, "expectedName": "", "expectedAttributes": {}}]}
+
+    def test_a_test_from_an_older_version_survives_numbers_given_at_every_visit(self):
+        objects = [(f"btn-{index}", "button", "button", name) for index, name in enumerate(("Ana sayfa", "Siparisler", "Hesap"))]
+        objects += [(f"f-{index}", "input", "textbox", name) for index, name in enumerate(("Ad", "Soyad"))] + [("r0", "div", "button", "Sepetim (2)")]
+        for state in ("", "yeni"):
+            self.go(state)
+            for entry in objects:
+                with self.subTest(entry[-1], state=state):
+                    self.act("object.click", self.saved(*entry))
+                    self.assertEqual(self.said(), entry[-1].split(" (")[0])
 
 
 class SavedListTests(unittest.TestCase):

@@ -1,23 +1,21 @@
 import copy
 
 from PySide6.QtCore import QTimer, Qt, Signal
-from PySide6.QtWidgets import QDialog, QLabel, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QStackedWidget, QVBoxLayout, QWidget
 
-from app.projects.draft import StepList, copies
-from app.projects.project import new_step, read_json
-from app.language import alphabetic, tr
+from app.projects.draft import StepList
+from app.projects.project import new_step
+from app.language import tr
 from app.ui.objects.object_panel import line
 from app.ui.steps.result_strip import ResultStrip
-from app.ui.steps.step_dialog import StepDialog
 from app.ui.components.theme import scaled
 from app.ui.steps.step_list import RESULT, SHOT, StepCommands, step_cells
 from app.ui.steps.step_table import carried_shared
 from app.ui.components.film_view import film_choice
 from app.ui.steps.step_view import TestNames, read_value, result_note, shared_names, shown_status
-from app.ui.components.sheet import prompt_text
 from app.ui.components.widgets import muted
 from automation.names import relocated
-from automation.steps import OTHERWISE, SHARED, expanded, idle, level_after, level_of, merged_status, settled, shifted
+from automation.steps import SHARED, idle, level_after, merged_status
 from automation.messages import explain
 
 
@@ -137,18 +135,6 @@ class StepsView(StepCommands, QWidget):
             self.refresh_targets()
             self.refresh()
 
-    def fill_shared_menu(self, menu, title, glyph):
-        branch = menu.addMenu(title)
-        branch.setIcon(self.action_icon(glyph))
-        for key, (name, *_) in sorted(self.names.shared.items(), key=lambda item: alphabetic(item[1][0])):
-            branch.addAction(name, lambda key=key: self.put(new_step(SHARED, params={"shared": key})))
-        if not self.names.shared:
-            branch.addAction(tr("Henüz adım seti yok")).setEnabled(False)
-        return branch
-
-    def steps_inside(self, step):
-        return self.names.shared.get((step.get("params") or {}).get("shared"), ("", 0, ()))[2] if step.get("action") == SHARED else ()
-
     def dragEnterEvent(self, event):
         event.setAccepted(self.editable and bool(carried_shared(event)))
 
@@ -168,31 +154,6 @@ class StepsView(StepCommands, QWidget):
         steps = [new_step(SHARED, params={"shared": key}) for key in keys]
         self.insert_steps(steps, row, level_after(self.steps, row))
         self.notify(tr("“{}” {}. adım olarak eklendi. İçindekileri görmek için soldaki oka bas.", self.names.shared[keys[0]][0], row + 1), steps[0]["id"])
-
-    def make_shared(self):
-        rows = expanded(self.steps, self.grid.rows())
-        if not rows or not self.settle():
-            return
-        if rows != list(range(rows[0], rows[-1] + 1)) or self.steps[rows[0]].get("action") == OTHERWISE:
-            self.notify(tr("Yalnız art arda duran adımlar adım setine dönüşebilir."))
-            return
-        name, accepted = prompt_text(self, tr("Adım setine dönüştür"), tr("Adım setinin adı"), "")
-        if not accepted or not name.strip():
-            return
-        block, level = self.steps[rows[0]:rows[-1] + 1], level_of(self.steps[rows[0]])
-        try:
-            relative = self.project.create_case(name.strip(), folder="shared_steps")
-            data = read_json(self.project.path(relative))
-            self.project.save(relative, {**data, "steps": copies(shifted(block, 0))})
-        except (OSError, ValueError) as exc:
-            self.notify(explain(exc))
-            return
-        call = {**new_step(SHARED, params={"shared": data["case_id"]}), **({"level": level} if level else {})}
-        self.refresh_targets()
-        self.replace(settled([*self.steps[:rows[0]], call, *self.steps[rows[-1] + 1:]]))
-        self.grid.selectRow(rows[0])
-        self.shared_made.emit(relative)
-        self.notify(tr("“{}” adım setlerine eklendi. Başka bir teste eklemek için o testte Adım ekle’nin yanındaki oka bas.", name.strip()), call["id"])
 
     def adopt_place(self, row, new, *more):
         step = self.steps[row]
@@ -328,25 +289,17 @@ class StepsView(StepCommands, QWidget):
         self.waiting = step_id
         self.refresh()
 
-    def edit_selected(self, *_):
-        row = self.current()
-        if row is None or self.locked or not self.settle() or not self.steps[row].get("action"):
-            return
-        dialog = StepDialog(self.project, self.steps[row], self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.update_step(row, dialog.result_step)
+    def run_part(self, partial):
+        self.run_requested.emit(partial)
 
-    def run_commands(self):
-        ready = bool(self.selected()) and self.editable
-        return ((tr("Buradan başlat"), lambda: self.run_requested.emit("from"), ready),
-                (tr("Yalnız seçili adımları çalıştır"), lambda: self.run_requested.emit("selection"), ready))
+    def shared_sets(self):
+        return self.names.shared
 
-    def extra_commands(self):
-        row = self.current()
-        key = (self.steps[row].get("params") or {}).get("shared") if row is not None and self.steps[row].get("action") == SHARED else ""
-        shared = [(tr("Adım setini aç"), lambda: self.shared_opened.emit(key), key in self.names.shared)] if key else [
-            (tr("Adım setine dönüştür…"), self.make_shared, row is not None and self.editable)]
-        return [*self.result_commands(), *shared, (tr("Tüm ayarlar…"), self.edit_selected, row is not None and self.editable and self.steps[row].get("action"))]
+    def open_shared(self, key):
+        self.shared_opened.emit(key)
+
+    def shared_saved(self, relative):
+        self.shared_made.emit(relative)
 
     def mark(self, event):
         row = next((index for index, step in enumerate(self.steps) if step.get("id") == event.get("id")), None)

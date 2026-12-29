@@ -1,7 +1,7 @@
 import threading
 
-from PySide6.QtCore import QElapsedTimer, QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
+from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from app.language import tr
@@ -14,11 +14,11 @@ from app.ui.components.theme import colors, scaled
 from app.ui.components.widgets import button, glyph_button, muted, set_glyph
 from automation.hearing import RATE
 from automation.messages import explain
-from automation.reporting import chapters
+from automation.reporting import chapters, troubles
 from automation.video_writer import sound_of
 
 JUMP, BEAT, NEAR, SPEEDS = 5, 25, 24, (1, 2, 4, .5)
-LEAD, FAINT = 1, 1e-3
+LEAD, FAINT, FADE = 1, 1e-3, 180
 
 
 def whole(seconds):
@@ -124,6 +124,7 @@ class FilmVoice(QObject):
 class FilmScreen(QWidget):
     pressed = Signal()
     left_empty = Signal()
+    hovered = Signal()
     sized = Signal(QSize)
 
     def __init__(self):
@@ -133,6 +134,40 @@ class FilmScreen(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setAccessibleName(tr("Ekran videosu"))
         self.setMouseTracking(True)
+        self.trouble, self.strength = "", 0.0
+        self.fading = QVariantAnimation(self, duration=FADE)
+        self.fading.valueChanged.connect(self.fade)
+
+    def fade(self, value):
+        self.strength = float(value)
+        self.update()
+
+    def explain(self, text):
+        if text and text != self.trouble:
+            self.trouble = text
+        self.show_trouble(bool(text) and not self.trouble_area().contains(QPointF(self.mapFromGlobal(QCursor.pos()))))
+
+    def show_trouble(self, shown):
+        goal = float(shown)
+        if (self.fading.endValue() if self.fading.state() == QVariantAnimation.State.Running else self.strength) != goal:
+            self.fading.stop()
+            self.fading.setStartValue(self.strength)
+            self.fading.setEndValue(goal)
+            self.fading.start()
+
+    def trouble_area(self):
+        if not self.trouble:
+            return QRectF()
+        area, metrics = self.placed(), QFontMetricsF(self.trouble_font())
+        inside = min(scaled(620), area.width() * .8) - 2 * scaled(14)
+        text = metrics.boundingRect(QRectF(0, 0, inside, 1000), Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter, self.trouble)
+        width, height = text.width() + 2 * scaled(14) + 2, text.height() + 2 * scaled(8)
+        return QRectF(area.center().x() - width / 2, area.bottom() - height - scaled(14), width, height)
+
+    def trouble_font(self):
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.Medium)
+        return font
 
     def show_frame(self, image):
         self.image = image
@@ -172,9 +207,22 @@ class FilmScreen(QWidget):
         painter.restore()
         painter.setPen(QColor(palette["line"]))
         painter.drawPath(outline)
+        if self.strength and self.trouble:
+            box = self.trouble_area()
+            painter.setOpacity(self.strength)
+            painter.setPen(QColor(palette["error"]))
+            painter.setBrush(QColor(palette["panel"]))
+            painter.drawRoundedRect(box, 8, 8)
+            painter.setPen(QColor(palette["text"]))
+            painter.setFont(self.trouble_font())
+            painter.drawText(box.adjusted(scaled(14), scaled(8), -scaled(14), -scaled(8)), Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter, self.trouble)
         painter.end()
 
+    def leaveEvent(self, event):
+        self.hovered.emit()
+
     def mouseMoveEvent(self, event):
+        self.hovered.emit()
         inside = self.placed().contains(event.position())
         self.setCursor(Qt.CursorShape.PointingHandCursor if inside else Qt.CursorShape.ArrowCursor)
 
@@ -218,10 +266,11 @@ class Timeline(SlideLine):
 class FilmBox(Curtain):
     inset = .04
 
-    def __init__(self, parent, path, title, chapters=(), start=None, band=0):
+    def __init__(self, parent, path, title, chapters=(), start=None, band=0, troubles=()):
         self.picture, self.erased = FilmScreen(), False
         self.erase_btn = glyph_button("trash", tr("Videoyu sil"), self.erase)
         super().__init__(parent, title, self.picture, (self.erase_btn,))
+        self.troubles = tuple(troubles)
         self.count, self.pace, self.speed, self.playing = 0, 1, 1, False
         self.start_at = 0 if start is None else max(0, start - LEAD)
         self.from_frame, self.since, self.beat = 0, QElapsedTimer(), QTimer(self)
@@ -268,6 +317,7 @@ class FilmBox(Curtain):
             control.setEnabled(False)
         self.picture.pressed.connect(self.toggle)
         self.picture.left_empty.connect(self.reject)
+        self.picture.hovered.connect(self.show_trouble)
         self.line.sliderPressed.connect(self.hold)
         self.line.sliderReleased.connect(self.resume)
         self.line.valueChanged.connect(self.moved)
@@ -297,6 +347,11 @@ class FilmBox(Curtain):
         found = self.line.chapter(value)
         self.place.setText(found[1] if found else "")
         self.place.setStyleSheet(f"color: {colors()['error' if found and found[2] else 'text']};")
+        self.show_trouble()
+
+    def show_trouble(self):
+        moment, last = (self.line.value() + .5) / self.pace, (self.count - 1) / self.pace
+        self.picture.explain(next((text for start, end, text in self.troubles if min(start, last) <= moment < end), ""))
 
     def show_playing(self, playing):
         self.playing = playing
@@ -384,7 +439,7 @@ def watch(parent, project, case, title, step=None):
     if not path:
         notify(parent, tr("Ekran videosu"), tr("Video yerinde yok. Silinmiş veya başka bir klasöre taşınmış olabilir."))
         return False
-    erased = show_film(parent, path, title or case.get("name") or tr("Ekran videosu"), chapters(case), (step or {}).get("at"), case.get("band") or 0)
+    erased = show_film(parent, path, title or case.get("name") or tr("Ekran videosu"), chapters(case), (step or {}).get("at"), case.get("band") or 0, troubles(case))
     if erased:
         try:
             drop_films(project, [case["video"]])
@@ -399,8 +454,8 @@ def film_choice(parent, project, case, title, step):
     return ((tr("Videoda göster"), lambda: watch(parent, project, case, title, step), "video"),) if ready else ()
 
 
-def show_film(parent, path, title, chapters=(), start=None, band=0):
-    box = FilmBox(parent, path, title, chapters, start, band)
+def show_film(parent, path, title, chapters=(), start=None, band=0, troubles=()):
+    box = FilmBox(parent, path, title, chapters, start, band, troubles)
     box.exec()
     box.setParent(None)
     box.deleteLater()

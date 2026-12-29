@@ -8,12 +8,12 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBox
 
 from app.browser.browser_session import FAILURES, choice, run_options
 from app.projects.draft import Draft
-from app.projects.image_links import stamp
+from app.projects.image_links import bring, stamp
 from app.projects.project import set_aside, write_text
 from app.browser.web_recording import python_script
 from automation.hearing import listening
 from automation.messages import explain
-from automation.survival import pointless, worth_going_on
+from automation.survival import IDLE, needs_browser, pointless, worth_going_on
 from automation.steps import NOT_NOW, Walk, finding, following_target, idle, is_condition, merged_status, orphans, running, settled
 from app.language import tr
 from app.ui.pages.browser_preferences import browser_session_options
@@ -83,7 +83,8 @@ class RecordingPage(StepCommands, QWidget):
     def __init__(self, studio):
         super().__init__(studio)
         self.studio = studio
-        self.draft, self.drafts, self.adopting = Draft(), {}, False
+        self.draft, self.drafts, self.adopting, self.sets = Draft(), {}, False, {}
+        self.part = None, ()
         self.path = draft_path(studio.settings, studio.project)
         self.results, self.reads, self.notes, self.raw, self.times, self.shots = {}, {}, {}, {}, {}, {}
         self.running = self.queued = self.paused = False
@@ -139,7 +140,7 @@ class RecordingPage(StepCommands, QWidget):
         return not self.running and not self.recording
 
     def step_names(self):
-        names = StepNames(self.studio.inspector)
+        names = StepNames(self.studio.inspector, self.studio.project)
         names.default_timeout = default_timeout(self.studio.project)
         return names
 
@@ -151,6 +152,27 @@ class RecordingPage(StepCommands, QWidget):
 
     def paste_project(self):
         return None
+
+    def shared_sets(self):
+        return self.sets
+
+    def open_shared(self, key):
+        self.studio.open_editor(self.studio.project.lookup("shared_steps", key)[0])
+
+    def shared_saved(self, relative):
+        self.studio.refresh_project()
+
+    def stored(self, steps):
+        return [bring(self.studio.project, step, self.studio.other_projects()) for step in steps]
+
+    def make_shared(self):
+        if self.studio.ensure_project_for_objects():
+            super().make_shared()
+
+    def run_part(self, partial):
+        rows = self.grid.rows()
+        if rows:
+            self.play(*((rows[0],) if partial == "from" else ()), rows=rows if partial == "selection" else ())
 
     def notify(self, text, step=""):
         self.studio.footer.message(text, place=self.studio.step_place("", step) if step else None)
@@ -185,7 +207,7 @@ class RecordingPage(StepCommands, QWidget):
         row.addLayout(texts, 3)
         row.addWidget(self.address, 2)
         row.addSpacing(6)
-        self.play_btn = button(tr("Taslağı oynat"), self.play, glyph="run")
+        self.play_btn = button(tr("Taslağı oynat"), lambda: self.play(), glyph="run")
         self.play_btn.setToolTip(tr("Kaydettiğin adımları oynatır · F5"))
         self.stop_btn = button(tr("Durdur"), self.stop, glyph="stop")
         self.stop_btn.setToolTip("F6")
@@ -363,6 +385,7 @@ class RecordingPage(StepCommands, QWidget):
             current = self.grid.currentRow()
         current = min(current, len(self.steps) - 1)
         names, self.unused = self.step_names(), idle(self.steps)
+        self.sets = names.shared
         self.find_strangers()
         self.show_results_column()
         self.unfold(current)
@@ -457,7 +480,7 @@ class RecordingPage(StepCommands, QWidget):
         self.address.setFocus()
 
     def extra_commands(self):
-        return (*self.result_commands(), (tr("Buradan sonrasına kaydet"), self.record_here, self.editable and self.grid.rows()),)
+        return (*super().extra_commands(), (tr("Buradan sonrasına kaydet"), self.record_here, self.editable and self.grid.rows()),)
 
     def drag(self, source, target):
         if self.editable and self.settle() and 0 <= source < len(self.steps):
@@ -511,7 +534,7 @@ class RecordingPage(StepCommands, QWidget):
             message = "" if changed else tr("Yeni işlem kaydedilmedi.")
             self.show_notice((tr("Tarayıcı kapandı. ") + (message or tr("Son adıma “Tarayıcıyı kapat” eklendi."))) if closed else message)
 
-    def play(self):
+    def play(self, start=None, rows=()):
         inspector = self.studio.inspector
         if self.paused:
             self.paused = False
@@ -520,27 +543,28 @@ class RecordingPage(StepCommands, QWidget):
         if not self.steps or self.running or not self.settle():
             return
         if self.recording or inspector.mode or inspector.busy():
-            self.queued = True
+            self.queued, self.part = True, (start, rows)
             self.show_notice(tr("Taslak, süren işlem durunca kendiliğinden oynatılacak."))
             if inspector.mode and not inspector.busy():
                 inspector.set_mode("") if self.recording else inspector.halt()
             return
-        if empty := self.refuse_empty():
+        active = running(self.steps, rows, start)
+        if empty := self.refuse_empty(active):
             self.queued = False
             self.selected()
             self.show_notice(tr("{}. adım boş. Ne yapacağını seç veya adımı sil, sonra oynat.", empty[0] + 1))
             return
-        if lost := sorted(index for index in orphans(self.steps) if self.steps[index].get("enabled", True)):
+        if lost := sorted(index for index in orphans(self.steps) & active if self.steps[index].get("enabled", True)):
             self.queued = False
             self.grid.selectRow(lost[0])
-            self.show_notice(tr("{}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
+            self.show_notice(tr("{}. adımdaki “Değilse (Else)” bir koşulun hemen altında olmalı.", lost[0] + 1))
             return
         self.queued = False
         if not self.studio.images_ready(self):
             return
         self.go_on = choice(self.studio.settings, "draft_failure") == "continue"
         self.snapshot = settled(copy.deepcopy(self.steps))
-        self.walk = Walk(self.snapshot, running(self.snapshot))
+        self.walk, self.partial = Walk(self.snapshot, active), bool(rows) or start is not None
         self.visits, self.reply, self.upcoming, self.bound = self.walk.visits(), None, None, {}
         self.broken = self.ended = self.gone = False
         self.running = True
@@ -549,10 +573,14 @@ class RecordingPage(StepCommands, QWidget):
         self.forget_results()
         self.notice = ""
         self.refresh()
+        chosen = [self.snapshot[row] for row in sorted(active)]
         browser = next((step.get("params", {}).get("browser") for step in self.snapshot
                         if step["action"] == "web.open"), None)
         audible, places = listening(self.studio.project, {"steps": self.snapshot}) if self.studio.project else (False, ())
-        inspector.send("replay_begin", {"audible": audible, "places": list(places), "project": str(self.studio.project.root) if self.studio.project else "",
+        begun = next((address for step in reversed(self.snapshot[:min(active, default=0) + 1]) if step["action"] in {"web.open", "web.navigate", "web.new_tab"}
+                      and (address := str((step.get("params") or {}).get("url") or ""))), "")
+        inspector.send("replay_begin", {"partial": self.partial, "start": begun, "browserless": not any(needs_browser(self.studio.project, step, chosen) for step in chosen
+                                                                                                       if step.get("enabled", True) and step["action"] not in IDLE), "audible": audible, "places": list(places), "project": str(self.studio.project.root) if self.studio.project else "",
                                        "browser": browser or inspector.browser.currentData(),
                                        "session": browser_session_options(self.studio, "taslak")})
         inspector.update_buttons()
@@ -561,7 +589,7 @@ class RecordingPage(StepCommands, QWidget):
         inspector = self.studio.inspector
         if self.queued and not inspector.pending and not inspector.deferred_request and not inspector.capture_after_open:
             self.queued = False
-            self.play()
+            self.play(*self.part)
 
     def advance(self, resumed=False):
         if not self.running or self.paused:
@@ -571,7 +599,8 @@ class RecordingPage(StepCommands, QWidget):
         if self.upcoming is None:
             failed, early = list(self.results.values()).count("error"), self.ended and self.index < len(self.snapshot)
             self.completed("" if self.broken else tr("Taslak sonuna kadar çalıştı, {} adım hata verdi.", failed) if failed else
-                           tr("Taslak {}. adımda bitti, sonraki adımlar çalışmadı.", self.index) if early else tr("Taslak başarıyla çalıştı."))
+                           tr("Taslak {}. adımda bitti, sonraki adımlar çalışmadı.", self.index) if early else
+                           tr("Seçtiğin adımlar başarıyla çalıştı.") if self.partial else tr("Taslak başarıyla çalıştı."))
             return
         row, live = self.upcoming
         step, self.broken = self.walk.step(row), False
@@ -741,7 +770,7 @@ class RecordingPage(StepCommands, QWidget):
             self.refresh()
 
     def script(self):
-        return python_script(self.steps, self.studio.inspector.web_catalog)
+        return python_script(self.steps, self.studio.inspector.catalog)
 
     def copy_code(self):
         QApplication.clipboard().setText(self.script())

@@ -2,6 +2,7 @@ import json
 import math
 import os
 import runpy
+import shutil
 import sys
 import tempfile
 import threading
@@ -40,7 +41,7 @@ from .steps import FIRST, LOOPS, NOT_NOW, SHARED, Walk, is_condition, is_header,
 REPAIRABLE = {"site", "test", "unknown", "slow"}
 GRACE, CLOSE = 4, 85
 DRAFT_EVERY, SHORTEST, LOOK_LIMIT = 3, .25, 12
-CARRIED = ("status", "message", "screenshot", "diagnosis", "evidence")
+CARRIED = ("status", "message", "screenshot", "diagnosis", "evidence", "wanted")
 CLICK_ACTIONS = {"object.click", "object.double_click", "object.right_click", "object.middle_click"}
 
 
@@ -293,6 +294,29 @@ class Runner:
     def _shot_place(self, ordinal):
         return f"screenshots/{self.run_id}/{len(self.report['cases']) + 1}_{'_'.join(map(str, (ordinal, *self.rounds)))}.png"
 
+    def _wanted(self, definition, ordinal):
+        found, spare = [], (definition.get("params") or {}).get("fallback")
+        named_spare = spare if isinstance(spare, dict) else {}
+        for target, step in ((definition.get("target"), definition), (spare if self.runtime.spared else None, {"catalog_id": named_spare.get("catalog_id"), "object_name": named_spare.get("name")})):
+            if not target:
+                continue
+            image = is_image(target)
+            name = self.catalog_names.get(step.get("catalog_id")) or step.get("object_name") or ""
+            try:
+                record = self.project.lookup("images" if image else "objects", target.removeprefix("images."))[1] if isinstance(target, str) else {}
+                item = {"name": self.runtime.redact(name or record_name(record)), "kind": "image" if image else "object"}
+                if image:
+                    source = self.project.path(record["file"])
+                    item["picture"] = self._shot_place(ordinal).removesuffix(".png") + f"_wanted{len(found)}{source.suffix}"
+                    place = self.project.path(item["picture"])
+                    place.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, place)
+            except (OSError, ValueError, KeyError):
+                continue
+            if item["name"]:
+                found.append(item)
+        return found
+
     def _start_film(self):
         runtime = self.runtime
         runtime.filming = filmed(self.options) and not self.until_empty
@@ -362,6 +386,7 @@ class Runner:
     def _step(self, definition, ordinal, *, debug=False):
         runtime = self.runtime
         runtime.healing = runtime.renamed = None
+        runtime.spared = ""
         action = definition.get("action", "")
         self.on_screen = self._on_screen(definition)
         description, self.step_output = self._spoken(definition), None
@@ -475,8 +500,12 @@ class Runner:
         if result["status"] in {"FAIL", "ERROR"} and "inside" not in result:
             with self._looking():
                 self._investigate(definition, result)
+            if wanted := self._wanted(definition, ordinal):
+                result["wanted"] = wanted
         elif runtime.healing and result["status"] == "PASS":
             result["healed"] = runtime.healing
+        if runtime.spared and result["status"] in {"PASS", "FAIL", "ERROR"}:
+            result["spare"] = runtime.spared
         if runtime.renamed:
             result["renamed"] = list(runtime.renamed)
         if action in CLICK_ACTIONS and result["status"] == "PASS":
@@ -547,7 +576,7 @@ class Runner:
         if action in LOOPS:
             return tr("{} tur", len(output))
         if action == FIRST:
-            return tr("{} seçenek", len(output))
+            return tr("{} alternatif", len(output))
         return tr("Koşul sağlanmadığı için çalıştı")
 
     @contextmanager
@@ -648,7 +677,7 @@ class Runner:
 
     def _walk(self, case, steps, active, partial, waiting, prefix="", offset=0):
         if lost := sorted(index for index in orphans(steps) & active if steps[index].get("enabled", True)):
-            raise ProjectError(tr("{}. adımdaki “Eğer değilse” bir koşulun hemen altında olmalı.", lost[0] + 1))
+            raise ProjectError(tr("{}. adımdaki “Değilse (Else)” bir koşulun hemen altında olmalı.", lost[0] + 1))
         walk, reply, bound, covered = Walk(steps, active), None, {}, {}
         self.walked = steps
         visits, self.rounds = walk.visits(), walk.rounds
