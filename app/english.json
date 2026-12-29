@@ -3061,7 +3061,7 @@
  "İlk uygun alternatifi yap (Switch)": "Switch: do the first match",
  "İçindeki alternatifleri yukarıdan aşağı dener. İlk yapılabileni yapar, kalanları atlar.": "Tries the cases inside from top to bottom. Does the first one that works and skips the rest.",
  "Şu an içi boş. Aralarından biri yapılacak adımları buraya ekle.": "Empty for now. Add the steps here, one of them will be done.",
- "Şu an yapılamadı, sıradaki seçeneğe geçildi.": "Could not be done now, moved on to the next option.",
+ "Şu an yapılamadı, sıradaki alternatife geçildi.": "Could not be done now, moved on to the next case.",
  "Adımın aradığı ses projede yok veya açılamıyor. Depo ekranında sesi yeniden kaydet veya adımda başka bir ses seç.": "The sound the step looks for is missing from the project or cannot be opened. Record it again on the Assets screen or choose another sound in the step.",
  "Baştaki ve sondaki çizgiyi sürükleyerek yalnız aranacak bölümü bırak.": "Drag the first and last line to keep only the part to look for.",
  "Bilgisayardan ses geliyor mu, kaydettiğin ses çaldı mı diye bakar. Mikrofonu dinlemez. Beklediğin gibi değilse adım başarısız olur.": "Checks whether the computer is playing sound, or whether the sound you recorded was played. It does not listen to the microphone. The step fails if it is not what you expect.",

@@ -160,6 +160,7 @@ class RunCardTests(StudioCase):
         self.assertEqual((look(around).min(), looks[-1]), (200, False))
         self.assertTrue(returned())
         self.assertEqual((look(around, True).min(), looks[-1], returned()), (200, False, True))
+        aside.last = time.monotonic()
         shot = look(around, True)
         self.assertEqual((shot[5, 5, 0], shot[30, 30, 0], looks[-1]), (200, 0, True))
         aside.forget()

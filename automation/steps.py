@@ -4,7 +4,7 @@ from keyword import iskeyword
 from app.language import tr
 
 SKIPPED = {"comment"}
-NOT_NOW = tr("Şu an yapılamadı, sıradaki seçeneğe geçildi.")
+NOT_NOW = tr("Şu an yapılamadı, sıradaki alternatife geçildi.")
 WAIT_SECONDS = 5
 CONDITIONS = {"flow.if_visible", "flow.if_text", "flow.if_value", "flow.if_variable"}
 LOOPS = {"flow.each_row": "satir", "flow.each_value": "deger", "flow.repeat": "sira"}
